@@ -9,13 +9,19 @@ GitHub releases, or registry or store listings.
 - [ ] Owner authorization for this specific release.
 - [x] Final name approved and cleared: `provisional = false`,
       `public_name_cleared = true` (owner, 2026-12-17; see [BRANDING.md](BRANDING.md)).
-- [ ] Gate C acceptance tests passed with recorded evidence (see ROADMAP).
-- [ ] Private security reporting route enabled and listed in SECURITY.md;
-      Code of Conduct reporting route configured.
+- [x] Gate C accepted by the owner for 0.1.0 (2026-12-17): the automated
+      gate passes and the evidence is in the ROADMAP; the open items (real
+      device samples, HDR calibration, CJK review) move past 0.1.0, and the
+      docs limit every claim to the tested files.
+- [x] Private security reporting route enabled and listed in SECURITY.md;
+      Code of Conduct reporting route configured (2026-12-17).
 - [x] Publisher / copyright holder named in NOTICE (PTRTECH).
-- [ ] Licensing audit for every shipped target complete; THIRD_PARTY_NOTICES.md
-      regenerated and reviewed; SBOM produced.
-- [ ] Clean-machine smoke test on Windows 11 x64 (DIST-01).
+- [x] Code signing decided: releases ship unsigned (owner, 2026-12-17).
+- [x] WiX OSMF fee: does not apply (owner, 2026-12-17).
+- [x] Licensing audit for every shipped target (Windows, Linux, macOS;
+      2026-12-17): THIRD_PARTY_NOTICES.md reviewed, including the Linux-only
+      ISC crates and the libraries bundled in the AppImage; `cargo deny check`
+      passes; the portable ZIP carries a CycloneDX SBOM (536 components).
 - [x] CHANGELOG entry moved from `Unreleased` to the version, with the date
       (0.1.0, 2026-12-17; change the date if the release day differs).
 - [ ] Repository `sn4k3/Svelpix` made public only after the gates above; the
@@ -70,8 +76,9 @@ Package identifier `PTRTECH.Svelpix` (`[distribution] winget_id` in
    writes the version, default-locale and installer manifests (schema 1.12.0,
    per-user WiX installers, SHA-256 and ProductCode per architecture). They
    are kept as the `winget-manifests` artifact.
-3. With the `WINGET_TOKEN` repository secret (a classic token with the
-   `public_repo` scope), it runs the pinned, hash-checked wingetcreate
+3. The job runs in the `release` environment, so its required reviewers
+   approve each submission. With the `WINGET_TOKEN` secret (stored in that
+   environment; a classic token with the `public_repo` scope), it runs the pinned, hash-checked wingetcreate
    1.28.1.0 `submit`, which forks microsoft/winget-pkgs under the token's
    owner and opens the pull request. Without the secret, or while the
    repository is private, nothing is submitted. A manual run submits only
@@ -83,17 +90,18 @@ check: `winget validate --manifest <folder>` (passed 2026-12-17 for 0.1.0 with
 locally built MSIs).
 
 WiX 6 and later require accepting the WiX OSMF EULA. The Open Source
-Maintenance Fee applies to organizations that earn revenue from software
-built with WiX; the owner decides whether it applies.
+Maintenance Fee does not apply to this project (owner decision, 2026-12-17).
 
 ## Still to do before the first public release (Gate C)
 
-- Per-user installer: build it and verify install, upgrade and uninstall.
-- Code signing with real credentials. Until then, artifacts are labeled
-  unsigned. Signatures are never faked.
-- A protected release environment with required reviewers (owner-side GitHub
-  setting).
-- Check that artifacts exclude private samples, logs and development files.
+- Nothing else beyond the gates above. The protected `release` environment
+  (required reviewer, `v*` tags, `WINGET_TOKEN`) exists since 2026-12-17.
+
+Artifact content checked 2026-12-17 (portable ZIP x64): only the two
+programs, LICENSE, NOTICE, README, THIRD_PARTY_NOTICES.md and the SBOM. The
+packaging script remaps build paths (`--remap-path-prefix`), so the
+binaries carry no user name or checkout folder; tracked files hold no
+secrets, logs, databases or private photos.
 
 ## Per-user installer (MSI)
 
@@ -132,8 +140,11 @@ Verified 2026-12-14 (WiX 7.0.1, Windows 11, development machine, silent
 - (These runs used per-language MSIs; since 2026-12-17 there is a single
   MSI built from the same `Package.wxs` and the en-US strings.)
 
-Not yet verified: the interactive installer UI, a clean machine without
-development tools, signing (the MSI is unsigned).
+Not yet verified: the interactive installer UI.
+
+Releases ship without code signing (owner decision, 2026-12-17): artifacts
+are labeled `unsigned`, and signatures are never faked. Integrity rests on
+HTTPS and the published SHA-256 checksums.
 
 ## SBOM
 

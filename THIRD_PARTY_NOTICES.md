@@ -227,6 +227,36 @@ OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
 CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
+### Linux and macOS builds
+
+Compared with Windows, the Linux build adds about 130 crates and the macOS
+build about 20. Almost all are MIT and/or Apache-2.0 (`tiny-keccak` is
+CC0-1.0). Three Linux-only crates are ISC-licensed and need their notice:
+
+- `inotify` 0.11.5 and `inotify-sys` 0.1.8: Copyright (c) Hanno Braun and
+  contributors.
+- `libloading` 0.8.9: Copyright © 2015, Simonas Kazlauskas.
+
+```text
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+The AppImage also bundles `libxkbcommon`, `libxkbcommon-x11` (MIT-style) and
+`libxcb-xkb` (X11/MIT), each with its Debian `copyright` file, and the
+AppImage type2 runtime (MIT) with its license, under
+`usr/share/doc/svelpix/`. The deb, rpm and Arch packages link these and the
+rest of the windowing stack from the system instead.
+
 ## Reviewed license exceptions
 
 These come from `cargo deny check licenses` and are recorded in `deny.toml`.

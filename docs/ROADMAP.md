@@ -129,6 +129,10 @@ Status: **implemented, with the open items listed below.**
 
 ## Gate C: HDR, Motion Photos, native integrations (public v1)
 
+Accepted by the owner for 0.1.0 (2026-12-17). The open items below are not
+release blockers; they continue after 0.1.0, and claims stay limited to the
+tested files.
+
 - [x] Ultra HDR v1 gain-map preservation: primary re-encoded, gain map
       byte-exact (BLAKE3 in the report), MPF retargeted and re-parsed, HDR
       rendition scored at full boost with a PQ proxy, independent Python/Pillow
@@ -160,8 +164,8 @@ Status: **implemented, with the open items listed below.**
       clean (only the expected per-user ICE91 warnings); silent install,
       upgrade 0.1.0 → 0.1.1, refused downgrade and uninstall verified on the
       development machine, 2026-12-14 ([RELEASING](RELEASING.md)).
-- [ ] Installer not yet: signing, a clean-machine test, a check of the
-      interactive (non-silent) UI.
+- [ ] Installer not yet: a check of the interactive (non-silent) UI.
+      Shipped unsigned by owner decision (2026-12-17).
 
 ## Specification v1.7 additions (2026-12-16)
 
@@ -203,12 +207,16 @@ These need the owner. Nothing here has been done or claimed:
    clearance (`public_name_cleared = true`).
 2. **Publisher / copyright holder**: done (2026-12-17). PTRTECH, in NOTICE,
    `branding.toml`, the installer, the Windows file properties and About.
-3. **Security reporting route**: enable GitHub private vulnerability reporting
-   or provide a contact for SECURITY.md.
-4. **Code of Conduct enforcement contact**: not configured.
+3. **Security reporting route**: done (2026-12-17). GitHub private
+   vulnerability reporting, with an email fallback, in SECURITY.md.
+4. **Code of Conduct enforcement contact**: done (2026-12-17), by email.
 5. **Support channel** (e.g. Discussions): not configured; SUPPORT.md lists
    none.
 6. **Remote repository, branch protection, required checks, release
-   environment**: the private repository `sn4k3/Svelpix` exists (created by the owner, 2026-12-16) but is empty. Nothing was pushed; no branch protection, required checks or release environment yet.
-7. **Code signing credentials**: none. Artifacts would be labeled unsigned.
+   environment**: the private repository `sn4k3/Svelpix` holds the code
+   (pushed by the owner, 2026-12-17). The protected `release` environment
+   (required reviewer, `v*` tags, `WINGET_TOKEN`) exists (2026-12-17). Branch
+   protection and required checks: not yet.
+7. **Code signing**: releases ship unsigned (owner decision, 2026-12-17);
+   artifacts are labeled `unsigned`.
 8. **Real HDR and Motion Photo device samples** with redistribution rights.

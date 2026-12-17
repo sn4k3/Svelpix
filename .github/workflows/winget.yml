@@ -26,6 +26,9 @@ jobs:
   manifests:
     name: Manifests and submission
     if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    # WINGET_TOKEN lives in this environment; its required reviewers approve
+    # every submission to winget-pkgs.
+    environment: release
     runs-on: windows-latest
     timeout-minutes: 20
     env:

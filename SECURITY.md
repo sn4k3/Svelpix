@@ -13,14 +13,13 @@ Security fixes go to the `main` branch and to the latest release.
 
 **Do not open a public issue for security problems.**
 
-> **Launch blocker:** a private reporting route has not been configured yet.
-> The owner must enable GitHub private vulnerability reporting (repository
-> *Settings → Security → Private vulnerability reporting*) or publish a
-> dedicated contact before the repository is made public. This is tracked in
-> [docs/ROADMAP.md](docs/ROADMAP.md). Until then, there is no channel to list
-> here, and none is invented.
+Report it privately through GitHub:
+[**Report a vulnerability**](https://github.com/sn4k3/Svelpix/security/advisories/new)
+(the repository's *Security* tab → *Report a vulnerability*; also in the app
+under **Help → Report a security vulnerability**). If you cannot use GitHub,
+email tiago_caza@hotmail.com with "Svelpix security" in the subject.
 
-Once a route exists, please include:
+Please include:
 
 - the affected version (`svelpix --version`) and platform;
 - the interface involved (desktop app, CLI, MCP server);

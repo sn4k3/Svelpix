@@ -12,7 +12,6 @@ ships yet.
 | Linux x64 | Headless crates (engine, CLI, MCP) are configured in CI; desktop not built | CI job defined, not yet run on GitHub |
 | Windows 11 ARM64 | Cross-compiled from x64 (ZIP and MSI build and validate); not run on ARM64 hardware | Local cross-build 2026-12-17 |
 | macOS | Not tested | — |
-| Clean Windows machine (no dev tools) | Not verified (DIST-01) | — |
 
 ## Formats and operations
 

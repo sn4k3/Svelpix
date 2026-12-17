@@ -51,7 +51,15 @@ try {
     $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
     $slug = (Select-String -Path branding.toml -Pattern '^slug\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
     if (-not $NoBuild) {
-        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop
+        # Keep build-machine paths (user name, checkout folder) out of the
+        # binaries: panic and error locations use these prefixes instead.
+        # target.<triple> flags are joined with the cfg-based ones in
+        # .cargo/config.toml, so crt-static is kept.
+        $userHome = [Environment]::GetFolderPath('UserProfile')
+        $remap = @("--remap-path-prefix=$root=svelpix", "--remap-path-prefix=$userHome=~") |
+            ForEach-Object { "'$_'" }
+        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop `
+            --config "target.$triple.rustflags=[$($remap -join ', ')]"
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     }
 
