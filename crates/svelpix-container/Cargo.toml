@@ -1,0 +1,18 @@
+[package]
+name = "svelpix-container"
+description = "Bounds-checked JPEG container inventory, metadata classification and HDR/motion signal detection"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest = "1"
+
+[lints]
+workspace = true

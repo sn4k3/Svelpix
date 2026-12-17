@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "rustdoc": {
+      "command": "npx",
+      "args": ["-y", "mcp-rustdoc"]
+    }
+  }
+}

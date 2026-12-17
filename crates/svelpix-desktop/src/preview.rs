@@ -1,0 +1,317 @@
+//! Before/after SDR preview.
+//!
+//! Both the original and the written output are read back from disk, decoded
+//! with the same decoder the engine uses, oriented and split into BGRA
+//! tiles. Only the visible tiles need to enter the GPU atlas at 1:1.
+//! A matrix/TRC ICC profile (docs/adr/0011) is honored. Each tile is
+//! converted to sRGB the way the metric interprets it, with colours outside
+//! sRGB clipped. Untagged files, sRGB profiles and profiles the engine cannot
+//! use are shown as sRGB. The preview never changes with the app theme.
+
+use std::path::Path;
+use std::sync::Arc;
+
+use gpui_kit::RenderImage;
+use image::{Frame, ImageBuffer, Rgba};
+use svelpix_codecs::{ColorProfile, DecodedImage, PixelLayout, decode_jpeg};
+use svelpix_container::jpeg::JpegInventory;
+use svelpix_core::{ResourceLimits, inspect};
+
+/// Bounds the GPU texture and temporary ICC conversion buffers, not image size.
+const TILE: u32 = 1024;
+
+/// One upright tile in opaque BGRA byte order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewFrame {
+    pub width: u32,
+    pub height: u32,
+    pub bgra: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub struct Tile {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+    pub full: Arc<RenderImage>,
+    pub small: Option<Arc<RenderImage>>,
+}
+
+#[derive(Debug)]
+pub struct PreviewImage {
+    pub width: u32,
+    pub height: u32,
+    pub tiles: Vec<Tile>,
+}
+
+impl PreviewImage {
+    pub fn release(&self, window: &mut gpui_kit::Window) {
+        for tile in &self.tiles {
+            for texture in std::iter::once(&tile.full).chain(&tile.small) {
+                let _ = window.drop_image(texture.clone());
+            }
+        }
+    }
+}
+
+fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
+    let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    let info = inspect(&data, &ResourceLimits::default());
+    let jpeg = info
+        .jpeg
+        .as_ref()
+        .ok_or_else(|| "not a JPEG file".to_owned())?;
+    // Refuse what the engine itself would refuse before decoding.
+    if u64::from(jpeg.width) * u64::from(jpeg.height) > ResourceLimits::default().max_pixels {
+        return Err("image too large to preview".into());
+    }
+    let orientation = jpeg.signals.orientation.unwrap_or(1);
+    let image = decode_jpeg(&data).map_err(|e| e.to_string())?;
+    let profile = JpegInventory::parse(&data)
+        .ok()
+        .and_then(|inv| inv.icc_profile(&data))
+        .and_then(|icc| ColorProfile::from_icc(&icc).ok());
+    drop(data);
+    prepare(&image, orientation, profile.as_ref()).map(Arc::new)
+}
+
+/// Convert a prepared frame from `profile` to sRGB in place. Nothing changes
+/// for sRGB-equivalent profiles or a gray/colour mismatch (shown as sRGB,
+/// like the engine, which skips scored profiles for such files).
+fn color_manage(frame: &mut PreviewFrame, profile: &ColorProfile, gray: bool) {
+    if profile.is_srgb_equivalent() || profile.is_gray() != gray {
+        return;
+    }
+    let (Ok(width), Ok(height)) = (u16::try_from(frame.width), u16::try_from(frame.height)) else {
+        return;
+    };
+    let px = frame.bgra.as_chunks::<4>().0.iter();
+    let img = DecodedImage {
+        width,
+        height,
+        layout: if gray {
+            PixelLayout::Gray
+        } else {
+            PixelLayout::Rgb
+        },
+        pixels: if gray {
+            px.map(|p| p[0]).collect()
+        } else {
+            px.flat_map(|p| [p[2], p[1], p[0]]).collect()
+        },
+    };
+    let Ok(out) = profile.to_srgb8(&img) else {
+        return;
+    };
+    for (i, d) in frame.bgra.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+        let [r, g, b] = if gray {
+            [out.pixels[i]; 3]
+        } else {
+            [
+                out.pixels[3 * i],
+                out.pixels[3 * i + 1],
+                out.pixels[3 * i + 2],
+            ]
+        };
+        d[0] = b;
+        d[1] = g;
+        d[2] = r;
+    }
+}
+
+/// Decode sequentially to bound peak memory.
+pub fn load_pair(
+    source: &Path,
+    output: &Path,
+) -> Result<(Arc<PreviewImage>, Arc<PreviewImage>), String> {
+    Ok((load_one(source)?, load_one(output)?))
+}
+
+fn prepare(
+    img: &DecodedImage,
+    orientation: u16,
+    profile: Option<&ColorProfile>,
+) -> Result<PreviewImage, String> {
+    let (w, h) = (u32::from(img.width), u32::from(img.height));
+    let (width, height) = if (5..=8).contains(&orientation) {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    let mut tiles = Vec::new();
+    for y in (0..height).step_by(TILE as usize) {
+        for x in (0..width).step_by(TILE as usize) {
+            let tw = (width - x).min(TILE);
+            let th = (height - y).min(TILE);
+            let mut frame = upright_tile(img, orientation, x, y, tw, th);
+            if let Some(profile) = profile {
+                color_manage(&mut frame, profile, img.layout == PixelLayout::Gray);
+            }
+            let buffer: ImageBuffer<Rgba<u8>, Vec<u8>> =
+                ImageBuffer::from_raw(tw, th, frame.bgra).ok_or("invalid preview buffer")?;
+            // At overview scales avoid uploading both entire originals.
+            let small = (width.max(height) > TILE).then(|| {
+                let reduced = image::imageops::thumbnail(&buffer, tw.div_ceil(4), th.div_ceil(4));
+                Arc::new(RenderImage::new(vec![Frame::new(reduced)]))
+            });
+            let full = Arc::new(RenderImage::new(vec![Frame::new(buffer)]));
+            tiles.push(Tile {
+                x,
+                y,
+                width: tw,
+                height: th,
+                full,
+                small,
+            });
+        }
+    }
+    Ok(PreviewImage {
+        width,
+        height,
+        tiles,
+    })
+}
+
+fn upright_tile(
+    img: &DecodedImage,
+    orientation: u16,
+    left: u32,
+    top: u32,
+    width: u32,
+    height: u32,
+) -> PreviewFrame {
+    let (sw, sh) = (u32::from(img.width), u32::from(img.height));
+    let mut bgra = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in top..top + height {
+        for x in left..left + width {
+            let (sx, sy) = match orientation {
+                2 => (sw - 1 - x, y),
+                3 => (sw - 1 - x, sh - 1 - y),
+                4 => (x, sh - 1 - y),
+                5 => (y, x),
+                6 => (y, sh - 1 - x),
+                7 => (sw - 1 - y, sh - 1 - x),
+                8 => (sw - 1 - y, x),
+                _ => (x, y),
+            };
+            let i = sy as usize * sw as usize + sx as usize;
+            let [b, g, r] = match img.layout {
+                PixelLayout::Gray => [img.pixels[i]; 3],
+                PixelLayout::Rgb => [
+                    img.pixels[3 * i + 2],
+                    img.pixels[3 * i + 1],
+                    img.pixels[3 * i],
+                ],
+            };
+            bgra.extend_from_slice(&[b, g, r, 255]);
+        }
+    }
+    PreviewFrame {
+        width,
+        height,
+        bgra,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rgb(width: u16, height: u16, pixels: Vec<u8>) -> DecodedImage {
+        DecodedImage {
+            width,
+            height,
+            layout: PixelLayout::Rgb,
+            pixels,
+        }
+    }
+
+    #[test]
+    fn full_resolution_preserves_fine_detail_across_tile_boundaries() {
+        let pixels = (0..2051)
+            .flat_map(|x| [if x % 2 == 0 { 255 } else { 0 }, 0, 0])
+            .collect();
+        let img = rgb(2051, 1, pixels);
+        let frame = prepare(&img, 1, None).expect("preview");
+        assert_eq!((frame.width, frame.height), (2051, 1));
+        assert_eq!(frame.tiles.len(), 3);
+        assert_eq!((frame.tiles[2].x, frame.tiles[2].width), (2048, 3));
+        assert_eq!(
+            upright_tile(&img, 1, 1023, 0, 2, 1).bgra,
+            [0, 0, 0, 255, 0, 0, 255, 255]
+        );
+        let rotated = prepare(&img, 6, None).expect("rotated");
+        assert_eq!((rotated.width, rotated.height), (1, 2051));
+        assert_eq!(rotated.tiles[2].y, 2048);
+    }
+
+    fn whole(img: &DecodedImage, orientation: u16) -> PreviewFrame {
+        let (w, h) = (u32::from(img.width), u32::from(img.height));
+        let (w, h) = if (5..=8).contains(&orientation) {
+            (h, w)
+        } else {
+            (w, h)
+        };
+        upright_tile(img, orientation, 0, 0, w, h)
+    }
+
+    #[test]
+    fn orientation_six_rotates_clockwise() {
+        // 2×1: left pixel A (10,10,10), right pixel B (20,20,20).
+        let img = rgb(2, 1, vec![10, 10, 10, 20, 20, 20]);
+        let f = whole(&img, 6);
+        // Rotated 90° clockwise the image is 1×2 with A on top.
+        assert_eq!((f.width, f.height), (1, 2));
+        assert_eq!(f.bgra[0], 10);
+        assert_eq!(f.bgra[4], 20);
+        let f = whole(&img, 8);
+        assert_eq!((f.width, f.height), (1, 2));
+        assert_eq!((f.bgra[0], f.bgra[4]), (20, 10));
+        let f = whole(&img, 3);
+        assert_eq!((f.width, f.height), (2, 1));
+        assert_eq!((f.bgra[0], f.bgra[4]), (20, 10));
+    }
+
+    #[test]
+    fn icc_profile_converts_the_preview_to_srgb() {
+        use svelpix_codecs::color::test_profiles;
+        let img = rgb(2, 1, vec![255, 0, 0, 128, 128, 128]);
+        let p3 = ColorProfile::from_icc(&test_profiles::display_p3()).expect("p3");
+        let mut f = whole(&img, 1);
+        color_manage(&mut f, &p3, false);
+        // P3 red clips to sRGB red; the neutral stays neutral.
+        assert_eq!(&f.bgra[..4], &[0, 0, 255, 255]);
+        assert!(f.bgra[4..7].iter().all(|&v| v.abs_diff(128) <= 1));
+        // A wide-gamut mid colour is converted (not shown as raw sRGB).
+        let mut f = whole(&rgb(1, 1, vec![200, 100, 50]), 1);
+        color_manage(&mut f, &p3, false);
+        assert_ne!(&f.bgra[..3], &[50, 100, 200]);
+        // sRGB profiles and a gray profile on a colour image change nothing.
+        let before = whole(&rgb(1, 1, vec![200, 100, 50]), 1);
+        let srgb = ColorProfile::from_icc(&test_profiles::srgb()).expect("srgb");
+        let gray = ColorProfile::from_icc(&test_profiles::gray_profile(
+            &test_profiles::gamma_curve(1.8),
+        ))
+        .expect("gray");
+        for p in [&srgb, &gray] {
+            let mut f = before.clone();
+            color_manage(&mut f, p, false);
+            assert_eq!(f, before);
+        }
+    }
+
+    #[test]
+    fn gray_input_and_render_image() {
+        let img = DecodedImage {
+            width: 3,
+            height: 3,
+            layout: PixelLayout::Gray,
+            pixels: vec![90; 9],
+        };
+        let f = whole(&img, 1);
+        assert_eq!((f.width, f.height), (3, 3));
+        assert!(f.bgra.chunks(4).all(|p| p == [90, 90, 90, 255]));
+        assert!(prepare(&img, 1, None).is_ok());
+    }
+}

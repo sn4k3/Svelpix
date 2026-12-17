@@ -1,0 +1,82 @@
+# Architecture
+
+Svelpix is a Cargo workspace with one engine and three thin interfaces. Why it is
+split this way is recorded in [ADR 0001](adr/0001-workspace-architecture.md).
+
+```mermaid
+flowchart TD
+  desktop[svelpix-desktop GPUI] --> runtime
+  cli[svelpix-cli] --> runtime
+  cli --> mcp
+  mcp[svelpix-mcp stdio] --> runtime
+  runtime[svelpix-runtime] --> core
+  desktop --> i18n[svelpix-i18n]
+  cli --> i18n
+  core[svelpix-core] --> container[svelpix-container]
+  core --> codecs[svelpix-codecs]
+```
+
+## Crates
+
+| Crate | Responsibility |
+| --- | --- |
+| `svelpix-container` | Bounds-checked JPEG marker inventory (segments, frame, scans, entropy data, trailing bytes). Detects HDR, motion and unknown auxiliary data. Verifies the Motion Photo 1.0 layout. Splices new codestreams after the original metadata prefix (keeping a verified motion video after EOI) and verifies the splice. No codecs, no I/O. |
+| `svelpix-codecs` | `decode_jpeg` (libjpeg-turbo), `encode_jpeg` (jpeg-encoder), the SSIMULACRA2 `MetricReference`, and synthetic test images. |
+| `svelpix-core` | Identity from `branding.toml`, `Profile` and `OptimizationPolicy`, `inspect` (format sniffing, capability decision with a `ReasonCode`) and `optimize` (adaptive search). Pure functions over byte slices. |
+| `svelpix-runtime` | `discover` (no link following, depth limit, output-folder exclusion), `run_batch` (bounded workers, events, pause/cancel, shared working-memory budget reserved per file before decoding), `write_output` (the only writer), settings storage, local history (SQLite, `history`; fingerprints and results, used to skip earlier outputs). |
+| `svelpix-i18n` | Fluent catalogs, `Localizer`, language negotiation, byte/percent formatting. |
+| `svelpix-cli` | `svelpix` binary: `inspect`, `optimize`, `history`, `journal`, `mcp serve`. |
+| `svelpix-mcp` | rmcp stdio server: deny-by-default read, write and replace grants, inspection and dry-run planning, and optimization jobs (status, paged results, cancel). |
+| `svelpix-desktop` | GPUI app: window, queue model, before/after preview, statistics, history, settings and About. The batch runs on a dedicated thread, and the UI drains events every 120 ms. |
+
+## Optimization pipeline (per file)
+
+1. Read the file and sniff the format from its signature.
+2. Inspect the container: parse markers, classify segments, and look for HDR or
+   motion signals, trailing data and unsupported variants. Unsafe or
+   unsupported files stop here with a reason code.
+3. Decode with libjpeg-turbo and check that the decoded size matches the frame
+   header. Build the SSIMULACRA2 reference from the decoded original.
+4. Lossless candidates: libjpeg-turbo's transform rebuilds the entropy coding
+   (optimized Huffman, then progressive) with all markers dropped. Each one is
+   spliced and decoded, and is accepted only if its pixels are bit-identical
+   to the decoded original. The Lossless profile stops here.
+5. Lossy search. Encode candidates with the source's chroma subsampling. A coarse
+   quality ladder (98, 95, 92, 88, 84, 80, 75, 70, 65, 60, 50, 40) descends
+   until the first failure, then a bisection refines between the last pass and
+   the first failure. The ladder starts no more than 5 above the source quality
+   estimated from its luma quantization table (best fit to IJG-scaled Annex K
+   tables, `svelpix_container::quant`). If the first quality tried fails, the
+   highest skipped quality is tried once and, if it passes, the bisection runs
+   between the two. The estimate only orders the search; it never accepts a
+   candidate. After that, then a progressive variant is tried at the chosen
+   quality. The number of candidates is capped per profile.
+   Every candidate is spliced after the original metadata prefix, parsed
+   again, decoded again and scored at full resolution. If the global score
+   passes, the candidate is also scored on up to six fixed 256×256 regions
+   (the three smoothest and three most detailed tiles of the source, chosen
+   once per file). The worst region must score at least the threshold minus
+   10 (`svelpix_core::regions`). Images smaller than 512×512 skip this check.
+6. Keep the smallest accepted candidate (lossless or lossy), and apply the
+   minimum savings rule (≥ 1% and ≥ 4096 bytes, strictly smaller).
+7. Write through `write_output` (see [FILE_SAFETY.md](FILE_SAFETY.md)), after a
+   pre-commit check that the source has not changed.
+
+Scores compare the candidate with the **decoded original**, not with a
+pristine image. Re-encoding cannot recover detail the original JPEG already
+lost.
+
+## Concurrency
+
+`run_batch` uses one discovery thread and N worker threads (`std::thread::scope`)
+connected by a bounded channel (256 entries), which gives backpressure on huge
+folders. Pause is checked before each file starts. Cancel is checked between files
+and between candidates, and once more just before an output is committed. The desktop queue is a `uniform_list` (virtualized), keyed by
+`(batch, job_id)`.
+
+## Identity
+
+`branding.toml` is compiled into `svelpix-core` with `include_str!` and
+validated when first used. Window titles, CLI version and help text, MCP
+server info and the `$app` localization variable come from it. See
+[BRANDING.md](BRANDING.md).

@@ -1,0 +1,505 @@
+//! Accessibility, processing, integrations and maintenance preferences.
+use super::*;
+use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
+use gpui_kit::component::input::{Input, InputEvent};
+use gpui_kit::{AppContext as _, ClipboardItem};
+use svelpix_runtime::ResourceMode;
+use svelpix_runtime::settings::{AccessibilityPref, export_settings, import_settings};
+
+/// Interface sizes offered as buttons and stepped by Ctrl/Cmd +/-.
+const SCALE_STEPS: [u16; 8] = [75, 90, 100, 110, 125, 150, 175, 200];
+
+/// The next interface size up (`direction > 0`) or down from `current`.
+fn next_scale(current: u16, direction: i8) -> u16 {
+    let next = if direction > 0 {
+        SCALE_STEPS.iter().copied().find(|&s| s > current)
+    } else {
+        SCALE_STEPS.iter().rev().copied().find(|&s| s < current)
+    };
+    next.unwrap_or(current)
+        .clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1)
+}
+
+/// Patterns typed one per line or separated by commas.
+fn parse_patterns(text: &str) -> Vec<String> {
+    text.split([',', '\n'])
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The MCP client configuration for this installation.
+fn mcp_config() -> String {
+    let slug = &identity().slug;
+    let exe = std::env::current_exe()
+        .ok()
+        .and_then(|p| {
+            p.parent()
+                .map(|d| d.join(format!("{slug}{}", std::env::consts::EXE_SUFFIX)))
+        })
+        .map_or_else(|| slug.clone(), |p| p.display().to_string());
+    let config = serde_json::json!({
+        "mcpServers": {
+            slug.as_str(): {
+                "command": exe,
+                "args": ["mcp", "serve", "--stdio", "--allow-read", "<folder>", "--allow-write", "<folder>"]
+            }
+        }
+    });
+    serde_json::to_string_pretty(&config).unwrap_or_default()
+}
+
+impl SvelpixApp {
+    pub(super) fn high_contrast(&self) -> bool {
+        self.settings
+            .high_contrast
+            .resolve(self.system_high_contrast)
+    }
+
+    pub(super) fn apply_motion(&self, cx: &mut App) {
+        set_reduce_motion_preference(
+            match self.settings.reduced_motion {
+                AccessibilityPref::System => ReduceMotionPreference::System,
+                AccessibilityPref::On => ReduceMotionPreference::Reduce,
+                AccessibilityPref::Off => ReduceMotionPreference::Allow,
+            },
+            cx,
+        );
+    }
+
+    pub(super) fn set_scale(&mut self, scale: u16, cx: &mut Context<Self>) {
+        let scale = scale.clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1);
+        if scale != self.settings.ui_scale {
+            self.settings.ui_scale = scale;
+            self.save();
+            cx.notify();
+        }
+    }
+
+    pub(super) fn step_scale(&mut self, direction: i8, cx: &mut Context<Self>) {
+        self.set_scale(next_scale(self.settings.ui_scale, direction), cx);
+    }
+
+    pub(super) fn exclude_input(
+        settings: &Settings,
+        l10n: &Localizer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let value = settings.exclude.join(", ");
+        let placeholder = l10n.t("settings-exclude-placeholder");
+        let state = cx.new(|cx| {
+            InputState::new(window, cx)
+                .placeholder(placeholder)
+                .default_value(value)
+        });
+        let events = cx.subscribe(&state, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let patterns = parse_patterns(&state.read(cx).value());
+                let filter = svelpix_runtime::DiscoveryFilter {
+                    exclude: patterns.clone(),
+                    ..Default::default()
+                };
+                if filter.is_valid() && patterns != this.settings.exclude {
+                    this.settings.exclude = patterns;
+                    this.save();
+                    cx.notify();
+                }
+            }
+        });
+        (state, events)
+    }
+
+    /// Apply settings that replaced the current ones (reset or import).
+    fn settings_replaced(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.sanitize();
+        self.save();
+        self.apply_theme(window, cx);
+        self.apply_motion(cx);
+        self.refresh_language(window, cx);
+        self.sync_language_picker(window, cx);
+        let suffix = self.settings.copy_suffix.clone();
+        self.copy_suffix
+            .update(cx, |s, cx| s.set_value(suffix, window, cx));
+        let exclude = self.settings.exclude.join(", ");
+        self.exclude_input
+            .update(cx, |s, cx| s.set_value(exclude, window, cx));
+        self.persist_queue();
+        cx.notify();
+    }
+
+    fn reset_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.reset_appearance();
+        self.notice = Some(self.t("notice-appearance-reset"));
+        self.settings_replaced(window, cx);
+    }
+
+    fn reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.confirm_reset {
+            self.confirm_reset = true;
+            cx.notify();
+            return;
+        }
+        self.confirm_reset = false;
+        self.settings.reset_all();
+        self.notice = Some(self.t("notice-settings-reset"));
+        self.settings_replaced(window, cx);
+    }
+
+    fn export_settings_file(&mut self, cx: &mut Context<Self>) {
+        let dialog = rfd::AsyncFileDialog::new()
+            .add_filter("TOML", &["toml"])
+            .set_file_name(format!("{}-settings.toml", identity().slug))
+            .save_file();
+        let settings = self.settings.clone();
+        cx.spawn(async move |this, cx| {
+            let Some(file) = dialog.await else {
+                return;
+            };
+            let path = file.path().to_path_buf();
+            let result = export_settings(&settings, &path);
+            let _ = this.update(cx, |this, cx| {
+                this.notice = Some(match result {
+                    Ok(()) => this.t_args(
+                        "notice-settings-exported",
+                        &[("path", Arg::from(path.display().to_string()))],
+                    ),
+                    Err(e) => this.t_args(
+                        "notice-settings-export-failed",
+                        &[("error", Arg::from(e.to_string()))],
+                    ),
+                });
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn import_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let dialog = rfd::AsyncFileDialog::new()
+            .add_filter("TOML", &["toml"])
+            .pick_file();
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(file) = dialog.await else {
+                return;
+            };
+            let result = import_settings(file.path());
+            let _ = this.update_in(cx, |this, window, cx| match result {
+                Ok(imported) => {
+                    // The first-run choice is this computer's, not the file's.
+                    let onboarding = this.settings.onboarding_complete;
+                    this.settings = Settings {
+                        onboarding_complete: onboarding,
+                        ..imported
+                    };
+                    this.notice = Some(this.t("notice-settings-imported"));
+                    this.settings_replaced(window, cx);
+                }
+                Err(e) => {
+                    this.notice = Some(
+                        this.t_args("notice-settings-import-failed", &[("error", Arg::from(e))]),
+                    );
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Three-way System / On / Off buttons for an accessibility preference.
+    fn accessibility_choices(
+        &self,
+        id: &'static str,
+        current: AccessibilityPref,
+        set: fn(&mut Settings, AccessibilityPref),
+        cx: &Context<Self>,
+    ) -> impl IntoElement {
+        h_flex().gap_1().children(
+            [
+                (AccessibilityPref::System, "settings-follow-system"),
+                (AccessibilityPref::On, "settings-on"),
+                (AccessibilityPref::Off, "settings-off"),
+            ]
+            .into_iter()
+            .enumerate()
+            .map(move |(i, (pref, key))| {
+                Button::new((id, i))
+                    .small()
+                    .label(self.t(key))
+                    .selected(current == pref)
+                    .toggled(current == pref)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        set(&mut this.settings, pref);
+                        this.save();
+                        this.apply_theme(window, cx);
+                        this.apply_motion(cx);
+                        cx.notify();
+                    }))
+            }),
+        )
+    }
+
+    /// The sections added below General in Settings.
+    pub(super) fn render_preferences(
+        &self,
+        compact: bool,
+        cx: &Context<Self>,
+    ) -> Vec<gpui_kit::Div> {
+        let theme = cx.theme();
+        let section = |key, icon| self.section(self.t(key), Icon::new(icon), compact, cx);
+        let row = |key: &str| {
+            h_flex()
+                .gap_3()
+                .text_sm()
+                .flex_wrap()
+                .child(div().min_w_0().flex_1().child(self.t(key)))
+        };
+        let note = |text: SharedString| {
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(text)
+        };
+
+        let scale = h_flex()
+            .gap_1()
+            .flex_wrap()
+            .children(SCALE_STEPS.into_iter().map(|s| {
+                Button::new(("ui-scale", usize::from(s)))
+                    .small()
+                    .label(self.l10n.percent(f64::from(s) / 100.))
+                    .selected(self.settings.ui_scale == s)
+                    .toggled(self.settings.ui_scale == s)
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_scale(s, cx)))
+            }));
+        let accessibility = section("settings-section-accessibility", IconName::ALargeSmall)
+            .child(row("settings-ui-scale").child(scale))
+            .child(note(self.t("settings-ui-scale-hint")))
+            .child(
+                row("settings-high-contrast").child(self.accessibility_choices(
+                    "high-contrast",
+                    self.settings.high_contrast,
+                    |s, p| s.high_contrast = p,
+                    cx,
+                )),
+            )
+            .child(
+                row("settings-reduced-motion").child(self.accessibility_choices(
+                    "reduced-motion",
+                    self.settings.reduced_motion,
+                    |s, p| s.reduced_motion = p,
+                    cx,
+                )),
+            );
+
+        let modes = h_flex()
+            .gap_1()
+            .children(ResourceMode::ALL.into_iter().map(|m| {
+                let key = format!("resource-mode-{}", m.id());
+                Button::new(ElementId::from(key.clone()))
+                    .small()
+                    .label(self.t(&key))
+                    .selected(self.settings.resource_mode == m)
+                    .toggled(self.settings.resource_mode == m)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.resource_mode = m;
+                        this.save();
+                        cx.notify();
+                    }))
+            }));
+        let workers = h_flex()
+            .gap_1()
+            .children([0usize, 1, 2, 4, 8].into_iter().map(|n| {
+                let label = if n == 0 {
+                    self.t("settings-workers-auto")
+                } else {
+                    SharedString::from(n.to_string())
+                };
+                Button::new(("max-workers", n))
+                    .small()
+                    .label(label)
+                    .selected(self.settings.max_workers == n)
+                    .toggled(self.settings.max_workers == n)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.max_workers = n;
+                        this.save();
+                        cx.notify();
+                    }))
+            }));
+        let percents = h_flex()
+            .gap_1()
+            .children(
+                [0.5f64, 1., 2., 5.]
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, pct)| {
+                        let current =
+                            (self.settings.min_savings.percent - pct).abs() < f64::EPSILON;
+                        Button::new(("min-savings-percent", i))
+                            .small()
+                            .label(self.l10n.percent(pct / 100.))
+                            .selected(current)
+                            .toggled(current)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.settings.min_savings.percent = pct;
+                                this.save();
+                                cx.notify();
+                            }))
+                    }),
+            );
+        let kib = h_flex()
+            .gap_1()
+            .children([0u64, 4, 16, 64].into_iter().map(|k| {
+                let bytes = k * 1024;
+                let current = self.settings.min_savings.bytes == bytes;
+                Button::new(("min-savings-bytes", k as usize))
+                    .small()
+                    .label(if k == 0 {
+                        self.t("settings-min-savings-none")
+                    } else {
+                        self.l10n.bytes(bytes).into()
+                    })
+                    .selected(current)
+                    .toggled(current)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.min_savings.bytes = bytes;
+                        this.save();
+                        cx.notify();
+                    }))
+            }));
+        let processing = section("settings-section-processing", IconName::Cpu)
+            .child(row("settings-resource-mode").child(modes))
+            .child(note(self.t("settings-resource-mode-hint")))
+            .child(row("settings-max-workers").child(workers))
+            .child(row("settings-min-savings-percent").child(percents))
+            .child(row("settings-min-savings-size").child(kib))
+            .child(
+                v_flex()
+                    .gap_1()
+                    .text_sm()
+                    .child(self.t("settings-exclude"))
+                    .child(
+                        Input::new(&self.exclude_input)
+                            .small()
+                            .aria_label(self.t("settings-exclude")),
+                    )
+                    .child(note(self.t("settings-exclude-hint"))),
+            )
+            .child(switch_row(
+                self.t("settings-restore-queue"),
+                Switch::new("restore-queue")
+                    .checked(self.settings.restore_queue)
+                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                        this.settings.restore_queue = *checked;
+                        this.save();
+                        this.persist_queue();
+                        cx.notify();
+                    })),
+            ));
+
+        let config = mcp_config();
+        let integrations = section("settings-section-integrations", IconName::SquareTerminal)
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t("settings-mcp-title")),
+            )
+            .child(note(self.t("settings-mcp-hint")))
+            .child(
+                div()
+                    .p_2()
+                    .rounded_md()
+                    .bg(theme.background)
+                    .border_1()
+                    .border_color(theme.border)
+                    .font_family("monospace")
+                    .text_xs()
+                    .child(config.clone()),
+            )
+            .child(
+                h_flex().child(
+                    Button::new("copy-mcp-config")
+                        .small()
+                        .icon(IconName::Copy)
+                        .label(self.t("action-copy-config"))
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(config.clone()));
+                            this.notice = Some(this.t("notice-config-copied"));
+                            cx.notify();
+                        })),
+                ),
+            );
+
+        let maintenance = section("settings-section-maintenance", IconName::Undo2)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(
+                        Button::new("settings-import")
+                            .small()
+                            .icon(IconName::ArrowDown)
+                            .label(self.t("action-import-settings"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.import_settings_file(window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("settings-export")
+                            .small()
+                            .icon(IconName::ArrowUp)
+                            .label(self.t("action-export-settings"))
+                            .on_click(cx.listener(|this, _, _, cx| this.export_settings_file(cx))),
+                    )
+                    .child(
+                        Button::new("settings-reset-appearance")
+                            .small()
+                            .label(self.t("action-reset-appearance"))
+                            .on_click(
+                                cx.listener(|this, _, window, cx| {
+                                    this.reset_appearance(window, cx)
+                                }),
+                            ),
+                    )
+                    .child(
+                        Button::new("settings-reset-all")
+                            .small()
+                            .label(self.t(if self.confirm_reset {
+                                "action-reset-all-confirm"
+                            } else {
+                                "action-reset-all"
+                            }))
+                            .selected(self.confirm_reset)
+                            .disabled(self.running.is_some())
+                            .on_click(
+                                cx.listener(|this, _, window, cx| this.reset_all(window, cx)),
+                            ),
+                    ),
+            )
+            .child(note(self.t("settings-import-hint")));
+
+        vec![accessibility, processing, integrations, maintenance]
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn scale_steps_and_pattern_parsing() {
+        assert_eq!(next_scale(100, 1), 110);
+        assert_eq!(next_scale(100, -1), 90);
+        assert_eq!(next_scale(200, 1), 200);
+        assert_eq!(next_scale(75, -1), 75);
+        // A hand-edited value between steps moves to the neighbouring step.
+        assert_eq!(next_scale(105, 1), 110);
+        assert_eq!(
+            parse_patterns(" *.tmp, raw/**\n\n,thumb?.jpg "),
+            ["*.tmp", "raw/**", "thumb?.jpg"]
+        );
+        assert!(mcp_config().contains("\"mcp\""));
+    }
+}

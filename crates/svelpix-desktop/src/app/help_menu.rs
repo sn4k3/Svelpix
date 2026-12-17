@@ -1,0 +1,288 @@
+//! Help menu beside Settings: About, documentation, support and donation
+//! links, and the settings folder. Every link derives from `branding.toml`
+//! ([`identity::links`]); an entry whose link is unset is shown disabled.
+use super::*;
+use gpui_kit::Anchor;
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use svelpix_core::identity::{Links, links};
+
+/// Repository pages, relative to `repository_url`.
+const USER_GUIDE: &str = "blob/main/docs/USER_GUIDE.md";
+const CHANGELOG: &str = "blob/main/CHANGELOG.md";
+const RELEASES: &str = "releases/latest";
+const BUG_REPORT: &str = "issues/new?template=bug_report.yml";
+const FEATURE_REQUEST: &str = "issues/new?template=feature_request.yml";
+const COMPATIBILITY_REPORT: &str = "issues/new?template=hdr_compatibility.yml";
+const QUESTION: &str = "discussions/new?category=q-a";
+const SECURITY_REPORT: &str = "security/advisories/new";
+
+/// The menu's targets, resolved once per render.
+#[derive(Clone)]
+struct HelpTargets {
+    labels: HelpLabels,
+    website: Option<String>,
+    guide: Option<String>,
+    changelog: Option<String>,
+    releases: Option<String>,
+    bug: Option<String>,
+    question: Option<String>,
+    feature: Option<String>,
+    compatibility: Option<String>,
+    security: Option<String>,
+    sponsor_github: Option<String>,
+    sponsor_paypal: Option<String>,
+    data_folder: Option<PathBuf>,
+}
+
+#[derive(Clone)]
+struct HelpLabels {
+    about: SharedString,
+    guide: SharedString,
+    whats_new: SharedString,
+    updates: SharedString,
+    bug: SharedString,
+    question: SharedString,
+    feature: SharedString,
+    compatibility: SharedString,
+    security: SharedString,
+    copy_info: SharedString,
+    data_folder: SharedString,
+    website: SharedString,
+    donate: SharedString,
+    sponsor_github: SharedString,
+    sponsor_paypal: SharedString,
+}
+
+impl HelpTargets {
+    fn new(links: &Links, labels: HelpLabels, data_folder: Option<PathBuf>) -> Self {
+        let page = |path| links.repository_page(path);
+        Self {
+            labels,
+            website: links.repository.clone(),
+            guide: page(USER_GUIDE),
+            changelog: page(CHANGELOG),
+            releases: page(RELEASES),
+            bug: page(BUG_REPORT),
+            question: page(QUESTION),
+            feature: page(FEATURE_REQUEST),
+            compatibility: page(COMPATIBILITY_REPORT),
+            security: page(SECURITY_REPORT),
+            sponsor_github: links.sponsor_github.clone(),
+            sponsor_paypal: links.sponsor_paypal.clone(),
+            data_folder,
+        }
+    }
+}
+
+/// A link entry, disabled while its URL is not configured.
+fn link(label: &SharedString, icon: Symbol, url: &Option<String>) -> PopupMenuItem {
+    match url {
+        Some(url) => PopupMenuItem::link(label.clone(), url.clone()).icon(Icon::new(icon)),
+        None => PopupMenuItem::new(label.clone())
+            .icon(Icon::new(icon))
+            .disabled(true),
+    }
+}
+
+impl SvelpixApp {
+    /// Show About: the last section of Settings.
+    fn show_about(&mut self, cx: &mut Context<Self>) {
+        if self.editor.is_some() {
+            return;
+        }
+        if self.page != Page::Settings {
+            self.navigate(Page::Settings, cx);
+        }
+        self.settings_scroll.scroll_to_bottom();
+        cx.notify();
+    }
+
+    /// F1: the user guide in the browser.
+    pub(super) fn open_user_guide(&mut self, cx: &mut Context<Self>) {
+        if let Some(url) = links().repository_page(USER_GUIDE) {
+            cx.open_url(&url);
+        }
+    }
+
+    fn help_labels(&self) -> HelpLabels {
+        let app = [("app", Arg::from(identity().display_name.as_str()))];
+        HelpLabels {
+            about: self.t_args("help-about", &app),
+            guide: self.t("help-user-guide"),
+            whats_new: self.t("help-whats-new"),
+            updates: self.t("help-check-updates"),
+            bug: self.t("help-report-issue"),
+            question: self.t("help-ask-question"),
+            feature: self.t("help-suggest"),
+            compatibility: self.t("help-report-compatibility"),
+            security: self.t("help-report-security"),
+            copy_info: self.t("help-copy-system-info"),
+            data_folder: self.t("help-open-settings-folder"),
+            website: self.t("help-website"),
+            donate: self.t("help-donate"),
+            sponsor_github: self.t("help-donate-github"),
+            sponsor_paypal: self.t("help-donate-paypal"),
+        }
+    }
+
+    pub(super) fn render_help_menu(&self, cx: &Context<Self>) -> impl IntoElement {
+        let label = self.t("help-menu");
+        let folder = self
+            .data_folder()
+            .filter(|p| p.is_dir())
+            .map(Path::to_path_buf);
+        let targets = HelpTargets::new(links(), self.help_labels(), folder);
+        let app = cx.entity().downgrade();
+        Button::new("help-menu")
+            .ghost()
+            .disabled(self.editor.is_some())
+            .icon(Icon::new(Symbol::CircleQuestionMark))
+            .accessibility_label(label.clone())
+            .tooltip_with_action(label, &OpenUserGuide, Some(KEY_CONTEXT))
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
+                let t = &targets;
+                let l = &t.labels;
+                let (about_app, copy_app) = (app.clone(), app.clone());
+                let folder = t.data_folder.clone();
+                let donate = t.clone();
+                menu.min_w(px(260.))
+                    .item(
+                        PopupMenuItem::new(l.about.clone())
+                            .icon(Icon::new(Symbol::Info))
+                            .on_click(move |_, _, cx| {
+                                // The window may be closing; nothing to show then.
+                                _ = about_app.update(cx, |this, cx| this.show_about(cx));
+                            }),
+                    )
+                    .item(link(&l.website, Symbol::Github, &t.website))
+                    .submenu_with_icon(
+                        Some(Icon::new(Symbol::HandHeart)),
+                        l.donate.clone(),
+                        window,
+                        cx,
+                        move |menu: PopupMenu, _, _| {
+                            let l = &donate.labels;
+                            menu.item(link(
+                                &l.sponsor_github,
+                                Symbol::Github,
+                                &donate.sponsor_github,
+                            ))
+                            .item(link(
+                                &l.sponsor_paypal,
+                                Symbol::Heart,
+                                &donate.sponsor_paypal,
+                            ))
+                        },
+                    )
+                    .separator()
+                    .item(link(&l.guide, Symbol::BookOpen, &t.guide))
+                    .item(link(&l.whats_new, Symbol::Sparkles, &t.changelog))
+                    .item(link(&l.updates, Symbol::Download, &t.releases))
+                    .separator()
+                    .item(link(&l.bug, Symbol::Bug, &t.bug))
+                    .item(link(
+                        &l.question,
+                        Symbol::MessageCircleQuestionMark,
+                        &t.question,
+                    ))
+                    .item(link(&l.feature, Symbol::Lightbulb, &t.feature))
+                    .item(link(&l.compatibility, Symbol::Camera, &t.compatibility))
+                    .item(link(&l.security, Symbol::ShieldAlert, &t.security))
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(l.copy_info.clone())
+                            .icon(Icon::new(Symbol::Copy))
+                            .on_click(move |_, window, cx| {
+                                _ = copy_app.update(cx, |this, cx| this.copy_about(window, cx));
+                            }),
+                    )
+                    .item(
+                        PopupMenuItem::new(l.data_folder.clone())
+                            .icon(Icon::new(Symbol::FolderOpen))
+                            .disabled(folder.is_none())
+                            .on_click(move |_, _, cx| {
+                                if let Some(dir) = &folder {
+                                    cx.open_with_system(dir);
+                                }
+                            }),
+                    )
+            })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn labels() -> HelpLabels {
+        let s = SharedString::from("x");
+        HelpLabels {
+            about: s.clone(),
+            guide: s.clone(),
+            whats_new: s.clone(),
+            updates: s.clone(),
+            bug: s.clone(),
+            question: s.clone(),
+            feature: s.clone(),
+            compatibility: s.clone(),
+            security: s.clone(),
+            copy_info: s.clone(),
+            data_folder: s.clone(),
+            website: s.clone(),
+            donate: s.clone(),
+            sponsor_github: s.clone(),
+            sponsor_paypal: s,
+        }
+    }
+
+    #[test]
+    fn targets_follow_the_repository_and_stay_unset_without_one() {
+        let with = Links {
+            repository: Some("https://example.invalid/o/r/".into()),
+            sponsor_github: None,
+            sponsor_paypal: Some("https://example.invalid/pay".into()),
+            publisher: None,
+        };
+        let t = HelpTargets::new(&with, labels(), None);
+        assert_eq!(
+            t.bug.as_deref(),
+            Some("https://example.invalid/o/r/issues/new?template=bug_report.yml")
+        );
+        assert_eq!(
+            t.feature.as_deref(),
+            Some("https://example.invalid/o/r/issues/new?template=feature_request.yml")
+        );
+        assert_eq!(t.sponsor_github, None);
+        assert_eq!(
+            t.sponsor_paypal.as_deref(),
+            Some("https://example.invalid/pay")
+        );
+
+        let t = HelpTargets::new(&Links::default(), labels(), None);
+        assert!(
+            [&t.website, &t.guide, &t.bug, &t.question, &t.security]
+                .iter()
+                .all(|u| u.is_none())
+        );
+    }
+
+    /// The issue templates the menu links to must exist in the repository.
+    #[test]
+    fn linked_issue_templates_exist() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.github/ISSUE_TEMPLATE");
+        for page in [BUG_REPORT, FEATURE_REQUEST, COMPATIBILITY_REPORT] {
+            let name = page.rsplit('=').next().unwrap_or_default();
+            assert!(dir.join(name).is_file(), "{name} is missing");
+        }
+        for page in [USER_GUIDE, CHANGELOG] {
+            let file = page.trim_start_matches("blob/main/");
+            assert!(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../..")
+                    .join(file)
+                    .is_file(),
+                "{file} is missing"
+            );
+        }
+    }
+}

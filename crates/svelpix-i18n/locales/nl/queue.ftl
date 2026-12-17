@@ -1,0 +1,55 @@
+queue-title = Optimalisatiewachtrij
+queue-discovering = Foto’s zoeken…
+queue-pending = Wacht op start · { $count }
+queue-empty = Nog geen foto’s.
+queue-col-file = Bestand
+queue-col-type = Type
+queue-col-size = Voor / Na
+queue-col-status = Status
+queue-progress = { $done } van { $total } klaar
+
+status-discovered = Wachtend
+status-optimizing = Optimaliseren…
+status-optimized = { $percent } bespaard
+status-would-optimize = Zou { $percent } besparen
+status-skipped = Overgeslagen
+status-failed = Mislukt
+status-cancelled = Geannuleerd
+
+badge-hdr = HDR
+badge-hdr-sdr = HDR → SDR
+badge-motion = Beweging
+
+queue-search = Bestanden zoeken
+queue-no-match = Geen bestanden komen overeen met de zoekopdracht of het filter.
+queue-filter-all = Alle
+queue-filter-active = Bezig
+queue-filter-optimized = Geoptimaliseerd
+queue-filter-skipped = Overgeslagen
+queue-filter-failed = Mislukt
+queue-sort-added = Toegevoegd
+queue-sort-name = Naam
+queue-sort-size = Grootte
+queue-sort-savings = Besparing
+queue-selected =
+    { $count ->
+        [one] { $count } bestand geselecteerd
+       *[other] { $count } bestanden geselecteerd
+    }
+action-retry = Opnieuw proberen
+action-remove = Uit lijst verwijderen
+action-show-in-folder = In map tonen
+action-clear-selection = Selectie wissen
+notice-queue-restored =
+    { $count ->
+        [one] { $count } item uit de vorige sessie hersteld. Start wanneer je klaar bent.
+       *[other] { $count } items uit de vorige sessie hersteld. Start wanneer je klaar bent.
+    }
+action-open-default = Openen met standaardapp
+badge-resized = { $width } × { $height }
+badge-not-resized = Formaat niet gewijzigd
+queue-not-resized = Formaat niet gewijzigd: { $reason }
+badge-quality = Q{ $quality }
+badge-lossless = Verliesvrij
+queue-compression = JPEG-kwaliteit { $quality } · SSIMULACRA2-score { $score }
+queue-compression-lossless = Verliesvrij: dezelfde pixels, kleiner bestand

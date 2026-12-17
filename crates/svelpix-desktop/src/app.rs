@@ -1,0 +1,2271 @@
+//! Main window view.
+//!
+//! All filesystem work (discovery, decoding, encoding, metrics, writing)
+//! runs on a dedicated batch thread owned by `svelpix-runtime`. The UI thread
+//! only drains a coalesced event buffer every [`UI_TICK`].
+
+mod about;
+mod backups;
+mod comparison;
+mod copies;
+mod help_menu;
+mod preferences;
+mod profiles;
+mod queue_tools;
+mod quick_toggles;
+mod resize;
+mod settings;
+mod statistics;
+mod title_bar;
+use std::collections::HashSet;
+use std::ops::Range;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use gpui_kit::accesskit::Role;
+use gpui_kit::assets::IconName as Symbol;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
+use gpui_kit::component::chart::PieChart;
+use gpui_kit::component::input::InputState;
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Selectable as _, Sizable as _, Theme, ThemeMode,
+};
+use gpui_kit::component::{Icon, IconName};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, ClickEvent, Context, Corners, ElementId, Entity, ExternalPaths, FocusHandle, FontWeight,
+    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, KeyBinding, ObjectFit,
+    ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
+    canvas, div, img, px, relative, rems, rgb, uniform_list,
+};
+use svelpix_core::{ExportOptions, OptimizationPolicy, Profile, ReasonCode, identity};
+use svelpix_i18n::{
+    Arg, Localizer, SHIPPED_LOCALES, negotiate, resolve_explicit, system_preferences,
+};
+use svelpix_runtime::history::{HistoryEntry, iso_utc, unix_now};
+use svelpix_runtime::settings::{UI_SCALE_RANGE, is_valid_copy_suffix};
+use svelpix_runtime::{
+    BackupMode, BatchControl, BatchEvent, BatchRequest, CollisionPolicy, CopyDestination,
+    FileStatus, History, HistoryStats, LanguagePref, Operation, RunContext, Settings,
+    SettingsStore, ThemePref, run_batch,
+};
+
+/// Newest history entries listed in History.
+const HISTORY_LIST_LIMIT: usize = 12;
+
+/// Snapshot for the history page.
+struct HistoryView {
+    stats: HistoryStats,
+    recent: Vec<HistoryEntry>,
+}
+
+fn set_history_error(slot: &Mutex<Option<String>>, error: String) {
+    if let Ok(mut e) = slot.lock() {
+        *e = Some(error);
+    }
+}
+
+use crate::model::{
+    Compression, QueueFilter, QueueModel, QueueRow, QueueSort, RowState, display_name,
+};
+use crate::preview;
+
+/// Fixed neutral surround for image previews, identical in every theme.
+const PREVIEW_SURROUND: u32 = 0x77_77_77;
+
+enum PreviewContent {
+    Loading,
+    Ready {
+        before: Arc<preview::PreviewImage>,
+        after: Arc<preview::PreviewImage>,
+    },
+    Failed(SharedString),
+}
+
+struct PreviewState {
+    key: (u64, u64),
+    name: String,
+    original_bytes: u64,
+    output_bytes: u64,
+    view: comparison::View,
+    content: PreviewContent,
+    _task: Option<Task<()>>,
+}
+
+const UI_TICK: Duration = Duration::from_millis(120);
+/// How long a notice stays before it hides itself.
+const NOTICE_DURATION: Duration = Duration::from_secs(6);
+
+fn h_flex() -> gpui_kit::Div {
+    div().flex().flex_row().items_center()
+}
+
+fn v_flex() -> gpui_kit::Div {
+    div().flex().flex_col()
+}
+
+fn switch_row(label: SharedString, control: Switch) -> gpui_kit::Div {
+    h_flex()
+        .gap_3()
+        .text_sm()
+        .child(div().min_w_0().flex_1().child(label.clone()))
+        .child(control.accessibility_label(label))
+}
+
+fn track(fraction: f32, fill: Hsla, background: Hsla) -> gpui_kit::Div {
+    div().h_2().rounded_full().bg(background).child(
+        div()
+            .h_full()
+            .rounded_full()
+            .bg(fill)
+            .w(relative(fraction.clamp(0., 1.))),
+    )
+}
+
+struct RunningBatch {
+    /// Roots of this batch, kept in the saved queue until it finishes.
+    roots: Vec<PathBuf>,
+    control: Arc<BatchControl>,
+    paused: bool,
+    _task: Task<()>,
+}
+
+/// Resolve the language intent to a shipped locale tag.
+pub fn resolve_language(pref: &LanguagePref) -> &'static str {
+    let shipped: Vec<&'static str> = SHIPPED_LOCALES.iter().map(|l| l.tag).collect();
+    match pref {
+        LanguagePref::System => negotiate(&system_preferences(), &shipped),
+        LanguagePref::Explicit(tag) => resolve_explicit(tag, &shipped),
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Page {
+    Queue,
+    Statistics,
+    History,
+    Settings,
+}
+
+pub struct SvelpixApp {
+    editor: Option<profiles::Editor>,
+    logo: Arc<Image>,
+    _launches: Task<()>,
+    artwork: Arc<Image>,
+    settings: Settings,
+    store: Option<SettingsStore>,
+    /// Last history problem from a batch thread, shown once as a notice.
+    history_error: Arc<Mutex<Option<String>>>,
+    l10n: Localizer,
+    queue: QueueModel,
+    pending: Vec<PathBuf>,
+    /// Suffix field for same-folder copies; edits persist immediately.
+    copy_suffix: Entity<InputState>,
+    running: Option<RunningBatch>,
+    batch_no: u64,
+    page: Page,
+    #[cfg(windows)]
+    pinned: bool,
+    language: settings::LanguagePicker,
+    notice: Option<SharedString>,
+    /// The notice the dismiss timer belongs to.
+    notice_shown: Option<SharedString>,
+    _notice_timer: Option<Task<()>>,
+    preview: Option<PreviewState>,
+    /// History totals and newest entries shown in History (loaded off the
+    /// UI thread).
+    history_stats: Option<Result<HistoryView, String>>,
+    /// First click on "Clear history" arms it; the second one deletes.
+    confirm_clear_history: bool,
+    _history_task: Option<Task<()>>,
+    /// Root focus target, so keyboard shortcuts work before anything else
+    /// has focus.
+    focus_handle: FocusHandle,
+    /// Rem size before the interface scale is applied.
+    base_rem: Pixels,
+    /// Queue filter, order, search text (lower-case) and selection.
+    filter: QueueFilter,
+    sort: QueueSort,
+    search: Entity<InputState>,
+    query: String,
+    selected: HashSet<(u64, u64)>,
+    /// Last plainly clicked row, the start of a Shift+click range.
+    anchor: Option<(u64, u64)>,
+    /// Row indices and pending indices shown, refreshed every render.
+    visible: Vec<usize>,
+    visible_pending: Vec<usize>,
+    /// Exclusion patterns, one per line or separated by commas.
+    exclude_input: Entity<InputState>,
+    /// First click on "Reset all settings" arms it.
+    confirm_reset: bool,
+    system_high_contrast: bool,
+    /// Settings page scroll position; About scrolls it to the end.
+    settings_scroll: gpui_kit::ScrollHandle,
+    /// Keyboard focus of the comparison slider's divider.
+    divider_focus: gpui_kit::FocusHandle,
+    /// Focus inside the comparison, so its shortcuts apply.
+    preview_focus: gpui_kit::FocusHandle,
+    double_ctrl: quick_toggles::DoubleCtrl,
+    /// The General on/off options popup over the queue.
+    quick_toggles: bool,
+    /// The comparison maximized the window, so closing it restores it.
+    preview_restore: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+gpui_kit::actions!(
+    svelpix,
+    [
+        AddFiles,
+        AddFolder,
+        Optimize,
+        ToggleSettings,
+        GoBack,
+        ZoomIn,
+        ZoomOut,
+        ZoomReset,
+        SelectAll,
+        OpenUserGuide,
+        PreviewNative,
+        PreviewFit,
+        PreviewSlider
+    ]
+);
+
+/// Key context of the before/after comparison; its single-key shortcuts
+/// only apply while focus is inside it.
+const PREVIEW_CONTEXT: &str = "SvelpixPreview";
+
+/// Key context of the main view; shortcuts apply anywhere inside it.
+const KEY_CONTEXT: &str = "SvelpixApp";
+
+/// Application keyboard shortcuts: Ctrl on Windows and Linux, Cmd on macOS.
+/// (`KeyBinding::new` panics on `secondary-`, which needs an explicit OS.)
+/// Documented in USER_GUIDE.md.
+pub fn key_bindings() -> Vec<KeyBinding> {
+    #[cfg(target_os = "macos")]
+    macro_rules! primary {
+        ($k:literal) => {
+            concat!("cmd-", $k)
+        };
+    }
+    #[cfg(not(target_os = "macos"))]
+    macro_rules! primary {
+        ($k:literal) => {
+            concat!("ctrl-", $k)
+        };
+    }
+    vec![
+        KeyBinding::new(primary!("o"), AddFiles, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("shift-o"), AddFolder, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("enter"), Optimize, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!(","), ToggleSettings, Some(KEY_CONTEXT)),
+        KeyBinding::new("escape", GoBack, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("="), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("+"), ZoomIn, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("-"), ZoomOut, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("0"), ZoomReset, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("a"), SelectAll, Some(KEY_CONTEXT)),
+        KeyBinding::new("f1", OpenUserGuide, Some(KEY_CONTEXT)),
+        KeyBinding::new("1", PreviewNative, Some(PREVIEW_CONTEXT)),
+        KeyBinding::new("0", PreviewFit, Some(PREVIEW_CONTEXT)),
+        KeyBinding::new("s", PreviewSlider, Some(PREVIEW_CONTEXT)),
+    ]
+}
+
+impl SvelpixApp {
+    pub fn new(
+        settings: Settings,
+        store: Option<SettingsStore>,
+        settings_recovered: bool,
+        initial_paths: Vec<PathBuf>,
+        requests: async_channel::Receiver<Vec<PathBuf>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let l10n = Localizer::new(
+            resolve_language(&settings.language),
+            &identity().display_name,
+        );
+        let notice = settings_recovered.then(|| l10n.t("notice-settings-recovered").into());
+        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
+            this.system_high_contrast = crate::theme::system_high_contrast();
+            this.apply_theme(window, cx);
+        });
+        // OS language changes are picked up when the window regains focus
+        // (no reliable cross-platform change notification; see docs).
+        let activation = cx.observe_window_activation(window, |this, window, cx| {
+            if window.is_window_active() && this.settings.language == LanguagePref::System {
+                this.refresh_language(window, cx);
+            }
+            if window.is_window_active() {
+                let system = crate::theme::system_high_contrast();
+                if system != this.system_high_contrast {
+                    this.system_high_contrast = system;
+                    this.apply_theme(window, cx);
+                    cx.notify();
+                }
+            }
+        });
+        let (language, language_events) =
+            Self::language_picker(&settings.language, &l10n, window, cx);
+        let (copy_suffix, suffix_events) = Self::copy_suffix_input(&settings, window, cx);
+        let (search, search_events) = Self::search_input(&l10n, window, cx);
+        let (exclude_input, exclude_events) = Self::exclude_input(&settings, &l10n, window, cx);
+        let restored = match (&store, settings.restore_queue) {
+            (Some(store), true) => svelpix_runtime::queue::load_queue(&store.queue_path()),
+            _ => Vec::new(),
+        };
+        let notice = notice.or_else(|| {
+            (!restored.is_empty()).then(|| {
+                l10n.t_args(
+                    "notice-queue-restored",
+                    &[("count", Arg::from(restored.len()))],
+                )
+                .into()
+            })
+        });
+        let launches = cx.spawn_in(window, async move |this, cx| {
+            while let Ok(paths) = requests.recv().await {
+                if this
+                    .update_in(cx, |this, window, cx| {
+                        window.activate_window();
+                        if !paths.is_empty() {
+                            if this.preview.is_some() {
+                                this.close_preview(window, cx);
+                            }
+                            this.navigate(Page::Queue, cx);
+                            this.add_paths(paths, cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        let app = Self {
+            editor: None,
+            _launches: launches,
+            logo: Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                include_bytes!("../assets/symbol.svg").to_vec(),
+            )),
+            artwork: Arc::new(Image::from_bytes(
+                ImageFormat::Svg,
+                include_bytes!("../assets/photos.svg").to_vec(),
+            )),
+            settings,
+            store,
+            history_error: Arc::default(),
+            l10n,
+            queue: QueueModel::default(),
+            pending: restored,
+            copy_suffix,
+            running: None,
+            batch_no: 0,
+            page: Page::Queue,
+            #[cfg(windows)]
+            pinned: false,
+            language,
+            notice,
+            notice_shown: None,
+            _notice_timer: None,
+            preview: None,
+            history_stats: None,
+            confirm_clear_history: false,
+            _history_task: None,
+            focus_handle: cx.focus_handle(),
+            base_rem: window.rem_size(),
+            filter: QueueFilter::All,
+            sort: QueueSort::Added,
+            search,
+            query: String::new(),
+            selected: HashSet::new(),
+            anchor: None,
+            visible: Vec::new(),
+            visible_pending: Vec::new(),
+            exclude_input,
+            confirm_reset: false,
+            system_high_contrast: crate::theme::system_high_contrast(),
+            settings_scroll: gpui_kit::ScrollHandle::new(),
+            divider_focus: cx.focus_handle().tab_stop(true),
+            preview_focus: cx.focus_handle(),
+            double_ctrl: Default::default(),
+            quick_toggles: false,
+            preview_restore: false,
+            _subscriptions: vec![
+                appearance,
+                activation,
+                language_events,
+                suffix_events,
+                search_events,
+                exclude_events,
+            ],
+        };
+        app.apply_theme(window, cx);
+        app.apply_motion(cx);
+        app.focus_handle.focus(window, cx);
+        // Files passed on the command line ("Open with") are queued once the
+        // window exists, exactly as if they had been dropped.
+        if !initial_paths.is_empty() {
+            cx.defer_in(window, move |this, _, cx| this.add_paths(initial_paths, cx));
+        }
+        app
+    }
+
+    fn t(&self, key: &str) -> SharedString {
+        self.l10n.t(key).into()
+    }
+
+    fn t_args(&self, key: &str, args: &[(&str, Arg)]) -> SharedString {
+        self.l10n.t_args(key, args).into()
+    }
+
+    fn save(&mut self) {
+        if let Some(store) = &self.store
+            && let Err(e) = store.save(&self.settings)
+        {
+            self.notice = Some(format!("{}: {e}", store.path().display()).into());
+        }
+    }
+
+    fn history_path(&self) -> Option<PathBuf> {
+        self.store.as_ref().map(SettingsStore::history_path)
+    }
+
+    /// Load history totals in the background (`clear` deletes first).
+    fn refresh_history_stats(&mut self, cx: &mut Context<Self>) {
+        self.load_history(false, cx);
+    }
+
+    fn load_history(&mut self, clear: bool, cx: &mut Context<Self>) {
+        let Some(path) = self.history_path() else {
+            self.history_stats = Some(Err("no settings folder".into()));
+            return;
+        };
+        let task = cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let h = History::open(&path).map_err(|e| e.to_string())?;
+                    let cleared = if clear {
+                        Some(h.clear().map_err(|e| e.to_string())?)
+                    } else {
+                        None
+                    };
+                    let view = HistoryView {
+                        stats: h.stats().map_err(|e| e.to_string())?,
+                        recent: h.recent(HISTORY_LIST_LIMIT).map_err(|e| e.to_string())?,
+                    };
+                    Ok::<_, String>((cleared, view))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match result {
+                    Ok((cleared, view)) => {
+                        if let Some(n) = cleared {
+                            this.notice = Some(this.t_args(
+                                "notice-history-cleared",
+                                &[("count", Arg::from(n as u64))],
+                            ));
+                        }
+                        this.history_stats = Some(Ok(view));
+                    }
+                    Err(e) => this.history_stats = Some(Err(e)),
+                }
+                cx.notify();
+            });
+        });
+        self._history_task = Some(task);
+    }
+
+    fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let tag = resolve_language(&self.settings.language);
+        if tag != self.l10n.locale() {
+            self.l10n = Localizer::new(tag, &identity().display_name);
+            self.sync_language_picker(window, cx);
+            // Inputs keep the placeholder they were built with.
+            let search = self.l10n.t("queue-search");
+            self.search
+                .update(cx, |s, cx| s.set_placeholder(search, window, cx));
+            let exclude = self.l10n.t("settings-exclude-placeholder");
+            self.exclude_input
+                .update(cx, |s, cx| s.set_placeholder(exclude, window, cx));
+            cx.notify();
+        }
+    }
+
+    fn apply_theme(&self, window: &mut Window, cx: &mut App) {
+        match self.settings.theme {
+            ThemePref::System => Theme::sync_system_appearance(Some(window), cx),
+            ThemePref::Light => Theme::change(ThemeMode::Light, Some(window), cx),
+            ThemePref::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
+        }
+        crate::theme::apply(cx);
+        if self.high_contrast() {
+            crate::theme::apply_high_contrast(cx);
+        }
+    }
+
+    fn set_theme(&mut self, pref: ThemePref, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings.theme = pref;
+        self.save();
+        self.apply_theme(window, cx);
+        cx.notify();
+    }
+
+    fn set_profile(&mut self, profile: Profile, cx: &mut Context<Self>) {
+        self.settings.active_custom = None;
+        self.settings.profile = profile;
+        self.save();
+        cx.notify();
+    }
+
+    fn auto_optimize(&self) -> bool {
+        if self.settings.replace_originals {
+            self.settings.auto_replace
+        } else {
+            self.settings.auto_optimize
+        }
+    }
+
+    fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if paths.is_empty() {
+            return;
+        }
+        self.pending.extend(paths);
+        self.persist_queue();
+        if self.needs_output_dir() {
+            self.notice = Some(self.t("notice-output-required"));
+        } else if self.auto_optimize() {
+            self.start_batch(cx);
+        }
+        cx.notify();
+    }
+
+    fn prompt_add(&mut self, directories: bool, cx: &mut Context<Self>) {
+        if !directories {
+            let label = self.l10n.t("jpeg-filter");
+            const JPEG_EXTENSIONS: &[&str] = &["jpg", "jpeg", "jpe", "jfif"];
+            let picker = rfd::AsyncFileDialog::new()
+                .add_filter(label, JPEG_EXTENSIONS)
+                .pick_files();
+            cx.spawn(async move |this, cx| {
+                if let Some(files) = picker.await {
+                    let paths = files
+                        .into_iter()
+                        .map(|file| file.path().to_path_buf())
+                        .filter(|path| {
+                            path.extension()
+                                .and_then(|e| e.to_str())
+                                .is_some_and(|ext| {
+                                    JPEG_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e))
+                                })
+                        })
+                        .collect();
+                    let _ = this.update(cx, |this, cx| this.add_paths(paths, cx));
+                }
+            })
+            .detach();
+            return;
+        }
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: true,
+            prompt: None,
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = rx.await;
+            let _ = this.update(cx, |this, cx| match picked {
+                Ok(Ok(Some(paths))) => this.add_paths(paths, cx),
+                Ok(Ok(None)) | Err(_) => {}
+                Ok(Err(_)) => {
+                    this.notice = Some(this.t("notice-dialog-failed"));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn choose_output(&mut self, cx: &mut Context<Self>) {
+        let rx = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(self.t("onboarding-choose")),
+        });
+        cx.spawn(async move |this, cx| {
+            let picked = rx.await;
+            let _ = this.update(cx, |this, cx| match picked {
+                Ok(Ok(Some(mut paths))) if !paths.is_empty() => {
+                    this.settings.output_dir = Some(paths.swap_remove(0));
+                    this.settings.onboarding_complete = true;
+                    this.notice = None;
+                    this.save();
+                    if this.settings.auto_optimize && !this.settings.replace_originals {
+                        this.start_batch(cx);
+                    }
+                    cx.notify();
+                }
+                Ok(Err(_)) => {
+                    this.notice = Some(this.t("notice-dialog-failed"));
+                    cx.notify();
+                }
+                _ => {}
+            });
+        })
+        .detach();
+    }
+
+    fn start_batch(&mut self, cx: &mut Context<Self>) {
+        if self.running.is_some() || self.pending.is_empty() {
+            return;
+        }
+        let replacement = if self.settings.replace_originals {
+            let Some(store) = self.store.clone() else {
+                self.notice = Some(self.t("replace-store-required"));
+                cx.notify();
+                return;
+            };
+            Some(store)
+        } else {
+            if self.needs_output_dir() {
+                self.notice = Some(self.t("notice-output-required"));
+                cx.notify();
+                return;
+            }
+            if self.same_folder_copies() && !is_valid_copy_suffix(&self.settings.copy_suffix) {
+                self.notice = Some(self.t("copy-suffix-invalid"));
+                cx.notify();
+                return;
+            }
+            None
+        };
+        let backup_mode = self.settings.backup_mode;
+        let backup_dir = self.backup_directory();
+        let recycle_error = Arc::new(Mutex::new(None));
+        self.batch_no += 1;
+        let batch = self.batch_no;
+        let mut req = BatchRequest {
+            roots: std::mem::take(&mut self.pending),
+            recursive: self.settings.recursive,
+            output_dir: self.copy_output_dir().cloned(),
+            copy_suffix: self
+                .same_folder_copies()
+                .then(|| self.settings.copy_suffix.clone()),
+            policy: OptimizationPolicy {
+                unsigned_copies: if self.settings.replace_originals {
+                    self.settings.unsigned_in_place
+                } else {
+                    self.settings.unsigned_copies
+                },
+                profile: self.settings.selected_profile(),
+                min_savings: self.settings.min_savings,
+                strip_metadata: self.settings.strip_metadata,
+                discard_hdr: self.settings.discard_hdr,
+                ..Default::default()
+            },
+            dry_run: false,
+            collision: CollisionPolicy::Rename,
+            workers: self
+                .settings
+                .resource_mode
+                .workers(self.settings.max_workers),
+            known_outputs: Default::default(),
+            in_place: None,
+            filter: svelpix_runtime::DiscoveryFilter {
+                exclude: self.settings.exclude.clone(),
+                ..Default::default()
+            },
+            unsigned_in_place: self.settings.replace_originals && self.settings.unsigned_in_place,
+            ..Default::default()
+        };
+        // Resize rules apply to copies only; photos they leave untouched are
+        // optimized as usual.
+        if !self.settings.replace_originals
+            && let Some(rules) = self.settings.selected_resize()
+        {
+            let target = req.policy.profile.min_ssimulacra2().unwrap_or(95.0);
+            req.operation = Operation::Export(ExportOptions {
+                optimize_fallback: true,
+                ..ExportOptions::with_rules(rules, target)
+            });
+        }
+        let roots = req.roots.clone();
+        let control = Arc::new(BatchControl::default());
+        let buffer: Arc<Mutex<Vec<BatchEvent>>> = Arc::default();
+        let done = Arc::new(AtomicBool::new(false));
+        let history_error = self.history_error.clone();
+        let startup_error = Arc::new(Mutex::new(None));
+        let history = self
+            .settings
+            .history
+            .enabled
+            .then(|| self.store.as_ref().map(SettingsStore::history_path))
+            .flatten()
+            .map(|path| (path, self.settings.history.clone(), req.policy.profile));
+        let spawned = {
+            let startup_error = startup_error.clone();
+            let recycle_error = recycle_error.clone();
+            let (control, buffer, done) = (control.clone(), buffer.clone(), done.clone());
+            std::thread::Builder::new()
+                .name("svelpix-batch".into())
+                .spawn(move || {
+                    if let Some(store) = replacement {
+                        match svelpix_runtime::InPlace::with_backups(&store) {
+                            Ok(mut replacement) => {
+                                replacement.backup_dir = backup_dir;
+                                req.in_place = Some(Arc::new(replacement));
+                            }
+                            Err(e) => {
+                                if let Ok(mut error) = startup_error.lock() {
+                                    *error = Some((req.roots, e.to_string()));
+                                }
+                                done.store(true, Ordering::SeqCst);
+                                return;
+                            }
+                        }
+                    }
+                    // History is advisory: problems become a notice, never a stop.
+                    let mut opened = history.and_then(|(path, hs, profile)| {
+                        match History::open(&path).and_then(|h| {
+                            req.known_outputs = Arc::new(h.known_outputs()?);
+                            Ok(h)
+                        }) {
+                            Ok(h) => Some((h, hs, profile)),
+                            Err(e) => {
+                                set_history_error(&history_error, e.to_string());
+                                None
+                            }
+                        }
+                    });
+                    let results = Mutex::new(Vec::new());
+                    let record = opened.is_some();
+                    run_batch(&req, &control, &|mut event| {
+                        if backup_mode == BackupMode::Trash
+                            && let Some(inp) = &req.in_place
+                            && let BatchEvent::Finished(result) = &mut event
+                            && let Some(path) = &result.backup_path
+                        {
+                            match inp.recycle_backup(path, |p| {
+                                trash::delete(p).map_err(std::io::Error::other)
+                            }) {
+                                Ok(()) => result.backup_path = None,
+                                Err(error) => {
+                                    eprintln!("recycle backup: {error}");
+                                    if let Ok(mut failed) = recycle_error.lock() {
+                                        *failed = Some(path.clone());
+                                    }
+                                }
+                            }
+                        }
+                        if record
+                            && let BatchEvent::Finished(r) = &event
+                            && let Ok(mut v) = results.lock()
+                        {
+                            v.push((**r).clone());
+                        }
+                        if let Ok(mut b) = buffer.lock() {
+                            b.push(event);
+                        }
+                    });
+                    if let Some((h, hs, profile)) = opened.as_mut() {
+                        let now = unix_now();
+                        let ctx = RunContext {
+                            interface: "desktop",
+                            profile: *profile,
+                            privacy_mode: hs.privacy_mode,
+                        };
+                        let results = results.into_inner().unwrap_or_default();
+                        if let Err(e) = h
+                            .record(&ctx, &results, now)
+                            .and_then(|_| h.prune(hs.retention_days, now))
+                        {
+                            set_history_error(&history_error, e.to_string());
+                        }
+                    }
+                    done.store(true, Ordering::SeqCst);
+                })
+        };
+        if let Err(e) = spawned {
+            self.notice = Some(e.to_string().into());
+            cx.notify();
+            return;
+        }
+        let task = cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(UI_TICK).await;
+                // Read `done` before draining: every event pushed before the
+                // flag was set is then guaranteed to be drained below.
+                let finished = done.load(Ordering::SeqCst);
+                let events = buffer
+                    .lock()
+                    .map(|mut b| std::mem::take(&mut *b))
+                    .unwrap_or_default();
+                let alive = this
+                    .update(cx, |this, cx| {
+                        for e in events {
+                            this.queue.apply(batch, e);
+                        }
+                        if finished {
+                            if let Some((paths, error)) =
+                                startup_error.lock().ok().and_then(|mut e| e.take())
+                            {
+                                this.running = None;
+                                this.pending.extend(paths);
+                                this.persist_queue();
+                                this.notice = Some(this.t_args(
+                                    "cli-replace-unavailable",
+                                    &[("error", Arg::from(error))],
+                                ));
+                            } else {
+                                this.batch_finished(cx);
+                                if let Ok(mut failed) = recycle_error.lock()
+                                    && let Some(path) = failed.take()
+                                {
+                                    this.notice = Some(this.t_args(
+                                        "backup-trash-error",
+                                        &[("path", Arg::from(path.display().to_string()))],
+                                    ));
+                                }
+                            }
+                        }
+                        cx.notify();
+                    })
+                    .is_ok();
+                if finished || !alive {
+                    break;
+                }
+            }
+        });
+        self.running = Some(RunningBatch {
+            roots,
+            control,
+            paused: false,
+            _task: task,
+        });
+        self.persist_queue();
+        self.notice = None;
+        cx.notify();
+    }
+
+    fn batch_finished(&mut self, cx: &mut Context<Self>) {
+        self.running = None;
+        self.persist_queue();
+        if matches!(self.page, Page::History | Page::Statistics) {
+            self.refresh_history_stats(cx);
+        }
+        if let Some(error) = self.history_error.lock().ok().and_then(|mut e| e.take()) {
+            self.notice =
+                Some(self.t_args("notice-history-unavailable", &[("error", Arg::from(error))]));
+        }
+        if self.auto_optimize() {
+            self.start_batch(cx);
+        }
+    }
+
+    fn toggle_pause(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = &mut self.running {
+            run.paused = !run.paused;
+            run.control.pause.store(run.paused, Ordering::Relaxed);
+            cx.notify();
+        }
+    }
+
+    fn cancel(&mut self, cx: &mut Context<Self>) {
+        if let Some(run) = &self.running {
+            run.control.cancel.store(true, Ordering::Relaxed);
+            run.control.pause.store(false, Ordering::Relaxed);
+        }
+        self.pending.clear();
+        self.persist_queue();
+        cx.notify();
+    }
+
+    fn open_output(&mut self, cx: &mut Context<Self>) {
+        if let Some(dir) = &self.settings.output_dir
+            && dir.is_dir()
+        {
+            cx.open_with_system(dir);
+        }
+    }
+
+    // ----- rendering -----
+
+    fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
+        if self.editor.is_some() || self.page == page {
+            return;
+        }
+        self.page = page;
+        self.confirm_clear_history = false;
+        self.quick_toggles = false;
+        if matches!(page, Page::History | Page::Statistics) {
+            self.refresh_history_stats(cx);
+        }
+        cx.notify();
+    }
+
+    fn toggle_settings(&mut self, cx: &mut Context<Self>) {
+        self.navigate(
+            if self.page == Page::Settings {
+                Page::Queue
+            } else {
+                Page::Settings
+            },
+            cx,
+        );
+    }
+
+    /// Escape returns to the queue before closing a retained preview.
+    fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.close_quick_toggles(cx) {
+            return;
+        }
+        if self.editor.is_some() {
+            self.close_editor(window, cx);
+        } else if self.page != Page::Queue {
+            self.navigate(Page::Queue, cx);
+        } else if self.preview.is_some() {
+            self.close_preview(window, cx);
+        }
+    }
+
+    fn import_actions(&self, cx: &Context<Self>) -> impl IntoElement {
+        h_flex()
+            .gap_2()
+            .child(
+                Button::new("add-files")
+                    .icon(Icon::new(Symbol::ImagePlus))
+                    .label(self.t("action-add-files"))
+                    .tooltip_with_action(self.t("action-add-files"), &AddFiles, Some(KEY_CONTEXT))
+                    .on_click(cx.listener(|this, _, _, cx| this.prompt_add(false, cx))),
+            )
+            .child(
+                Button::new("add-folder")
+                    .icon(Icon::new(Symbol::FolderPlus))
+                    .label(self.t("action-add-folder"))
+                    .tooltip_with_action(self.t("action-add-folder"), &AddFolder, Some(KEY_CONTEXT))
+                    .on_click(cx.listener(|this, _, _, cx| this.prompt_add(true, cx))),
+            )
+    }
+
+    fn render_drop_zone(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let empty = self.queue.is_empty() && self.pending.is_empty() && self.running.is_none();
+        v_flex()
+            .id("drop-zone")
+            .flex_1()
+            .min_h_0()
+            .min_w_0()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.group_box)
+            .when(empty, |zone| {
+                zone.border_dashed()
+                    .border_color(theme.chart_1.opacity(0.65))
+                    .items_center()
+                    .justify_center()
+                    .gap_3()
+                    .p_3()
+                    .child(
+                        img(self.artwork.clone())
+                            .w(rems(if compact { 10. } else { 16. }))
+                            .h(rems(if compact { 5.25 } else { 8.4 }))
+                            .object_fit(ObjectFit::Contain),
+                    )
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.t("drop-title")),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_center()
+                            .text_color(theme.muted_foreground)
+                            .child(self.t(if self.settings.replace_originals {
+                                backups::hint(self.settings.backup_mode)
+                            } else {
+                                "drop-hint"
+                            })),
+                    )
+                    .child(self.import_actions(cx))
+                    .child(self.quick_toggles_tip(cx))
+            })
+            .when(!empty, |zone| zone.child(self.render_queue(cx)))
+            .drag_over::<ExternalPaths>(|style, _, _, cx| {
+                style.border_color(cx.theme().primary).bg(cx.theme().accent)
+            })
+            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+                this.add_paths(paths.paths().to_vec(), cx);
+            }))
+    }
+
+    fn render_controls(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let profiles = v_flex().gap_1().children(
+            [
+                (Profile::MaximumQuality, IconName::Star),
+                (Profile::Balanced, IconName::Settings2),
+                (Profile::MaximumCompression, IconName::Minimize),
+                (Profile::Lossless, IconName::Frame),
+            ]
+            .into_iter()
+            .map(|(profile, icon)| {
+                let key = format!("profile-{}", profile.id().replace('_', "-"));
+                let selected = self.settings.selected_profile() == profile;
+                let name = self.t(&key);
+                let button = Button::new(ElementId::from(key))
+                    .ghost()
+                    .w_full()
+                    .h_10()
+                    .when(compact, |button| button.h_8())
+                    .selected(selected)
+                    .toggled(selected)
+                    .accessibility_label(name.clone())
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_3()
+                            .when(selected, |row| {
+                                row.text_color(theme.primary)
+                                    .font_weight(FontWeight::SEMIBOLD)
+                            })
+                            .child(Icon::new(icon).small())
+                            .child(div().flex_1().child(name.clone()))
+                            .when(selected, |row| {
+                                row.child(Icon::new(IconName::Check).small())
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, _, cx| this.set_profile(profile, cx)));
+                self.profile_tooltip(profile, name, button)
+            }),
+        );
+        let output = self.copy_output_dir();
+        let action = if self.settings.replace_originals {
+            "action-replace"
+        } else {
+            "action-optimize"
+        };
+        let description = match self.settings.selected_profile() {
+            Profile::Custom(p) => self.custom_description(p),
+            profile => self.t(&format!("profile-{}-desc", profile.id().replace('_', "-"))),
+        };
+        let section = |label| {
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(self.t(label))
+        };
+        let divider = || div().h(px(1.)).bg(theme.border).flex_shrink_0();
+        v_flex()
+            .w(rems(20.))
+            .flex_shrink_0()
+            .border_l_1()
+            .border_color(theme.border)
+            .bg(theme.group_box)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .p_4()
+                    .gap_3()
+                    .when(compact, |panel| panel.gap_2())
+                    .child(
+                        h_flex()
+                            .justify_between()
+                            .child(section("label-profile"))
+                            .child(
+                                Button::new("new-profile")
+                                    .small()
+                                    .ghost()
+                                    .icon(IconName::Plus)
+                                    .label(self.t("profile-new"))
+                                    .on_click(cx.listener(|this, _, window, cx| {
+                                        this.edit_profile(None, window, cx)
+                                    })),
+                            ),
+                    )
+                    .child(profiles)
+                    .children(self.custom_buttons(cx))
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(description),
+                    )
+                    .child(divider())
+                    .child(self.render_resize_controls(cx))
+                    .child(divider())
+                    .child(section("settings-output"))
+                    .child(switch_row(
+                        self.t("replace-originals"),
+                        Switch::new("replace-originals")
+                            .checked(self.settings.replace_originals)
+                            .disabled(self.running.is_some())
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.replace_originals = *checked;
+                                this.settings.auto_replace = false;
+                                this.settings.backup_mode = BackupMode::Folder;
+                                this.notice = None;
+                                this.save();
+                                cx.notify();
+                            })),
+                    ))
+                    .when(self.settings.replace_originals, |el| {
+                        el.child(self.backup_controls(cx))
+                    })
+                    .when(!self.settings.replace_originals, |el| {
+                        el.child(self.copy_destination_controls(cx))
+                    })
+                    .when_some(output, |el, dir| {
+                        let path = dir.display().to_string();
+                        el.child(
+                            h_flex()
+                                .id("destination")
+                                .gap_2()
+                                .px_3()
+                                .py_2()
+                                .rounded_md()
+                                .bg(theme.background)
+                                .text_sm()
+                                .flex_shrink_0()
+                                .child(
+                                    Icon::new(IconName::Folder)
+                                        .small()
+                                        .text_color(theme.primary),
+                                )
+                                .child(div().flex_1().min_w_0().truncate().child(display_name(dir)))
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(path.clone())
+                                        .build(window, cx)
+                                }),
+                        )
+                        .child(
+                            h_flex()
+                                .gap_2()
+                                .child(
+                                    Button::new("choose-output")
+                                        .small()
+                                        .flex_1()
+                                        .label(self.t("action-change-output"))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.choose_output(cx)),
+                                        ),
+                                )
+                                .child(
+                                    Button::new("open-output")
+                                        .small()
+                                        .flex_1()
+                                        .icon(IconName::FolderOpen)
+                                        .label(self.t("action-open-output"))
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.open_output(cx)),
+                                        ),
+                                ),
+                        )
+                    })
+                    .when(self.needs_output_dir(), |el| {
+                        el.child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(self.t("onboarding-body")),
+                        )
+                    })
+                    .child(divider())
+                    .child(switch_row(
+                        self.t("label-auto-optimize"),
+                        Switch::new("auto-optimize")
+                            .checked(self.auto_optimize())
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                if this.settings.replace_originals {
+                                    this.settings.auto_replace = *checked;
+                                    this.save();
+                                    if *checked {
+                                        this.start_batch(cx);
+                                    }
+                                } else {
+                                    this.settings.auto_optimize = *checked;
+                                    this.save();
+                                }
+                                cx.notify();
+                            })),
+                    ))
+                    .child(
+                        h_flex()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(
+                                Icon::new(Symbol::ShieldCheck)
+                                    .small()
+                                    .text_color(theme.success),
+                            )
+                            .child(self.t("label-preservation")),
+                    )
+                    .overflow_y_scrollbar(),
+            )
+            .child(div().p_4().border_t_1().border_color(theme.border).child(
+                if self.needs_output_dir() {
+                    Button::new("choose-output")
+                        .primary()
+                        .w_full()
+                        .large()
+                        .icon(IconName::Folder)
+                        .label(self.t("action-choose-output"))
+                        .on_click(cx.listener(|this, _, _, cx| this.choose_output(cx)))
+                } else {
+                    Button::new("optimize")
+                        .primary()
+                        .w_full()
+                        .large()
+                        .icon(IconName::Play)
+                        .label(self.t(action))
+                        .tooltip_with_action(self.t(action), &Optimize, Some(KEY_CONTEXT))
+                        .disabled(self.running.is_some() || self.pending.is_empty())
+                        .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
+                },
+            ))
+    }
+
+    fn render_summary(&self, cx: &App) -> impl IntoElement {
+        let s = &self.queue.summary;
+        let theme = cx.theme();
+        let has_sizes = s.original_bytes > 0;
+        let ratio = s.savings_ratio().clamp(0., 1.) as f32;
+        let bytes = |n| {
+            if has_sizes {
+                SharedString::from(self.l10n.bytes(n))
+            } else {
+                self.t("summary-none")
+            }
+        };
+        let metric = |key, size, color: Hsla| {
+            let fraction = if has_sizes {
+                size as f32 / s.original_bytes as f32
+            } else {
+                0.
+            };
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(self.t(key)),
+                )
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(bytes(size)),
+                )
+                .child(track(fraction, color, theme.muted))
+        };
+        let counts = if s.skipped + s.cancelled + s.failed == 0 {
+            self.t_args("session-optimized", &[("count", Arg::from(s.optimized))])
+        } else {
+            self.t_args(
+                "session-counts",
+                &[
+                    ("optimized", Arg::from(s.optimized)),
+                    ("skipped", Arg::from(s.skipped)),
+                    ("cancelled", Arg::from(s.cancelled)),
+                    ("failed", Arg::from(s.failed)),
+                ],
+            )
+        };
+        let ring = div()
+            .relative()
+            .size(rems(4.))
+            .flex_shrink_0()
+            .child(
+                PieChart::new([(ratio, theme.chart_2), (1. - ratio, theme.muted)])
+                    .value(|slice| slice.0)
+                    .color(|slice| slice.1)
+                    .inner_radius_ratio(0.84)
+                    .interactive(false)
+                    .appear(false),
+            )
+            .child(
+                h_flex()
+                    .absolute()
+                    .inset_0()
+                    .justify_center()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(if has_sizes {
+                        self.l10n.percent(s.savings_ratio()).into()
+                    } else {
+                        self.t("summary-none")
+                    }),
+            );
+        v_flex()
+            .flex_shrink_0()
+            .gap_3()
+            .p_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.group_box)
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        Icon::new(IconName::ChartPie)
+                            .small()
+                            .text_color(theme.primary),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.t("session-title")),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_right()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(counts),
+                    ),
+            )
+            .child(
+                h_flex()
+                    .gap_4()
+                    .child(metric("summary-original", s.original_bytes, theme.chart_1))
+                    .child(metric("summary-output", s.output_bytes, theme.chart_2))
+                    .child(div().w(px(1.)).h_12().bg(theme.border))
+                    .child(ring)
+                    .child(
+                        v_flex()
+                            .flex_1()
+                            .gap_1()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(self.t("summary-saved")),
+                            )
+                            .child(
+                                div()
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .text_color(theme.success)
+                                    .child(bytes(s.saved_bytes)),
+                            ),
+                    ),
+            )
+    }
+
+    fn row_status(&self, row: &QueueRow, cx: &App) -> (SharedString, Hsla) {
+        let theme = cx.theme();
+        let pct = || Arg::from(self.l10n.percent(row.savings_ratio()));
+        match row.state {
+            RowState::Waiting => (self.t("status-discovered"), theme.muted_foreground),
+            RowState::Optimizing => (self.t("status-optimizing"), theme.primary),
+            RowState::Done(FileStatus::Optimized | FileStatus::Exported) => (
+                self.t_args("status-optimized", &[("percent", pct())]),
+                theme.success,
+            ),
+            RowState::Done(FileStatus::WouldOptimize | FileStatus::WouldExport) => (
+                self.t_args("status-would-optimize", &[("percent", pct())]),
+                theme.success,
+            ),
+            RowState::Done(FileStatus::Skipped) => {
+                (self.t("status-skipped"), theme.muted_foreground)
+            }
+            RowState::Done(FileStatus::Failed) => (self.t("status-failed"), theme.danger),
+            RowState::Done(FileStatus::Cancelled) => {
+                (self.t("status-cancelled"), theme.muted_foreground)
+            }
+        }
+    }
+
+    /// Open the before/after preview for an optimized row.
+    fn open_preview(&mut self, key: (u64, u64), window: &mut Window, cx: &mut Context<Self>) {
+        let Some(row) = self.queue.rows().iter().find(|r| r.key == key).cloned() else {
+            return;
+        };
+        let Some(output) = row.output_path.clone() else {
+            return;
+        };
+        // Switching photos keeps the window as it is.
+        let restore = std::mem::take(&mut self.preview_restore);
+        self.close_preview(window, cx);
+        self.preview_restore =
+            restore || (self.settings.preview_maximize && title_bar::maximize_window(window));
+        window.focus(&self.preview_focus, cx);
+        let source = row.path.clone();
+        let task = cx.spawn(async move |this, cx| {
+            let loaded = cx
+                .background_executor()
+                .spawn(async move { preview::load_pair(&source, &output) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(p) = this.preview.as_mut().filter(|p| p.key == key) {
+                    p.content = match loaded {
+                        // A file changed since optimization. Do not silently
+                        // compare different pixel grids.
+                        Ok((before, after))
+                            if (before.width, before.height) != (after.width, after.height) =>
+                        {
+                            PreviewContent::Failed(this.l10n.t("preview-size-mismatch").into())
+                        }
+                        Ok((before, after)) => PreviewContent::Ready { before, after },
+                        Err(e) => PreviewContent::Failed(e.into()),
+                    };
+                    cx.notify();
+                }
+            });
+        });
+        self.preview = Some(PreviewState {
+            key,
+            name: row.name.clone(),
+            original_bytes: row.original_bytes,
+            output_bytes: row.output_bytes.unwrap_or(row.original_bytes),
+            view: comparison::View::default(),
+            content: PreviewContent::Loading,
+            _task: Some(task),
+        });
+        cx.notify();
+    }
+
+    /// Close the preview and release its images from the GPU atlas.
+    fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(p) = self.preview.take()
+            && let PreviewContent::Ready { before, after } = p.content
+        {
+            before.release(window);
+            after.release(window);
+        }
+        if std::mem::take(&mut self.preview_restore) {
+            title_bar::restore_window(window);
+        }
+        cx.notify();
+    }
+
+    fn render_preview(&self, p: &PreviewState, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let slider = self.settings.preview_slider;
+        let loading = matches!(p.content, PreviewContent::Loading);
+        // The image area: the images, a pulsing skeleton while they load, or
+        // an empty surround after a failure.
+        let surface = |pane: Option<comparison::Pane>, index| {
+            div()
+                .flex_1()
+                .min_h(px(0.))
+                .rounded_md()
+                .when(!loading, |el| el.p_2().bg(rgb(PREVIEW_SURROUND)))
+                .when(loading, |el| {
+                    el.child(comparison::loading_surface(
+                        if index == 0 { "loading-0" } else { "loading-1" },
+                        cx,
+                    ))
+                })
+                .when_some(pane, |el, pane| el.child(p.view.pane(index, pane, cx)))
+        };
+        let side = |index, label: SharedString, image: Option<Arc<preview::PreviewImage>>| {
+            v_flex()
+                .flex_1()
+                .min_w(px(0.))
+                .gap_1()
+                .child(div().text_sm().child(label))
+                .child(surface(image.map(comparison::Pane::Single), index))
+        };
+        let before_label = self.t_args(
+            "preview-before",
+            &[("size", Arg::from(self.l10n.bytes(p.original_bytes)))],
+        );
+        let after_label = self.t_args(
+            "preview-after",
+            &[("size", Arg::from(self.l10n.bytes(p.output_bytes)))],
+        );
+        let (status, before, after): (Option<SharedString>, _, _) = match &p.content {
+            PreviewContent::Loading => (Some(self.t("preview-loading")), None, None),
+            PreviewContent::Failed(e) => (
+                Some(self.t_args("preview-failed", &[("error", Arg::from(e.to_string()))])),
+                None,
+                None,
+            ),
+            PreviewContent::Ready { before, after } => {
+                (None, Some(before.clone()), Some(after.clone()))
+            }
+        };
+        let focus = self.preview_focus.clone();
+        v_flex()
+            .key_context(PREVIEW_CONTEXT)
+            .track_focus(&self.preview_focus)
+            .on_action(cx.listener(|this, _: &PreviewNative, _, cx| this.preview_native(cx)))
+            .on_action(cx.listener(|this, _: &PreviewFit, _, cx| this.preview_fit(cx)))
+            .on_action(cx.listener(|this, _: &PreviewSlider, _, cx| this.toggle_preview_slider(cx)))
+            // A click anywhere in the comparison brings its shortcuts back.
+            .on_mouse_down(gpui_kit::MouseButton::Left, move |_, window, cx| {
+                if !focus.contains_focused(window, cx) {
+                    window.focus(&focus, cx);
+                }
+            })
+            .flex_1()
+            .min_h(px(200.))
+            .gap_2()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .truncate()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(p.name.clone()),
+                    )
+                    .when(before.is_some(), |row| {
+                        row.child(self.zoom_controls(&p.view, cx))
+                    })
+                    .child(self.preview_mode_button(slider, cx))
+                    .child(
+                        Button::new("preview-close")
+                            .label(self.t("preview-close"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.close_preview(window, cx);
+                            })),
+                    ),
+            )
+            .when(before.is_some(), |el| {
+                el.child(
+                    h_flex()
+                        .justify_between()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(self.t(if slider {
+                            "preview-slider-gestures"
+                        } else {
+                            "preview-gestures"
+                        }))
+                        .child(self.t("preview-note")),
+                )
+            })
+            .when_some(status, |el, s| {
+                el.child(div().text_sm().text_color(theme.muted_foreground).child(s))
+            })
+            .map(|el| {
+                if !slider {
+                    return el.child(
+                        h_flex()
+                            .flex_1()
+                            .min_h(px(0.))
+                            .items_stretch()
+                            .gap_3()
+                            .child(side(0, before_label, before))
+                            .child(side(1, after_label, after))
+                            .map(|row| comparison::View::track_drag(row, cx)),
+                    );
+                }
+                let pane = before
+                    .zip(after)
+                    .map(|(before, after)| comparison::Pane::Split {
+                        before,
+                        after,
+                        focus: self.divider_focus.clone(),
+                        label: self.t("preview-divider"),
+                    });
+                el.child(
+                    v_flex()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .gap_1()
+                        .child(
+                            h_flex()
+                                .justify_between()
+                                .gap_2()
+                                .text_sm()
+                                .child(before_label)
+                                .child(after_label),
+                        )
+                        .child(surface(pane, 0))
+                        .map(|col| comparison::View::track_drag(col, cx)),
+                )
+            })
+    }
+
+    fn render_item(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        let row = self
+            .visible
+            .get(index)
+            .and_then(|&i| self.queue.rows().get(i));
+        let (id, name, status, color) = if let Some(row) = row {
+            let (status, color) = self.row_status(row, cx);
+            let id = ElementId::from(format!("row-{}-{}", row.key.0, row.key.1));
+            (id, row.name.clone(), status, color)
+        } else {
+            // Pending roots are append-only until a batch takes the whole list.
+            let pending = index
+                .checked_sub(self.visible.len())
+                .and_then(|i| self.visible_pending.get(i).copied())
+                .unwrap_or(usize::MAX);
+            let name = self
+                .pending
+                .get(pending)
+                .map(|path| display_name(path))
+                .unwrap_or_default();
+            (
+                ElementId::from(("pending", pending)),
+                name,
+                self.t("status-discovered"),
+                theme.muted_foreground,
+            )
+        };
+        let reason = row.and_then(|r| r.reason).map(|r| self.t(&r.l10n_key()));
+        let not_resized = row.and_then(|r| r.not_resized).map(|code| {
+            self.t_args(
+                "queue-not-resized",
+                &[("reason", Arg::from(self.l10n.t(&code.l10n_key())))],
+            )
+        });
+        let mut tip = format!("{} · {}", name, reason.as_ref().unwrap_or(&status));
+        if let Some(note) = &not_resized {
+            tip = format!("{tip}\n{note}");
+        }
+        let compression = row.and_then(|r| r.compression);
+        match compression {
+            Some(Compression::Quality {
+                quality,
+                score: Some(score),
+            }) => {
+                let line = self.l10n.t_args(
+                    "queue-compression",
+                    &[
+                        ("quality", Arg::from(u64::from(quality))),
+                        ("score", Arg::Num((score * 10.).round() / 10.)),
+                    ],
+                );
+                tip = format!("{tip}\n{line}");
+            }
+            Some(Compression::Lossless) => {
+                tip = format!("{tip}\n{}", self.l10n.t("queue-compression-lossless"));
+            }
+            _ => {}
+        }
+        let mut badges = Vec::new();
+        if row.is_some_and(|r| r.hdr_to_sdr) {
+            badges.push(self.l10n.t("badge-hdr-sdr"));
+        } else if row.is_some_and(|r| r.hdr) {
+            badges.push(self.l10n.t("badge-hdr"));
+        }
+        if row.is_some_and(|r| r.motion) {
+            badges.push(self.l10n.t("badge-motion"));
+        }
+        if let Some((width, height)) = row.and_then(|r| r.export_size) {
+            badges.push(self.l10n.t_args(
+                "badge-resized",
+                &[
+                    ("width", Arg::from(u64::from(width))),
+                    ("height", Arg::from(u64::from(height))),
+                ],
+            ));
+        }
+        if row.is_some_and(|r| r.not_resized.is_some()) {
+            badges.push(self.l10n.t("badge-not-resized"));
+        }
+        match compression {
+            Some(Compression::Quality { quality, .. }) => badges.push(self.l10n.t_args(
+                "badge-quality",
+                &[("quality", Arg::from(u64::from(quality)))],
+            )),
+            Some(Compression::Lossless) => badges.push(self.l10n.t("badge-lossless")),
+            None => {}
+        }
+        let preview = row.filter(|r| {
+            r.state == RowState::Done(FileStatus::Optimized) && r.output_path.is_some()
+        });
+        let key = row.map(|r| r.key);
+        let selected = key.is_some_and(|k| self.selected.contains(&k));
+        let (hover, ring, accent) = (theme.list_hover, theme.ring, theme.accent);
+        let item = h_flex()
+            .id(id)
+            .tooltip(move |window, cx| {
+                gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
+            })
+            .w_full()
+            .h(rems(3.))
+            .px_4()
+            .gap_3()
+            .border_b_1()
+            .border_color(theme.border)
+            .text_sm()
+            .when(selected, |el| el.bg(accent))
+            .child(
+                Icon::new(if selected {
+                    IconName::CircleCheck
+                } else {
+                    IconName::File
+                })
+                .small()
+                .text_color(if selected {
+                    theme.primary
+                } else {
+                    theme.muted_foreground
+                }),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .child(div().truncate().child(name.clone()))
+                    .when(!badges.is_empty(), |file| {
+                        file.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(badges.join(" · ")),
+                        )
+                    }),
+            )
+            .child(v_flex().w(rems(7.)).text_right().when_some(
+                row.filter(|r| r.original_bytes > 0),
+                |sizes, r| {
+                    sizes
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(self.l10n.bytes(r.original_bytes)),
+                        )
+                        .when_some(r.output_bytes, |sizes, n| sizes.child(self.l10n.bytes(n)))
+                },
+            ))
+            .child(
+                v_flex()
+                    .w(rems(11.))
+                    .gap_1()
+                    .child(div().truncate().text_color(color).child(status))
+                    .when_some(reason, |el, reason| {
+                        el.child(
+                            div()
+                                .text_xs()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(reason),
+                        )
+                    })
+                    .when_some(preview, |el, r| {
+                        el.child(track(r.savings_ratio() as f32, theme.chart_2, theme.muted))
+                    }),
+            )
+            .when_some(preview, |el, r| {
+                let key = r.key;
+                let label = self.t_args("preview-open-row", &[("name", Arg::from(name.clone()))]);
+                el.child(
+                    Button::new(ElementId::from(format!("preview-{}-{}", key.0, key.1)))
+                        .small()
+                        .ghost()
+                        .icon(IconName::Eye)
+                        .tooltip(label.clone())
+                        .accessibility_label(label)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.open_preview(key, window, cx)
+                        })),
+                )
+            })
+            .when_some(key, |el, key| {
+                el.tab_index(0)
+                    .role(Role::ListItem)
+                    .aria_label(name.clone())
+                    .aria_selected(selected)
+                    .focus_visible(move |s| s.border_2().border_color(ring))
+                    .hover(move |s| s.bg(hover))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
+                        this.click_row(key, event, cx)
+                    }))
+            });
+        match key {
+            Some(key) => self.row_context_menu(item, key, cx).into_any_element(),
+            None => item.into_any_element(),
+        }
+    }
+
+    fn render_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let total = self.visible.len() + self.visible_pending.len();
+        let header = h_flex()
+            .px_4()
+            .gap_3()
+            .h_8()
+            .flex_shrink_0()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .bg(theme.background)
+            .child(div().flex_1().child(self.t("queue-col-file")))
+            .child(
+                div()
+                    .w(rems(7.))
+                    .text_right()
+                    .child(self.t("queue-col-size")),
+            )
+            .child(div().w(rems(11.)).child(self.t("queue-col-status")));
+        v_flex()
+            .flex_1()
+            .min_h_0()
+            .child(
+                h_flex()
+                    .px_4()
+                    .py_3()
+                    .gap_2()
+                    .justify_between()
+                    .child(
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.t("queue-title")),
+                    )
+                    .child(self.import_actions(cx)),
+            )
+            .child(self.render_queue_toolbar(cx))
+            .children(self.render_selection_bar(cx))
+            .child(header)
+            .when(total == 0, |el| {
+                el.child(div().p_4().text_sm().child(self.t(
+                    if self.queue.is_empty() && self.pending.is_empty() {
+                        "queue-discovering"
+                    } else {
+                        "queue-no-match"
+                    },
+                )))
+            })
+            .when(total > 0, |el| {
+                el.child(
+                    uniform_list(
+                        "queue",
+                        total,
+                        cx.processor(|this, range: Range<usize>, _window, cx| {
+                            range.map(|i| this.render_item(i, cx)).collect::<Vec<_>>()
+                        }),
+                    )
+                    .flex_1()
+                    .min_h_0(),
+                )
+            })
+            .child(self.render_footer(cx))
+    }
+
+    /// Notices are transient: each one is dismissed after a while, unless a
+    /// newer one replaced it first.
+    fn schedule_notice_dismiss(&mut self, cx: &mut Context<Self>) {
+        if self.notice == self.notice_shown {
+            return;
+        }
+        self.notice_shown = self.notice.clone();
+        self._notice_timer = self.notice.clone().map(|shown| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(NOTICE_DURATION).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.notice.as_ref() == Some(&shown) {
+                        this.notice = None;
+                        cx.notify();
+                    }
+                });
+            })
+        });
+    }
+
+    /// A floating toast over the bottom-right corner: painted above the
+    /// page without moving its layout.
+    fn render_notice(&self, notice: SharedString, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let theme = cx.theme();
+        gpui_kit::deferred(
+            h_flex()
+                .id("notice")
+                .role(Role::Status)
+                .aria_label(notice.clone())
+                .occlude()
+                .absolute()
+                .bottom_4()
+                .right_4()
+                .max_w(rems(30.))
+                .gap_2()
+                .py_2()
+                .pl_4()
+                .pr_2()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.popover)
+                .text_color(theme.popover_foreground)
+                .text_sm()
+                .shadow_lg()
+                .child(div().flex_1().min_w_0().child(notice))
+                .child(
+                    Button::new("notice-close")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::Close)
+                        .accessibility_label(self.t("notice-dismiss"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.notice = None;
+                            cx.notify();
+                        })),
+                ),
+        )
+        .with_priority(1)
+    }
+
+    fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let done = self.queue.finished();
+        let total = self.queue.len();
+        let running = self.running.as_ref();
+        let paused = running.is_some_and(|r| r.paused);
+        h_flex()
+            .flex_shrink_0()
+            .p_3()
+            .gap_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .gap_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .when(total > 0, |el| {
+                        el.child(self.t_args(
+                            "queue-progress",
+                            &[("done", Arg::from(done)), ("total", Arg::from(total))],
+                        ))
+                        .child(track(
+                            done as f32 / total as f32,
+                            theme.chart_1,
+                            theme.muted,
+                        ))
+                    })
+                    .when(!self.pending.is_empty(), |el| {
+                        el.child(
+                            self.t_args(
+                                "queue-pending",
+                                &[("count", Arg::from(self.pending.len()))],
+                            ),
+                        )
+                    }),
+            )
+            .when(running.is_some(), |el| {
+                el.child(
+                    Button::new("pause")
+                        .small()
+                        .icon(if paused {
+                            IconName::Play
+                        } else {
+                            IconName::Pause
+                        })
+                        .label(self.t(if paused {
+                            "action-resume"
+                        } else {
+                            "action-pause"
+                        }))
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pause(cx))),
+                )
+            })
+            .when(running.is_some() || !self.pending.is_empty(), |el| {
+                el.child(
+                    Button::new("cancel")
+                        .small()
+                        .label(self.t("action-cancel"))
+                        .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                )
+            })
+            .when(done > 0, |el| {
+                el.child(
+                    Button::new("clear")
+                        .small()
+                        .ghost()
+                        .label(self.t("action-clear"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.queue.clear_finished();
+                            this.selected.clear();
+                            cx.notify();
+                        })),
+                )
+            })
+    }
+
+    fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let history_line: SharedString = match &self.history_stats {
+            None => self.t("settings-history-loading"),
+            Some(Err(e)) => self.t_args(
+                "settings-history-unavailable",
+                &[("error", Arg::from(e.clone()))],
+            ),
+            Some(Ok(v)) if v.stats.entries == 0 => self.t("settings-history-empty"),
+            Some(Ok(HistoryView { stats: s, .. })) => self.t_args(
+                "settings-history-stats",
+                &[
+                    ("entries", Arg::from(s.entries)),
+                    ("optimized", Arg::from(s.optimized)),
+                    ("saved", Arg::from(self.l10n.bytes(s.saved_bytes))),
+                ],
+            ),
+        };
+        let recent = match &self.history_stats {
+            Some(Ok(v)) => v.recent.as_slice(),
+            _ => &[],
+        };
+        let recent_list = (!recent.is_empty()).then(|| {
+            v_flex()
+                .gap_1()
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(self.t("settings-history-recent")),
+                )
+                .children(
+                    recent
+                        .iter()
+                        .map(|e| self.render_history_entry(e, theme.muted_foreground)),
+                )
+        });
+        v_flex()
+            .flex_shrink_0()
+            .p_4()
+            .gap_3()
+            .rounded_lg()
+            .bg(theme.group_box)
+            .border_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t("settings-section-history")),
+            )
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(history_line),
+                    )
+                    .child(
+                        Button::new("history-clear")
+                            .small()
+                            .disabled(recent.is_empty())
+                            .label(if self.confirm_clear_history {
+                                self.t("action-clear-history-confirm")
+                            } else {
+                                self.t("action-clear-history")
+                            })
+                            .selected(self.confirm_clear_history)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if this.confirm_clear_history {
+                                    this.confirm_clear_history = false;
+                                    this.load_history(true, cx);
+                                } else {
+                                    this.confirm_clear_history = true;
+                                }
+                                cx.notify();
+                            })),
+                    ),
+            )
+            .children(recent_list)
+    }
+
+    /// One line of the recent-history list: time (UTC), status, file and
+    /// either the size change or the localized skip/failure reason.
+    fn render_history_entry(&self, e: &HistoryEntry, muted: Hsla) -> impl IntoElement {
+        let status = match e.status.as_str() {
+            "optimized" => self.t("history-status-optimized"),
+            "skipped" => self.t("history-status-skipped"),
+            "failed" => self.t("history-status-failed"),
+            _ => self.t("history-status-cancelled"),
+        };
+        // Privacy mode stores no paths; show a short fingerprint instead.
+        let what: SharedString = match (&e.source_path, &e.source_hash) {
+            (Some(p), _) => display_name(Path::new(p)).into(),
+            (None, Some(h)) => format!("#{}", h.get(..12).unwrap_or(h)).into(),
+            (None, None) => "-".into(),
+        };
+        let detail: SharedString = match &e.reason {
+            Some(code) => ReasonCode::ALL
+                .iter()
+                .find(|r| r.code() == code)
+                .map_or_else(|| code.clone().into(), |r| self.t(&r.l10n_key())),
+            None if e.status == "optimized" => format!(
+                "{} → {}",
+                self.l10n.bytes(e.original_bytes),
+                self.l10n.bytes(e.output_bytes.unwrap_or(e.original_bytes))
+            )
+            .into(),
+            None => SharedString::default(),
+        };
+        let stamp = iso_utc(e.recorded_at);
+        let stamp = format!(
+            "{} UTC",
+            stamp.get(..16).unwrap_or(&stamp).replace('T', " ")
+        );
+        h_flex()
+            .gap_3()
+            .text_xs()
+            .child(div().w(px(130.)).text_color(muted).child(stamp))
+            .child(div().w(px(90.)).child(status))
+            .child(div().flex_1().min_w_0().truncate().child(what))
+            .child(
+                div()
+                    .max_w(px(320.))
+                    .truncate()
+                    .text_color(muted)
+                    .child(detail),
+            )
+    }
+}
+
+impl Render for SvelpixApp {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // A clicked control that disappears (for example the preview's Close
+        // button) leaves nothing focused; take focus back so the shortcuts
+        // keep working.
+        if window.focused(cx).is_none() {
+            self.focus_handle.focus(window, cx);
+        }
+        let rem = self.base_rem * (f32::from(self.settings.ui_scale) / 100.);
+        if window.rem_size() != rem {
+            window.set_rem_size(rem);
+        }
+        self.refresh_view();
+        let theme = cx.theme();
+        let (bg, fg) = (theme.background, theme.foreground);
+        let root = v_flex()
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus_handle)
+            .on_action(cx.listener(|this, _: &AddFiles, _, cx| {
+                if this.editor.is_none() {
+                    this.prompt_add(false, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &AddFolder, _, cx| {
+                if this.editor.is_none() {
+                    this.prompt_add(true, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Optimize, window, cx| {
+                if this.editor.is_some() {
+                    this.save_editor(window, cx)
+                } else if !this.settings.replace_originals
+                    || (this.page == Page::Queue && this.preview.is_none())
+                {
+                    this.start_batch(cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(cx)))
+            .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.step_scale(1, cx)))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_scale(-1, cx)))
+            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.set_scale(100, cx)))
+            .on_action(cx.listener(|this, _: &OpenUserGuide, _, cx| this.open_user_guide(cx)))
+            .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
+                // Text fields keep Ctrl+A for their own text.
+                if this.page == Page::Queue && this.editor.is_none() {
+                    this.select_all_visible(cx)
+                }
+            }))
+            .size_full()
+            .relative()
+            .bg(bg)
+            .text_color(fg)
+            .child(self.render_header(window, cx));
+        let mut root = self.detect_double_ctrl(root, cx);
+        self.schedule_notice_dismiss(cx);
+        if let Some(notice) = &self.notice {
+            root = root.child(self.render_notice(notice.clone(), cx));
+        }
+        let panel = v_flex().flex_1().min_h_0().p_4().gap_4();
+        if let Some(editor) = &self.editor {
+            return root.child(
+                panel
+                    .child(self.render_any_editor(editor, cx))
+                    .overflow_y_scrollbar(),
+            );
+        }
+        if self.page == Page::Statistics {
+            return root.child(
+                panel
+                    .child(self.render_statistics(cx))
+                    .overflow_y_scrollbar(),
+            );
+        }
+        if self.page == Page::History {
+            return root.child(panel.child(self.render_history(cx)).overflow_y_scrollbar());
+        }
+        let compact = window.viewport_size().height < window.rem_size() * 43.;
+        if self.page == Page::Settings {
+            // The scrollbar sits on a fixed parent: on the scrolled element
+            // itself it would scroll away with the content.
+            return root.child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        panel
+                            .id("settings-scroll")
+                            .size_full()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.settings_scroll)
+                            .child(self.render_settings(compact, window, cx)),
+                    )
+                    .vertical_scrollbar(&self.settings_scroll),
+            );
+        }
+        if let Some(p) = &self.preview {
+            // The comparison hides the queue's progress and clear controls.
+            return root.child(panel.child(self.render_preview(p, cx)));
+        }
+        let workspace = h_flex()
+            .flex_1()
+            .min_h_0()
+            .items_stretch()
+            .child(
+                panel
+                    .min_w_0()
+                    .gap_3()
+                    .when(self.queue.summary.processed > 0, |el| {
+                        el.child(self.render_summary(cx))
+                    })
+                    .child(self.render_drop_zone(compact, cx)),
+            )
+            .child(self.render_controls(compact, cx));
+        root.child(workspace).when(self.quick_toggles, |el| {
+            el.child(self.render_quick_toggles(cx))
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `KeyBinding::new` panics on keystrokes it cannot parse; building the
+    /// list here catches that before the app starts.
+    #[test]
+    fn key_bindings_parse() {
+        assert_eq!(key_bindings().len(), 14);
+    }
+}

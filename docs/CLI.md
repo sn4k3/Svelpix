@@ -1,0 +1,226 @@
+# Command-line interface
+
+The executable is `svelpix` (`svelpix.exe` on Windows), built from `svelpix-cli`.
+
+```text
+svelpix [--language <system|BCP47>] [-v] <COMMAND>
+
+  inspect    Read-only inspection of format, HDR/motion signals and optimizability
+  optimize   Optimize photos into a separate folder or replace originals with --replace
+  export     Resized copies (web, e-mail, custom) into a separate folder
+  validate   Compare an optimized candidate with its original
+  benchmark  Measure savings, scores and speed without writing images
+  watch      Optimize photos as they arrive in watched folders
+  history    Local history
+  journal    In-place replacement journal
+  mcp        Local Model Context Protocol server (see MCP.md)
+```
+
+`-v, --verbose` (or the `SVELPIX_LOG` environment variable, for example
+`SVELPIX_LOG=debug`) writes diagnostic events to stderr: discovery counts,
+worker counts, per-file timings and decisions. They never contain file paths
+or image metadata, and stdout (including JSON) is unaffected.
+
+`--language` (`system`, a BCP 47 tag negotiated against the shipped languages,
+or the pseudo-locale `en-XA`) changes human-readable output only. JSON output, reason codes and
+exit codes are the same in every language. `--help` follows the same language
+(descriptions and headings come from the catalogs); argument names,
+`[OPTIONS]`, `[default: …]`, `[possible values: …]` and clap's own parse
+errors stay in English.
+
+## `svelpix inspect <PATHS>... [--json]`
+
+Reads each file and reports format, dimensions, frame coding, HDR gain-map and
+motion-photo detection, and whether it can be optimized. It never writes
+anything.
+
+```text
+photo.jpg
+  Format: JPEG (68.2 KiB)
+  Dimensions: 640 × 480 (3 components, baseline)
+  HDR gain map: no
+  Motion photo: no
+  Can optimize: yes
+```
+
+`--json` prints `{"schema_version":"1.0","command":"inspect","results":[...]}`.
+Each result has `path` plus either `inspection` (the full typed inspection,
+including the marker inventory summary and `capability`) or `error`.
+
+## `svelpix optimize <PATHS>... [options]`
+
+| Option | Meaning |
+| --- | --- |
+| `-o, --output <DIR>` | Output folder. Required unless `--dry-run` or `--replace`. The input layout is mirrored under it, starting with each input folder's name. |
+| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `maximum-compression`. |
+| `--recursive` / `--no-recursive` | Recurse into subfolders (default: recursive). Links and junctions are never followed. |
+| `--dry-run` | Run the full search in memory; write nothing. Status `would_optimize`. |
+| `--no-clobber-fail` | If the output name exists, fail with `OUTPUT_COLLISION` instead of writing `name (1).jpg`. Either way, an existing file with exactly the same bytes is reused: the file is skipped with `IDENTICAL_OUTPUT_EXISTS` and `output_path` points to it. |
+| `--json` | One JSON document at the end with `summary` and `results`. |
+| `--jsonl` | One JSON line per file (`"type":"result"`) as files finish, then a summary line (`"command":"summary"`). |
+| `--workers <N>` | Upper bound on worker threads; `0` = set by `--resource-mode`. |
+| `--resource-mode <M>` | `quiet` (a quarter of the logical CPUs, 1 to 2), `balanced` (default: half, 1 to 8) or `maximum` (all, up to 16). |
+| `-q, --quiet` | Print only the summary. |
+| `--memory-budget-mib <MIB>` | Working memory all workers may reserve at once (default 8192). Large photos run with fewer files in parallel; a photo needing more than the whole budget is skipped with `RESOURCE_LIMIT`. See [BENCHMARKS.md](BENCHMARKS.md). |
+| `--exclude <PATTERN>` | Skip discovered files matching the pattern (repeatable, at most 256 characters each). `*` matches within a name, `**` across folders, `?` one character; matching is case-insensitive. A pattern without `/` matches the file name; with `/` it matches the path below the added folder (for example `Raw/**`). Files named explicitly are never excluded. |
+| `--strip-metadata` | Remove EXIF, XMP, IPTC, comments and FlashPix data from outputs. The ICC profile and the orientation (as a one-tag EXIF) are kept, and so is the structure an HDR gain map or Motion Photo needs. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. Results add the `metadata_removed` check. |
+| `--discard-hdr` | Write HDR gain-map photos as SDR only: the gain map, MPF index, HDR XMP and data after the gain map are dropped (so `export` can resize them). HDR Motion Photos are skipped with `UNSUPPORTED_OPERATION`. Results add the `hdr_discarded` check. |
+| `--min-savings-percent <P>` / `--min-savings-kib <K>` | Keep a result only when it saves at least this much (defaults 1 % and 4 KiB); otherwise `INSUFFICIENT_SAVINGS`. |
+| `--csv <FILE>` | Also write one CSV row per file (see [CSV report](#csv-report)). |
+| `--no-history` | Do not read or write the local history for this run (no `ALREADY_OPTIMIZED` skips, nothing recorded). |
+| `--unsigned-copies` | Omit the supported vivo camera C2PA manifest from separate copies for this run. Off by default. Works with `--dry-run` and conflicts with `--replace`. |
+| `--unsigned-in-place` | With `--replace`: also omit that manifest from the replaced originals. Off by default. The signed photo then survives only in the backup (none with `--no-backup`). |
+| `--replace` | Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
+| `--no-backup` | With `--replace`: keep no verified backup of each original (default: backups in the settings folder under `backups`). |
+| `--yes` | Confirms `--replace` for this run. |
+
+Inspection always reports the strict decision. A photo with a recognized
+camera manifest returns `CONTENT_CREDENTIALS` unless optimization explicitly
+allows unsigned copies. The validation report for an affected copy includes
+`content_credentials_omitted` and `retained_metadata_byte_exact`. The app
+neither authenticates the camera signature nor signs the new image.
+
+Human output example:
+
+```text
+D:\in\a.jpg: optimized 68.2 KiB → 35.2 KiB (−48.4%)
+D:\in\sub\b.jpg: skipped: Savings would be too small to be worth it. [INSUFFICIENT_SAVINGS]
+2 files processed: 1 optimized, 1 skipped, 0 failed.
+Saved 33.0 KiB of 68.2 KiB (48.4%).
+```
+
+Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
+`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`). Non-JPEG
+files are reported as skipped with `UNSUPPORTED_FORMAT`, so you can see what
+was left out. The format is detected from the file content, never from the
+extension.
+
+### Result fields (`schema_version` "1.0")
+
+Per file: `job_id`, `source_path`, `output_path`, `status`
+(`optimized` | `would_optimize` | `exported` | `would_export` | `skipped` |
+`failed` | `cancelled`),
+`reason` (stable code, see [COMPATIBILITY.md](COMPATIBILITY.md)), `detail`,
+`format`, `original_bytes`, `output_bytes`, `saved_bytes`, `hdr_detected`,
+`motion_detected`, `method` (`lossless_transcode` or `reencode`), `score`
+(SSIMULACRA2; `null` for lossless), `quality` (re-encodes only), `progressive`,
+`candidates_evaluated`, `validation`, `duration_ms`, `source_hash` and
+`output_hash` (BLAKE3, hex; the output hash is present for optimized and
+would-optimize files). With `--replace`: `replaced_original` (`true`;
+`output_path` is then the source path) and `backup_path` (when a backup was
+kept); both are omitted otherwise. Exports add `export_size` (`[width, height]`).
+A batch that falls back from resizing to optimization (desktop resize rules)
+adds `not_resized` with the export's reason code.
+
+Summary: `discovered`, `processed`, `optimized`, `skipped`, `failed`,
+`cancelled`, `hdr_detected`, `motion_detected`, `original_bytes`,
+`output_bytes`, `saved_bytes` and `duration_ms`.
+
+Field names and status/reason strings are a stable contract; adding fields is
+not a breaking change.
+
+### CSV report
+
+`--csv <FILE>` (on `optimize`, `export`, `benchmark` and `watch`) writes a
+UTF-8 file with a header row and the columns `job_id`, `source_path`,
+`output_path`, `status`, `reason`, `format`, `original_bytes`,
+`output_bytes`, `saved_bytes`, `method`, `quality`, `score`, `hdr_detected`,
+`motion_detected`, `replaced_original`, `duration_ms` and `detail`. Cells
+that a spreadsheet would read as a formula (starting with `=`, `+`, `-`, `@`,
+tab or carriage return) are prefixed with `'`. The file is written through a
+temporary file and renamed, never appended.
+
+## `svelpix export <PATHS>... -o <DIR> [options]`
+
+Writes resized, re-encoded JPEG copies for sharing. This is an explicit
+transformation, separate from optimization: pixels change by design, so the
+copy is scored against the *resized* image, not the original.
+
+| Option | Meaning |
+| --- | --- |
+| `--preset <P>` | `web` (fits 2560 px, score ≥ 80), `email` (1600 px, ≥ 70), `original-size` (no resize, ≥ 90) or `custom` (≥ 90, set the bounds yourself). |
+| `--max-width <PX>` / `--max-height <PX>` | Override the preset's bounds (`0` = unlimited). Never upscales; the aspect ratio is kept unless `--aspect` crops it. |
+| `--resize <ID>` | Built-in rules: `web` (long edge 2560), `email` (1600), `full-hd` (box 1920×1080), `uhd-4k` (3840×2160), `max-12mp`, `square` (1:1, 1080), `portrait-4-5` (4:5, 1080×1350, fixed), `wallpaper-16-9` (16:9, 3840×2160, fixed) or `print-3-2` (3:2). Replaces the preset's bounds; `--max-width`/`--max-height` still apply. |
+| `--long-edge <PX>` | Maximum length of the longest side. |
+| `--max-megapixels <MP>` | Maximum pixel count, such as `12`. |
+| `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
+| `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
+| `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
+| `--format <F>` | `jpeg` only in this version; `avif`, `jxl` and `webp` are refused with exit code 2. |
+| `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
+
+Rules work in the displayed orientation (EXIF rotation included): crop
+first, then the smallest of the box, long edge and megapixel limits. Example:
+`svelpix export Trip -o Trip-insta --resize portrait-4-5`.
+
+Status `exported` (or `would_export` with `--dry-run`); human output shows
+the new dimensions. HDR gain-map photos, motion photos, files with unknown
+trailing data and files whose metadata cannot stay ahead of the image are
+skipped: their auxiliary data cannot survive a resize. Metadata is kept;
+a `COM` segment records the export. The summary adds `exported`,
+`exported_original_bytes` and `exported_output_bytes`.
+
+## `svelpix validate <ORIGINAL> <CANDIDATE> [--profile P] [--unsigned-copies] [--json]`
+
+Independently checks a candidate (for example, a file optimized by another
+tool or an earlier version) against its original, read-only, with the same
+checks the optimizer runs before writing: supported original, container
+re-parse, byte-exact metadata, full-resolution decode, pixel-exact
+comparison, SSIMULACRA2 (global and regional), HDR gain map and HDR
+rendition, Motion Photo video and minimum savings. Each check is `passed`,
+`failed`, `not_applicable` or `not_evaluated` (could not run; never counted
+as passed). Butteraugli is reported as an informational secondary metric and
+never decides the result. Exit code 3 when validation fails.
+
+## `svelpix benchmark <PATHS>... -o <DIR> [--profile P]`
+
+Runs the full optimization search in memory (a dry run) and writes
+`benchmark.json` (engine versions, settings, summary, throughput and every
+result) and `benchmark.csv` to the output folder. Images are never written.
+See [BENCHMARKS.md](BENCHMARKS.md).
+
+## `svelpix watch <FOLDERS>... -o <DIR> [options]`
+
+Watches folders and optimizes JPEG files into the output folder as they
+arrive. A file is processed once it has stayed unchanged for `--settle-ms`
+(default 2000); temporary names used by cameras and sync tools (`.tmp`,
+`.part`, `.partial`, `.download` and `.crdownload` endings, names starting
+with `~$` or `.`) are ignored, and the
+output folder itself is never watched. `--initial-scan` also processes files
+already present. Sources already in the local history are skipped.
+`--stop-after-secs` ends the run (otherwise it runs until Ctrl+C); `--jsonl`
+prints one result line per file. Originals are never replaced in watch mode.
+
+## `svelpix history <stats|list|clear>`
+
+Local history (see [PRIVACY.md](PRIVACY.md) and
+[ADR 0010](adr/0010-local-history.md)). Real runs of `optimize`, the desktop
+app and MCP jobs record one entry per file when history is enabled; dry runs
+are not recorded. A source whose content matches an output recorded as
+written is skipped with `ALREADY_OPTIMIZED`.
+
+| Command | Output |
+| --- | --- |
+| `history stats [--json]` | Totals: entries, optimized, skipped, failed, cancelled, original/output/saved bytes of optimized files, first and last timestamps (Unix seconds). JSON: `{"schema_version", "command": "history_stats", "stats": {...}}`. |
+| `history list [--limit N] [--json]` | Newest entries first (default 20, at most 10000). Human output: UTC time, status, path (or a short fingerprint in privacy mode), and the reason code or sizes. JSON: `command` `history_list` with `entries`. |
+| `history clear` | Deletes every entry and compacts the database. |
+
+## `svelpix journal <list|recover|restore>`
+
+The in-place replacement journal (`journal.sqlite3` next to the settings).
+
+| Command | Output |
+| --- | --- |
+| `journal list [--limit N] [--json]` | Newest entries first: number, UTC time, state (`committed` is shown as *replaced*; `needs_attention` needs a look), file and backup. JSON: `command` `journal_list` with `entries` (`id`, `created_at`, `updated_at`, `source_path`, `source_hash`, `output_hash`, `temp_path`, `backup_path`, `state`, `detail`). |
+| `journal recover` | Settles replacements interrupted by a crash or power loss and lists them. |
+| `journal restore <id>` | Puts the verified backup of a replaced file back. Refused if the file changed after it was replaced, or if there was no backup. Exit code 1 on refusal. |
+| `journal prune --older-than-days <n> --yes [--json]` | Deletes backups of replacements that finished (replaced or restored) at least `n` days ago, after settling interrupted ones. A backup whose content no longer matches the recorded original is kept and listed. Exit code 2 without `--yes`. JSON: `{schema_version, command: "journal_prune", report: {removed, freed_bytes, missing, kept}}`. |
+
+## Exit codes
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Completed. Skipped files are not errors. |
+| 1 | At least one file failed (read/write error, decode error and so on). |
+| 2 | Usage error (bad arguments, missing `--output`, invalid exclusion pattern, unsupported export format). |
+| 3 | `validate`: the candidate did not pass validation. |

@@ -1,0 +1,388 @@
+# User guide
+
+Svelpix makes JPEG photos smaller without visible
+quality loss and preserves originals by default. This guide covers the desktop
+app. For the command line, see [CLI.md](CLI.md).
+
+## First run
+
+1. Start `svelpix-desktop`.
+2. Under **Output**, choose where copies go:
+   - **Same folder, with a suffix** (default): each copy is saved next to its
+     photo, for example `IMG_0001-svelpix.jpg`. Edit the suffix in the field
+     below. Files whose name already ends with the suffix are treated as
+     earlier copies and are not optimized again.
+   - **A folder of your choice**: select **Choose output folder**. Copies go
+     there, mirroring the structure of what you dropped.
+
+   Your originals stay where they are, unchanged. If a copy with the same
+   name exists, a new copy is saved as `name (1).jpg`, unless the existing
+   file is identical: then nothing is written and the photo shows as skipped.
+3. That's it. Every choice in the side panel is saved and restored on the next
+   start, including replacement and backup options.
+
+## Optimizing
+
+- **Drop** photos or folders onto the window, or use **Add files** /
+  **Add folder**.
+- With **Auto-optimize** on (default), processing starts immediately.
+  Otherwise, press **Optimize**.
+- Folders are scanned recursively unless you turn this off in Settings.
+  Shortcuts, symbolic links and junctions are never followed.
+- Each row of the queue shows the result: the new size and the saving, or the
+  reason the file was left alone.
+- **Pause** stops after the files in progress, **Resume** continues, and
+  **Cancel** stops the batch; finished files stay finished. **Clear list** removes
+  finished rows. **Open folder** opens the output folder, when copies go to a folder.
+- Above the list, **Search files** filters by name, the filter buttons show
+  *All*, *In progress*, *Optimized*, *Skipped* or *Failed* rows, and the order
+  buttons sort by when files were added, name, size or savings.
+- Click a row to select it, Ctrl+click (Cmd+click) to add or remove rows, and
+  Shift+click to select a range; Ctrl+A selects every visible row. With rows
+  selected you can **Retry** failed, cancelled or skipped files, **Remove
+  from list** (files on disk are not touched) or **Show in folder**.
+- If the app closes before a batch finishes, the unfinished items are
+  restored the next time it starts (turn this off in Settings ›
+  Processing). Restored items do not start on their own; press **Optimize**.
+
+## Keyboard
+
+Tab and Shift+Tab move between buttons and rows; Enter or Space activates the
+focused one (on a row, it selects it).
+
+| Keys | Action |
+| --- | --- |
+| Ctrl+O | Add files |
+| Ctrl+Shift+O | Add folder |
+| Ctrl+Enter | Optimize, or save and use the profile being edited |
+| Ctrl+, | Open or close Settings |
+| Ctrl+= / Ctrl+- | Make the interface larger or smaller |
+| Ctrl+0 | Reset the interface size to 100% |
+| Ctrl+A | Select every visible row in the queue |
+| F1 | Open this user guide in the browser |
+| Ctrl, Ctrl | On the queue, open or close **Quick settings** (the General switches) |
+| Esc | Close Quick settings, cancel profile editing, close the preview, or leave Settings |
+| 1 | In the comparison: actual size (1:1) |
+| 0 | In the comparison: fit |
+| S | In the comparison: switch between side by side and the slider |
+
+On macOS, use Cmd instead of Ctrl (Ctrl, Ctrl stays Ctrl). Press Ctrl twice
+within about half a second, without another key in between. Button tooltips
+show their shortcut.
+
+Each optimized row shows how it was compressed: **Q93** is the JPEG quality
+of the kept copy (the tooltip adds its SSIMULACRA2 score), and **Lossless**
+marks a pixel-exact transcode. An HDR photo written as SDR (with **Compress
+as SDR** on) shows **HDR → SDR** instead of **HDR**.
+
+Right-click a row (or press Shift+F10) for **Open with default app**,
+**Show in folder** and **Remove from list**. They act on every selected row;
+a right-click outside the selection selects just that row first. Rows with a
+copy open and show the copy.
+
+## Comparing before and after
+
+Click the eye button on an optimized file in the list to see the original and the optimized
+copy side by side. Both are read back from disk, so you see exactly what was
+written. Scroll over either panel to zoom around the pointer or use the
+minus and plus buttons. Drag a zoomed image to pan both views together.
+Choose **1:1** to inspect compression artifacts at full resolution. At 100%,
+one image pixel occupies one physical screen pixel, including on scaled
+displays. Choose **Fit** to reset both panels. The comparison shows SDR.
+Photos
+with a wide-gamut color profile (Display P3, Adobe RGB) are converted to
+sRGB for display, so colors the screen profile cannot show are clipped. Click *Close preview*, or press Esc, to
+return to the list.
+
+While the photos load, the panels show a placeholder with a soft shimmer (still when Reduce motion is on). The slider
+button beside the zoom controls switches to a single view: the original is
+left of a divider and the copy right of it, at the same zoom and position.
+Drag the divider to compare, or press Tab to focus it and use the Left and
+Right arrows (Home brings it to the middle of what is visible). The divider
+is pinned to the photo: zoom and pan move it with the image. The app
+remembers the view you chose.
+
+By default the window is maximized when a comparison opens (**Maximize the
+window while comparing photos** under Settings > Appearance). Closing the
+comparison restores the window, unless it was already maximized or you
+restored it yourself. The queue's progress bar and Clear queue are hidden
+while you compare.
+
+## Profiles
+
+| Profile | What it does |
+| --- | --- |
+| Lossless | Rewrites the JPEG's compression without changing a single pixel. Typical savings are a few percent; more on files from cameras or apps that use standard Huffman tables. |
+| Maximum Quality | Keeps only results that are visually indistinguishable in normal viewing (SSIMULACRA2 ≥ 95). |
+| Balanced | High fidelity with practical savings (≥ 90). Recommended. |
+| Maximum Compression | Smaller files with a more aggressive trade-off (≥ 80). |
+| Custom | Encodes once with your chosen settings, or searches adaptively within your quality range. Skips the photo if it falls short of the quality or savings requirements. |
+
+### Saving a custom profile
+
+Select **New** beside **Optimization profile**. Name the profile, choose the
+settings below and select **Save and use**. The app remembers your selection.
+Use **Edit** beside a saved profile to change its settings, rename it or
+delete it. An active batch keeps its original settings.
+
+- **Adaptive compression** (off by default) searches, like the built-in
+  profiles, for the lowest JPEG quality that still meets your minimum
+  SSIMULACRA2 score. The quality slider becomes a two-handle **JPEG quality
+  range**: the search starts at the top handle, never goes above it, and
+  never goes below the bottom handle, even when a lower quality would still
+  meet the score. The bottom starts at 40 (the lowest the search tries), so
+  existing profiles behave as before. Sampling, tables and progressive
+  coding stay as you set them.
+- **JPEG quality** (1–100) sets the encoder quality. Try 90 first. Lower
+  values often produce smaller files with more visible artifacts.
+- **Minimum SSIMULACRA2** (50–100) sets the acceptance threshold for the
+  whole image and, where applicable, the reconstructed HDR image. The
+  regional quality check also runs. Increase JPEG quality if too many files
+  miss your threshold. A low threshold may allow visible quality loss.
+- **Chroma subsampling** defaults to **Source**. Choose 4:4:4 for full color
+  resolution, 4:2:2 to halve horizontal color resolution, or 4:2:0 to halve
+  it on both axes. Grayscale images stay grayscale.
+- **Quantization tables** determine how detail is weighted. Robidoux is the
+  default. Annex K and MS-SSIM are also available.
+- **Progressive JPEG** encodes the image in multiple scans. Leave it off
+  for sequential encoding.
+
+Without adaptive compression, a custom profile tests a single encode. In
+both modes the output must still save at least 1% and 4 KiB, and pass the
+same metadata checks.
+
+## Resizing copies
+
+**Resize**, below the profiles, applies size and aspect-ratio rules to the
+copies you write. It is unavailable while **Replace originals** is on:
+originals are never resized. Choose **No resizing** or one of the built-in
+rules:
+
+| Rules | Effect |
+| --- | --- |
+| Web | Longest side up to 2560 px. |
+| Email | Longest side up to 1600 px. |
+| Full HD | Fits within 1920 × 1080 (1080 × 1920 for portrait photos). |
+| 4K UHD | Fits within 3840 × 2160. |
+| 12 megapixels | At most 12 MP. |
+| Square 1:1 | Centre crop to 1:1, up to 1080 px. |
+| Portrait 4:5 | Centre crop to 4:5, up to 1080 × 1350, whatever the photo's orientation. |
+| Wallpaper 16:9 | Centre crop to 16:9, up to 3840 × 2160, whatever the photo's orientation. |
+| Print 3:2 | Centre crop to 3:2 (2:3 for portrait photos), full resolution. |
+
+Select **New** beside **Resize** to save your own rules: a long edge, a
+bounding box (width, height or both), a megapixel limit and an aspect ratio
+(Original, 1:1, 4:5, 3:2, 4:3, 16:9 or a custom `W:H`). Empty fields mean no
+limit. By default the ratio and box turn with the photo (4:5 becomes 5:4 for
+a landscape photo); **Fixed orientation** applies them exactly as entered.
+Use **Edit** to change, rename or delete a saved rule set.
+
+Rules are applied in the photo's displayed orientation: crop first, then the
+smallest of the limits. Photos are never enlarged. A resized copy is encoded
+at the lowest quality that keeps the active profile's SSIMULACRA2 score
+against the resized image (95 for Lossless). Photos the rules leave
+untouched are optimized as usual. Photos that cannot be resized safely
+(HDR gain map, motion photo, camera credentials, data after the image) are
+also optimized at their original size; the queue marks them **Not resized**
+and the tooltip gives the reason. Resized copies show their new size.
+
+## Camera Content Credentials
+
+The app skips supported vivo X200 Ultra photos with a C2PA manifest by
+default. Even a pixel-exact JPEG transcode changes the bytes covered by the
+camera signature. Keep the original for provenance.
+
+To make unsigned copies, open **Settings** and enable **Omit camera C2PA
+credentials from optimized copies**. This preference stays on across batches
+and restarts until you switch it off. A running batch keeps its original setting.
+In the CLI, use `--unsigned-copies` with `optimize`. This option applies
+only to the recognized camera layout. Other unknown metadata still blocks
+optimization.
+
+When **Replace originals** is on, Settings shows a separate switch instead:
+**Omit camera C2PA credentials when replacing originals**. It is off by
+default and is not inherited from the copies switch. With it on, the
+replaced original no longer carries the camera signature; the signed photo
+survives only in the backup (Settings > Backups), so keep backups on if you
+may need it. In the CLI, use `--replace --yes --unsigned-in-place`.
+
+## Why was a file skipped?
+
+Skips are a safety feature, not errors. Common reasons:
+
+- **Savings would be too small**: the photo is already efficiently compressed.
+- **HDR photo with a gain map**: Ultra HDR photos (for example from recent
+  Android phones) are optimized: only the normal image is recompressed, the
+  gain map is kept byte-for-byte, and the HDR result must pass the same
+  quality check. Files from Google's reference encoder (libultrahdr) were
+  tested. The app supports gray and RGB gain maps with shared parameters,
+  plus RGB maps with per-channel ISO parameters. The tested vivo X200 Ultra
+  layout keeps its RGB gain map, camera settings, QTI records and camera
+  album trailer. The app corrects the MPF image size and offset on the copy.
+  An HDR scene label alone does not establish
+  that a JPEG contains a gain map.
+- **Motion photo**: motion photos in the standard Motion Photo 1.0 layout,
+  Ultra HDR motion photos (gain map followed by the video) and strict older
+  Micro Video v1 files are optimized; the gain map and the video are kept
+  byte-for-byte and checked again in the written file. Other layouts (vendor
+  formats such as Samsung's trailer, unusual directories) are left alone so
+  you never lose the video.
+- **FlashPix extensions (FPXR)** in a recognized leading APP2 group are
+  copied byte for byte, including embedded previews. Their size contributes
+  to the output file size. For camera previews with a stale first Screen Nail
+  offset, the app checks the layout and lengths before copying the original
+  bytes unchanged. Unknown layouts are still skipped.
+- **Extra data / metadata layout**: the file has structures Svelpix cannot copy
+  exactly yet, so it does not touch it.
+- **Color profile cannot be used**: the photo carries a color profile Svelpix
+  cannot read for measuring quality (for example a printer or CMYK profile),
+  so the lossy profiles skip it with `UNSUPPORTED_COLOR_PROFILE`. The
+  Lossless profile still works. Wide-gamut photos (Display P3, Adobe RGB) are
+  measured in their own colors.
+- **Too large for the memory budget**: very large photos (roughly above
+  200 megapixels with the lossy profiles) need more working memory than
+  Svelpix allows itself by default, so they are skipped with
+  `RESOURCE_LIMIT`. Raise the budget with `--memory-budget-mib` in the CLI.
+  The Lossless profile needs far less memory.
+- **Already optimized**: the file is an optimized copy that Svelpix made
+  earlier (recognized by its content in the local history), so it is not
+  compressed again.
+
+The full list is in [COMPATIBILITY.md](COMPATIBILITY.md).
+
+## History
+
+Svelpix keeps a local history of processed files so it can recognize its own
+outputs and report totals. It never leaves your computer and never contains
+image contents. In the app, the **History** section of **Settings** turns it
+on or off, switches *privacy mode* (no file paths are stored) and sets how long
+entries are kept (30, 90 or 365 days, or forever). The **History** tab shows
+the totals and the newest entries (time in UTC, result, file name, and the
+size change or the reason a file was skipped), and deletes everything with
+**Clear history** (click twice to confirm). The **Statistics** tab charts the
+space saved from the same history. The same
+options are under `[history]` in `settings.toml` (`enabled`,
+`privacy_mode`, `retention_days`, default 365). From the command line, `svelpix history stats` shows totals and `svelpix
+history clear` deletes it. See [PRIVACY.md](PRIVACY.md).
+
+## Settings
+
+The title bar holds the **Queue**, **Statistics** and **History** tabs. On its
+right, the gear button opens **Settings** (or press Ctrl+, / Cmd+,); press it
+again or Esc to go back. On Windows, the pin button next to it keeps the
+window above other windows.
+
+The **?** button beside the gear opens the Help menu:
+
+- **About** jumps to the About section at the end of Settings.
+- **Website (GitHub)** and **Donate** (GitHub Sponsors, PayPal).
+- **User guide** (also F1), **What's new** (the changelog) and **Check for
+  updates** (the latest release page).
+- **Report an issue**, **Ask a question**, **Suggest an improvement or new
+  feature**, **Report an HDR or Motion Photo file** and **Report a security
+  vulnerability** open the matching GitHub form in your browser. Nothing is
+  sent automatically; use **Copy system information** first and paste it
+  into the report.
+- **Open settings folder** opens the folder holding settings, history and
+  backups.
+
+The links come from `branding.toml`; an entry without a configured link is
+shown disabled.
+
+- **Appearance**: **Language** shows the resolved system language and all
+  twelve available languages. **Theme**: *System* follows the system light/dark
+  mode while the app runs; *Light* and *Dark* override it. Changes apply
+  immediately.
+- **General**: the output folder, **Include subfolders when adding folders**,
+  [unsigned copies](#camera-content-credentials) and two opt-in output
+  options, both off by default and applied to copies and replaced originals
+  alike:
+  - **Compress as SDR (discard HDR)** writes gain-map photos as plain JPEGs:
+    the gain map, its MPF index, the HDR XMP packet and anything stored after
+    the gain map (such as the vivo portrait blur album) are dropped. Such
+    photos can then also be resized. HDR Motion Photos are skipped.
+  - **Remove metadata** drops EXIF (location, camera and date details), XMP,
+    IPTC, comments and FlashPix data. The colour profile is kept, the
+    orientation is rewritten as a one-tag EXIF, and whatever an HDR gain map
+    or Motion Photo needs (MPF index, gain-map XMP, camera records of a
+    verified layout) is kept so they stay valid. A camera C2PA credential
+    still needs the unsigned option, otherwise the photo is skipped.
+  The output is always checked like any other: the prepared file must pass
+  the same inspection before it is encoded.
+- **History**: see [History](#history).
+- **Accessibility**: **Interface size** (75% to 200%, on top of the display
+  scale; also Ctrl+= / Ctrl+- / Ctrl+0), **High contrast** and **Reduce
+  motion**. *System* follows the operating system where it reports the
+  setting (high contrast: Windows; reduced motion: Windows, macOS and Linux
+  desktops with the XDG portal); *On* and *Off* override it.
+- **Processing**: **Computer use** (*Quiet* keeps the computer responsive,
+  *Balanced*, or *Maximum* uses every processor), **Most photos at once**,
+  the minimum saving a copy must reach (percent and size), **Skip files
+  matching** (patterns such as `*.tmp, Raw/**`; `*` matches within a name,
+  `**` across folders, `?` one character) and **Restore unfinished items
+  after a restart**.
+- **Integrations**: a ready-to-paste MCP client configuration for this
+  installation (see [MCP.md](MCP.md)); replace each `<folder>` with a folder
+  the assistant may read or write.
+- **Maintenance**: **Import settings…** and **Export settings…** (a TOML
+  file), **Reset appearance** (language, theme and accessibility) and
+  **Reset all settings** (click twice). Imported settings never turn on
+  replacing originals, and folders that don't exist on this computer are
+  cleared.
+- **About**: the version, license, system details (operating system, build
+  target, displays, language, data folder) and the component versions
+  (interface, decoder, encoder, transcoder, quality metric, result schema).
+  **Copy information** puts all of it on the clipboard for a bug report;
+  **Open data folder** shows where settings, history and backups are kept.
+
+Settings are saved in `settings.toml` in the data folder:
+`%APPDATA%\svelpix` on Windows, `$XDG_CONFIG_HOME/svelpix` (normally
+`~/.config/svelpix`) on Linux and `~/Library/Application Support/svelpix` on
+macOS. To use a different folder (for a portable setup or a test run), set
+the environment variable `SVELPIX_CONFIG_DIR` to that folder before starting
+the app; the settings file is then `<folder>\settings.toml`.
+
+You can also pass files or folders on the command line, for example
+`svelpix-desktop D:\Photos\Trip`. They are added to the queue as if you had
+dropped them, and are optimized right away when *Auto-optimize* is on.
+
+## Backups and recovery
+
+Turn on **Replace originals**. To review each batch first, leave
+**Auto-optimize** off and click **Optimize and replace** when ready.
+Turning on **Auto-optimize** in this mode starts the queued files immediately
+and processes new files as you add them. No output folder is required.
+Entering or leaving replacement mode, or changing the backup mode, turns
+automatic replacement off. Otherwise the app restores replacement mode, the
+backup mode and automatic replacement when it starts again, so files you
+open later are replaced right away. Your preference for separate copies stays
+unchanged.
+
+Choose how to handle the original before starting the batch.
+
+- **Back up to a folder** saves a verified copy in the local backups folder
+  by default. Choose a different folder to store the originals under
+  `svelpix-backups` there. Each replacement gets its own directory to avoid
+  name collisions. The app remembers your folder choice.
+- **Send a copy to the trash** first creates a verified local backup. Once
+  the optimized file is verified, the app moves the backup to the system
+  trash. Recover it from the trash before it is emptied. Restoring from the
+  trash returns the copy to the backup area, separate from the optimized photo.
+  If the trash refuses the move, check the location in the warning.
+- **No backup** permanently replaces the original. The journal cannot
+  restore it.
+
+The comparison requires a retained backup. Changing the backup mode turns
+off automatic replacement. Leaving replacement mode resets the choice to
+folder backups. Unsigned copies remain disabled during replacement.
+
+The CLI equivalent is `svelpix optimize <folder> --replace --yes`. It keeps a verified
+backup of each original in the `backups` folder next to the settings, and
+`svelpix journal restore <entry>` puts it back (`svelpix journal list` shows the
+entries). Backups stay until you remove them; `svelpix journal prune
+--older-than-days 30 --yes` deletes those of replacements finished more than
+30 days ago, after which they can no longer be restored.
+If the app or the computer stops in the middle of a batch, the output folder
+may contain a leftover `.svelpix-tmp-*` file, which you can delete. Files under
+their final names are always complete and verified. See
+[FILE_SAFETY.md](FILE_SAFETY.md).

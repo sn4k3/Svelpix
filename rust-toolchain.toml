@@ -1,0 +1,4 @@
+[toolchain]
+# Verified with this exact release (docs/BUILDING.md). Update deliberately.
+channel = "1.100.1"
+components = ["rust-analyzer", "clippy", "rustfmt"]

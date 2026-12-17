@@ -1,0 +1,455 @@
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use svelpix_codecs::{ChromaSampling, JpegEncodeParams, QuantTables, encode_jpeg, synthetic};
+use svelpix_core::{ExportOptions, ExportPreset, OptimizationPolicy, ReasonCode};
+use svelpix_runtime::{
+    BatchControl, BatchEvent, BatchRequest, CollisionPolicy, DiscoveryFilter, FileStatus, History,
+    Operation, RunContext, run_batch,
+};
+
+fn jpeg(quality: u8) -> Vec<u8> {
+    encode_jpeg(
+        &synthetic::photo_like(320, 240),
+        &JpegEncodeParams {
+            quality,
+            sampling: ChromaSampling { h: 2, v: 2 },
+            tables: QuantTables::AnnexK,
+            progressive: false,
+        },
+    )
+    .expect("encode")
+}
+
+fn request(roots: Vec<std::path::PathBuf>, out: &Path, dry_run: bool) -> BatchRequest {
+    BatchRequest {
+        roots,
+        recursive: true,
+        output_dir: Some(out.to_path_buf()),
+        copy_suffix: None,
+        policy: OptimizationPolicy::default(),
+        dry_run,
+        collision: CollisionPolicy::Rename,
+        workers: 2,
+        known_outputs: Default::default(),
+        in_place: None,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn optimizes_tree_into_separate_output_and_leaves_sources_untouched() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("Fotos de férias");
+    std::fs::create_dir_all(src.join("dia 1")).expect("mkdir");
+    let big = jpeg(100);
+    std::fs::write(src.join("dia 1/praia.jpg"), &big).expect("w");
+    std::fs::write(src.join("broken.jpg"), b"\xFF\xD8\xFF\xE0garbage").expect("w");
+    let mut motion = jpeg(95);
+    motion.extend_from_slice(b"\0\0\0\x18ftypmp42video");
+    std::fs::write(src.join("motion.jpg"), &motion).expect("w");
+    // Output folder nested inside the source tree must not be re-discovered.
+    let out = src.join("Optimized");
+
+    let events = Mutex::new(Vec::new());
+    let summary = run_batch(
+        &request(vec![src.clone()], &out, false),
+        &BatchControl::default(),
+        &|e| {
+            if let BatchEvent::Finished(r) = e {
+                events.lock().expect("lock").push(*r);
+            }
+        },
+    );
+    let results = events.into_inner().expect("lock");
+    assert_eq!(summary.discovered, 3, "{results:#?}");
+    assert_eq!(summary.processed, 3);
+    assert_eq!(summary.optimized, 1, "{results:#?}");
+
+    let ok = results
+        .iter()
+        .find(|r| r.status == FileStatus::Optimized)
+        .expect("optimized");
+    let out_path = ok.output_path.as_ref().expect("path");
+    assert!(out_path.ends_with(Path::new("Optimized/Fotos de férias/dia 1/praia.jpg")));
+    let written = std::fs::read(out_path).expect("read out");
+    assert!(written.len() < big.len());
+    assert_eq!(summary.saved_bytes, (big.len() - written.len()) as u64);
+    // Originals untouched.
+    assert_eq!(std::fs::read(src.join("dia 1/praia.jpg")).expect("r"), big);
+    assert_eq!(std::fs::read(src.join("motion.jpg")).expect("r"), motion);
+
+    let reasons: Vec<_> = results.iter().filter_map(|r| r.reason).collect();
+    assert!(reasons.contains(&ReasonCode::InvalidContainer));
+    assert!(reasons.contains(&ReasonCode::UnsupportedMotionPhoto));
+
+    // Second run: the identical output is reused, never overwritten or
+    // duplicated (renaming a different file is covered by the copy test).
+    let again = run_batch(
+        &request(vec![src.join("dia 1")], &out.join("Fotos de férias"), false),
+        &BatchControl::default(),
+        &|_| {},
+    );
+    assert_eq!((again.optimized, again.skipped), (0, 1));
+    assert!(!out.join("Fotos de férias/dia 1/praia (1).jpg").exists());
+    assert_eq!(std::fs::read(out_path).expect("r"), written);
+}
+
+#[test]
+fn dry_run_writes_nothing() {
+    let dir = tempfile::tempdir().expect("tmp");
+    std::fs::write(dir.path().join("a.jpg"), jpeg(100)).expect("w");
+    let out = dir.path().join("out");
+    let summary = run_batch(
+        &request(vec![dir.path().join("a.jpg")], &out, true),
+        &BatchControl::default(),
+        &|_| {},
+    );
+    assert_eq!(summary.optimized, 1);
+    assert!(summary.saved_bytes > 0);
+    assert!(!out.exists());
+}
+
+#[test]
+fn cancelled_batch_writes_nothing() {
+    let dir = tempfile::tempdir().expect("tmp");
+    std::fs::write(dir.path().join("a.jpg"), jpeg(100)).expect("w");
+    let out = dir.path().join("out");
+    let control = BatchControl::default();
+    control
+        .cancel
+        .store(true, std::sync::atomic::Ordering::Relaxed);
+    let summary = run_batch(
+        &request(vec![dir.path().to_path_buf()], &out, false),
+        &control,
+        &|_| {},
+    );
+    assert_eq!(summary.optimized, 0);
+    assert_eq!(std::fs::read_dir(&out).map(|d| d.count()).unwrap_or(0), 0);
+}
+
+#[test]
+fn outputs_recorded_in_history_are_not_recompressed() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    std::fs::write(src.join("a.jpg"), jpeg(100)).expect("w");
+    let out = dir.path().join("out");
+    let collect = |req: &BatchRequest| {
+        let events = Mutex::new(Vec::new());
+        run_batch(req, &BatchControl::default(), &|e| {
+            if let BatchEvent::Finished(r) = e {
+                events.lock().expect("lock").push(*r);
+            }
+        });
+        events.into_inner().expect("lock")
+    };
+    let first = collect(&request(vec![src.clone()], &out, false));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].status, FileStatus::Optimized);
+    let written = std::fs::read(first[0].output_path.as_ref().expect("path")).expect("read");
+    let out_hash = first[0].output_hash.clone().expect("output hash");
+    assert_eq!(out_hash, blake3::hash(&written).to_hex().to_string());
+    assert!(first[0].source_hash.is_some());
+
+    let mut history = History::open(&dir.path().join("history.sqlite3")).expect("history");
+    let ctx = RunContext {
+        interface: "cli",
+        profile: svelpix_core::Profile::Balanced,
+        privacy_mode: false,
+    };
+    history.record(&ctx, &first, 1).expect("record");
+
+    // Feed the output folder back in as a source.
+    let mut again = request(vec![out.clone()], &dir.path().join("out2"), false);
+    again.known_outputs = Arc::new(history.known_outputs().expect("known"));
+    let second = collect(&again);
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].status, FileStatus::Skipped);
+    assert_eq!(second[0].reason, Some(ReasonCode::AlreadyOptimized));
+    assert_eq!(second[0].source_hash.as_deref(), Some(out_hash.as_str()));
+    assert!(!dir.path().join("out2").join("out").join("a.jpg").exists());
+}
+
+#[test]
+fn file_over_the_memory_budget_is_skipped_not_decoded() {
+    let dir = tempfile::tempdir().expect("tmp");
+    std::fs::write(dir.path().join("a.jpg"), jpeg(100)).expect("w");
+    let mut req = request(
+        vec![dir.path().join("a.jpg")],
+        &dir.path().join("out"),
+        true,
+    );
+    req.policy.limits.memory_budget_bytes = 1024 * 1024;
+    let events = Mutex::new(Vec::new());
+    run_batch(&req, &BatchControl::default(), &|e| {
+        if let BatchEvent::Finished(r) = e {
+            events.lock().expect("lock").push(*r);
+        }
+    });
+    let results = events.into_inner().expect("lock");
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].status, FileStatus::Skipped);
+    assert_eq!(results[0].reason, Some(ReasonCode::ResourceLimit));
+    assert!(
+        results[0]
+            .detail
+            .as_deref()
+            .unwrap_or("")
+            .contains("working memory"),
+        "{:?}",
+        results[0].detail
+    );
+}
+
+/// Review finding: an in-place run over a folder that contains the journal
+/// folder never touches the backups, even with backups off for this run.
+#[test]
+fn in_place_run_never_optimizes_the_journal_folder() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let photo = dir.path().join("photos").join("a.jpg");
+    std::fs::create_dir_all(photo.parent().expect("p")).expect("mkdir");
+    let big = jpeg(100);
+    std::fs::write(&photo, &big).expect("w");
+    let cfg = dir.path().join("cfg");
+    let old_backup = cfg.join("backups").join("1-abc").join("old.jpg");
+    std::fs::create_dir_all(old_backup.parent().expect("p")).expect("mkdir");
+    std::fs::write(&old_backup, &big).expect("w");
+    let custom = dir
+        .path()
+        .join(svelpix_runtime::settings::backup_folder_name())
+        .join("1-abc")
+        .join("b.jpg");
+    std::fs::create_dir_all(custom.parent().expect("p")).expect("mkdir");
+    std::fs::write(&custom, &big).expect("w");
+    let journal = svelpix_runtime::Journal::open(&cfg.join("journal.sqlite3")).expect("journal");
+    let mut req = request(vec![dir.path().to_path_buf()], Path::new("unused"), false);
+    req.output_dir = None;
+    req.in_place = Some(Arc::new(svelpix_runtime::InPlace {
+        journal,
+        backup_dir: None,
+    }));
+    let summary = run_batch(&req, &BatchControl::default(), &|_| {});
+    assert_eq!(summary.discovered, 1);
+    assert_eq!(summary.optimized, 1);
+    assert!(std::fs::read(&photo).expect("r").len() < big.len());
+    assert_eq!(std::fs::read(&custom).expect("custom backup"), big);
+    assert_eq!(
+        std::fs::read(&old_backup).expect("r"),
+        big,
+        "backup untouched"
+    );
+}
+
+#[test]
+fn same_folder_copies_sit_next_to_sources_and_are_not_reprocessed() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("Album");
+    std::fs::create_dir_all(src.join("sub")).expect("mkdir");
+    let big = jpeg(100);
+    std::fs::write(src.join("a.jpg"), &big).expect("w");
+    std::fs::write(src.join("sub/b.JPG"), &big).expect("w");
+    let run = || {
+        let mut req = request(vec![src.clone()], dir.path(), false);
+        req.output_dir = None;
+        req.copy_suffix = Some("-svelpix".into());
+        let events = Mutex::new(Vec::new());
+        let summary = run_batch(&req, &BatchControl::default(), &|e| {
+            if let BatchEvent::Finished(r) = e {
+                events.lock().expect("lock").push(*r);
+            }
+        });
+        (summary, events.into_inner().expect("lock"))
+    };
+
+    let (summary, results) = run();
+    assert_eq!(summary.optimized, 2, "{results:#?}");
+    assert!(src.join("a-svelpix.jpg").is_file());
+    assert!(src.join("sub/b-svelpix.JPG").is_file());
+    assert_eq!(std::fs::read(src.join("a.jpg")).expect("r"), big);
+    assert_eq!(std::fs::read(src.join("sub/b.JPG")).expect("r"), big);
+
+    // A second run never treats the copies as new sources. Copies with the
+    // same bytes are reused, not duplicated.
+    let first = std::fs::read(src.join("a-svelpix.jpg")).expect("r");
+    let (again, results) = run();
+    assert_eq!(again.discovered, 2, "{results:#?}");
+    assert_eq!(again.optimized, 0, "{results:#?}");
+    for r in &results {
+        assert_eq!(r.status, FileStatus::Skipped, "{r:#?}");
+        assert_eq!(r.reason, Some(ReasonCode::IdenticalOutputExists));
+        assert!(r.output_path.as_ref().is_some_and(|p| p.is_file()));
+    }
+    assert!(!src.join("a-svelpix (1).jpg").exists());
+    assert!(!src.join("a-svelpix-svelpix.jpg").exists());
+    assert_eq!(std::fs::read(src.join("a-svelpix.jpg")).expect("r"), first);
+
+    // A different file under the copy's name is never overwritten.
+    std::fs::write(src.join("a-svelpix.jpg"), b"edited").expect("w");
+    let (third, results) = run();
+    assert_eq!(third.optimized, 1, "{results:#?}");
+    assert!(src.join("a-svelpix (1).jpg").is_file());
+    assert_eq!(
+        std::fs::read(src.join("a-svelpix.jpg")).expect("r"),
+        b"edited"
+    );
+}
+
+#[test]
+fn exports_resized_copies_and_honours_exclusions() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(src.join("skip")).expect("mkdir");
+    let photo = jpeg(95);
+    std::fs::write(src.join("a.jpg"), &photo).expect("w");
+    std::fs::write(src.join("skip/b.jpg"), &photo).expect("w");
+    std::fs::write(src.join("c.tmp.jpg"), &photo).expect("w");
+    let out = dir.path().join("out");
+    let mut req = request(vec![src.clone()], &out, false);
+    req.operation = Operation::Export(ExportOptions {
+        preset: ExportPreset::Custom,
+        max_width: 160,
+        max_height: 160,
+        min_score: 70.0,
+        ..Default::default()
+    });
+    req.filter = DiscoveryFilter {
+        exclude: vec!["*.tmp.jpg".into(), "in/skip/**".into()],
+        ..Default::default()
+    };
+    let results = Mutex::new(Vec::new());
+    let summary = run_batch(&req, &BatchControl::default(), &|e| {
+        if let BatchEvent::Finished(r) = e {
+            results.lock().expect("lock").push(*r);
+        }
+    });
+    let results = results.into_inner().expect("lock");
+    assert_eq!(results.len(), 1, "{results:#?}");
+    let r = &results[0];
+    assert_eq!(r.status, FileStatus::Exported, "{r:#?}");
+    assert_eq!(r.export_size, Some((160, 120)));
+    assert_eq!(summary.exported, 1);
+    assert_eq!((summary.optimized, summary.saved_bytes), (0, 0));
+    let written = std::fs::read(out.join("in/a.jpg")).expect("exported file");
+    let d = svelpix_codecs::decode_jpeg(&written).expect("decode");
+    assert_eq!((d.width, d.height), (160, 120));
+    // Sources untouched.
+    assert_eq!(std::fs::read(src.join("a.jpg")).expect("r"), photo);
+
+    // A dry run writes nothing but reports the export.
+    let mut dry = request(vec![src.join("a.jpg")], &out, true);
+    dry.operation = req.operation;
+    let summary = run_batch(&dry, &BatchControl::default(), &|_| {});
+    assert_eq!(summary.exported, 1, "dry run reports would_export");
+}
+
+#[test]
+fn resize_rules_crop_into_same_folder_copies_and_skip_unchanged_photos() {
+    use svelpix_core::{AspectRatio, ResizeRules};
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("Album");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    // 320x240 is cropped to a square; the long-edge rule leaves it at 240.
+    let photo = jpeg(100);
+    std::fs::write(src.join("a.jpg"), &photo).expect("w");
+    let mut req = request(vec![src.clone()], dir.path(), false);
+    req.output_dir = None;
+    req.copy_suffix = Some("-svelpix".into());
+    req.operation = Operation::Export(ExportOptions {
+        optimize_fallback: true,
+        ..ExportOptions::with_rules(
+            ResizeRules {
+                aspect: Some(AspectRatio::new(1, 1)),
+                long_edge: 4000,
+                ..Default::default()
+            },
+            70.0,
+        )
+    });
+    let collect = |req: &BatchRequest| {
+        let results = Mutex::new(Vec::new());
+        run_batch(req, &BatchControl::default(), &|e| {
+            if let BatchEvent::Finished(r) = e {
+                results.lock().expect("lock").push(*r);
+            }
+        });
+        results.into_inner().expect("lock")
+    };
+    let results = collect(&req);
+    assert_eq!(results.len(), 1, "{results:#?}");
+    assert_eq!(results[0].status, FileStatus::Exported, "{results:#?}");
+    assert_eq!(results[0].export_size, Some((240, 240)));
+    let copy = std::fs::read(src.join("a-svelpix.jpg")).expect("same-folder copy");
+    let d = svelpix_codecs::decode_jpeg(&copy).expect("decode");
+    assert_eq!((d.width, d.height), (240, 240));
+    assert_eq!(std::fs::read(src.join("a.jpg")).expect("r"), photo);
+
+    // Rules that would not change the photo optimize it instead.
+    let other = dir.path().join("Other");
+    std::fs::create_dir_all(&other).expect("mkdir");
+    std::fs::write(other.join("b.jpg"), &photo).expect("w");
+    let mut keep = request(vec![other.clone()], dir.path(), false);
+    keep.output_dir = None;
+    keep.copy_suffix = Some("-svelpix".into());
+    keep.operation = Operation::Export(ExportOptions {
+        optimize_fallback: true,
+        ..ExportOptions::with_rules(
+            ResizeRules {
+                long_edge: 4000,
+                ..Default::default()
+            },
+            70.0,
+        )
+    });
+    let results = collect(&keep);
+    assert_eq!(results[0].status, FileStatus::Optimized, "{results:#?}");
+    assert_eq!(results[0].export_size, None);
+
+    // A photo that cannot be resized safely (here an HDR gain map) is still
+    // optimized, with the reason it kept its size.
+    use svelpix_container::gainmap::fixture;
+    let hdr = dir.path().join("Hdr");
+    std::fs::create_dir_all(&hdr).expect("mkdir");
+    let ultra = fixture::ultra_hdr(&photo, &fixture::gain_map(&jpeg(85), fixture::PARAMS), 0);
+    std::fs::write(hdr.join("c.jpg"), &ultra).expect("w");
+    let mut fallback = request(vec![hdr.clone()], dir.path(), false);
+    fallback.output_dir = None;
+    fallback.copy_suffix = Some("-svelpix".into());
+    fallback.operation = req.operation;
+    let results = collect(&fallback);
+    assert_eq!(results[0].status, FileStatus::Optimized, "{results:#?}");
+    assert!(results[0].hdr_detected);
+    assert_eq!(results[0].export_size, None);
+    assert_eq!(
+        results[0].not_resized,
+        Some(ReasonCode::UnsupportedOperation)
+    );
+    assert!(
+        results[0]
+            .detail
+            .as_deref()
+            .is_some_and(|d| d.starts_with("not resized: ")),
+        "{results:#?}"
+    );
+    // Without the fallback the same photo is skipped, as before.
+    if let Operation::Export(options) = &mut fallback.operation {
+        options.optimize_fallback = false;
+    }
+    std::fs::remove_file(hdr.join("c-svelpix.jpg")).expect("rm copy");
+    let results = collect(&fallback);
+    assert_eq!(results[0].status, FileStatus::Skipped, "{results:#?}");
+    assert_eq!(std::fs::read(hdr.join("c.jpg")).expect("r"), ultra);
+
+    // In place, an export is refused rather than written over the original.
+    let mut in_place = request(vec![other.join("b.jpg")], dir.path(), false);
+    in_place.output_dir = None;
+    in_place.operation = req.operation;
+    in_place.in_place = Some(Arc::new(svelpix_runtime::InPlace {
+        journal: svelpix_runtime::replace::Journal::open_in_memory().expect("journal"),
+        backup_dir: None,
+    }));
+    let results = collect(&in_place);
+    assert_eq!(results[0].status, FileStatus::Failed, "{results:#?}");
+    assert_eq!(results[0].reason, Some(ReasonCode::UnsupportedOperation));
+    assert_eq!(std::fs::read(other.join("b.jpg")).expect("r"), photo);
+}

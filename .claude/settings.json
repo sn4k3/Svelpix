@@ -1,0 +1,14 @@
+{
+  "enabledPlugins": {
+    "rust-analyzer-lsp@claude-plugins-official": true,
+    "gpui-kit@gpui-kit": true
+  },
+  "extraKnownMarketplaces": {
+    "gpui-kit": {
+      "source": {
+        "source": "github",
+        "repo": "longbridge/gpui-kit"
+      }
+    }
+  }
+}

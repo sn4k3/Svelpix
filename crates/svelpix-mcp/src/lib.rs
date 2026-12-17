@@ -1,0 +1,1712 @@
+//! Local stdio Model Context Protocol server for Svelpix.
+//!
+//! Tools: `get_capabilities`, `inspect_image`, `validate_image`,
+//! `plan_optimization`, `optimize_images`, `export_images`, `get_job_status`,
+//! `get_job_results`, `cancel_job`. Waiting submissions send MCP progress
+//! notifications when the client supplies a progress token.
+//! Optimization runs through the same `svelpix_runtime::run_batch` and output
+//! writer as the CLI and desktop app (see docs/MCP.md).
+//!
+//! Security model:
+//! * stdout carries only MCP frames; diagnostics go to stderr.
+//! * No network listener. The server lives as long as its stdio connection;
+//!   jobs are cancelled when it ends.
+//! * Read roots, unrestricted input, copy destinations and replacement
+//!   permission come only from the trusted launch configuration.
+//! * Replacement additionally needs an explicit per-request opt-in.
+
+mod jobs;
+
+use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use jobs::{JobManager, JobSpec, SubmitError};
+pub use jobs::{JobState, JobStatus, McpFileResult, ResultsPage};
+
+use rmcp::handler::server::router::tool::ToolRouter;
+use rmcp::handler::server::wrapper::Parameters;
+use rmcp::model::{
+    Implementation, ProgressNotificationParam, ProgressToken, ServerCapabilities, ServerConfig,
+};
+use rmcp::schemars::{self, JsonSchema};
+use rmcp::service::{Peer, RequestContext};
+use rmcp::{
+    ErrorData, Json, RoleServer, ServerHandler, ServiceExt, tool, tool_handler, tool_router,
+};
+use serde::{Deserialize, Serialize};
+use svelpix_core::{
+    ExportFormat, ExportOptions, ExportPreset, OptimizationPolicy, Profile, ReasonCode,
+    ResourceLimits, identity, inspect,
+};
+use svelpix_runtime::Operation;
+
+/// Maximum input paths per request.
+pub const MAX_PATHS_PER_REQUEST: usize = 64;
+/// Maximum time a submission may wait for its job to finish.
+pub const MAX_WAIT_SECONDS: u32 = 120;
+const DEFAULT_WAIT_SECONDS: u32 = 30;
+const DEFAULT_PAGE: usize = 50;
+
+/// Server launch configuration (from trusted CLI arguments only).
+#[derive(Debug, Clone, Default)]
+pub struct McpConfig {
+    pub allow_read_all: bool,
+    /// Set only for --allow-replace. Supplies the journal and backup directory.
+    pub replacement_store: Option<svelpix_runtime::SettingsStore>,
+    pub allow_read: Vec<PathBuf>,
+    pub allow_write: Vec<PathBuf>,
+    /// Local history database and preferences. Jobs skip sources that are
+    /// earlier outputs and record what they wrote. `None` disables it.
+    pub history: Option<(PathBuf, svelpix_runtime::HistorySettings)>,
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum McpServeError {
+    #[error("allowed root {0} cannot be resolved: {1}")]
+    Root(PathBuf, std::io::Error),
+    #[error("runtime error: {0}")]
+    Runtime(String),
+}
+
+/// Resolved, canonical grants.
+#[derive(Debug)]
+struct Grants {
+    read_all: bool,
+    replacement_store: Option<svelpix_runtime::SettingsStore>,
+    read: Vec<PathBuf>,
+    write: Vec<PathBuf>,
+}
+
+fn canonical_roots(roots: &[PathBuf]) -> Result<Vec<PathBuf>, McpServeError> {
+    roots
+        .iter()
+        .map(|r| std::fs::canonicalize(r).map_err(|e| McpServeError::Root(r.clone(), e)))
+        .collect()
+}
+
+/// `inspect_image` input.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InspectRequest {
+    /// Absolute path of an image inside an allowed read root. A relative
+    /// path is resolved against the first allowed read root.
+    pub path: String,
+}
+
+/// Optimization profile (stable identifiers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfileId {
+    /// Pixel-exact only (lossless transcoding).
+    Lossless,
+    /// SSIMULACRA2 >= 95, or lossless.
+    MaximumQuality,
+    /// SSIMULACRA2 >= 90, or lossless.
+    #[default]
+    Balanced,
+    /// SSIMULACRA2 >= 80, or lossless.
+    MaximumCompression,
+}
+
+impl From<ProfileId> for Profile {
+    fn from(p: ProfileId) -> Self {
+        match p {
+            ProfileId::Lossless => Profile::Lossless,
+            ProfileId::MaximumQuality => Profile::MaximumQuality,
+            ProfileId::Balanced => Profile::Balanced,
+            ProfileId::MaximumCompression => Profile::MaximumCompression,
+        }
+    }
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_wait() -> u32 {
+    DEFAULT_WAIT_SECONDS
+}
+
+/// `plan_optimization` input: a dry run that measures real candidates
+/// in memory and writes nothing.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PlanRequest {
+    /// Files or folders inside allowed read roots (1 to 64). Relative paths
+    /// resolve against the first read root.
+    pub paths: Vec<String>,
+    /// Recurse into subfolders (links and junctions are never followed).
+    #[serde(default = "default_true")]
+    pub recursive: bool,
+    #[serde(default)]
+    pub profile: ProfileId,
+    /// Seconds to wait for completion before returning a running job (0 to 120).
+    #[serde(default = "default_wait")]
+    pub wait_seconds: u32,
+}
+
+/// `optimize_images` input. By default, write separate copies.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct OptimizeRequest {
+    /// Files or folders inside allowed read roots (1 to 64). Relative paths
+    /// resolve against the first read root.
+    pub paths: Vec<String>,
+    /// Destination folder inside an allowed write root. It is created if
+    /// missing. Relative paths resolve against the first write root. The
+    /// input folder layout is mirrored below it; existing files are never
+    /// overwritten (a " (n)" suffix is added instead).
+    #[serde(default)]
+    pub output_dir: String,
+    /// Replace the inputs in place with verified backups. Requires the
+    /// server's --allow-replace permission. Omit output_dir in this mode.
+    #[serde(default)]
+    pub replace_originals: bool,
+    #[serde(default = "default_true")]
+    pub recursive: bool,
+    #[serde(default)]
+    pub profile: ProfileId,
+    /// Seconds to wait for completion before returning a running job (0 to 120).
+    #[serde(default = "default_wait")]
+    pub wait_seconds: u32,
+    /// Optional key (1 to 128 characters) that makes retries safe: the same
+    /// key with the same request returns the existing job; with a different
+    /// request it is rejected.
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
+}
+
+/// Input of the job query tools.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JobRef {
+    /// Opaque job ID returned by `optimize_images` or `plan_optimization`.
+    pub job_id: String,
+}
+
+/// `get_job_results` input.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ResultsRequest {
+    pub job_id: String,
+    /// Opaque cursor from a previous page.
+    #[serde(default)]
+    pub cursor: Option<String>,
+    /// Page size (1 to 200, default 50).
+    #[serde(default)]
+    pub limit: Option<usize>,
+}
+
+/// `cancel_job` result. Cancellation completes asynchronously: files in
+/// progress finish or are discarded safely; written outputs are kept.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CancelResponse {
+    pub schema_version: String,
+    pub job_id: String,
+    /// `cancelling` until the job stops, or the terminal state if it had
+    /// already finished.
+    pub state: JobState,
+}
+
+/// Metadata presence flags. Values (GPS, camera serials, ...) are never
+/// returned.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct MetadataPresence {
+    pub exif: bool,
+    pub xmp: bool,
+    pub icc_profile: bool,
+    pub iptc: bool,
+    pub orientation: Option<u16>,
+}
+
+/// `inspect_image` result.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct InspectResponse {
+    pub schema_version: String,
+    pub format: String,
+    pub file_bytes: u64,
+    pub width: Option<u16>,
+    pub height: Option<u16>,
+    pub components: Option<u8>,
+    pub coding: Option<String>,
+    /// Best-fit IJG quality (1–100) of the source luma quantization table.
+    /// An estimate for information and search ordering, not a guarantee.
+    pub estimated_quality: Option<u8>,
+    /// True when the luma table is exactly an IJG-scaled Annex K table.
+    pub standard_quant_tables: Option<bool>,
+    pub hdr_detected: bool,
+    pub motion_detected: bool,
+    /// True if same-format optimization is supported for this file.
+    pub optimizable: bool,
+    /// Stable reason code when not optimizable (e.g. `UNSUPPORTED_HDR_VARIANT`).
+    pub reason: Option<String>,
+    pub detail: Option<String>,
+    pub metadata: Option<MetadataPresence>,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct FormatCapability {
+    pub format: String,
+    pub inspect: bool,
+    pub optimize_same_format: bool,
+    /// `ultra_hdr_v1`: Ultra HDR v1 gain maps are kept byte-exact with a
+    /// checked HDR rendition; every other gain-map variant is inspect-only.
+    pub hdr_gain_map: String,
+    /// `motion_photo_v1`: Motion Photo 1.0 videos (also after an Ultra HDR
+    /// gain map) and strict MicroVideo v1 videos are kept byte-exact; every
+    /// other motion variant is inspect-only.
+    pub motion_photo: String,
+    pub lossless: bool,
+}
+
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ProfileInfo {
+    pub id: String,
+    pub min_ssimulacra2: Option<f64>,
+    pub candidate_budget: usize,
+}
+
+/// `get_capabilities` result. Contains no filesystem paths.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct CapabilitiesResponse {
+    pub schema_version: String,
+    pub server: String,
+    pub engine_version: String,
+    pub encoder: String,
+    pub decoder: String,
+    pub metric: String,
+    pub metric_version: String,
+    pub formats: Vec<FormatCapability>,
+    /// Explicit export operations (xport_images).
+    pub exports: Vec<ExportCapability>,
+    pub profiles: Vec<ProfileInfo>,
+    pub tools: Vec<String>,
+    pub allow_read_all: bool,
+    pub allow_replace: bool,
+    /// True when copy output or replacement is enabled.
+    pub write_tools_enabled: bool,
+    pub max_paths_per_request: usize,
+    pub max_files_per_job: u64,
+    pub max_active_jobs: usize,
+    pub allowed_read_roots: usize,
+    pub allowed_write_roots: usize,
+    pub max_file_bytes: u64,
+    pub max_pixels: u64,
+}
+
+/// `validate_image` input.
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ValidateRequest {
+    /// Original image inside an allowed read root.
+    pub original: String,
+    /// Candidate (e.g. an optimized copy) inside an allowed read root.
+    pub candidate: String,
+    /// Profile whose thresholds apply.
+    #[serde(default)]
+    pub profile: ProfileId,
+}
+
+/// Informational metric value (never a pass/fail gate).
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct McpSecondaryMetric {
+    pub id: String,
+    pub version: String,
+    pub value: f64,
+}
+
+/// `validate_image` result. `passed` is true only when every required
+/// check passed; `not_evaluated` checks are never passes.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ValidateResponse {
+    pub schema_version: String,
+    pub passed: bool,
+    /// Stable reason code of the first failed check.
+    pub reason: Option<String>,
+    pub profile: String,
+    pub original_bytes: u64,
+    pub candidate_bytes: u64,
+    pub saved_bytes: u64,
+    pub score: Option<f64>,
+    pub threshold: Option<f64>,
+    pub worst_region_score: Option<f64>,
+    pub hdr_score: Option<f64>,
+    pub pixel_exact: Option<bool>,
+    pub hdr_detected: bool,
+    pub motion_detected: bool,
+    pub metric: String,
+    pub metric_version: String,
+    pub secondary_metric: Option<McpSecondaryMetric>,
+    pub checks: Vec<jobs::McpCheck>,
+}
+
+/// Export presets (stable identifiers).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportPresetId {
+    /// Long edge at most 2560 px, SSIMULACRA2 target 80.
+    #[default]
+    Web,
+    /// Long edge at most 1600 px, SSIMULACRA2 target 70.
+    Email,
+    /// Same dimensions, SSIMULACRA2 target 90.
+    OriginalSize,
+    /// Use max_width, max_height and min_score.
+    Custom,
+}
+
+/// Export formats. Only `jpeg` is available in this build; the others are
+/// rejected with `UNSUPPORTED_OPERATION`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ExportFormatId {
+    #[default]
+    Jpeg,
+    Avif,
+    Jxl,
+    Webp,
+}
+
+/// `export_images` input: explicit resized copies in a write root.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ExportRequest {
+    /// Files or folders inside allowed read roots (1 to 64).
+    pub paths: Vec<String>,
+    /// Destination folder inside an allowed write root (required).
+    pub output_dir: String,
+    /// Must be true: confirms that a transformed (resized/re-encoded) copy
+    /// is intended rather than a preserving optimization.
+    pub confirm_transform: bool,
+    #[serde(default)]
+    pub preset: ExportPresetId,
+    #[serde(default)]
+    pub format: ExportFormatId,
+    /// Bounding box in pixels (0 = unlimited); overrides the preset. Never upscales.
+    #[serde(default)]
+    pub max_width: Option<u32>,
+    #[serde(default)]
+    pub max_height: Option<u32>,
+    /// SSIMULACRA2 target against the resized image (50 to 100).
+    #[serde(default)]
+    pub min_score: Option<f64>,
+    /// Built-in resize rules: `web`, `email`, `full_hd`, `uhd_4k`,
+    /// `max_12mp`, `square`, `portrait_4_5`, `wallpaper_16_9`, `print_3_2`.
+    /// When set, the preset's own box is not applied; the fields below
+    /// refine the rules.
+    #[serde(default)]
+    pub resize: Option<String>,
+    /// Longest side in pixels (0 = unlimited). Never upscales.
+    #[serde(default)]
+    pub long_edge: Option<u32>,
+    /// Pixel count limit in megapixels (0 = unlimited).
+    #[serde(default)]
+    pub max_megapixels: Option<f64>,
+    /// Centre-crop to an aspect ratio, written `W:H` (such as `4:5`).
+    #[serde(default)]
+    pub aspect: Option<String>,
+    /// Apply `aspect` and the box as given instead of turning them with each
+    /// photo's orientation.
+    #[serde(default)]
+    pub fixed_orientation: bool,
+    #[serde(default = "default_true")]
+    pub recursive: bool,
+    /// Evaluate in memory and write nothing.
+    #[serde(default)]
+    pub dry_run: bool,
+    /// Seconds to wait for completion before returning a running job (0 to 120).
+    #[serde(default = "default_wait")]
+    pub wait_seconds: u32,
+}
+
+/// One export capability.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct ExportCapability {
+    pub format: String,
+    pub supported: bool,
+    /// Gain-map and Motion Photo files are always refused by exports.
+    pub hdr: bool,
+    pub motion: bool,
+    pub presets: Vec<String>,
+}
+
+fn progress(context: &RequestContext<RoleServer>) -> Option<(Peer<RoleServer>, ProgressToken)> {
+    context
+        .meta
+        .get_progress_token()
+        .map(|t| (context.peer.clone(), t))
+}
+
+/// The Svelpix MCP server.
+#[derive(Debug, Clone)]
+pub struct SvelpixServer {
+    grants: Arc<Grants>,
+    limits: ResourceLimits,
+    jobs: Arc<JobManager>,
+    tool_router: ToolRouter<Self>,
+}
+
+fn tool_error(code: ReasonCode, message: impl Into<String>) -> ErrorData {
+    ErrorData::invalid_params(
+        format!("{}: {}", code.code(), message.into()),
+        Some(serde_json::json!({ "reason": code.code() })),
+    )
+}
+
+impl SvelpixServer {
+    /// Build a server from trusted launch configuration.
+    pub fn new(config: &McpConfig) -> Result<Self, McpServeError> {
+        let mut tool_router = Self::tool_router();
+        if config.replacement_store.is_some()
+            && let Some(route) = tool_router.map.get_mut("optimize_images")
+            && let Some(annotations) = route.attr.annotations.as_mut()
+        {
+            annotations.destructive_hint = Some(true);
+        }
+        Ok(Self {
+            grants: Arc::new(Grants {
+                read_all: config.allow_read_all,
+                replacement_store: config.replacement_store.clone(),
+                read: canonical_roots(&config.allow_read)?,
+                write: canonical_roots(&config.allow_write)?,
+            }),
+            limits: ResourceLimits::default(),
+            jobs: Arc::new(match &config.history {
+                Some((path, settings)) => JobManager::with_history(path.clone(), settings.clone()),
+                None => JobManager::default(),
+            }),
+            tool_router,
+        })
+    }
+
+    fn authorize_input(&self, path: &str, replacing: bool) -> Result<PathBuf, ErrorData> {
+        let denied = || tool_error(ReasonCode::PathNotAllowed, "path not found or not allowed");
+        if path.trim().is_empty() || (!self.grants.read_all && self.grants.read.is_empty()) {
+            return Err(denied());
+        }
+        let raw = Path::new(path);
+        let joined = if let Some(first) = self.grants.read.first().filter(|_| !raw.is_absolute()) {
+            first.join(raw)
+        } else {
+            raw.to_path_buf()
+        };
+        if replacing {
+            let meta = std::fs::symlink_metadata(&joined).map_err(|_| denied())?;
+            if meta.is_symlink() {
+                return Err(denied());
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::MetadataExt;
+                if meta.file_attributes() & 0x400 != 0 {
+                    return Err(denied());
+                }
+            }
+        }
+        let real = std::fs::canonicalize(&joined).map_err(|_| denied())?;
+        if !real.is_file() && !real.is_dir() {
+            return Err(denied());
+        }
+        if !self.grants.read_all && !self.grants.read.iter().any(|root| real.starts_with(root)) {
+            return Err(denied());
+        }
+        Ok(real)
+    }
+
+    /// Resolve an output folder inside an allowed write root. The folder may
+    /// not exist yet: its deepest existing ancestor is canonicalized and the
+    /// remaining components must be plain names.
+    fn authorize_output(&self, path: &str) -> Result<PathBuf, ErrorData> {
+        let Some(first_root) = self.grants.write.first() else {
+            return Err(tool_error(
+                ReasonCode::PathNotAllowed,
+                "no write roots configured; launch with --allow-write <dir>",
+            ));
+        };
+        let raw = Path::new(path);
+        let joined = if raw.is_absolute() {
+            raw.to_path_buf()
+        } else {
+            first_root.join(raw)
+        };
+        let denied = || tool_error(ReasonCode::PathNotAllowed, "output folder not allowed");
+        let mut existing = joined.as_path();
+        let mut tail = Vec::new();
+        let base = loop {
+            match std::fs::canonicalize(existing) {
+                Ok(c) => break c,
+                Err(_) => {
+                    let name = existing.file_name().ok_or_else(denied)?;
+                    tail.push(name.to_os_string());
+                    existing = existing.parent().ok_or_else(denied)?;
+                }
+            }
+        };
+        let mut resolved = base;
+        for name in tail.iter().rev() {
+            if !matches!(
+                Path::new(name).components().next(),
+                Some(Component::Normal(_))
+            ) {
+                return Err(denied());
+            }
+            resolved.push(name);
+        }
+        if !self
+            .grants
+            .write
+            .iter()
+            .any(|root| resolved.starts_with(root))
+        {
+            return Err(denied());
+        }
+        if resolved.exists() && !resolved.is_dir() {
+            return Err(tool_error(
+                ReasonCode::PathNotAllowed,
+                "output path is not a folder",
+            ));
+        }
+        Ok(resolved)
+    }
+
+    fn authorize_inputs(
+        &self,
+        paths: &[String],
+        replacing: bool,
+    ) -> Result<Vec<PathBuf>, ErrorData> {
+        if paths.is_empty() || paths.len() > MAX_PATHS_PER_REQUEST {
+            return Err(ErrorData::invalid_params(
+                format!("paths must contain 1 to {MAX_PATHS_PER_REQUEST} entries"),
+                None,
+            ));
+        }
+        paths
+            .iter()
+            .map(|p| self.authorize_input(p, replacing))
+            .collect()
+    }
+
+    async fn submit(
+        &self,
+        spec: JobSpec,
+        wait_seconds: u32,
+        idempotency: Option<(String, String)>,
+        progress: Option<(Peer<RoleServer>, ProgressToken)>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        if wait_seconds > MAX_WAIT_SECONDS {
+            return Err(ErrorData::invalid_params(
+                format!("wait_seconds must be 0 to {MAX_WAIT_SECONDS}"),
+                None,
+            ));
+        }
+        let job = self.jobs.submit(spec, idempotency).map_err(|e| match e {
+            SubmitError::TooManyActiveJobs => tool_error(
+                ReasonCode::ResourceLimit,
+                format!("at most {} jobs may run at once", jobs::MAX_ACTIVE_JOBS),
+            ),
+            SubmitError::IdempotencyConflict => ErrorData::invalid_params(
+                "idempotency_key was already used for a different request",
+                None,
+            ),
+            SubmitError::Spawn(e) => ErrorData::internal_error(e, None),
+        })?;
+        let timeout = Duration::from_secs(u64::from(wait_seconds));
+        match progress {
+            None => JobManager::wait(&job, timeout).await,
+            Some((peer, token)) => {
+                // Actual processed/discovered counts; `total` is omitted while
+                // discovery may still find more files.
+                let deadline = std::time::Instant::now() + timeout;
+                let mut last = None;
+                while !job.state().is_terminal() && std::time::Instant::now() < deadline {
+                    let (done, found) = job.progress();
+                    if last != Some((done, found)) {
+                        last = Some((done, found));
+                        let mut p = ProgressNotificationParam::new(token.clone(), done as f64)
+                            .with_message(format!("{done} of {found} files processed"));
+                        if done == found && found > 0 {
+                            p = p.with_total(found as f64);
+                        }
+                        // A client that stopped listening does not stop the job.
+                        let _ = peer.notify_progress(p).await;
+                    }
+                    tokio::time::sleep(Duration::from_millis(250)).await;
+                }
+            }
+        }
+        Ok(Json(job.status()))
+    }
+
+    fn job(&self, id: &str) -> Result<Arc<jobs::Job>, ErrorData> {
+        // Unknown and foreign IDs are indistinguishable.
+        self.jobs
+            .get(id)
+            .ok_or_else(|| ErrorData::invalid_params("unknown job_id", None))
+    }
+
+    /// Cancel running jobs and wait for them (called when the client leaves).
+    pub fn shutdown(&self) {
+        self.jobs.shutdown();
+    }
+
+    /// Resolve `path` and require it to be inside an allowed read root.
+    fn authorize_read(&self, path: &str) -> Result<PathBuf, ErrorData> {
+        let real = self.authorize_input(path, false)?;
+        if !real.is_file() {
+            return Err(tool_error(ReasonCode::PathNotAllowed, "not a regular file"));
+        }
+        Ok(real)
+    }
+}
+
+fn inspect_file(path: &Path, limits: ResourceLimits) -> Result<InspectResponse, ErrorData> {
+    let len = std::fs::metadata(path)
+        .map_err(|e| tool_error(ReasonCode::ReadFailed, e.to_string()))?
+        .len();
+    if len > limits.max_file_bytes {
+        return Err(tool_error(ReasonCode::ResourceLimit, "file too large"));
+    }
+    let data =
+        std::fs::read(path).map_err(|e| tool_error(ReasonCode::ReadFailed, e.to_string()))?;
+    let i = inspect(&data, &limits);
+    let format = serde_json::to_value(i.format)
+        .ok()
+        .and_then(|v| v.as_str().map(str::to_owned))
+        .unwrap_or_else(|| "unknown".into());
+    let jpeg = i.jpeg.as_ref();
+    Ok(InspectResponse {
+        schema_version: svelpix_core::RESULT_SCHEMA_VERSION.into(),
+        format,
+        file_bytes: i.file_bytes,
+        width: jpeg.map(|d| d.width),
+        height: jpeg.map(|d| d.height),
+        components: jpeg.map(|d| d.components),
+        coding: jpeg.map(|d| format!("{:?}", d.coding).to_ascii_lowercase()),
+        estimated_quality: jpeg.and_then(|d| d.estimated_quality).map(|e| e.quality),
+        standard_quant_tables: jpeg.and_then(|d| d.estimated_quality).map(|e| e.exact),
+        hdr_detected: i.hdr_detected,
+        motion_detected: i.motion_detected,
+        optimizable: i.capability.optimize_same_format,
+        reason: i.capability.reason.map(|r| r.code().to_owned()),
+        detail: i.capability.detail.clone(),
+        metadata: jpeg.map(|d| MetadataPresence {
+            exif: d.signals.exif,
+            xmp: d.signals.xmp,
+            icc_profile: d.signals.icc_segments > 0,
+            iptc: d.signals.iptc,
+            orientation: d.signals.orientation,
+        }),
+    })
+}
+
+/// Tool names (stable contract).
+pub const TOOL_NAMES: [&str; 9] = [
+    "get_capabilities",
+    "inspect_image",
+    "validate_image",
+    "plan_optimization",
+    "optimize_images",
+    "export_images",
+    "get_job_status",
+    "get_job_results",
+    "cancel_job",
+];
+
+#[tool_router(router = tool_router)]
+impl SvelpixServer {
+    /// Report supported formats, operations, profiles and limits.
+    #[tool(
+        name = "get_capabilities",
+        description = "Report supported image formats, operations, optimization profiles and limits. Read-only; returns no file paths.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn get_capabilities(&self) -> Result<Json<CapabilitiesResponse>, ErrorData> {
+        let engine = svelpix_core::EngineInfo::current();
+        Ok(Json(CapabilitiesResponse {
+            schema_version: svelpix_core::RESULT_SCHEMA_VERSION.into(),
+            server: identity().slug.clone(),
+            engine_version: engine.engine_version.into(),
+            encoder: engine.encoder.into(),
+            decoder: engine.decoder.into(),
+            metric: engine.metric.into(),
+            metric_version: engine.metric_version.into(),
+            formats: vec![FormatCapability {
+                format: "jpeg".into(),
+                inspect: true,
+                optimize_same_format: true,
+                hdr_gain_map: "ultra_hdr_v1".into(),
+                motion_photo: "motion_photo_v1".into(),
+                lossless: true,
+            }],
+            exports: ExportFormat::ALL
+                .iter()
+                .map(|f| ExportCapability {
+                    format: f.id().into(),
+                    supported: f.supported(),
+                    hdr: false,
+                    motion: false,
+                    presets: if f.supported() {
+                        ExportPreset::ALL
+                            .iter()
+                            .map(|p| p.id().to_owned())
+                            .collect()
+                    } else {
+                        Vec::new()
+                    },
+                })
+                .collect(),
+            profiles: Profile::ALL
+                .iter()
+                .map(|p| ProfileInfo {
+                    id: p.id().into(),
+                    min_ssimulacra2: p.min_ssimulacra2(),
+                    candidate_budget: p.candidate_budget(),
+                })
+                .collect(),
+            tools: TOOL_NAMES.iter().map(|t| (*t).to_owned()).collect(),
+            allow_read_all: self.grants.read_all,
+            allow_replace: self.grants.replacement_store.is_some(),
+            write_tools_enabled: !self.grants.write.is_empty()
+                || self.grants.replacement_store.is_some(),
+            max_paths_per_request: MAX_PATHS_PER_REQUEST,
+            max_files_per_job: jobs::MAX_FILES_PER_JOB,
+            max_active_jobs: jobs::MAX_ACTIVE_JOBS,
+            allowed_read_roots: self.grants.read.len(),
+            allowed_write_roots: self.grants.write.len(),
+            max_file_bytes: self.limits.max_file_bytes,
+            max_pixels: self.limits.max_pixels,
+        }))
+    }
+
+    /// Inspect one image inside an allowed read root.
+    #[tool(
+        name = "inspect_image",
+        description = "Read-only inspection of one image inside an allowed read root: format, dimensions, HDR gain-map and motion-photo detection, metadata presence and whether it can be optimized (with a stable reason code if not). Never returns metadata values or image bytes.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn inspect_image(
+        &self,
+        Parameters(req): Parameters<InspectRequest>,
+    ) -> Result<Json<InspectResponse>, ErrorData> {
+        let path = self.authorize_read(&req.path)?;
+        let limits = self.limits;
+        tokio::task::spawn_blocking(move || inspect_file(&path, limits))
+            .await
+            .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
+            .map(Json)
+    }
+
+    /// Dry run: measure real candidates in memory, write nothing.
+    #[tool(
+        name = "plan_optimization",
+        description = "Dry run over files or folders inside allowed read roots: runs the real candidate search in memory and reports per-file outcomes (status would_optimize/skipped) with measured sizes and scores. Writes nothing. Returns a job; poll get_job_status / get_job_results if it is still running.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn plan_optimization(
+        &self,
+        params: Parameters<PlanRequest>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        self.plan_with(params, progress(&context)).await
+    }
+
+    async fn plan_with(
+        &self,
+        Parameters(req): Parameters<PlanRequest>,
+        progress: Option<(Peer<RoleServer>, ProgressToken)>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        let roots = self.authorize_inputs(&req.paths, false)?;
+        let spec = JobSpec {
+            replacement_store: None,
+            roots,
+            recursive: req.recursive,
+            output_dir: None,
+            profile: req.profile.into(),
+            dry_run: true,
+            operation: Operation::Optimize,
+        };
+        self.submit(spec, req.wait_seconds, None, progress).await
+    }
+
+    /// Optimize copies or explicitly request authorized replacement.
+    #[tool(
+        name = "optimize_images",
+        description = "Optimize authorized JPEG files or folders. Supply output_dir within a write root for separate copies. Only when get_capabilities allows replacement and the user explicitly requests it, set replace_originals=true and omit output_dir to replace originals with verified backups. Returns a job.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    pub async fn optimize_images(
+        &self,
+        params: Parameters<OptimizeRequest>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        self.optimize_with(params, progress(&context)).await
+    }
+
+    async fn optimize_with(
+        &self,
+        Parameters(req): Parameters<OptimizeRequest>,
+        progress: Option<(Peer<RoleServer>, ProgressToken)>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        let idempotency = match &req.idempotency_key {
+            None => None,
+            Some(k) if k.is_empty() || k.chars().count() > 128 => {
+                return Err(ErrorData::invalid_params(
+                    "idempotency_key must be 1 to 128 characters",
+                    None,
+                ));
+            }
+            Some(k) => Some((
+                k.clone(),
+                serde_json::to_string(&req)
+                    .map_err(|e| ErrorData::internal_error(e.to_string(), None))?,
+            )),
+        };
+        let (output_dir, replacement_store) = if req.replace_originals {
+            let store = self.grants.replacement_store.clone().ok_or_else(|| {
+                tool_error(
+                    ReasonCode::PathNotAllowed,
+                    "replacement requires --allow-replace",
+                )
+            })?;
+            if !req.output_dir.is_empty() {
+                return Err(ErrorData::invalid_params(
+                    "omit output_dir when replacing originals",
+                    None,
+                ));
+            }
+            (None, Some(store))
+        } else {
+            if req.output_dir.trim().is_empty() {
+                return Err(ErrorData::invalid_params(
+                    "output_dir is required for copies",
+                    None,
+                ));
+            }
+            (Some(self.authorize_output(&req.output_dir)?), None)
+        };
+        let roots = self.authorize_inputs(&req.paths, req.replace_originals)?;
+        let spec = JobSpec {
+            replacement_store,
+            roots,
+            recursive: req.recursive,
+            output_dir,
+            profile: req.profile.into(),
+            dry_run: false,
+            operation: Operation::Optimize,
+        };
+        self.submit(spec, req.wait_seconds, idempotency, progress)
+            .await
+    }
+
+    /// Compare a candidate with its original (read-only).
+    #[tool(
+        name = "validate_image",
+        description = "Read-only, independent comparison of a candidate image with its original under a profile: container, byte-exact metadata, full-resolution decode, SSIMULACRA2 (global and regional), HDR gain map and Motion Photo video integrity, and minimum savings. Both paths must be inside allowed read roots. Returns per-check results; checks that could not run are 'not_evaluated', never passed.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn validate_image(
+        &self,
+        Parameters(req): Parameters<ValidateRequest>,
+    ) -> Result<Json<ValidateResponse>, ErrorData> {
+        let original = self.authorize_read(&req.original)?;
+        let candidate = self.authorize_read(&req.candidate)?;
+        let policy = OptimizationPolicy {
+            profile: req.profile.into(),
+            limits: self.limits,
+            ..Default::default()
+        };
+        let max = self.limits.max_file_bytes;
+        tokio::task::spawn_blocking(move || -> Result<ValidateResponse, ErrorData> {
+            let read = |p: &Path| -> Result<Vec<u8>, ErrorData> {
+                let len = std::fs::metadata(p)
+                    .map_err(|e| tool_error(ReasonCode::ReadFailed, e.to_string()))?
+                    .len();
+                if len > max {
+                    return Err(tool_error(ReasonCode::ResourceLimit, "file too large"));
+                }
+                std::fs::read(p).map_err(|e| tool_error(ReasonCode::ReadFailed, e.to_string()))
+            };
+            let (a, b) = (read(&original)?, read(&candidate)?);
+            let v = svelpix_core::validate(&a, &b, &policy);
+            let engine = svelpix_core::EngineInfo::current();
+            Ok(ValidateResponse {
+                schema_version: svelpix_core::RESULT_SCHEMA_VERSION.into(),
+                passed: v.passed,
+                reason: v.reason.map(|r| r.code().to_owned()),
+                profile: v.profile.into(),
+                original_bytes: v.original_bytes,
+                candidate_bytes: v.candidate_bytes,
+                saved_bytes: v.saved_bytes,
+                score: v.score,
+                threshold: v.threshold,
+                worst_region_score: v.worst_region_score,
+                hdr_score: v.hdr_score,
+                pixel_exact: v.pixel_exact,
+                hdr_detected: v.original.hdr_detected,
+                motion_detected: v.original.motion_detected,
+                metric: engine.metric.into(),
+                metric_version: engine.metric_version.into(),
+                secondary_metric: v.secondary_metric.map(|m| McpSecondaryMetric {
+                    id: m.id.into(),
+                    version: m.version.into(),
+                    value: m.value,
+                }),
+                checks: v.report.checks.iter().map(jobs::McpCheck::from).collect(),
+            })
+        })
+        .await
+        .map_err(|e| ErrorData::internal_error(e.to_string(), None))?
+        .map(Json)
+    }
+
+    /// Explicit resized/re-encoded copies into a write root.
+    #[tool(
+        name = "export_images",
+        description = "Explicitly opt-in transformation: write resized, re-encoded JPEG copies (presets web, email, original_size or custom) of authorized files into output_dir inside a write root. Requires confirm_transform=true. Never in place, never upscales; HDR gain-map and Motion Photo files are refused (their auxiliary data cannot survive a resize). Only format 'jpeg' is available. Returns a job.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = false,
+            open_world_hint = false
+        )
+    )]
+    pub async fn export_images(
+        &self,
+        params: Parameters<ExportRequest>,
+        context: RequestContext<RoleServer>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        self.export_with(params, progress(&context)).await
+    }
+
+    async fn export_with(
+        &self,
+        Parameters(req): Parameters<ExportRequest>,
+        progress: Option<(Peer<RoleServer>, ProgressToken)>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        if !req.confirm_transform {
+            return Err(ErrorData::invalid_params(
+                "confirm_transform must be true: exports change pixel dimensions and re-encode",
+                None,
+            ));
+        }
+        let format = match req.format {
+            ExportFormatId::Jpeg => ExportFormat::Jpeg,
+            ExportFormatId::Avif => ExportFormat::Avif,
+            ExportFormatId::Jxl => ExportFormat::Jxl,
+            ExportFormatId::Webp => ExportFormat::Webp,
+        };
+        if !format.supported() {
+            return Err(tool_error(
+                ReasonCode::UnsupportedOperation,
+                format!("export to {} is not available in this build", format.id()),
+            ));
+        }
+        let preset = match req.preset {
+            ExportPresetId::Web => ExportPreset::Web,
+            ExportPresetId::Email => ExportPreset::Email,
+            ExportPresetId::OriginalSize => ExportPreset::OriginalSize,
+            ExportPresetId::Custom => ExportPreset::Custom,
+        };
+        let defaults = preset.options();
+        let mut rules = match req.resize.as_deref() {
+            None => svelpix_core::ResizeRules::default(),
+            Some(id) => svelpix_core::resize_preset(id).ok_or_else(|| {
+                ErrorData::invalid_params(format!("unknown resize rules `{id}`"), None)
+            })?,
+        };
+        rules.long_edge = req.long_edge.unwrap_or(rules.long_edge);
+        rules.max_megapixels = req.max_megapixels.unwrap_or(rules.max_megapixels);
+        if let Some(text) = req.aspect.as_deref() {
+            rules.aspect = Some(svelpix_core::AspectRatio::parse(text).ok_or_else(|| {
+                ErrorData::invalid_params("aspect must be W:H with positive terms", None)
+            })?);
+        }
+        rules.fixed_orientation |= req.fixed_orientation;
+        let (box_w, box_h) = if req.resize.is_some() {
+            (0, 0)
+        } else {
+            (defaults.max_width, defaults.max_height)
+        };
+        let options = ExportOptions {
+            preset,
+            format,
+            max_width: req.max_width.unwrap_or(box_w),
+            max_height: req.max_height.unwrap_or(box_h),
+            min_score: req.min_score.unwrap_or(defaults.min_score),
+            rules,
+            optimize_fallback: false,
+        };
+        if !options.is_valid() {
+            return Err(ErrorData::invalid_params(
+                "min_score must be 50 to 100 and max_megapixels 0 or more",
+                None,
+            ));
+        }
+        if req.output_dir.trim().is_empty() {
+            return Err(ErrorData::invalid_params("output_dir is required", None));
+        }
+        let output_dir = self.authorize_output(&req.output_dir)?;
+        let roots = self.authorize_inputs(&req.paths, false)?;
+        let spec = JobSpec {
+            replacement_store: None,
+            roots,
+            recursive: req.recursive,
+            output_dir: Some(output_dir),
+            profile: Profile::Balanced,
+            dry_run: req.dry_run,
+            operation: Operation::Export(options),
+        };
+        self.submit(spec, req.wait_seconds, None, progress).await
+    }
+
+    #[tool(
+        name = "get_job_status",
+        description = "Lifecycle state and totals of a job started in this session.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn get_job_status(
+        &self,
+        Parameters(req): Parameters<JobRef>,
+    ) -> Result<Json<JobStatus>, ErrorData> {
+        Ok(Json(self.job(&req.job_id)?.status()))
+    }
+
+    #[tool(
+        name = "get_job_results",
+        description = "Page through per-file results of a job (completion order). Includes stable reason codes, validation checks, sizes and output paths inside allowed roots.",
+        annotations(
+            read_only_hint = true,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn get_job_results(
+        &self,
+        Parameters(req): Parameters<ResultsRequest>,
+    ) -> Result<Json<ResultsPage>, ErrorData> {
+        let job = self.job(&req.job_id)?;
+        job.results_page(req.cursor.as_deref(), req.limit.unwrap_or(DEFAULT_PAGE))
+            .map(Json)
+            .map_err(|e| ErrorData::invalid_params(e, None))
+    }
+
+    #[tool(
+        name = "cancel_job",
+        description = "Request cancellation of a running job. Files in progress stop at a safe point; outputs already written are kept. Returns 'cancelling' until the job has stopped.",
+        annotations(
+            read_only_hint = false,
+            destructive_hint = false,
+            idempotent_hint = true,
+            open_world_hint = false
+        )
+    )]
+    pub async fn cancel_job(
+        &self,
+        Parameters(req): Parameters<JobRef>,
+    ) -> Result<Json<CancelResponse>, ErrorData> {
+        let job = self.job(&req.job_id)?;
+        let state = job.request_cancel();
+        Ok(Json(CancelResponse {
+            schema_version: svelpix_core::RESULT_SCHEMA_VERSION.into(),
+            job_id: req.job_id,
+            state,
+        }))
+    }
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for SvelpixServer {
+    fn get_info(&self) -> ServerConfig {
+        let id = identity();
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(
+                Implementation::new(id.slug.clone(), svelpix_core::identity::ENGINE_VERSION)
+                    .with_title(id.display_name.clone()),
+            )
+            .with_instructions(format!(
+                "{} local image optimizer. Check get_capabilities for server permissions. Use plan_optimization for a dry run. Prefer separate copies. Only request replacement when explicitly authorized by the user.",
+                id.display_name
+            ))
+    }
+}
+
+/// Run the server on stdin/stdout until the client disconnects.
+pub fn serve_stdio_blocking(config: &McpConfig) -> Result<(), McpServeError> {
+    let server = SvelpixServer::new(config)?;
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .map_err(|e| McpServeError::Runtime(e.to_string()))?;
+    let handle = server.clone();
+    let result = runtime.block_on(async move {
+        let service = server
+            .serve(rmcp::transport::stdio())
+            .await
+            .map_err(|e| McpServeError::Runtime(e.to_string()))?;
+        service
+            .waiting()
+            .await
+            .map_err(|e| McpServeError::Runtime(e.to_string()))?;
+        Ok(())
+    });
+    // The client is gone: stop accepting work and cancel running jobs. Only
+    // complete, verified outputs exist; nothing is resumed later.
+    handle.shutdown();
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    impl SvelpixServer {
+        async fn optimize_t(
+            &self,
+            p: Parameters<OptimizeRequest>,
+        ) -> Result<Json<JobStatus>, ErrorData> {
+            self.optimize_with(p, None).await
+        }
+
+        async fn plan_t(&self, p: Parameters<PlanRequest>) -> Result<Json<JobStatus>, ErrorData> {
+            self.plan_with(p, None).await
+        }
+
+        async fn export_t(
+            &self,
+            p: Parameters<ExportRequest>,
+        ) -> Result<Json<JobStatus>, ErrorData> {
+            self.export_with(p, None).await
+        }
+    }
+
+    fn denied<T>(r: Result<T, ErrorData>) -> ErrorData {
+        match r {
+            Ok(_) => panic!("expected the request to be denied"),
+            Err(e) => e,
+        }
+    }
+
+    fn server_with_root(root: &Path) -> SvelpixServer {
+        SvelpixServer::new(&McpConfig {
+            history: None,
+            allow_read: vec![root.to_path_buf()],
+            allow_write: vec![],
+            ..Default::default()
+        })
+        .expect("server")
+    }
+
+    #[tokio::test]
+    async fn denies_without_grants_and_outside_roots() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let allowed = dir.path().join("allowed");
+        std::fs::create_dir_all(&allowed).expect("mkdir");
+        let secret = dir.path().join("secret.jpg");
+        std::fs::write(&secret, b"\xFF\xD8\xFF").expect("w");
+
+        let none = SvelpixServer::new(&McpConfig::default()).expect("server");
+        let err = denied(
+            none.inspect_image(Parameters(InspectRequest {
+                path: secret.display().to_string(),
+            }))
+            .await,
+        );
+        assert!(err.message.contains("PATH_NOT_ALLOWED"));
+
+        let s = server_with_root(&allowed);
+        for p in [
+            secret.display().to_string(),
+            "../secret.jpg".into(),
+            "missing.jpg".into(),
+        ] {
+            let err = denied(
+                s.inspect_image(Parameters(InspectRequest { path: p.clone() }))
+                    .await,
+            );
+            assert!(
+                err.message.contains("PATH_NOT_ALLOWED"),
+                "{p}: {}",
+                err.message
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn inspects_allowed_file_without_metadata_values() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let img = svelpix_codecs::synthetic::photo_like(64, 48);
+        let bytes = svelpix_codecs::encode_jpeg(
+            &img,
+            &svelpix_codecs::JpegEncodeParams {
+                quality: 90,
+                sampling: svelpix_codecs::ChromaSampling { h: 2, v: 2 },
+                tables: svelpix_codecs::QuantTables::AnnexK,
+                progressive: false,
+            },
+        )
+        .expect("enc");
+        std::fs::write(dir.path().join("a.jpg"), bytes).expect("w");
+        let s = server_with_root(dir.path());
+        let Json(r) = s
+            .inspect_image(Parameters(InspectRequest {
+                path: "a.jpg".into(),
+            }))
+            .await
+            .expect("ok");
+        assert_eq!(r.format, "jpeg");
+        assert_eq!((r.width, r.height), (Some(64), Some(48)));
+        assert!(r.optimizable);
+        assert!(!r.hdr_detected);
+    }
+
+    fn write_jpeg(path: &Path, quality: u8) {
+        let img = svelpix_codecs::synthetic::photo_like(256, 192);
+        let bytes = svelpix_codecs::encode_jpeg(
+            &img,
+            &svelpix_codecs::JpegEncodeParams {
+                quality,
+                sampling: svelpix_codecs::ChromaSampling { h: 2, v: 2 },
+                tables: svelpix_codecs::QuantTables::AnnexK,
+                progressive: false,
+            },
+        )
+        .expect("enc");
+        std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
+        std::fs::write(path, bytes).expect("w");
+    }
+
+    fn rw_server(read: &Path, write: &Path) -> SvelpixServer {
+        SvelpixServer::new(&McpConfig {
+            history: None,
+            allow_read: vec![read.to_path_buf()],
+            allow_write: vec![write.to_path_buf()],
+            ..Default::default()
+        })
+        .expect("server")
+    }
+
+    fn optimize_req(paths: &[&str], output_dir: &str) -> OptimizeRequest {
+        OptimizeRequest {
+            paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+            output_dir: output_dir.into(),
+            replace_originals: false,
+            recursive: true,
+            profile: ProfileId::Balanced,
+            wait_seconds: MAX_WAIT_SECONDS,
+            idempotency_key: None,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn read_all_and_replacement_are_independent_grants() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let file = input.join("photo.jpg");
+        write_jpeg(&file, 100);
+        let original = std::fs::read(&file).expect("original");
+        let path = file.to_str().expect("path");
+        let reader = SvelpixServer::new(&McpConfig {
+            allow_read_all: true,
+            ..Default::default()
+        })
+        .expect("reader");
+        assert!(reader.authorize_read(path).is_ok());
+        let Json(caps) = reader.get_capabilities().await.expect("caps");
+        assert!(caps.allow_read_all && !caps.allow_replace && !caps.write_tools_enabled);
+        let request = |path: &str, output: &str| {
+            Parameters(OptimizeRequest {
+                replace_originals: true,
+                ..optimize_req(&[path], output)
+            })
+        };
+        denied(reader.optimize_t(request(path, "")).await);
+        let store = svelpix_runtime::SettingsStore::at(dir.path().join("cfg/settings.toml"));
+        let server = SvelpixServer::new(&McpConfig {
+            allow_read: vec![input],
+            replacement_store: Some(store.clone()),
+            ..Default::default()
+        })
+        .expect("server");
+        let outside = dir.path().join("outside.jpg");
+        write_jpeg(&outside, 100);
+        denied(
+            server
+                .optimize_t(request(outside.to_str().expect("path"), ""))
+                .await,
+        );
+        denied(server.optimize_t(request(path, "out")).await);
+        denied(
+            server
+                .optimize_t(Parameters(optimize_req(&[path], "")))
+                .await,
+        );
+        assert_eq!(std::fs::read(&file).expect("unchanged"), original);
+        let Json(job) = server.optimize_t(request(path, "")).await.expect("replace");
+        assert_eq!(job.summary.optimized, 1, "{job:?}");
+        let Json(page) = server
+            .get_job_results(Parameters(ResultsRequest {
+                job_id: job.job_id,
+                cursor: None,
+                limit: None,
+            }))
+            .await
+            .expect("result");
+        assert!(page.results[0].replaced_original);
+        let optimized = std::fs::read(&file).expect("result");
+        assert!(optimized.len() < original.len());
+        let stamp = format!(
+            "Optimized by {} {} | profile=balanced",
+            svelpix_core::identity().display_name,
+            svelpix_core::identity::ENGINE_VERSION
+        );
+        assert!(
+            optimized
+                .windows(stamp.len())
+                .any(|s| s == stamp.as_bytes())
+        );
+        assert!(
+            std::fs::read_dir(store.backup_dir())
+                .expect("backups")
+                .flatten()
+                .any(|entry| std::fs::read(entry.path().join("photo.jpg"))
+                    .is_ok_and(|data| data == original))
+        );
+    }
+
+    #[tokio::test]
+    async fn optimize_requires_write_grant_and_contained_output() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("a.jpg"), 100);
+
+        let read_only = server_with_root(&input);
+        let err = denied(
+            read_only
+                .optimize_t(Parameters(optimize_req(&["a.jpg"], "x")))
+                .await,
+        );
+        assert!(err.message.contains("PATH_NOT_ALLOWED"), "{}", err.message);
+
+        let s = rw_server(&input, &out);
+        let outside = dir.path().join("elsewhere").display().to_string();
+        let file_as_dir = input.join("a.jpg").display().to_string();
+        for bad in [
+            "../escape",
+            "new/../../escape",
+            outside.as_str(),
+            file_as_dir.as_str(),
+        ] {
+            let err = denied(
+                s.optimize_t(Parameters(optimize_req(&["a.jpg"], bad)))
+                    .await,
+            );
+            assert!(
+                err.message.contains("PATH_NOT_ALLOWED"),
+                "{bad}: {}",
+                err.message
+            );
+        }
+        // Too many inputs is an argument error.
+        let many: Vec<&str> = std::iter::repeat_n("a.jpg", MAX_PATHS_PER_REQUEST + 1).collect();
+        assert!(
+            s.optimize_t(Parameters(optimize_req(&many, "x")))
+                .await
+                .is_err()
+        );
+        // Nothing was written anywhere.
+        assert_eq!(std::fs::read_dir(&out).expect("ls").count(), 0);
+        assert!(!dir.path().join("escape").exists() && !dir.path().join("elsewhere").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn optimizes_into_output_and_pages_results() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("trip/a.jpg"), 100);
+        write_jpeg(&input.join("trip/sub/b.jpg"), 100);
+        let original = std::fs::read(input.join("trip/a.jpg")).expect("read");
+
+        let s = rw_server(&input, &out);
+        let Json(status) = s
+            .optimize_t(Parameters(optimize_req(&["trip"], "result")))
+            .await
+            .expect("submit");
+        assert_eq!(status.state, JobState::Completed, "{status:?}");
+        assert_eq!(status.summary.processed, 2);
+        assert_eq!(status.summary.optimized, 2);
+        assert!(status.summary.saved_bytes > 0);
+        assert!(status.job_id.starts_with("job_") && status.job_id.len() > 20);
+        assert_eq!(
+            std::fs::read(input.join("trip/a.jpg")).expect("read"),
+            original
+        );
+
+        // Page size 1: two pages, then no cursor.
+        let Json(p1) = s
+            .get_job_results(Parameters(ResultsRequest {
+                job_id: status.job_id.clone(),
+                cursor: None,
+                limit: Some(1),
+            }))
+            .await
+            .expect("page 1");
+        assert_eq!(p1.results.len(), 1);
+        let Json(p2) = s
+            .get_job_results(Parameters(ResultsRequest {
+                job_id: status.job_id.clone(),
+                cursor: p1.next_cursor.clone(),
+                limit: Some(1),
+            }))
+            .await
+            .expect("page 2");
+        assert_eq!(p2.results.len(), 1);
+        assert!(p2.next_cursor.is_none());
+        for r in p1.results.iter().chain(&p2.results) {
+            assert_eq!(r.status, "optimized");
+            assert_eq!(r.validation.as_deref(), Some("passed"));
+            let written = PathBuf::from(r.output_path.as_deref().expect("output path"));
+            assert!(written.is_file());
+            let canon_out = std::fs::canonicalize(&out).expect("canon");
+            assert!(
+                std::fs::canonicalize(&written)
+                    .expect("canon")
+                    .starts_with(&canon_out)
+            );
+        }
+        assert!(out.join("result/trip/sub/b.jpg").is_file());
+
+        // Unknown job IDs are rejected.
+        assert!(
+            s.get_job_status(Parameters(JobRef {
+                job_id: "job_nope".into()
+            }))
+            .await
+            .is_err()
+        );
+        // Cancelling a finished job reports its terminal state.
+        let Json(c) = s
+            .cancel_job(Parameters(JobRef {
+                job_id: status.job_id.clone(),
+            }))
+            .await
+            .expect("cancel");
+        assert_eq!(c.state, JobState::Completed);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn idempotency_and_dry_run() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("a.jpg"), 100);
+        let s = rw_server(&input, &out);
+
+        let Json(plan) = s
+            .plan_t(Parameters(PlanRequest {
+                paths: vec!["a.jpg".into()],
+                recursive: true,
+                profile: ProfileId::Lossless,
+                wait_seconds: MAX_WAIT_SECONDS,
+            }))
+            .await
+            .expect("plan");
+        assert_eq!(plan.state, JobState::Completed);
+        assert!(plan.dry_run);
+        assert_eq!(
+            std::fs::read_dir(&out).expect("ls").count(),
+            0,
+            "dry run wrote files"
+        );
+
+        let mut req = optimize_req(&["a.jpg"], "o");
+        req.idempotency_key = Some("k1".into());
+        let Json(first) = s.optimize_t(Parameters(req)).await.expect("first");
+        let mut again = optimize_req(&["a.jpg"], "o");
+        again.idempotency_key = Some("k1".into());
+        let Json(second) = s.optimize_t(Parameters(again)).await.expect("retry");
+        assert_eq!(first.job_id, second.job_id);
+        let mut different = optimize_req(&["a.jpg"], "other");
+        different.idempotency_key = Some("k1".into());
+        assert!(s.optimize_t(Parameters(different)).await.is_err());
+        // Only one output exists: the retry did not run the job twice.
+        assert_eq!(std::fs::read_dir(out.join("o")).expect("ls").count(), 1);
+    }
+
+    #[tokio::test]
+    async fn capabilities_contain_no_paths() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let s = server_with_root(dir.path());
+        let Json(c) = s.get_capabilities().await.expect("caps");
+        let text = serde_json::to_string(&c).expect("json");
+        assert!(!text.contains(&dir.path().display().to_string()));
+        assert!(!c.write_tools_enabled);
+        assert_eq!(c.allowed_read_roots, 1);
+    }
+    fn export_req(paths: &[&str], output_dir: &str) -> ExportRequest {
+        ExportRequest {
+            paths: paths.iter().map(|p| (*p).to_owned()).collect(),
+            output_dir: output_dir.into(),
+            confirm_transform: true,
+            preset: ExportPresetId::Custom,
+            format: ExportFormatId::Jpeg,
+            max_width: Some(128),
+            max_height: Some(128),
+            min_score: Some(70.0),
+            resize: None,
+            long_edge: None,
+            max_megapixels: None,
+            aspect: None,
+            fixed_orientation: false,
+            recursive: true,
+            dry_run: false,
+            wait_seconds: MAX_WAIT_SECONDS,
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn export_requires_confirmation_and_writes_resized_copies() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("a.jpg"), 95);
+        let original = std::fs::read(input.join("a.jpg")).expect("read");
+        let s = rw_server(&input, &out);
+
+        let mut unconfirmed = export_req(&["a.jpg"], "web");
+        unconfirmed.confirm_transform = false;
+        assert!(s.export_t(Parameters(unconfirmed)).await.is_err());
+        let mut avif = export_req(&["a.jpg"], "web");
+        avif.format = ExportFormatId::Avif;
+        assert!(s.export_t(Parameters(avif)).await.is_err());
+        let mut bad_score = export_req(&["a.jpg"], "web");
+        bad_score.min_score = Some(20.0);
+        assert!(s.export_t(Parameters(bad_score)).await.is_err());
+        // Output outside the write roots is refused.
+        assert!(
+            s.export_t(Parameters(export_req(&["a.jpg"], "../escape")))
+                .await
+                .is_err()
+        );
+
+        let Json(status) = s
+            .export_t(Parameters(export_req(&["a.jpg"], "web")))
+            .await
+            .expect("export");
+        assert_eq!(status.state, JobState::Completed, "{status:?}");
+        assert_eq!(status.summary.exported, 1, "{status:?}");
+        let Json(page) = s
+            .get_job_results(Parameters(ResultsRequest {
+                job_id: status.job_id.clone(),
+                cursor: None,
+                limit: None,
+            }))
+            .await
+            .expect("results");
+        let r = &page.results[0];
+        assert_eq!(r.status, "exported");
+        let [w, h] = r.export_size.expect("size");
+        assert!(w <= 128 && h <= 128 && (w == 128 || h == 128), "{w}x{h}");
+        let written = PathBuf::from(r.output_path.as_deref().expect("output"));
+        let decoded =
+            svelpix_codecs::decode_jpeg(&std::fs::read(&written).expect("read")).expect("decode");
+        assert_eq!((decoded.width, decoded.height), (w, h));
+        assert_eq!(std::fs::read(input.join("a.jpg")).expect("read"), original);
+
+        // Resize rules: unknown ids and malformed ratios are refused; a
+        // square crop with a 96 px long edge gives a 96x96 copy.
+        let mut unknown = export_req(&["a.jpg"], "sq");
+        unknown.resize = Some("poster".into());
+        assert!(s.export_t(Parameters(unknown)).await.is_err());
+        let mut bad_aspect = export_req(&["a.jpg"], "sq");
+        bad_aspect.aspect = Some("4:0".into());
+        assert!(s.export_t(Parameters(bad_aspect)).await.is_err());
+        let mut square = export_req(&["a.jpg"], "sq");
+        square.resize = Some("square".into());
+        square.long_edge = Some(96);
+        let Json(status) = s.export_t(Parameters(square)).await.expect("square");
+        assert_eq!(status.summary.exported, 1, "{status:?}");
+        let Json(page) = s
+            .get_job_results(Parameters(ResultsRequest {
+                job_id: status.job_id.clone(),
+                cursor: None,
+                limit: None,
+            }))
+            .await
+            .expect("results");
+        assert_eq!(page.results[0].export_size, Some([96, 96]));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn validate_image_compares_within_read_roots() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        write_jpeg(&input.join("a.jpg"), 100);
+        write_jpeg(&input.join("b.jpg"), 85);
+        let s = server_with_root(&input);
+        let req = |original: &str, candidate: &str| {
+            Parameters(ValidateRequest {
+                original: original.into(),
+                candidate: candidate.into(),
+                profile: ProfileId::Balanced,
+            })
+        };
+        let Json(same) = s.validate_image(req("a.jpg", "a.jpg")).await.expect("same");
+        // Identical bytes save nothing, so the savings check fails.
+        assert!(!same.passed);
+        assert_eq!(same.reason.as_deref(), Some("INSUFFICIENT_SAVINGS"));
+        assert!(same.checks.iter().any(|c| c.status == "passed"));
+        let Json(smaller) = s.validate_image(req("a.jpg", "b.jpg")).await.expect("b");
+        assert!(smaller.saved_bytes > 0);
+        assert!(smaller.score.is_some());
+        assert!(smaller.secondary_metric.is_some());
+        assert!(s.validate_image(req("a.jpg", "../x.jpg")).await.is_err());
+    }
+
+    #[test]
+    fn tool_names_are_unique_and_include_new_tools() {
+        let mut names = TOOL_NAMES.to_vec();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), TOOL_NAMES.len());
+        assert!(names.contains(&"validate_image") && names.contains(&"export_images"));
+    }
+}

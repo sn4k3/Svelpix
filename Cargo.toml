@@ -1,0 +1,98 @@
+[workspace]
+resolver = "3"
+# cargo-fuzz targets build with their own nightly toolchain; see fuzz/README.md.
+exclude = ["fuzz"]
+members = [
+    "crates/svelpix-container",
+    "crates/svelpix-codecs",
+    "crates/svelpix-core",
+    "crates/svelpix-runtime",
+    "crates/svelpix-i18n",
+    "crates/svelpix-mcp",
+    "crates/svelpix-cli",
+    "crates/svelpix-desktop",
+]
+default-members = [
+    "crates/svelpix-container",
+    "crates/svelpix-codecs",
+    "crates/svelpix-core",
+    "crates/svelpix-runtime",
+    "crates/svelpix-i18n",
+    "crates/svelpix-mcp",
+    "crates/svelpix-cli",
+    "crates/svelpix-desktop",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+publish = false
+
+[workspace.dependencies]
+svelpix-container = { path = "crates/svelpix-container" }
+svelpix-codecs = { path = "crates/svelpix-codecs" }
+svelpix-core = { path = "crates/svelpix-core" }
+svelpix-runtime = { path = "crates/svelpix-runtime" }
+svelpix-i18n = { path = "crates/svelpix-i18n" }
+svelpix-mcp = { path = "crates/svelpix-mcp" }
+
+async-channel = "2.5.0"
+blake3 = "1.8.9"
+butteraugli = { version = "0.10.0", default-features = false }
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+clap = { version = "4.6.10", features = ["derive", "string"] }
+directories = "6.0.0"
+embed-resource = "3.0.12"
+fluent-bundle = "0.16.0"
+gpui-kit = "=1.0.0"
+raw-window-handle = "0.6.2"
+rfd = "=0.18.0"
+# Same major/minor as GPUI's own `image` dependency (RenderImage frames).
+image = { version = "0.25.10", default-features = false }
+jpeg-encoder = "0.7.1"
+notify = "9.0.0"
+resvg = { version = "0.51.0", default-features = false }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+rmcp = { version = "3.15.0", default-features = false }
+schemars = "1.2.3"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+rayon = "1.12.0"
+ssimulacra2 = "0.5.1"
+sys-locale = "0.3.2"
+tempfile = "3.27.0"
+trash = "=5.4.2"
+thiserror = "2.0.21"
+tokio = { version = "1.54.2", default-features = false }
+toml = "1.2.3"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std"] }
+unic-langid = "0.9.6"
+url = "2.5.9"
+walkdir = "3.1.1"
+winapi-util = "0.1.11"
+winsafe = { version = "=0.0.29", features = ["advapi", "user"] }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+missing_debug_implementations = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+unwrap_used = "warn"
+dbg_macro = "warn"
+
+[profile.dev.package."*"]
+# Codecs and metrics are unusably slow unoptimized; keep our own crates debuggable.
+opt-level = 2
+
+# The full-resolution metric runs inside this workspace crate, including
+# during desktop development. Keep debug info and assertions enabled.
+[profile.dev.package.svelpix-codecs]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 4

@@ -1,0 +1,274 @@
+# Main window and shared labels. The product name is always the $app
+# placeholder (from branding.toml); never write it literally.
+
+app-tagline = Less size. Same brilliance.
+jpeg-filter = JPEG images
+replace-originals = Replace originals
+copy-destination-same-folder = Same folder, with a suffix
+copy-destination-folder = A folder of your choice
+copy-suffix = Suffix
+copy-suffix-example = Example: { $name }
+copy-suffix-invalid = Enter a suffix without \ / : * ? " < > |
+replace-hint = Auto-optimize starts the queue immediately. A backup is saved before each replacement.
+backup-folder = Back up to a folder
+backup-trash = Send a copy to the trash
+backup-none = No backup
+backup-default = Choose folder…
+backup-trash-hint = The copy is recoverable until the trash is emptied.
+backup-none-hint = Replacement is irreversible. Auto-optimize starts the queue immediately.
+backup-trash-error = Could not confirm the move to trash. Check the backup at { $path }.
+action-replace = Optimize and replace
+replace-store-required = Replacement requires a local settings folder for backups.
+app-provisional-name = Provisional working name
+
+drop-title = Drop photos or folders here
+drop-hint = Optimize JPEG files while keeping your originals intact.
+drop-quick-toggles = Quick settings: SDR, metadata and more
+notice-dismiss = Dismiss
+drop-active = Release to add
+
+action-add-files = Add files…
+action-add-folder = Add folder…
+action-optimize = Optimize
+action-cancel = Cancel
+action-pause = Pause
+action-resume = Resume
+action-open-output = Open folder
+action-change-output = Change…
+action-clear = Clear list
+action-choose-output = Choose output folder…
+action-settings = Settings
+action-close = Close
+action-done = Done
+
+label-profile = Optimization profile
+label-output = Output
+label-output-not-set = Not set
+label-auto-optimize = Auto-optimize
+label-recursive = Include subfolders
+label-preservation = Strict HDR and metadata protection
+
+profile-lossless = Lossless
+profile-lossless-desc = Keeps every pixel unchanged. Expect smaller savings.
+profile-maximum-quality = Maximum Quality
+profile-maximum-quality-desc = Prioritizes fine detail, even if the file stays larger.
+profile-balanced = Balanced
+profile-balanced-desc = Recommended for most photos. Reduces file size while keeping detail.
+profile-maximum-compression = Maximum Compression
+profile-maximum-compression-desc = Prioritizes smaller files. Some fine detail may be lost.
+profile-tip-custom-desc = Uses your chosen settings, with one encode or an adaptive search.
+
+summary-original = Original size
+summary-output = Output size
+summary-saved = Space saved
+summary-none = —
+session-title = Session summary
+session-optimized = { $count ->
+        [one] { $count } file optimized
+       *[other] { $count } files optimized
+    }
+profile-new = New…
+profile-edit = Edit…
+profile-default-name = Custom { $count }
+profile-editor = Custom profile
+profile-name = Profile name
+profile-name-help = Choose a unique name of 1 to 48 characters to identify this profile in the list.
+profile-quality-help = From 1 to 100. Higher values retain more detail but usually produce larger files. Even 100 can lose detail.
+profile-score-help = Compares the optimized image with the original. Photos scoring below this threshold are skipped. Raise it to accept only closer matches.
+profile-sampling-help = Original keeps the source sampling. 4:4:4 keeps full color resolution. 4:2:2 halves it horizontally and 4:2:0 halves it in both directions.
+profile-tables-help = These tables control which details JPEG discards. Start with Robidoux. Annex K is the classic choice and MS-SSIM favors visual similarity.
+profile-coding-help = Progressive JPEG shows a rough preview that sharpens as the image loads. Turn it off for sequential loading from top to bottom.
+profile-help = This profile encodes once with your settings, or searches adaptively when enabled. Photos are skipped if quality or savings fall short. Supported HDR gain maps are preserved.
+profile-invalid-name = Choose a name between 1 and 48 characters.
+profile-duplicate = A profile with this name already exists. Choose another name.
+profile-quality = JPEG quality
+profile-score = Minimum SSIMULACRA2
+profile-sampling = Chroma subsampling
+profile-source = Source
+profile-tables = Quantization tables
+profile-annex = Annex K
+profile-coding = Encoding
+profile-progressive = Progressive JPEG
+profile-confirm-delete = Confirm deletion
+profile-delete = Delete profile
+profile-save = Save and use
+profile-summary = One attempt · Quality { $quality } · Minimum SSIMULACRA2 { $score }
+profile-444 = 4:4:4
+profile-422 = 4:2:2
+profile-420 = 4:2:0
+profile-robidoux = Robidoux
+profile-msssim = MS-SSIM
+profile-sequential = Sequential JPEG
+profile-tip-adaptive = Adaptive JPEG quality · { $low }–{ $high }
+    Up to { $count } re-encodes + 2 lossless trials
+    Source subsampling · Robidoux tables
+    Sequential and progressive JPEG
+profile-tip-lossless = Identical pixels · No requantization
+    Original subsampling and tables
+    2 trials · Sequential and progressive JPEG
+profile-tip-custom = Fixed JPEG quality · { $quality }
+    Subsampling · { $sampling }
+    Tables · { $tables } · { $coding }
+profile-tip-score = SSIMULACRA2 ≥ { $score } · Regions ≥ { $region }
+profile-tip-savings = Minimum savings · { $percent }% and { $kib } KiB
+
+summary-files =
+    { $count ->
+        [one] { $count } file
+       *[other] { $count } files
+    }
+
+onboarding-title = Welcome to { $app }
+onboarding-body = Choose where to save optimized copies. { $app } keeps your folder structure.
+onboarding-choose = Choose output folder
+onboarding-later = Later
+
+notice-output-required = Choose an output folder before optimizing.
+session-counts = Optimized { $optimized } · Skipped { $skipped } · Cancelled { $cancelled } · Failed { $failed }
+notice-settings-recovered = Your settings file could not be read, so defaults are in use. A damaged file is kept as settings.invalid.toml in the same folder when possible.
+notice-dialog-failed = The system file dialog could not be opened.
+
+about-title = About { $app }
+about-version = Version { $version }
+about-provisional = “{ $app }” is a provisional working name.
+about-copyright = © { $publisher }
+about-license = Licensed under the Apache License 2.0.
+about-description = { $app } shrinks JPEG photos without visible quality loss, keeps their metadata and leaves your originals untouched unless you choose to replace them.
+about-section-system = System
+about-section-components = Components
+about-version-label = Version
+about-build-release = Release build
+about-build-debug = Debug build
+about-os = Operating system
+about-target = Build target
+about-displays = Displays
+about-display-primary = primary
+about-display-current = this window
+about-data-folder = Data folder
+about-data-folder-none = Not available
+about-ui = Interface
+about-decoder = Decoder
+about-encoder = Encoder
+about-transcoder = Lossless transcoder
+about-metric = Quality metric
+about-schema = Result schema
+about-copy = Copy information
+about-copied = Information copied to the clipboard.
+about-open-data = Open data folder
+notice-history-unavailable = The batch finished, but the local history could not be updated: { $error }
+preview-before = Original · { $size }
+preview-after = Optimized copy · { $size }
+preview-loading = Loading preview…
+preview-failed = The preview could not be shown: { $error }
+preview-note = SDR preview, colors shown as sRGB
+preview-gestures = Zoom and pan are linked · Scroll to zoom, drag to move
+preview-slider-gestures = Scroll to zoom, drag to move · Drag the divider to compare
+preview-slider = Compare with a slider
+preview-divider = Comparison divider
+quick-toggles-title = Quick settings
+quick-toggles-hint = Ctrl twice or Esc to close
+preview-zoom-in = Zoom in
+preview-zoom-out = Zoom out
+preview-fit = Fit
+preview-fit-hint = Fit the whole photo in the panel
+preview-native = 1:1
+preview-size-mismatch = The original and the copy have different dimensions.
+preview-native-hint = Actual size · One image pixel per screen pixel
+preview-zoom = { $percent }%
+preview-close = Close preview
+preview-open-row = Open the before and after preview of { $name }
+settings-section-history = History
+settings-history-enabled = Keep a local history (recognizes copies { $app } already made)
+settings-history-privacy = Privacy mode: do not store file paths
+settings-history-retention = Keep entries for
+settings-history-days = { $days ->
+        [one] { $days } day
+       *[other] { $days } days
+    }
+settings-history-forever = Forever
+settings-history-loading = Loading history…
+settings-history-unavailable = History is unavailable: { $error }
+settings-history-empty = The history is empty.
+settings-history-recent = Recent entries (newest first, times in UTC)
+settings-history-stats = { $entries ->
+        [one] { $entries } entry
+       *[other] { $entries } entries
+    }, { $optimized } optimized, { $saved } saved in total.
+action-clear-history = Clear history
+action-clear-history-confirm = Click again to delete all history
+notice-history-cleared = { $count ->
+        [one] { $count } history entry deleted.
+       *[other] { $count } history entries deleted.
+    }
+
+## Help menu
+
+help-menu = Help
+help-about = About { $app }
+help-user-guide = User guide
+help-whats-new = What's new
+help-check-updates = Check for updates
+help-report-issue = Report an issue
+help-ask-question = Ask a question
+help-suggest = Suggest an improvement or new feature
+help-report-compatibility = Report an HDR or Motion Photo file
+help-report-security = Report a security vulnerability
+help-copy-system-info = Copy system information
+help-open-settings-folder = Open settings folder
+help-website = Website (GitHub)
+help-donate = Donate
+help-donate-github = GitHub Sponsors
+help-donate-paypal = PayPal
+
+profile-mode = Compression
+profile-mode-help = Adaptive compression searches for the lowest JPEG quality, up to your maximum, that still meets the minimum SSIMULACRA2 score. When off, the photo is encoded once at the chosen quality.
+profile-adaptive = Adaptive compression
+profile-quality-range = JPEG quality range
+profile-quality-range-help = The search starts at the top and goes lower while the photo still meets the minimum score, never below the bottom. A higher bottom guarantees more detail.
+profile-summary-adaptive = Adaptive · Quality { $min }–{ $quality } · Minimum SSIMULACRA2 { $score }
+profile-tip-custom-adaptive = Adaptive JPEG quality · { $min }–{ $quality }
+    Subsampling · { $sampling }
+    Tables · { $tables } · { $coding }
+label-resize = Resize
+resize-none = No resizing
+resize-none-desc = Copies keep their original dimensions.
+resize-needs-copies = Resizing applies to copies only. Turn off replacing originals to use it.
+resize-default-name = Resize { $count }
+resize-unlimited = Unlimited
+resize-editor = Resize profile
+resize-help = These rules apply to copies only. Photos are never enlarged, and photos already within the limits are optimized as usual.
+resize-long-edge = Long edge
+resize-long-edge-help = Limits the longest side, whatever the orientation. Leave it empty for no limit.
+resize-box = Bounding box
+resize-box-help = Maximum width and height. Either can stay empty. The box turns with the photo unless the orientation is fixed.
+resize-box-width = Maximum width
+resize-box-height = Maximum height
+resize-megapixels = Megapixels
+resize-megapixels-help = Limits the total pixel count, such as 12 for 12 MP. Leave it empty for no limit.
+resize-aspect = Aspect ratio
+resize-aspect-help = Crops the centre of the photo to this ratio before resizing. Original keeps the whole photo.
+resize-aspect-original = Original
+resize-aspect-custom = Custom
+resize-orientation = Orientation
+resize-orientation-help = By default, the ratio and the box follow the photo: 4:5 becomes 5:4 for a landscape photo. Fix the orientation to apply them exactly as entered.
+resize-fixed-orientation = Fixed orientation
+resize-unit-px = px
+resize-unit-mp = MP
+resize-invalid-number = Enter whole pixels up to 65,535 and megapixels up to 1,000, or leave the field empty.
+resize-invalid-aspect = Enter the custom ratio as width:height, such as 3:4.
+resize-empty = Set at least one rule.
+resize-rule-long-edge = Long edge ≤ { $px } px
+resize-rule-width = Width ≤ { $px } px
+resize-rule-height = Height ≤ { $px } px
+resize-rule-box = Within { $width } × { $height } px
+resize-rule-megapixels = ≤ { $mp } MP
+resize-rule-aspect = Crop { $ratio }
+resize-preset-web = Web (2560 px)
+resize-preset-email = Email (1600 px)
+resize-preset-full-hd = Full HD (1920 × 1080)
+resize-preset-uhd-4k = 4K UHD (3840 × 2160)
+resize-preset-max-12mp = 12 megapixels
+resize-preset-square = Square 1:1 (1080 px)
+resize-preset-portrait-4-5 = Portrait 4:5 (1080 × 1350)
+resize-preset-wallpaper-16-9 = Wallpaper 16:9 (4K)
+resize-preset-print-3-2 = Print 3:2

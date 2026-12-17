@@ -1,0 +1,512 @@
+//! GPUI-independent view model for the queue and batch summary.
+
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+
+use svelpix_core::ReasonCode;
+use svelpix_core::optimize::CheckStatus;
+use svelpix_runtime::{BatchEvent, BatchSummary, FileResult, FileStatus};
+
+/// Display state of one queue row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowState {
+    Waiting,
+    Optimizing,
+    Done(FileStatus),
+}
+
+/// One queue row. Keyed by `(batch, job_id)`, which is stable for the row's
+/// lifetime and used as its element identity.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueueRow {
+    pub key: (u64, u64),
+    pub path: PathBuf,
+    pub name: String,
+    pub state: RowState,
+    pub original_bytes: u64,
+    pub output_bytes: Option<u64>,
+    pub saved_bytes: u64,
+    pub reason: Option<ReasonCode>,
+    pub hdr: bool,
+    pub motion: bool,
+    pub output_path: Option<PathBuf>,
+    /// Pixel size of a resized copy.
+    pub export_size: Option<(u16, u16)>,
+    /// Why resize rules were not applied to an optimized file.
+    pub not_resized: Option<ReasonCode>,
+    /// How the kept output was compressed.
+    pub compression: Option<Compression>,
+    /// The output is SDR: the HDR gain map was discarded on request.
+    pub hdr_to_sdr: bool,
+}
+
+/// The compression level of an optimized or exported file.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Compression {
+    /// Pixel-exact transcode (no quality loss).
+    Lossless,
+    /// Re-encoded at this JPEG quality, with its SSIMULACRA2 score.
+    Quality { quality: u8, score: Option<f64> },
+}
+
+impl Compression {
+    fn of(r: &FileResult) -> Option<Self> {
+        if r.method == Some("lossless_transcode") {
+            return Some(Self::Lossless);
+        }
+        r.quality.map(|quality| Self::Quality {
+            quality,
+            score: r.score,
+        })
+    }
+}
+
+impl QueueRow {
+    pub fn savings_ratio(&self) -> f64 {
+        if self.original_bytes == 0 {
+            0.0
+        } else {
+            self.saved_bytes as f64 / self.original_bytes as f64
+        }
+    }
+}
+
+/// Queue and aggregate statistics across all batches in this session.
+#[derive(Debug, Default)]
+pub struct QueueModel {
+    rows: Vec<QueueRow>,
+    index: HashMap<(u64, u64), usize>,
+    pub summary: BatchSummary,
+}
+
+/// Escape control characters for display; the underlying path is unchanged.
+pub fn display_name(path: &std::path::Path) -> String {
+    path.file_name()
+        .unwrap_or(path.as_os_str())
+        .to_string_lossy()
+        .chars()
+        .map(|c| if c.is_control() { '\u{FFFD}' } else { c })
+        .collect()
+}
+
+impl QueueModel {
+    pub fn rows(&self) -> &[QueueRow] {
+        &self.rows
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    pub fn finished(&self) -> usize {
+        self.rows
+            .iter()
+            .filter(|r| matches!(r.state, RowState::Done(_)))
+            .count()
+    }
+
+    /// Apply one batch event. Events from the runtime are monotonic per job.
+    pub fn apply(&mut self, batch: u64, event: BatchEvent) {
+        match event {
+            BatchEvent::Discovered { job_id, path } => {
+                let key = (batch, job_id);
+                if self.index.contains_key(&key) {
+                    return;
+                }
+                self.summary.discovered += 1;
+                self.index.insert(key, self.rows.len());
+                self.rows.push(QueueRow {
+                    key,
+                    name: display_name(&path),
+                    path,
+                    state: RowState::Waiting,
+                    original_bytes: 0,
+                    output_bytes: None,
+                    saved_bytes: 0,
+                    reason: None,
+                    hdr: false,
+                    motion: false,
+                    output_path: None,
+                    export_size: None,
+                    not_resized: None,
+                    compression: None,
+                    hdr_to_sdr: false,
+                });
+            }
+            BatchEvent::Started { job_id } => {
+                if let Some(row) = self.row_mut(batch, job_id)
+                    && row.state == RowState::Waiting
+                {
+                    row.state = RowState::Optimizing;
+                }
+            }
+            BatchEvent::Finished(result) => self.finish(batch, *result),
+        }
+    }
+
+    fn row_mut(&mut self, batch: u64, job_id: u64) -> Option<&mut QueueRow> {
+        let i = *self.index.get(&(batch, job_id))?;
+        self.rows.get_mut(i)
+    }
+
+    fn finish(&mut self, batch: u64, r: FileResult) {
+        self.summary.record(&r);
+        if self.row_mut(batch, r.job_id).is_none() {
+            self.apply(
+                batch,
+                BatchEvent::Discovered {
+                    job_id: r.job_id,
+                    path: r.source_path.clone(),
+                },
+            );
+        }
+        if let Some(row) = self.row_mut(batch, r.job_id) {
+            row.state = RowState::Done(r.status);
+            row.compression = r.output_bytes.and(Compression::of(&r));
+            row.hdr_to_sdr = r.output_bytes.is_some()
+                && r.validation.as_ref().is_some_and(|v| {
+                    v.checks
+                        .iter()
+                        .any(|c| c.id == "hdr_discarded" && c.status == CheckStatus::Passed)
+                });
+            row.original_bytes = r.original_bytes;
+            row.output_bytes = r.output_bytes;
+            row.saved_bytes = r.saved_bytes;
+            row.reason = r.reason;
+            row.hdr = r.hdr_detected;
+            row.motion = r.motion_detected;
+            row.output_path = r.output_path;
+            row.export_size = r.export_size;
+            row.not_resized = r.not_resized;
+            // After a replacement only the verified backup contains the original.
+            if r.replaced_original {
+                if let Some(backup) = r.backup_path {
+                    row.path = backup;
+                } else {
+                    row.output_path = None;
+                }
+            }
+        }
+    }
+
+    /// Remove finished rows; aggregate statistics are kept.
+    pub fn clear_finished(&mut self) {
+        self.rows.retain(|r| !matches!(r.state, RowState::Done(_)));
+        self.reindex();
+    }
+}
+/// Which rows the queue shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueFilter {
+    #[default]
+    All,
+    /// Waiting or optimizing.
+    Active,
+    /// Optimized, exported or would be (dry run).
+    Optimized,
+    Skipped,
+    /// Failed or cancelled.
+    Failed,
+}
+
+impl QueueFilter {
+    pub const ALL: [Self; 5] = [
+        Self::All,
+        Self::Active,
+        Self::Optimized,
+        Self::Skipped,
+        Self::Failed,
+    ];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::All => "queue-filter-all",
+            Self::Active => "queue-filter-active",
+            Self::Optimized => "queue-filter-optimized",
+            Self::Skipped => "queue-filter-skipped",
+            Self::Failed => "queue-filter-failed",
+        }
+    }
+
+    pub fn accepts(self, state: RowState) -> bool {
+        use FileStatus as S;
+        matches!(
+            (self, state),
+            (Self::All, _)
+                | (Self::Active, RowState::Waiting | RowState::Optimizing)
+                | (
+                    Self::Optimized,
+                    RowState::Done(S::Optimized | S::WouldOptimize | S::Exported | S::WouldExport),
+                )
+                | (Self::Skipped, RowState::Done(S::Skipped))
+                | (Self::Failed, RowState::Done(S::Failed | S::Cancelled))
+        )
+    }
+}
+
+/// Queue order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum QueueSort {
+    #[default]
+    Added,
+    Name,
+    /// Largest original first.
+    Size,
+    /// Largest savings ratio first.
+    Savings,
+}
+
+impl QueueSort {
+    pub const ALL: [Self; 4] = [Self::Added, Self::Name, Self::Size, Self::Savings];
+
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Added => "queue-sort-added",
+            Self::Name => "queue-sort-name",
+            Self::Size => "queue-sort-size",
+            Self::Savings => "queue-sort-savings",
+        }
+    }
+}
+
+impl QueueRow {
+    /// Finished without a usable result; adding it again may succeed.
+    pub fn retryable(&self) -> bool {
+        matches!(
+            self.state,
+            RowState::Done(FileStatus::Failed | FileStatus::Cancelled | FileStatus::Skipped)
+        )
+    }
+}
+
+/// Case-insensitive substring match on the display name.
+fn matches_query(name: &str, query: &str) -> bool {
+    query.is_empty() || name.to_lowercase().contains(query)
+}
+
+impl QueueModel {
+    /// Indices into [`Self::rows`] for the current filter, search and order.
+    /// `query` must already be lower-case and trimmed.
+    pub fn view(&self, filter: QueueFilter, sort: QueueSort, query: &str) -> Vec<usize> {
+        let mut v: Vec<usize> = self
+            .rows
+            .iter()
+            .enumerate()
+            .filter(|(_, r)| filter.accepts(r.state) && matches_query(&r.name, query))
+            .map(|(i, _)| i)
+            .collect();
+        let rows = &self.rows;
+        match sort {
+            QueueSort::Added => {}
+            QueueSort::Name => v.sort_by_cached_key(|&i| rows[i].name.to_lowercase()),
+            QueueSort::Size => v.sort_by_key(|&i| std::cmp::Reverse(rows[i].original_bytes)),
+            QueueSort::Savings => {
+                v.sort_by(|&a, &b| rows[b].savings_ratio().total_cmp(&rows[a].savings_ratio()))
+            }
+        }
+        v
+    }
+
+    /// Remove finished rows with the given keys and return them. Rows still
+    /// waiting or optimizing belong to the running batch and are kept.
+    pub fn remove(&mut self, keys: &HashSet<(u64, u64)>) -> Vec<QueueRow> {
+        let (removed, kept): (Vec<_>, Vec<_>) = std::mem::take(&mut self.rows)
+            .into_iter()
+            .partition(|r| keys.contains(&r.key) && matches!(r.state, RowState::Done(_)));
+        self.rows = kept;
+        self.reindex();
+        removed
+    }
+
+    fn reindex(&mut self) {
+        self.index = self
+            .rows
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r.key, i))
+            .collect();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use svelpix_core::ImageFormat;
+
+    fn result(job_id: u64, status: FileStatus, original: u64, output: Option<u64>) -> FileResult {
+        FileResult {
+            job_id,
+            source_path: PathBuf::from(format!("/p/{job_id}.jpg")),
+            output_path: None,
+            status,
+            reason: None,
+            detail: None,
+            format: ImageFormat::Jpeg,
+            original_bytes: original,
+            output_bytes: output,
+            saved_bytes: output.map_or(0, |o| original - o),
+            hdr_detected: false,
+            motion_detected: false,
+            method: None,
+            source_hash: None,
+            output_hash: None,
+            replaced_original: false,
+            backup_path: None,
+            score: None,
+            quality: None,
+            progressive: None,
+            candidates_evaluated: 0,
+            validation: None,
+            export_size: None,
+            not_resized: None,
+            duration_ms: 0,
+        }
+    }
+
+    #[test]
+    fn lifecycle_and_summary() {
+        let mut m = QueueModel::default();
+        m.apply(
+            1,
+            BatchEvent::Discovered {
+                job_id: 1,
+                path: "/p/1.jpg".into(),
+            },
+        );
+        m.apply(
+            1,
+            BatchEvent::Discovered {
+                job_id: 2,
+                path: "/p/2.jpg".into(),
+            },
+        );
+        m.apply(1, BatchEvent::Started { job_id: 1 });
+        assert_eq!(m.rows()[0].state, RowState::Optimizing);
+        m.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(1, FileStatus::Optimized, 1000, Some(600)))),
+        );
+        m.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(2, FileStatus::Skipped, 500, None))),
+        );
+        assert_eq!(m.finished(), 2);
+        assert_eq!(m.summary.saved_bytes, 400);
+        assert_eq!(m.summary.optimized, 1);
+        assert_eq!(m.summary.skipped, 1);
+        // A late Started never regresses a finished row.
+        m.apply(1, BatchEvent::Started { job_id: 1 });
+        assert_eq!(m.rows()[0].state, RowState::Done(FileStatus::Optimized));
+    }
+
+    #[test]
+    fn batches_do_not_collide_and_clear_keeps_stats() {
+        let mut m = QueueModel::default();
+        m.apply(
+            1,
+            BatchEvent::Discovered {
+                job_id: 1,
+                path: "/a.jpg".into(),
+            },
+        );
+        m.apply(
+            2,
+            BatchEvent::Discovered {
+                job_id: 1,
+                path: "/b.jpg".into(),
+            },
+        );
+        assert_eq!(m.len(), 2);
+        m.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(1, FileStatus::Optimized, 10, Some(5)))),
+        );
+        m.clear_finished();
+        assert_eq!(m.len(), 1);
+        assert_eq!(m.rows()[0].key, (2, 1));
+        assert_eq!(m.summary.saved_bytes, 5);
+        m.apply(2, BatchEvent::Started { job_id: 1 });
+        assert_eq!(m.rows()[0].state, RowState::Optimizing);
+    }
+
+    #[test]
+    fn rows_record_compression_and_hdr_to_sdr() {
+        use svelpix_core::optimize::{ValidationCheck, ValidationReport};
+        let mut m = QueueModel::default();
+        let mut sdr = result(1, FileStatus::Optimized, 100, Some(60));
+        sdr.hdr_detected = true;
+        sdr.quality = Some(88);
+        sdr.validation = Some(ValidationReport {
+            checks: vec![ValidationCheck {
+                id: "hdr_discarded",
+                status: CheckStatus::Passed,
+                detail: None,
+            }],
+        });
+        let mut kept = result(2, FileStatus::Optimized, 100, Some(70));
+        kept.hdr_detected = true;
+        kept.method = Some("lossless_transcode");
+        let skipped = result(3, FileStatus::Skipped, 100, None);
+        for r in [sdr, kept, skipped] {
+            m.apply(1, BatchEvent::Finished(Box::new(r)));
+        }
+        let rows = m.rows();
+        assert!(rows[0].hdr_to_sdr);
+        assert_eq!(
+            rows[0].compression,
+            Some(Compression::Quality {
+                quality: 88,
+                score: None
+            })
+        );
+        assert!(!rows[1].hdr_to_sdr && rows[1].hdr);
+        assert_eq!(rows[1].compression, Some(Compression::Lossless));
+        assert!(!rows[2].hdr_to_sdr && rows[2].compression.is_none());
+    }
+
+    #[test]
+    fn display_name_escapes_controls() {
+        assert_eq!(
+            display_name(std::path::Path::new("/x/a\u{7}b.jpg")),
+            "a\u{FFFD}b.jpg"
+        );
+    }
+    #[test]
+    fn view_filters_searches_sorts_and_remove_keeps_active_rows() {
+        let mut m = QueueModel::default();
+        for (id, name) in [(1, "b.jpg"), (2, "A.jpg"), (3, "c.jpg")] {
+            m.apply(
+                1,
+                BatchEvent::Discovered {
+                    job_id: id,
+                    path: format!("/p/{name}").into(),
+                },
+            );
+        }
+        m.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(1, FileStatus::Optimized, 1000, Some(500)))),
+        );
+        m.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(2, FileStatus::Failed, 3000, None))),
+        );
+        assert_eq!(m.view(QueueFilter::All, QueueSort::Name, ""), [1, 0, 2]);
+        assert_eq!(m.view(QueueFilter::All, QueueSort::Size, ""), [1, 0, 2]);
+        assert_eq!(m.view(QueueFilter::Optimized, QueueSort::Added, ""), [0]);
+        assert_eq!(m.view(QueueFilter::Active, QueueSort::Added, ""), [2]);
+        assert_eq!(m.view(QueueFilter::All, QueueSort::Added, "a.j"), [1]);
+        assert!(m.rows()[1].retryable());
+        let all: HashSet<_> = m.rows().iter().map(|r| r.key).collect();
+        let removed = m.remove(&all);
+        assert_eq!(removed.len(), 2);
+        assert_eq!(m.len(), 1);
+        // The index still points at the right row after removal.
+        m.apply(1, BatchEvent::Started { job_id: 3 });
+        assert_eq!(m.rows()[0].state, RowState::Optimizing);
+    }
+}

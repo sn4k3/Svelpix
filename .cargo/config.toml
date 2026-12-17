@@ -1,0 +1,11 @@
+# Keep dependency builds, tests and incremental caches out of synced checkouts.
+# Cargo expands both placeholders per user and per workspace (Rust 1.100).
+[build]
+build-dir = "{cargo-cache-home}/artifacts/svelpix/{workspace-path-hash}"
+
+# libjpeg-turbo (bundled via turbojpeg-sys) always links the static MSVC C
+# runtime. Link Rust code against the same CRT so the process uses a single
+# runtime, and so portable builds do not need the VC++ redistributable.
+# See docs/adr/0004-static-msvc-crt.md.
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

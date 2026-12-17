@@ -1,0 +1,52 @@
+name: HDR / Motion Photo compatibility
+description: Report how a device's HDR, gain-map or Motion Photo files are handled.
+labels: [compatibility, hdr]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Uploading an image is **never required**. The output of `svelpix inspect --json <file>` reports structure (markers, flags, sizes) without pixel data.
+        Review it before posting: it contains the file name.
+  - type: input
+    id: device
+    attributes:
+      label: Device and camera app
+      placeholder: Phone model, OS version, camera app and version
+    validations:
+      required: true
+  - type: dropdown
+    id: format
+    attributes:
+      label: File format
+      options: [JPEG, HEIC/HEIF, AVIF, JPEG XL, Other]
+    validations:
+      required: true
+  - type: dropdown
+    id: hdr
+    attributes:
+      label: HDR / gain-map variant (if known)
+      options: [Unknown, Ultra HDR (JPEG_R), ISO 21496-1 gain map, Adobe gain map, Apple gain map, None]
+  - type: dropdown
+    id: motion
+    attributes:
+      label: Motion Photo / Live Photo
+      options: [Unknown, Yes, No]
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `svelpix --version`.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened
+      description: Reason code shown, metadata or HDR symptoms in other viewers.
+    validations:
+      required: true
+  - type: textarea
+    id: inspect
+    attributes:
+      label: Sanitized inspection output (optional)
+      render: json

@@ -1,0 +1,274 @@
+# Main window and shared labels. The product name is always the $app
+# placeholder (from branding.toml); never write it literally.
+
+app-tagline = Minder omvang. Dezelfde pracht.
+jpeg-filter = JPEG-afbeeldingen
+replace-originals = Originelen vervangen
+copy-destination-same-folder = Dezelfde map, met een achtervoegsel
+copy-destination-folder = Een map naar keuze
+copy-suffix = Achtervoegsel
+copy-suffix-example = Voorbeeld: { $name }
+copy-suffix-invalid = Voer een achtervoegsel in zonder \ / : * ? " < > |
+replace-hint = Automatisch optimaliseren start de wachtrij direct. Vóór elke vervanging wordt een back-up bewaard.
+backup-folder = Back-up in een map
+backup-trash = Een kopie naar de prullenbak sturen
+backup-none = Geen back-up
+backup-default = Map kiezen…
+backup-trash-hint = De kopie blijft herstelbaar tot de prullenbak wordt geleegd.
+backup-none-hint = Vervangen is onomkeerbaar. Automatisch optimaliseren start de wachtrij direct.
+backup-trash-error = Het verplaatsen naar de prullenbak kon niet worden bevestigd. Controleer de back-up op { $path }.
+action-replace = Optimaliseren en vervangen
+replace-store-required = Voor vervangen is een lokale instellingenmap nodig voor back-ups.
+app-provisional-name = Voorlopige werknaam
+
+drop-title = Zet foto’s of mappen hier neer
+drop-hint = Optimaliseer JPEG-bestanden en houd je originelen intact.
+drop-quick-toggles = Snelle instellingen: SDR, metadata en meer
+notice-dismiss = Melding sluiten
+drop-active = Loslaten om toe te voegen
+
+action-add-files = Bestanden toevoegen…
+action-add-folder = Map toevoegen…
+action-optimize = Optimaliseren
+action-cancel = Annuleren
+action-pause = Pauzeren
+action-resume = Hervatten
+action-open-output = Map openen
+action-change-output = Wijzigen…
+action-clear = Lijst wissen
+action-choose-output = Uitvoermap kiezen…
+action-settings = Instellingen
+action-close = Sluiten
+action-done = Klaar
+
+label-profile = Optimalisatieprofiel
+label-output = Uitvoer
+label-output-not-set = Niet ingesteld
+label-auto-optimize = Automatisch optimaliseren
+label-recursive = Submappen opnemen
+label-preservation = Strikte bescherming van HDR en metadata
+
+profile-lossless = Verliesvrij
+profile-lossless-desc = Houdt elke pixel ongewijzigd. Verwacht een kleinere besparing.
+profile-maximum-quality = Maximale kwaliteit
+profile-maximum-quality-desc = Geeft voorrang aan fijn detail, ook als het bestand groter blijft.
+profile-balanced = Gebalanceerd
+profile-balanced-desc = Aanbevolen voor de meeste foto’s. Verkleint het bestand en behoudt detail.
+profile-maximum-compression = Maximale compressie
+profile-maximum-compression-desc = Geeft voorrang aan kleinere bestanden. Er kan wat fijn detail verloren gaan.
+profile-tip-custom-desc = Gebruikt je instellingen, met één codering of een adaptieve zoektocht.
+
+summary-original = Originele grootte
+summary-output = Uitvoergrootte
+summary-saved = Ruimte bespaard
+summary-none = —
+session-title = Sessieoverzicht
+session-optimized = { $count ->
+        [one] { $count } bestand geoptimaliseerd
+       *[other] { $count } bestanden geoptimaliseerd
+    }
+profile-new = Nieuw…
+profile-edit = Bewerken…
+profile-default-name = Aangepast { $count }
+profile-editor = Aangepast profiel
+profile-name = Profielnaam
+profile-name-help = Kies een unieke naam van 1 tot 48 tekens om dit profiel in de lijst te herkennen.
+profile-quality-help = Van 1 tot 100. Hogere waarden behouden meer detail, maar geven meestal grotere bestanden. Zelfs 100 kan detail verliezen.
+profile-score-help = Vergelijkt de geoptimaliseerde afbeelding met het origineel. Foto’s met een score onder deze drempel worden overgeslagen. Verhoog de waarde om alleen nauwkeurigere resultaten te accepteren.
+profile-sampling-help = Origineel behoudt de subsampling van de bron. 4:4:4 behoudt de volledige kleurresolutie. 4:2:2 halveert die horizontaal en 4:2:0 in beide richtingen.
+profile-tables-help = Deze tabellen bepalen welke details JPEG weglaat. Begin met Robidoux. Annex K is de klassieke keuze en MS-SSIM geeft de voorkeur aan visuele gelijkenis.
+profile-coding-help = Progressieve JPEG toont een grof voorbeeld dat scherper wordt tijdens het laden. Schakel dit uit voor sequentieel laden van boven naar beneden.
+profile-help = Dit profiel codeert één keer met je instellingen, of zoekt adaptief als dat aanstaat. Foto’s worden overgeslagen als kwaliteit of besparing tekortschiet. Ondersteunde HDR-gain-maps blijven behouden.
+profile-invalid-name = Kies een naam van 1 tot 48 tekens.
+profile-duplicate = Er bestaat al een profiel met deze naam. Kies een andere naam.
+profile-quality = JPEG-kwaliteit
+profile-score = Minimale SSIMULACRA2
+profile-sampling = Chroma-subsampling
+profile-source = Bron
+profile-tables = Kwantisatietabellen
+profile-annex = Annex K
+profile-coding = Codering
+profile-progressive = Progressieve JPEG
+profile-confirm-delete = Verwijdering bevestigen
+profile-delete = Profiel verwijderen
+profile-save = Opslaan en gebruiken
+profile-summary = Eén poging · Kwaliteit { $quality } · Minimale SSIMULACRA2 { $score }
+profile-444 = 4:4:4
+profile-422 = 4:2:2
+profile-420 = 4:2:0
+profile-robidoux = Robidoux
+profile-msssim = MS-SSIM
+profile-sequential = Sequentiële JPEG
+profile-tip-adaptive = Adaptieve JPEG-kwaliteit · { $low }–{ $high }
+    Tot { $count } hercoderingen + 2 verliesvrije pogingen
+    Subsampling van de bron · Robidoux-tabellen
+    Sequentiële en progressieve JPEG
+profile-tip-lossless = Identieke pixels · Geen herkwantisatie
+    Oorspronkelijke subsampling en tabellen
+    2 pogingen · Sequentiële en progressieve JPEG
+profile-tip-custom = Vaste JPEG-kwaliteit · { $quality }
+    Subsampling · { $sampling }
+    Tabellen · { $tables } · { $coding }
+profile-tip-score = SSIMULACRA2 ≥ { $score } · Regio’s ≥ { $region }
+profile-tip-savings = Minimale besparing · { $percent }% en { $kib } KiB
+
+summary-files =
+    { $count ->
+        [one] { $count } bestand
+       *[other] { $count } bestanden
+    }
+
+onboarding-title = Welkom bij { $app }
+onboarding-body = Kies waar geoptimaliseerde kopieën worden opgeslagen. { $app } behoudt je mapstructuur.
+onboarding-choose = Uitvoermap kiezen
+onboarding-later = Later
+
+notice-output-required = Kies een uitvoermap voordat je gaat optimaliseren.
+session-counts = Geoptimaliseerd { $optimized } · Overgeslagen { $skipped } · Geannuleerd { $cancelled } · Mislukt { $failed }
+notice-settings-recovered = Je instellingenbestand kon niet worden gelezen, dus de standaardwaarden worden gebruikt. Een beschadigd bestand blijft indien mogelijk als settings.invalid.toml in dezelfde map bewaard.
+notice-dialog-failed = Het systeemvenster voor bestanden kon niet worden geopend.
+
+about-title = Over { $app }
+about-version = Versie { $version }
+about-provisional = “{ $app }” is een voorlopige werknaam.
+about-copyright = © { $publisher }
+about-license = Gelicentieerd onder de Apache License 2.0.
+about-description = { $app } verkleint JPEG-foto’s zonder zichtbaar kwaliteitsverlies, behoudt hun metadata en laat je originelen ongemoeid, tenzij je ervoor kiest ze te vervangen.
+about-section-system = Systeem
+about-section-components = Onderdelen
+about-version-label = Versie
+about-build-release = Releasebuild
+about-build-debug = Debugbuild
+about-os = Besturingssysteem
+about-target = Buildtarget
+about-displays = Beeldschermen
+about-display-primary = primair
+about-display-current = dit venster
+about-data-folder = Gegevensmap
+about-data-folder-none = Niet beschikbaar
+about-ui = Interface
+about-decoder = Decoder
+about-encoder = Encoder
+about-transcoder = Verliesvrije transcoder
+about-metric = Kwaliteitsmetriek
+about-schema = Resultaatschema
+about-copy = Informatie kopiëren
+about-copied = Informatie naar het klembord gekopieerd.
+about-open-data = Gegevensmap openen
+notice-history-unavailable = De batch is voltooid, maar de lokale geschiedenis kon niet worden bijgewerkt: { $error }
+preview-before = Origineel · { $size }
+preview-after = Geoptimaliseerde kopie · { $size }
+preview-loading = Voorbeeld laden…
+preview-failed = Het voorbeeld kon niet worden getoond: { $error }
+preview-note = SDR-voorbeeld, kleuren weergegeven als sRGB
+preview-gestures = Zoomen en schuiven zijn gekoppeld · Scroll om te zoomen, sleep om te verplaatsen
+preview-slider-gestures = Scroll om te zoomen, sleep om te verplaatsen · Sleep de scheidingslijn om te vergelijken
+preview-slider = Vergelijken met een schuifregelaar
+preview-divider = Scheidingslijn van de vergelijking
+quick-toggles-title = Snelle instellingen
+quick-toggles-hint = Twee keer Ctrl of Esc om te sluiten
+preview-zoom-in = Inzoomen
+preview-zoom-out = Uitzoomen
+preview-fit = Passend
+preview-fit-hint = Hele foto passend in het paneel
+preview-native = 1:1
+preview-size-mismatch = Het origineel en de kopie hebben verschillende afmetingen.
+preview-native-hint = Werkelijke grootte · Eén afbeeldingspixel per schermpixel
+preview-zoom = { $percent }%
+preview-close = Voorbeeld sluiten
+preview-open-row = Het voorbeeld van voor en na van { $name } openen
+settings-section-history = Geschiedenis
+settings-history-enabled = Een lokale geschiedenis bijhouden (herkent kopieën die { $app } al heeft gemaakt)
+settings-history-privacy = Privacymodus: geen bestandspaden opslaan
+settings-history-retention = Items bewaren gedurende
+settings-history-days = { $days ->
+        [one] { $days } dag
+       *[other] { $days } dagen
+    }
+settings-history-forever = Voor altijd
+settings-history-loading = Geschiedenis laden…
+settings-history-unavailable = De geschiedenis is niet beschikbaar: { $error }
+settings-history-empty = De geschiedenis is leeg.
+settings-history-recent = Recente items (nieuwste eerst, tijden in UTC)
+settings-history-stats = { $entries ->
+        [one] { $entries } item
+       *[other] { $entries } items
+    }, { $optimized } geoptimaliseerd, in totaal { $saved } bespaard.
+action-clear-history = Geschiedenis wissen
+action-clear-history-confirm = Klik nogmaals om de hele geschiedenis te verwijderen
+notice-history-cleared = { $count ->
+        [one] { $count } geschiedenisitem verwijderd.
+       *[other] { $count } geschiedenisitems verwijderd.
+    }
+
+## Help menu
+
+help-menu = Help
+help-about = Over { $app }
+help-user-guide = Gebruikershandleiding
+help-whats-new = Wat is er nieuw
+help-check-updates = Controleren op updates
+help-report-issue = Een probleem melden
+help-ask-question = Een vraag stellen
+help-suggest = Een verbetering of nieuwe functie voorstellen
+help-report-compatibility = Een HDR- of Motion Photo-bestand melden
+help-report-security = Een beveiligingslek melden
+help-copy-system-info = Systeeminformatie kopiëren
+help-open-settings-folder = Instellingenmap openen
+help-website = Website (GitHub)
+help-donate = Doneren
+help-donate-github = GitHub Sponsors
+help-donate-paypal = PayPal
+
+profile-mode = Compressie
+profile-mode-help = Adaptieve compressie zoekt de laagste JPEG-kwaliteit, tot je maximum, die nog aan de minimale SSIMULACRA2-score voldoet. Uitgeschakeld wordt de foto één keer gecodeerd met de gekozen kwaliteit.
+profile-adaptive = Adaptieve compressie
+profile-quality-range = JPEG-kwaliteitsbereik
+profile-quality-range-help = Het zoeken begint bovenaan en gaat lager zolang de foto aan de minimale score voldoet, nooit onder de ondergrens. Een hogere ondergrens garandeert meer detail.
+profile-summary-adaptive = Adaptief · Kwaliteit { $min }–{ $quality } · Minimale SSIMULACRA2 { $score }
+profile-tip-custom-adaptive = Adaptieve JPEG-kwaliteit · { $min }–{ $quality }
+    Subsampling · { $sampling }
+    Tabellen · { $tables } · { $coding }
+label-resize = Formaat wijzigen
+resize-none = Geen formaatwijziging
+resize-none-desc = Kopieën behouden hun oorspronkelijke afmetingen.
+resize-needs-copies = Formaatwijziging geldt alleen voor kopieën. Schakel het vervangen van originelen uit om het te gebruiken.
+resize-default-name = Formaat { $count }
+resize-unlimited = Onbeperkt
+resize-editor = Formaatprofiel
+resize-help = Deze regels gelden alleen voor kopieën. Foto’s worden nooit vergroot, en foto’s binnen de grenzen worden zoals gewoonlijk geoptimaliseerd.
+resize-long-edge = Lange zijde
+resize-long-edge-help = Beperkt de langste zijde, ongeacht de oriëntatie. Laat leeg voor geen limiet.
+resize-box = Kader
+resize-box-help = Maximale breedte en hoogte. Beide mogen leeg blijven. Het kader draait mee met de foto, behalve bij een vaste oriëntatie.
+resize-box-width = Maximale breedte
+resize-box-height = Maximale hoogte
+resize-megapixels = Megapixels
+resize-megapixels-help = Beperkt het totale aantal pixels, zoals 12 voor 12 MP. Laat leeg voor geen limiet.
+resize-aspect = Beeldverhouding
+resize-aspect-help = Snijdt het midden van de foto bij tot deze verhouding vóór het schalen. Origineel behoudt de hele foto.
+resize-aspect-original = Origineel
+resize-aspect-custom = Aangepast
+resize-orientation = Oriëntatie
+resize-orientation-help = Standaard volgen de verhouding en het kader de foto: 4:5 wordt 5:4 bij een liggende foto. Zet de oriëntatie vast om ze precies zoals ingevoerd toe te passen.
+resize-fixed-orientation = Vaste oriëntatie
+resize-unit-px = px
+resize-unit-mp = MP
+resize-invalid-number = Voer hele pixels tot 65.535 en megapixels tot 1.000 in, of laat het veld leeg.
+resize-invalid-aspect = Voer de verhouding in als breedte:hoogte, zoals 3:4.
+resize-empty = Stel minstens één regel in.
+resize-rule-long-edge = Lange zijde ≤ { $px } px
+resize-rule-width = Breedte ≤ { $px } px
+resize-rule-height = Hoogte ≤ { $px } px
+resize-rule-box = Binnen { $width } × { $height } px
+resize-rule-megapixels = ≤ { $mp } MP
+resize-rule-aspect = Bijsnijden { $ratio }
+resize-preset-web = Web (2560 px)
+resize-preset-email = E-mail (1600 px)
+resize-preset-full-hd = Full HD (1920 × 1080)
+resize-preset-uhd-4k = 4K UHD (3840 × 2160)
+resize-preset-max-12mp = 12 megapixels
+resize-preset-square = Vierkant 1:1 (1080 px)
+resize-preset-portrait-4-5 = Staand 4:5 (1080 × 1350)
+resize-preset-wallpaper-16-9 = Achtergrond 16:9 (4K)
+resize-preset-print-3-2 = Afdruk 3:2

@@ -1,0 +1,107 @@
+# Compatibility matrix
+
+Status as of version 0.1.0. "Skipped" means the file is detected,
+reported with a reason code and left untouched. Nothing listed as planned
+ships yet.
+
+## Platforms
+
+| Platform | Status | Evidence |
+| --- | --- | --- |
+| Windows 11 x64 (MSVC) | Builds; all tests pass; desktop app launched manually | Local runs, see [TESTING.md](TESTING.md) |
+| Linux x64 | Headless crates (engine, CLI, MCP) are configured in CI; desktop not built | CI job defined, not yet run on GitHub |
+| macOS, Windows ARM64 | Not tested | — |
+| Clean Windows machine (no dev tools) | Not verified (DIST-01) | — |
+
+## Formats and operations
+
+| Input | Inspect | Optimize | Notes |
+| --- | --- | --- | --- |
+| JPEG baseline / extended / progressive, 8-bit, 1 or 3 components (YCbCr) | Yes | Yes: lossless transcode (all profiles) and lossy re-encode | Source chroma subsampling preserved |
+| JPEG CMYK / YCCK (4 components) | Yes | Skipped: `UNSUPPORTED_JPEG_VARIANT` | |
+| JPEG 12-bit, lossless, hierarchical, arithmetic-coded | Yes | Skipped: `UNSUPPORTED_JPEG_VARIANT` | |
+| JPEG with Adobe APP14 transform 0 (RGB) or unusual sampling | Yes | Skipped: `UNSUPPORTED_JPEG_VARIANT` | |
+| Ultra HDR / JPEG_R (two-image MPF, single-channel 8-bit gain map, one value per parameter; parameters in `hdrgm` 1.0 XMP with a GContainer `Primary` + `GainMap` directory, in ISO 21496-1, or both in agreement; MPF may follow the image tables as libultrahdr writes it) | Yes | Optimized; gain map byte-for-byte, MPF retargeted, HDR rendition scored ([ADR 0016](adr/0016-ultra-hdr-gain-maps.md)). Cross-checked with libultrahdr v2.0.2 (ISO-only output re-read and decoded by `ultrahdr_app`); no real device samples yet | Gate C |
+| Other gain-map layouts (multi-channel or per-channel maps, HDR base rendition, XMP and ISO values that disagree, Adobe or Apple without this metadata, extra MPF images, gain map + motion layouts whose ranges disagree) | Yes (detected) | Skipped: `UNSUPPORTED_HDR_VARIANT` with the specific reason | Gate C |
+| Motion Photo 1.0 (Container directory with a `Primary` JPEG and one `MotionPhoto` MP4/QuickTime item, sizes matching the bytes after the image) | Yes | Optimized; video kept byte-for-byte after the image and verified ([ADR 0015](adr/0015-motion-photos.md)). Synthetic files only | Gate C |
+| Ultra HDR Motion Photo (directory `Primary`, `GainMap` JPEG, `MotionPhoto` video; gain map and video ranges agreed by both parsers) | Yes | Optimized; gain map and video kept byte-for-byte, HDR rendition scored. Synthetic files only | Gate C |
+| Legacy MicroVideo v1 (`MicroVideo="1"`, `MicroVideoVersion="1"`, offset equal to the bytes after the image, no Container directory) | Yes | Optimized; video and offset kept byte-for-byte. Synthetic files only | Gate C |
+| Other motion layouts (other Micro Video variants, vendor trailers, inconsistent sizes) | Yes (detected) | Skipped: `UNSUPPORTED_MOTION_PHOTO` with the specific reason | Gate C |
+| JPEG with unknown trailing bytes or unknown APPn segments | Yes | Skipped: `UNKNOWN_AUXILIARY_DATA` | |
+| JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
+| PNG, WebP, AVIF, HEIF/HEIC, JPEG XL, TIFF, GIF | Format recognized | Skipped: `UNSUPPORTED_FORMAT` | Gate D/E |
+| Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
+
+## Tested devices
+
+Real photos supplied by the owner, used locally only (not committed, not
+published). Results are for the listed files only; other firmware, camera
+modes or settings may differ and stay skipped until tested.
+
+| Device | Firmware / camera | Files (2026-11-29 captures) | Result (2026-12-14, Balanced) |
+| --- | --- | --- | --- |
+| vivo X200 Ultra (project PD2454) | Camera album metadata version 2200, and the portrait-mode album that keeps the depth data and the unblurred original for re-editing the blur (kept byte for byte); EXIF has no Software tag | 22 Ultra HDR photos with a C2PA manifest | Skipped by default: `CONTENT_CREDENTIALS` (recompression would invalidate the camera's signature). `--unsigned-copies` or the matching setting allows optimized copies without it; `--replace --unsigned-in-place` or the separate replacement setting allows replacing the original without it. |
+| | | 3 Ultra HDR photos without C2PA | Optimized, 9.5–14.9 % smaller. RGB gain map (1.1–2.0 MB) and the 511-byte camera trailer byte-identical; MPF primary size (written about 1,160 bytes short by the camera) corrected in the output. Independent Python/Pillow check: gain map starts at the new end of image, both images decode. |
+| | | 1 panorama (13 MB, already processed by JPEGmini, camera APP6 text record) | Optimized, 5.2 % smaller; camera record kept byte-for-byte. |
+
+Originals were hash-checked before and after and are unchanged. No Motion
+Photos were in the sample set. Pixel, Samsung and iPhone files have not been
+tested.
+
+## Profiles
+
+| Profile | Status |
+| --- | --- |
+| Lossless (2 transcodes; output must decode to bit-identical pixels) | Implemented |
+| Maximum quality (lossless candidates + SSIMULACRA2 ≥ 95, up to 14 re-encodes) | Implemented |
+| Balanced (lossless candidates + ≥ 90, up to 12 re-encodes) | Implemented, default |
+| Maximum compression (lossless candidates + ≥ 80, up to 14 re-encodes) | Implemented |
+
+Lossy candidates must also pass the regional check: the worst of up to six
+representative 256×256 regions must score at least the threshold minus 10.
+Tile choice and margin are provisional and not calibrated against human
+ratings.
+
+## Metadata preservation (optimized JPEGs)
+
+Everything from the start of the file up to the first frame header is copied
+byte for byte: APP0 (JFIF), APP1 (EXIF and XMP), APP2 (ICC), APP13 (IPTC),
+APP14 (Adobe), COM and the rest. The new quantization tables, Huffman tables,
+frame header and scans follow. The splice is verified after writing: the
+metadata prefix must be identical, and the output must parse as a single JPEG
+with no trailing data. If verification fails, the result is
+`METADATA_INTEGRITY_FAILED` and nothing is written.
+
+The EXIF orientation is not changed, because pixels are not rotated.
+
+## Known limitations
+
+- The quality metric reads matrix/TRC ICC profiles (sRGB, Display P3, Adobe
+  RGB, ProPhoto, Rec. 2020, gray gamma) and scores in linear sRGB
+  ([ADR 0011](adr/0011-icc-aware-scoring.md)). Untagged files are treated as
+  sRGB. LUT-only, CMYK or malformed profiles, and profiles that do not match
+  the image, are skipped with `UNSUPPORTED_COLOR_PROFILE` in the scored
+  profiles; **Lossless** still works. Thresholds are calibrated on sRGB
+  content only.
+- Files that were already written with optimized Huffman tables (or
+  progressive) and whose re-encodes cannot pass the threshold more cheaply
+  are skipped with `INSUFFICIENT_SAVINGS`. This is the correct outcome.
+- Lossless transcoding drops restart markers (DRI/RSTn). The image data is
+  unchanged, but the restart interval is not kept.
+- In-place replacement is opt-in in the desktop app, MCP and CLI (see
+  [ADR 0012](adr/0012-in-place-replacement.md)); it does not carry over
+  explicit ACLs or alternate data streams. Deduplication is limited to
+  recognizing earlier outputs through the local history.
+- No real-device HDR or Motion Photo samples have been tested. Detection and
+  Motion Photo preservation are covered by synthetic files built from the
+  published format only; no device or app is claimed as compatible.
+
+## Reason codes
+
+| Code | Kind |
+| --- | --- |
+| `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
+| `DECODE_FAILED`, `ENCODE_FAILED`, `READ_FAILED`, `WRITE_FAILED`, `METADATA_INTEGRITY_FAILED`, `SOURCE_CHANGED`, plus `OUTPUT_COLLISION` and `PATH_NOT_ALLOWED` when the writer refuses a destination | Failure (status `failed`, CLI exit code 1) |
+| `CANCELLED` | Cancelled by the user |
+
+Localized messages for every code are in `crates/svelpix-i18n/locales/*/errors.ftl`.

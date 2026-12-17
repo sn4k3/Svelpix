@@ -1,0 +1,44 @@
+# Central project identity. See docs/BRANDING.md.
+#
+# Every user-visible product name (window titles, About, CLI help/version,
+# MCP server identity, localization placeholders) derives from this file via
+# `svelpix_core::identity`. Do not duplicate these values elsewhere.
+#
+# Identifiers that cannot change at runtime (Cargo package names, crate import
+# names, executable filenames) are listed in docs/BRANDING.md and validated by
+# `scripts/check-branding.ps1`.
+
+schema_version = 1
+
+[identity]
+# Project name selected by the owner. Public clearance is tracked separately.
+display_name = "Svelpix"
+# Technical slug: executable name, Cargo package prefix.
+slug = "svelpix"
+# Provisional tagline; optional in UI.
+tagline = "Less size. Same brilliance."
+# Label used in documentation and product descriptions.
+product_label = "Svelpix image optimizer"
+# true while the name is a provisional working name.
+provisional = false
+# true only after trademark/package/domain clearance has been verified.
+public_name_cleared = true
+
+[development]
+# Development-only application identifier. Not a public namespace claim.
+app_id = "dev.local.svelpix"
+# Windows installer upgrade identity (MSI UpgradeCode) for development builds.
+# Must stay the same across versions so upgrades replace older installs.
+# Confirm or replace before a public release (docs/BRANDING.md, rename list).
+installer_upgrade_code = "6C30D598-761A-4B2A-8AA7-2599515DCD6C"
+
+[distribution]
+# Repository chosen by the owner (private until public release clearance).
+repository_url = "https://github.com/sn4k3/Svelpix"
+# Donation pages for the desktop Help menu (https:// only). The menu entry is
+# disabled while unset.
+sponsor_github_url = "https://github.com/sponsors/sn4k3"
+sponsor_paypal_url = "https://www.paypal.com/donate/?hosted_button_id=UQUSF29R32L5U"
+# Publisher and copyright holder (NOTICE, installer, executable metadata, About).
+publisher = "PTRTECH"
+support_url = "https://github.com/sn4k3/Svelpix"

@@ -1,0 +1,53 @@
+queue-title = Warteschlange
+queue-discovering = Fotos werden gesucht…
+queue-pending = Wartend · { $count }
+queue-empty = Noch keine Fotos.
+queue-col-file = Datei
+queue-col-type = Typ
+queue-col-size = Vorher / Nachher
+queue-col-status = Status
+queue-progress = { $done } von { $total }
+status-discovered = Wartend
+status-optimizing = Optimierung…
+status-optimized = { $percent } gespart
+status-would-optimize = { $percent } möglich
+status-skipped = Übersprungen
+status-failed = Fehler
+status-cancelled = Abgebrochen
+badge-hdr = HDR
+badge-hdr-sdr = HDR → SDR
+badge-motion = Bewegung
+
+queue-search = Dateien suchen
+queue-no-match = Keine Datei entspricht der Suche oder dem Filter.
+queue-filter-all = Alle
+queue-filter-active = In Arbeit
+queue-filter-optimized = Optimiert
+queue-filter-skipped = Übersprungen
+queue-filter-failed = Fehlgeschlagen
+queue-sort-added = Hinzugefügt
+queue-sort-name = Name
+queue-sort-size = Größe
+queue-sort-savings = Ersparnis
+queue-selected =
+    { $count ->
+        [one] { $count } Datei ausgewählt
+       *[other] { $count } Dateien ausgewählt
+    }
+action-retry = Erneut versuchen
+action-remove = Aus der Liste entfernen
+action-show-in-folder = Im Ordner anzeigen
+action-clear-selection = Auswahl aufheben
+notice-queue-restored =
+    { $count ->
+        [one] { $count } Eintrag aus der letzten Sitzung wiederhergestellt. Starten Sie, wann Sie möchten.
+       *[other] { $count } Einträge aus der letzten Sitzung wiederhergestellt. Starten Sie, wann Sie möchten.
+    }
+action-open-default = Mit Standard-App öffnen
+badge-resized = { $width } × { $height }
+badge-not-resized = Nicht skaliert
+queue-not-resized = Nicht skaliert: { $reason }
+badge-quality = Q{ $quality }
+badge-lossless = Verlustfrei
+queue-compression = JPEG-Qualität { $quality } · SSIMULACRA2-Wert { $score }
+queue-compression-lossless = Verlustfrei: gleiche Pixel, kleinere Datei

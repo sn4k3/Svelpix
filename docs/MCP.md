@@ -1,0 +1,305 @@
+# Local MCP server
+
+Svelpix includes a local [Model Context Protocol](https://modelcontextprotocol.io/)
+server so AI agents can inspect and optimize photos on your machine without
+the GUI. It runs the same engine, validation and output writer as the desktop
+app and CLI. Design: [ADR 0006](adr/0006-mcp-rmcp-stdio.md) and
+[ADR 0009](adr/0009-mcp-jobs.md).
+
+What the agent's host sees: tool results (file paths inside your granted
+folders, sizes, reason codes, scores) are visible to the MCP host and may be
+handled under that host's own privacy policy. Image bytes and metadata values
+are never returned.
+
+## Starting it
+
+```powershell
+svelpix mcp serve --stdio --allow-read D:\Photos\Inbox --allow-write D:\Photos\Optimized
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--stdio` | Required; the only transport. No network port is opened. |
+| `--allow-read DIR` | Folder the server may read (repeatable). |
+| `--allow-read-all` | Accept any input path accessible to the process. Disabled by default. |
+| `--allow-write DIR` | Folder for optimized copies (repeatable). Required for copies. |
+| `--allow-replace` | Permit replacement of authorized inputs with verified backups. Disabled by default. |
+
+Grants are fixed for the life of the process. To change them, restart the
+server (most clients restart it when the configuration changes). Diagnostics
+go to stderr; stdout carries only protocol messages. No GUI, GPU or internet
+connection is needed.
+
+## Client configuration
+
+Common JSON format (use your real absolute paths):
+
+```json
+{
+  "mcpServers": {
+    "svelpix": {
+      "command": "C:\\path\\to\\svelpix.exe",
+      "args": ["mcp", "serve", "--stdio",
+               "--allow-read", "D:\\Photos\\Inbox",
+               "--allow-write", "D:\\Photos\\Optimized"]
+    }
+  }
+}
+```
+
+Claude Code:
+
+```powershell
+claude mcp add svelpix -- C:\path\to\svelpix.exe mcp serve --stdio --allow-read D:\Photos\Inbox --allow-write D:\Photos\Optimized
+```
+
+These snippets follow each client's documented format but have **not been
+tested** with a specific client yet (see [Verification](#verification)).
+
+## Safety model
+
+- Every input is canonicalized and requires a read grant or `--allow-read-all`.
+  Every copy destination must lie inside a write grant. A folder that does
+  not exist yet is checked through its deepest existing parent, and the
+  remaining parts must be plain names (no `..`). Inside folders, links and
+  junctions are never followed.
+- Copy mode preserves originals and adds a ` (n)` suffix on collisions.
+- Combining both new flags allows a client to request replacement of **any
+  accessible, eligible input**. Prefer scoped read grants for replacement.
+- Gain-map photos outside the verified Ultra HDR layout (hdrgm XMP and/or
+  ISO 21496-1), motion photos outside the verified Motion Photo 1.0 layout
+  (alone or after an Ultra HDR gain map) or the strict MicroVideo v1 layout,
+  and other unsupported variants are skipped with a reason code, exactly as
+  in the GUI and CLI.
+- `export_images` is a separate, explicit transformation: it requires
+  `confirm_transform: true`, writes only inside a write grant, never in
+  place, and refuses HDR and motion photos.
+- Tool arguments cannot widen access. The server marks `optimize_images` as
+  potentially destructive when replacement is enabled and checks every request.
+- Limits: 64 input paths per request, 10,000 files per job (then the job stops
+  with `stop_reason: RESOURCE_LIMIT`), 2 running jobs per server, 32 finished
+  jobs kept, result pages of at most 200.
+- Local history: when history is enabled in the settings, jobs skip sources
+  that are byte-identical to an output recorded earlier (`ALREADY_OPTIMIZED`)
+  and record what they wrote, in the same database as the app and CLI
+  ([ADR 0010](adr/0010-local-history.md)). Dry runs are not recorded. No tool
+  reads or returns history, so one client cannot see another's entries
+  through the server. History problems never fail a job.
+
+## Tools
+
+Names, fields and enum values are stable contracts (`schema_version` "1.0").
+Unknown input fields are rejected.
+
+| Tool | Kind | Purpose |
+| --- | --- | --- |
+| `get_capabilities` | read-only | Formats, operations, profiles, limits, engine and metric IDs, tool list, number of grants. No paths. Per format, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`: the only variants that are optimized; all others are inspect-only. |
+| `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
+| `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
+| `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
+| `validate_image` | read-only | Compare a candidate with its original under a profile; per-check results. |
+| `export_images` | writes | Resized, re-encoded JPEG copies (web, e-mail, custom) into a write grant. Requires `confirm_transform`. Returns a job. |
+| `get_job_status` | read-only | State and totals of a job. |
+| `get_job_results` | read-only | Paged per-file results. |
+| `cancel_job` | control | Request cancellation. |
+
+### `inspect_image`
+
+Input: `{ "path": "<absolute, or relative to the first read grant>" }`. It
+returns `schema_version`, `format`, `file_bytes`, `width`, `height`,
+`components`, `coding`, `estimated_quality` (best-fit IJG quality of the
+luma quantization table; an estimate), `standard_quant_tables` (the table is
+exactly IJG-scaled), `hdr_detected`, `motion_detected`, `optimizable`,
+`reason`, `detail`, and `metadata` (presence flags for EXIF, XMP, ICC and
+IPTC, plus the EXIF orientation value).
+
+### `plan_optimization`
+
+```json
+{ "paths": ["Trip"], "recursive": true, "profile": "balanced", "wait_seconds": 30 }
+```
+
+`profile`: `lossless`, `maximum_quality`, `balanced` (default),
+`maximum_compression`. Results have status `would_optimize` or `skipped`, with
+**measured** sizes and scores (the real candidates are built and validated;
+nothing is estimated).
+
+### `optimize_images`
+
+```json
+{
+  "paths": ["Trip", "single.jpg"],
+  "output_dir": "Trip-optimized",
+  "profile": "balanced",
+  "recursive": true,
+  "wait_seconds": 30,
+  "idempotency_key": "trip-2026-12-13"
+}
+```
+
+Check `get_capabilities` for `allow_read_all` and `allow_replace`. With
+`--allow-replace`, a request such as
+`{"paths":["Trip/a.jpg"],"replace_originals":true}` replaces the source
+after verification and backup. Omit `output_dir` for replacement. No
+`--allow-write` grant is needed for this operation. Results indicate
+`replaced_original`. Use `svelpix journal list` and `svelpix journal restore`
+to locate and restore backups. After an interrupted replacement run
+`svelpix journal recover` locally before requesting another replacement.
+The default is to create copies.
+
+- Relative `paths` resolve against the first read grant (or the working
+  directory with unrestricted reads and no read roots). A relative
+  `output_dir` resolves against the first write grant. Each input folder's
+  name is kept under `output_dir` (`Trip-optimized/Trip/...`).
+- `wait_seconds` (0–120, default 30): small requests return the finished job;
+  larger ones return `state: "running"` to poll.
+- `idempotency_key` (optional, 1–128 characters): retrying with the same key
+  and the same arguments returns the existing job instead of starting another;
+  the same key with different arguments is rejected.
+
+### `validate_image`
+
+```json
+{ "original": "Trip/a.jpg", "candidate": "Trip-optimized/Trip/a.jpg", "profile": "balanced" }
+```
+
+Both paths need read grants. It returns `passed`, `reason` (a stable code
+when it failed), `profile`, sizes and `saved_bytes`, `score`, `threshold`,
+`worst_region_score`, `hdr_score`, `pixel_exact`, `hdr_detected`,
+`motion_detected`, `metric`/`metric_version`, `secondary_metric`
+(Butteraugli distance, informational only: `{id, version, value}`) and
+`checks` (each `passed`, `failed`, `not_applicable` or `not_evaluated`; a
+check that could not run is never reported as passed). Nothing is written.
+
+### `export_images`
+
+```json
+{
+  "paths": ["Trip"],
+  "output_dir": "Trip-web",
+  "confirm_transform": true,
+  "preset": "web",
+  "format": "jpeg",
+  "max_width": null,
+  "max_height": null,
+  "min_score": null,
+  "resize": null,
+  "long_edge": null,
+  "max_megapixels": null,
+  "aspect": null,
+  "fixed_orientation": false,
+  "recursive": true,
+  "dry_run": false,
+  "wait_seconds": 30
+}
+```
+
+`preset`: `web` (fits 2560 px, minimum score 80), `email` (1600 px, 70),
+`original_size` (90) or `custom` (90); `max_width`, `max_height` and
+`min_score` (50–100) override the preset. Optional resize rules: `resize`
+(`web`, `email`, `full_hd`, `uhd_4k`, `max_12mp`, `square`, `portrait_4_5`,
+`wallpaper_16_9` or `print_3_2`; replaces the preset's box), `long_edge`
+(pixels), `max_megapixels`, `aspect` (`"W:H"`, centre crop) and
+`fixed_orientation` (apply the ratio and box as given instead of turning
+them with each photo). An unknown `resize` id or a malformed `aspect` is an
+invalid-params error. Images are never upscaled. Only
+`format: "jpeg"` is available; `avif`, `jxl` and `webp` are refused with
+`UNSUPPORTED_OPERATION`. Results have status `exported` (or `would_export`)
+and `export_size: [width, height]`; the summary adds `exported` and
+`exported_output_bytes`. `get_capabilities` lists the export formats and
+presets under `exports`.
+
+### Progress notifications
+
+When a `tools/call` request for `plan_optimization`, `optimize_images` or
+`export_images` carries `_meta.progressToken`, the server sends
+`notifications/progress` about every 250 ms while it waits (up to
+`wait_seconds`): `progress` (files finished), `total` (files discovered so
+far) and a short `message`. Polling `get_job_status` remains the way to
+follow jobs that outlive the call.
+
+### Job status (returned by the submit tools and `get_job_status`)
+
+```json
+{
+  "schema_version": "1.0",
+  "job_id": "job_3f2a9c0d1e4b5a6c7d8e",
+  "state": "completed",
+  "dry_run": false,
+  "profile": "balanced",
+  "metric": "ssimulacra2",
+  "metric_version": "ssimulacra2-rs 0.5.1",
+  "stop_reason": null,
+  "summary": {
+    "discovered": 2, "processed": 2, "optimized": 2, "skipped": 0, "failed": 0,
+    "cancelled": 0, "hdr_detected": 0, "motion_detected": 0,
+    "original_bytes": 0, "output_bytes": 0, "saved_bytes": 0, "savings_ratio": 0.0
+  },
+  "results_available": 2,
+  "created_at": "2026-12-13T10:00:00Z",
+  "finished_at": "2026-12-13T10:00:01Z",
+  "elapsed_ms": 1200
+}
+```
+
+(Illustrative shape; numbers are placeholders, not measurements.)
+
+`state`: `running`, `cancelling`, `completed` or `cancelled`. Job IDs are
+opaque and random, and valid only in the server process that created them.
+Jobs do not survive the server: when the client disconnects, running jobs are
+cancelled and the server waits for them to stop. Nothing is resumed later.
+
+### `get_job_results`
+
+```json
+{ "job_id": "job_…", "limit": 50, "cursor": null }
+```
+
+It returns `results` (completion order) and `next_cursor`. While the job is
+running, a cursor is always returned so you can continue later. Each result
+has `source_path`, `output_path` (only for written files), `status`
+(`optimized` / `would_optimize` / `exported` / `would_export` / `skipped` /
+`failed` / `cancelled`), `export_size` (exports only),
+`reason`, `detail`, `original_bytes`, `output_bytes`, `saved_bytes`,
+`hdr_detected`, `motion_detected`, `method` (`lossless_transcode` /
+`reencode`), `score`, `quality`, `progressive`, `candidates_evaluated`,
+`validation` (`passed` / `failed`), `checks` (each with `id` and `status`:
+`passed`, `failed`, `not_applicable` or `not_evaluated`) and `duration_ms`.
+
+Expected skips (`INSUFFICIENT_SAVINGS`, `UNSUPPORTED_HDR_VARIANT`, …) are
+`skipped`, not `failed`. See [COMPATIBILITY.md](COMPATIBILITY.md) for all
+codes.
+
+### `cancel_job`
+
+It returns `cancelling` until the job has stopped (or the terminal state if it
+had already finished). Files in progress stop at a safe point; outputs already
+written are complete and are kept.
+
+## Errors
+
+- Path outside the grants, or no grant configured: JSON-RPC `invalid_params`
+  whose message starts with `PATH_NOT_ALLOWED`, with `data.reason`.
+- Too many running jobs: `RESOURCE_LIMIT`.
+- Bad arguments (empty or too many `paths`, `wait_seconds` > 120, unknown
+  fields, idempotency conflict, bad cursor, unknown `job_id`):
+  `invalid_params`.
+
+## Verification
+
+- `cargo test -p svelpix-mcp`: authorization (no grant, `..`, absolute paths
+  outside grants, output that is a file), an end-to-end optimization of a
+  nested folder with paged results, outputs contained in the write grant,
+  originals unchanged, idempotent retry, conflicting key, a dry run that
+  writes nothing, `export_images` (confirmation required, unsupported formats
+  and scores refused, output contained in the grant, resized dimensions,
+  original unchanged) and `validate_image` (savings failure, read-grant
+  enforcement, secondary metric present).
+- `cargo test -p svelpix-cli --test cli`: the real binary over stdio:
+  `initialize` (protocol 2025-06-18), `tools/list` (9 tools and their
+  annotations), `inspect_image`, `optimize_images` to completion, and denials
+  for read and write escapes.
+
+Not verified yet: MCP Inspector, specific agent clients (MCP-05), packaged
+builds, and progress notifications against a real client (the code path is
+built and type-checked; no automated test sends a progress token yet).

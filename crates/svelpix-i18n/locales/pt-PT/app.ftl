@@ -1,0 +1,277 @@
+# Janela principal e etiquetas partilhadas. O nome do produto é sempre o
+# marcador $app (de branding.toml); nunca o escreva literalmente.
+
+app-tagline = Menos tamanho. O mesmo brilho.
+jpeg-filter = Imagens JPEG
+replace-originals = Substituir originais
+copy-destination-same-folder = Na mesma pasta, com sufixo
+copy-destination-folder = Numa pasta à escolha
+copy-suffix = Sufixo
+copy-suffix-example = Exemplo: { $name }
+copy-suffix-invalid = Indique um sufixo sem \ / : * ? " < > |
+replace-hint = A otimização automática inicia a fila de imediato. Antes de cada substituição é guardada uma cópia de segurança.
+backup-folder = Cópia de segurança numa pasta
+backup-trash = Cópia na reciclagem
+backup-none = Sem cópia de segurança
+backup-default = Escolher pasta…
+backup-trash-hint = A cópia fica na reciclagem até esta ser esvaziada.
+backup-none-hint = A substituição é irreversível. A otimização automática inicia a fila de imediato.
+backup-trash-error = Não foi possível confirmar o envio para a reciclagem. Verifique a cópia em { $path }.
+action-replace = Otimizar e substituir
+replace-store-required = A substituição requer uma pasta local de definições para as cópias de segurança.
+app-provisional-name = Nome de trabalho provisório
+
+drop-title = Arraste fotografias ou pastas para aqui
+drop-hint = Otimize ficheiros JPEG sem alterar os originais.
+drop-quick-toggles = Definições rápidas: SDR, metadados e mais
+notice-dismiss = Fechar aviso
+drop-active = Solte para adicionar
+
+action-add-files = Adicionar ficheiros…
+action-add-folder = Adicionar pasta…
+action-optimize = Otimizar
+action-cancel = Cancelar
+action-pause = Pausa
+action-resume = Retomar
+action-open-output = Abrir pasta
+action-change-output = Alterar…
+action-clear = Limpar lista
+action-choose-output = Escolher pasta de saída…
+action-settings = Definições
+action-close = Fechar
+action-done = Concluído
+
+label-profile = Perfil de otimização
+label-output = Saída
+label-output-not-set = Não definida
+label-auto-optimize = Otimizar automaticamente
+label-recursive = Incluir subpastas
+label-preservation = Proteção rigorosa de HDR e metadados
+
+profile-lossless = Sem perdas
+profile-lossless-desc = Preserva cada píxel da imagem. A poupança tende a ser menor.
+profile-maximum-quality = Qualidade máxima
+profile-maximum-quality-desc = Dá prioridade aos detalhes finos, mesmo que poupe menos espaço.
+profile-balanced = Equilibrado
+profile-balanced-desc = Recomendado para a maioria das fotos. Reduz o tamanho e preserva os detalhes.
+profile-maximum-compression = Compressão máxima
+profile-maximum-compression-desc = Dá prioridade a ficheiros mais pequenos. Pode perder algum detalhe.
+profile-tip-custom-desc = Usa as definições escolhidas, com uma codificação ou uma procura adaptativa.
+
+summary-original = Tamanho original
+summary-output = Tamanho final
+summary-saved = Espaço poupado
+summary-none = —
+session-title = Resumo da sessão
+session-optimized = { $count ->
+        [one] { $count } ficheiro otimizado
+       *[other] { $count } ficheiros otimizados
+    }
+profile-new = Novo…
+profile-edit = Editar…
+profile-default-name = Personalizado { $count }
+profile-editor = Perfil personalizado
+profile-name = Nome do perfil
+profile-name-help = Escolha um nome único com 1 a 48 caracteres para identificar o perfil na lista.
+profile-quality-help = De 1 a 100. Valores mais altos preservam mais detalhe, mas tendem a criar ficheiros maiores. Mesmo a 100 pode haver perdas.
+profile-score-help = Compara a imagem otimizada com a original. Se a pontuação ficar abaixo deste valor, a fotografia é ignorada. Um mínimo mais alto é mais exigente.
+profile-sampling-help = Original mantém a amostragem da fotografia. 4:4:4 preserva a resolução de cor. 4:2:2 reduz a resolução horizontal para metade e 4:2:0 reduz também a vertical.
+profile-tables-help = Definem que detalhes o JPEG descarta. Comece com Robidoux. O Anexo K é a opção clássica e o MS-SSIM dá prioridade à semelhança visual.
+profile-coding-help = O JPEG progressivo mostra primeiro uma versão pouco nítida e revela os detalhes à medida que a imagem carrega. Desative para carregar de cima para baixo.
+profile-help = Este perfil codifica uma vez com as suas definições ou, se ativar, procura de forma adaptativa. As fotografias são ignoradas se a qualidade ou a poupança ficarem aquém. Os mapas de ganho HDR suportados são preservados.
+profile-invalid-name = Escolha um nome com 1 a 48 caracteres.
+profile-duplicate = Já existe um perfil com este nome. Escolha outro nome.
+profile-quality = Qualidade JPEG
+profile-score = SSIMULACRA2 mínimo
+profile-sampling = Subamostragem de cor
+profile-source = Original
+profile-tables = Tabelas de quantização
+profile-annex = Anexo K
+profile-coding = Codificação
+profile-progressive = JPEG progressivo
+profile-confirm-delete = Confirmar eliminação
+profile-delete = Eliminar perfil
+profile-save = Guardar e usar
+profile-summary = Uma tentativa · Qualidade { $quality } · SSIMULACRA2 mínimo { $score }
+profile-444 = 4:4:4
+profile-422 = 4:2:2
+profile-420 = 4:2:0
+profile-robidoux = Robidoux
+profile-msssim = MS-SSIM
+profile-sequential = JPEG sequencial
+profile-tip-adaptive = Qualidade JPEG adaptativa · { $low }–{ $high }
+    Até { $count } recodificações + 2 testes sem perdas
+    Subamostragem original · Tabelas Robidoux
+    JPEG sequencial e progressivo
+profile-tip-lossless = Píxeis idênticos · Sem requantização
+    Subamostragem e tabelas originais
+    2 testes · JPEG sequencial e progressivo
+profile-tip-custom = Qualidade JPEG fixa · { $quality }
+    Subamostragem · { $sampling }
+    Tabelas · { $tables } · { $coding }
+profile-tip-score = SSIMULACRA2 ≥ { $score } · Regiões ≥ { $region }
+profile-tip-savings = Poupança mínima · { $percent }% e { $kib } KiB
+
+summary-files =
+    { $count ->
+        [one] { $count } ficheiro
+       *[other] { $count } ficheiros
+    }
+
+onboarding-title = Bem-vindo ao { $app }
+onboarding-body = Escolha onde guardar as cópias otimizadas. O { $app } mantém a estrutura das pastas.
+onboarding-choose = Escolher pasta de saída
+onboarding-later = Mais tarde
+
+notice-output-required = Escolha uma pasta de saída antes de otimizar.
+session-counts = Otimizados { $optimized } · Ignorados { $skipped } · Cancelados { $cancelled } · Falhas { $failed }
+notice-settings-recovered = Não foi possível ler o ficheiro de definições, pelo que estão em uso as predefinições. Sempre que possível, um ficheiro danificado é guardado como settings.invalid.toml na mesma pasta.
+notice-dialog-failed = Não foi possível abrir a caixa de diálogo de ficheiros do sistema.
+
+about-title = Acerca do { $app }
+about-version = Versão { $version }
+about-provisional = “{ $app }” é um nome de trabalho provisório.
+about-copyright = © { $publisher }
+about-license = Licenciado ao abrigo da Licença Apache 2.0.
+about-description = O { $app } reduz fotografias JPEG sem perda de qualidade visível, mantém os metadados e não altera os originais, a menos que opte por substituí-los.
+about-section-system = Sistema
+about-section-components = Componentes
+about-version-label = Versão
+about-build-release = Compilação de lançamento
+about-build-debug = Compilação de depuração
+about-os = Sistema operativo
+about-target = Plataforma de compilação
+about-displays = Ecrãs
+about-display-primary = principal
+about-display-current = esta janela
+about-data-folder = Pasta de dados
+about-data-folder-none = Não disponível
+about-ui = Interface
+about-decoder = Descodificador
+about-encoder = Codificador
+about-transcoder = Transcodificador sem perdas
+about-metric = Métrica de qualidade
+about-schema = Esquema de resultados
+about-copy = Copiar informação
+about-copied = Informação copiada para a área de transferência.
+about-open-data = Abrir pasta de dados
+notice-history-unavailable = O lote terminou, mas não foi possível atualizar o histórico local: { $error }
+preview-before = Original · { $size }
+preview-after = Cópia otimizada · { $size }
+preview-loading = A carregar a pré-visualização…
+preview-failed = Não foi possível mostrar a pré-visualização: { $error }
+preview-note = Pré-visualização SDR, cores mostradas como sRGB
+preview-gestures = Vistas sincronizadas · Use a roda para ampliar e arraste para mover
+preview-slider-gestures = Use a roda para ampliar e arraste para mover · Arraste o divisor para comparar
+preview-slider = Comparar com um divisor deslizante
+preview-divider = Divisor da comparação
+quick-toggles-title = Definições rápidas
+quick-toggles-hint = Ctrl duas vezes ou Esc para fechar
+preview-zoom-in = Ampliar
+preview-zoom-out = Reduzir
+preview-fit = Ajustar
+preview-fit-hint = Ajustar a fotografia inteira ao painel
+preview-native = 1:1
+preview-size-mismatch = O original e a cópia têm dimensões diferentes.
+preview-native-hint = Tamanho real · Um píxel da imagem por píxel do ecrã
+preview-zoom = { $percent }%
+preview-close = Fechar pré-visualização
+preview-open-row = Abrir a pré-visualização antes e depois de { $name }
+settings-section-history = Histórico
+settings-history-enabled = Manter um histórico local (reconhece cópias já feitas pelo { $app })
+settings-history-privacy = Modo de privacidade: não guardar caminhos de ficheiros
+settings-history-retention = Manter registos durante
+settings-history-days = { $days ->
+        [one] { $days } dia
+       *[other] { $days } dias
+    }
+settings-history-forever = Sempre
+settings-history-loading = A carregar o histórico…
+settings-history-unavailable = O histórico não está disponível: { $error }
+settings-history-empty = O histórico está vazio.
+settings-history-recent = Registos recentes (mais recentes primeiro, horas em UTC)
+settings-history-stats = { $entries ->
+        [one] { $entries } registo
+       *[other] { $entries } registos
+    }, { $optimized ->
+        [one] { $optimized } otimizado
+       *[other] { $optimized } otimizados
+    }, { $saved } poupados no total.
+action-clear-history = Limpar histórico
+action-clear-history-confirm = Clique de novo para eliminar todo o histórico
+notice-history-cleared = { $count ->
+        [one] { $count } registo do histórico eliminado.
+       *[other] { $count } registos do histórico eliminados.
+    }
+
+## Help menu
+
+help-menu = Ajuda
+help-about = Acerca do { $app }
+help-user-guide = Guia do utilizador
+help-whats-new = Novidades
+help-check-updates = Procurar atualizações
+help-report-issue = Reportar um problema
+help-ask-question = Fazer uma pergunta
+help-suggest = Sugerir uma melhoria ou nova funcionalidade
+help-report-compatibility = Reportar um ficheiro HDR ou Motion Photo
+help-report-security = Reportar uma vulnerabilidade de segurança
+help-copy-system-info = Copiar informações do sistema
+help-open-settings-folder = Abrir pasta das definições
+help-website = Website (GitHub)
+help-donate = Fazer um donativo
+help-donate-github = GitHub Sponsors
+help-donate-paypal = PayPal
+
+profile-mode = Compressão
+profile-mode-help = A compressão adaptativa procura a qualidade JPEG mais baixa, até ao seu máximo, que ainda cumpre a pontuação SSIMULACRA2 mínima. Desligada, a fotografia é codificada uma vez na qualidade escolhida.
+profile-adaptive = Compressão adaptativa
+profile-quality-range = Intervalo de qualidade JPEG
+profile-quality-range-help = A procura começa no topo e desce enquanto a fotografia cumprir a pontuação mínima, nunca abaixo do limite inferior. Um limite inferior mais alto garante mais detalhe.
+profile-summary-adaptive = Adaptativo · Qualidade { $min }–{ $quality } · SSIMULACRA2 mínimo { $score }
+profile-tip-custom-adaptive = Qualidade JPEG adaptativa · { $min }–{ $quality }
+    Subamostragem · { $sampling }
+    Tabelas · { $tables } · { $coding }
+label-resize = Redimensionar
+resize-none = Sem redimensionamento
+resize-none-desc = As cópias mantêm as dimensões originais.
+resize-needs-copies = O redimensionamento só se aplica a cópias. Desative a substituição dos originais para o usar.
+resize-default-name = Redimensionar { $count }
+resize-unlimited = Sem limite
+resize-editor = Perfil de redimensionamento
+resize-help = Estas regras aplicam-se apenas a cópias. As fotografias nunca são ampliadas, e as que já estão dentro dos limites são otimizadas como habitualmente.
+resize-long-edge = Lado maior
+resize-long-edge-help = Limita o lado mais comprido, seja qual for a orientação. Deixe vazio para não limitar.
+resize-box = Caixa delimitadora
+resize-box-help = Largura e altura máximas. Qualquer uma pode ficar vazia. A caixa roda com a fotografia, exceto com orientação fixa.
+resize-box-width = Largura máxima
+resize-box-height = Altura máxima
+resize-megapixels = Megapíxeis
+resize-megapixels-help = Limita o total de píxeis, por exemplo 12 para 12 MP. Deixe vazio para não limitar.
+resize-aspect = Proporção
+resize-aspect-help = Recorta o centro da fotografia nesta proporção antes de redimensionar. Original mantém a fotografia inteira.
+resize-aspect-original = Original
+resize-aspect-custom = Personalizada
+resize-orientation = Orientação
+resize-orientation-help = Por predefinição, a proporção e a caixa acompanham a fotografia: 4:5 passa a 5:4 numa fotografia horizontal. Fixe a orientação para as aplicar tal como foram introduzidas.
+resize-fixed-orientation = Orientação fixa
+resize-unit-px = px
+resize-unit-mp = MP
+resize-invalid-number = Introduza píxeis inteiros até 65 535 e megapíxeis até 1000, ou deixe o campo vazio.
+resize-invalid-aspect = Introduza a proporção como largura:altura, por exemplo 3:4.
+resize-empty = Defina pelo menos uma regra.
+resize-rule-long-edge = Lado maior ≤ { $px } px
+resize-rule-width = Largura ≤ { $px } px
+resize-rule-height = Altura ≤ { $px } px
+resize-rule-box = Dentro de { $width } × { $height } px
+resize-rule-megapixels = ≤ { $mp } MP
+resize-rule-aspect = Recorte { $ratio }
+resize-preset-web = Web (2560 px)
+resize-preset-email = Email (1600 px)
+resize-preset-full-hd = Full HD (1920 × 1080)
+resize-preset-uhd-4k = 4K UHD (3840 × 2160)
+resize-preset-max-12mp = 12 megapíxeis
+resize-preset-square = Quadrado 1:1 (1080 px)
+resize-preset-portrait-4-5 = Retrato 4:5 (1080 × 1350)
+resize-preset-wallpaper-16-9 = Fundo de ecrã 16:9 (4K)
+resize-preset-print-3-2 = Impressão 3:2

@@ -1,0 +1,56 @@
+# cargo-deny policy (cargo-deny 0.22). See docs/LICENSING.md.
+# Run: cargo deny check
+
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+# Fail on vulnerabilities and unmaintained/unsound notices unless reviewed.
+ignore = []
+
+[licenses]
+# Permissive licenses accepted without per-crate review.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+confidence-threshold = 0.9
+# Individually reviewed licenses (docs/LICENSING.md, THIRD_PARTY_NOTICES.md).
+exceptions = [
+    # Annotated SPDX: "(MIT OR Apache-2.0) AND IJG". IJG requires an
+    # attribution statement in documentation; see THIRD_PARTY_NOTICES.md.
+    { allow = ["IJG"], crate = "jpeg-encoder" },
+    # MPL-2.0 (file-level copyleft), used unmodified. Source is available
+    # from crates.io; notice in THIRD_PARTY_NOTICES.md.
+    { allow = ["MPL-2.0"], crate = "option-ext" },
+    # macOS/Linux GPUI font backend only; not linked on Windows.
+    { allow = ["MPL-2.0"], crate = "dwrote" },
+    # Build-time code generator for GPUI's macOS backend; not distributed.
+    { allow = ["MPL-2.0"], crate = "cbindgen" },
+]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+wildcards = "deny"
+allow-wildcard-paths = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

@@ -1,0 +1,4 @@
+# Blank issues are disabled so reports include version and platform.
+# No contact links are listed yet: support and security channels have not been
+# configured by the owner (see docs/ROADMAP.md, launch blockers).
+blank_issues_enabled: false

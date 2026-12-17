@@ -1,0 +1,61 @@
+name: Bug report
+description: Something does not work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. **Do not report security vulnerabilities here**; see SECURITY.md.
+        Do not attach private photographs. If an image is needed, use one you are allowed to share, or describe it with the output of `svelpix inspect --json`.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: Output of `svelpix --version` (or the version shown in the app).
+    validations:
+      required: true
+  - type: dropdown
+    id: interface
+    attributes:
+      label: Interface
+      options: [Desktop app, CLI, MCP server]
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system, version and architecture.
+      placeholder: Windows 11 24H2 x64
+    validations:
+      required: true
+  - type: input
+    id: operation
+    attributes:
+      label: Operation and profile
+      placeholder: optimize, Balanced, output folder, recursive
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected result
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual result
+      description: Include the reason code if one was shown (for example UNSUPPORTED_HDR_VARIANT).
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized logs or JSON output (optional)
+      description: Remove personal paths and file names you do not want to share.
+      render: text

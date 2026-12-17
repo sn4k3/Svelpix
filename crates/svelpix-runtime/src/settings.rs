@@ -1,0 +1,758 @@
+//! Typed, versioned application settings persisted as TOML.
+//!
+//! Preferences are stored as *intent* (`language = "system"`,
+//! `theme = "system"`), never as the resolved value. The storage directory
+//! name is a fixed technical key independent of the display name, so a
+//! future rename does not reset settings (see docs/BRANDING.md).
+
+use std::collections::BTreeMap;
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use svelpix_core::{CustomProfile, MinSavings, Profile, ResizeRules, resize_preset};
+
+use crate::batch::ResourceMode;
+
+use crate::history::{HISTORY_FILE_NAME, HistorySettings};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+/// Current settings schema version.
+/// 2 added resource, savings, exclusion, scale and accessibility fields;
+/// every new field has a default, so version 1 files load unchanged.
+pub const SETTINGS_SCHEMA_VERSION: u32 = 2;
+/// Storage directory key under the OS configuration directory.
+pub const STORAGE_KEY: &str = "svelpix";
+
+/// Reserved for verified originals when the desktop uses a custom location.
+pub fn backup_folder_name() -> std::ffi::OsString {
+    format!("{STORAGE_KEY}-backups").into()
+}
+const FILE_NAME: &str = "settings.toml";
+const INVALID_BACKUP_NAME: &str = "settings.invalid.toml";
+/// Environment variable that overrides the settings folder.
+pub const CONFIG_DIR_ENV: &str = "SVELPIX_CONFIG_DIR";
+
+/// UI language preference.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum LanguagePref {
+    #[default]
+    System,
+    /// Explicit BCP 47 tag, e.g. `pt-PT`.
+    Explicit(String),
+}
+
+impl LanguagePref {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::System => "system",
+            Self::Explicit(tag) => tag,
+        }
+    }
+
+    /// Parse a stored value; rejects syntactically invalid tags.
+    pub fn parse(s: &str) -> Option<Self> {
+        if s.eq_ignore_ascii_case("system") {
+            return Some(Self::System);
+        }
+        let valid = !s.is_empty()
+            && s.len() <= 35
+            && s.split('-').all(|p| {
+                (1..=8).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_alphanumeric())
+            });
+        valid.then(|| Self::Explicit(s.to_owned()))
+    }
+}
+
+impl Serialize for LanguagePref {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for LanguagePref {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let s = String::deserialize(d)?;
+        Self::parse(&s)
+            .ok_or_else(|| serde::de::Error::custom(format!("invalid language tag {s:?}")))
+    }
+}
+
+/// Appearance preference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemePref {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
+/// A system accessibility preference that the user may override.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AccessibilityPref {
+    /// Follow the operating system setting where it is exposed.
+    #[default]
+    System,
+    On,
+    Off,
+}
+
+impl AccessibilityPref {
+    /// Resolve against the current system value.
+    pub fn resolve(self, system: bool) -> bool {
+        match self {
+            Self::System => system,
+            Self::On => true,
+            Self::Off => false,
+        }
+    }
+}
+
+/// Interface scale limits, in percent.
+pub const UI_SCALE_RANGE: (u16, u16) = (75, 200);
+
+/// Where separate copies are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CopyDestination {
+    /// Next to each source, named `<stem><copy_suffix>.<ext>`.
+    #[default]
+    SameFolder,
+    /// Under the chosen `output_dir`, keeping the folder structure.
+    Folder,
+}
+
+/// What happens to originals replaced in place.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackupMode {
+    /// Verified backup in the backup folder.
+    #[default]
+    Folder,
+    /// Verified backup, then moved to the system trash.
+    Trash,
+    /// No backup.
+    None,
+}
+
+/// Default suffix for same-folder copies: `-<slug>`.
+pub fn default_copy_suffix() -> String {
+    format!("-{}", svelpix_core::identity::identity().slug)
+}
+
+/// Longest accepted copy suffix, in characters.
+pub const MAX_COPY_SUFFIX_CHARS: usize = 64;
+
+/// A suffix is usable when it is non-empty, short, and valid inside a file
+/// name on every supported platform.
+pub fn is_valid_copy_suffix(suffix: &str) -> bool {
+    !suffix.trim().is_empty()
+        && suffix.chars().count() <= MAX_COPY_SUFFIX_CHARS
+        && !suffix.chars().any(|c| {
+            c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+        })
+}
+
+/// Persisted settings.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    pub schema_version: u32,
+    pub language: LanguagePref,
+    pub theme: ThemePref,
+    pub profile: Profile,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub custom_profiles: BTreeMap<String, CustomProfile>,
+    pub active_custom: Option<String>,
+    /// Custom resize rules by name, kept apart from compression profiles.
+    pub resize_profiles: BTreeMap<String, ResizeRules>,
+    /// Resize applied to optimized copies (never to replaced originals);
+    /// `None` keeps every photo's size.
+    pub active_resize: Option<ResizeChoice>,
+    /// Output folder; `None` until confirmed by the user.
+    pub output_dir: Option<PathBuf>,
+    /// Where copies go when originals are not replaced.
+    pub copy_destination: CopyDestination,
+    /// Name suffix for [`CopyDestination::SameFolder`] copies.
+    pub copy_suffix: String,
+    /// Parent of the desktop's managed backup folder.
+    pub backup_folder: Option<PathBuf>,
+    /// Desktop replacement mode, restored on the next start.
+    pub replace_originals: bool,
+    pub backup_mode: BackupMode,
+    /// Automatic replacement. Kept apart from `auto_optimize`, so enabling
+    /// replacement never inherits automatic runs from copy mode.
+    pub auto_replace: bool,
+    pub auto_optimize: bool,
+    /// Desktop opt-in for separate copies only. Never applies to replacement.
+    pub unsigned_copies: bool,
+    /// Desktop opt-in to omit camera C2PA credentials when replacing
+    /// originals. Separate from `unsigned_copies`, so switching to replacement
+    /// never inherits it.
+    pub unsigned_in_place: bool,
+    /// Remove metadata from outputs (ICC, orientation and HDR/Motion Photo
+    /// structure are kept). Off by default.
+    pub strip_metadata: bool,
+    /// Write HDR gain-map photos as SDR only. Off by default.
+    pub discard_hdr: bool,
+    pub recursive: bool,
+    pub onboarding_complete: bool,
+    pub history: HistorySettings,
+    /// Worker scheduling (spec §11).
+    pub resource_mode: ResourceMode,
+    /// Upper bound on workers; 0 = decided by `resource_mode`.
+    pub max_workers: usize,
+    /// Savings a file must reach to be kept.
+    pub min_savings: MinSavings,
+    /// Exclusion patterns for discovered files (see `DiscoveryFilter`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub exclude: Vec<String>,
+    /// Interface scale in percent, on top of the display scale.
+    pub ui_scale: u16,
+    pub high_contrast: AccessibilityPref,
+    pub reduced_motion: AccessibilityPref,
+    /// Restore unfinished queue entries after a restart.
+    pub restore_queue: bool,
+    /// Compare before and after in one pane with a draggable divider.
+    pub preview_slider: bool,
+    /// Maximize the window while comparing and restore it afterwards. On by
+    /// default.
+    pub preview_maximize: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            schema_version: SETTINGS_SCHEMA_VERSION,
+            language: LanguagePref::System,
+            theme: ThemePref::System,
+            profile: Profile::Balanced,
+            custom_profiles: BTreeMap::new(),
+            active_custom: None,
+            resize_profiles: BTreeMap::new(),
+            active_resize: None,
+            output_dir: None,
+            copy_destination: CopyDestination::SameFolder,
+            copy_suffix: default_copy_suffix(),
+            backup_folder: None,
+            replace_originals: false,
+            backup_mode: BackupMode::Folder,
+            auto_replace: false,
+            // Auto-optimize only takes effect once an output folder exists.
+            auto_optimize: true,
+            unsigned_copies: false,
+            unsigned_in_place: false,
+            strip_metadata: false,
+            discard_hdr: false,
+            recursive: true,
+            onboarding_complete: false,
+            history: HistorySettings::default(),
+            resource_mode: ResourceMode::Balanced,
+            max_workers: 0,
+            min_savings: MinSavings::default(),
+            exclude: Vec::new(),
+            ui_scale: 100,
+            high_contrast: AccessibilityPref::System,
+            reduced_motion: AccessibilityPref::System,
+            restore_queue: true,
+            preview_slider: false,
+            preview_maximize: true,
+        }
+    }
+}
+
+impl Settings {
+    /// Clamp values a hand-edited or imported file may have out of range.
+    pub fn sanitize(&mut self) {
+        self.ui_scale = self.ui_scale.clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1);
+        self.max_workers = self.max_workers.min(64);
+        if !self.min_savings.percent.is_finite() {
+            self.min_savings.percent = MinSavings::default().percent;
+        }
+        self.min_savings.percent = self.min_savings.percent.clamp(0.0, 90.0);
+        self.exclude.retain(|p| {
+            !p.trim().is_empty() && p.chars().count() <= crate::discover::MAX_PATTERN_CHARS
+        });
+        self.exclude.truncate(64);
+        if !is_valid_copy_suffix(&self.copy_suffix) {
+            self.copy_suffix = default_copy_suffix();
+        }
+        self.resize_profiles
+            .retain(|name, rules| is_valid_profile_name(name) && rules.is_valid());
+        while self.resize_profiles.len() > MAX_RESIZE_PROFILES {
+            self.resize_profiles.pop_last();
+        }
+        if self.active_resize.is_some() && self.selected_resize().is_none() {
+            self.active_resize = None;
+        }
+    }
+
+    /// Resize rules of the saved selection, if it still exists.
+    pub fn selected_resize(&self) -> Option<ResizeRules> {
+        match self.active_resize.as_ref()? {
+            ResizeChoice::Preset(id) => resize_preset(id),
+            ResizeChoice::Custom(name) => self.resize_profiles.get(name).copied(),
+        }
+    }
+
+    /// Reset language and appearance only; optimization choices stay.
+    pub fn reset_appearance(&mut self) {
+        let d = Self::default();
+        self.language = d.language;
+        self.theme = d.theme;
+        self.ui_scale = d.ui_scale;
+        self.high_contrast = d.high_contrast;
+        self.reduced_motion = d.reduced_motion;
+    }
+
+    /// Reset everything except the onboarding flag (and therefore never
+    /// asks first-run questions again).
+    pub fn reset_all(&mut self) {
+        *self = Self {
+            onboarding_complete: self.onboarding_complete,
+            ..Self::default()
+        };
+    }
+
+    /// Settings read from an exported file, made safe to apply: destructive
+    /// choices (replacing originals, automatic replacement) are never
+    /// imported, folders that do not exist on this computer are dropped and
+    /// out-of-range values are clamped.
+    pub fn for_import(mut self) -> Self {
+        self.replace_originals = false;
+        self.auto_replace = false;
+        if self.backup_mode == BackupMode::None {
+            self.backup_mode = BackupMode::Folder;
+        }
+        let exists = |p: &Option<PathBuf>| p.as_ref().is_some_and(|p| p.is_dir());
+        if !exists(&self.output_dir) {
+            self.output_dir = None;
+        }
+        if !exists(&self.backup_folder) {
+            self.backup_folder = None;
+        }
+        self.sanitize();
+        self.schema_version = SETTINGS_SCHEMA_VERSION;
+        self
+    }
+
+    /// Resolve a saved selection once per batch. Unknown names fall back
+    /// to the last built-in selection.
+    pub fn selected_profile(&self) -> Profile {
+        self.active_custom
+            .as_ref()
+            .and_then(|name| self.custom_profiles.get(name))
+            .map_or(self.profile, |p| Profile::Custom(*p))
+    }
+}
+
+/// The selected resize rules: a built-in preset by id or a custom profile
+/// by name. Serialized names are part of the settings file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResizeChoice {
+    Preset(String),
+    Custom(String),
+}
+
+/// Upper bound on saved resize profiles.
+pub const MAX_RESIZE_PROFILES: usize = 64;
+
+/// Profile names: 1 to 48 characters, no control characters, not only spaces.
+pub fn is_valid_profile_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.chars().count() <= 48 && !name.chars().any(char::is_control)
+}
+
+/// Non-fatal problem while loading settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingsWarning {
+    /// The file could not be parsed; defaults are in use. A copy of the
+    /// invalid file is kept as `settings.invalid.toml` next to it.
+    Invalid(String),
+    /// The file was written by a newer version; values were read best-effort.
+    NewerSchema(u32),
+    Unreadable(String),
+}
+
+impl fmt::Display for SettingsWarning {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(e) => write!(f, "invalid settings file, using defaults: {e}"),
+            Self::NewerSchema(v) => write!(f, "settings schema {v} is newer than supported"),
+            Self::Unreadable(e) => write!(f, "settings unreadable, using defaults: {e}"),
+        }
+    }
+}
+
+/// Settings file location.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsStore {
+    path: PathBuf,
+}
+
+impl SettingsStore {
+    /// Default per-user location (`%APPDATA%\svelpix\settings.toml` on
+    /// Windows), or `<dir>\settings.toml` when the [`CONFIG_DIR_ENV`]
+    /// environment variable names a folder (portable use, tests).
+    pub fn default_location() -> Option<Self> {
+        if let Some(dir) = std::env::var_os(CONFIG_DIR_ENV).filter(|dir| !dir.is_empty()) {
+            // Absolute, so stored paths (journal, backups) never depend on
+            // the working directory of a later run.
+            let dir = PathBuf::from(dir);
+            let dir = std::path::absolute(&dir).unwrap_or(dir);
+            return Some(Self {
+                path: dir.join(FILE_NAME),
+            });
+        }
+        directories::BaseDirs::new().map(|d| Self::under_config_dir(d.config_dir()))
+    }
+
+    fn under_config_dir(base: &Path) -> Self {
+        Self::at(base.join(STORAGE_KEY).join(FILE_NAME))
+    }
+
+    pub fn at(path: impl Into<PathBuf>) -> Self {
+        Self { path: path.into() }
+    }
+
+    /// History database next to the settings file.
+    pub fn history_path(&self) -> PathBuf {
+        self.path.with_file_name(HISTORY_FILE_NAME)
+    }
+
+    /// In-place replacement journal, next to the settings (kept separate from
+    /// the history so clearing history never affects recovery).
+    pub fn journal_path(&self) -> PathBuf {
+        self.path.with_file_name(crate::replace::JOURNAL_FILE_NAME)
+    }
+
+    /// Folder for backups of replaced originals.
+    pub fn backup_dir(&self) -> PathBuf {
+        self.path.with_file_name(crate::replace::BACKUP_DIR_NAME)
+    }
+
+    /// Persistent desktop queue, next to the settings.
+    pub fn queue_path(&self) -> PathBuf {
+        self.path.with_file_name(crate::queue::QUEUE_FILE_NAME)
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Load settings, recovering from any error with defaults and a warning.
+    pub fn load(&self) -> (Settings, Option<SettingsWarning>) {
+        let text = match std::fs::read_to_string(&self.path) {
+            Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return (Settings::default(), None);
+            }
+            Err(e) => {
+                return (
+                    Settings::default(),
+                    Some(SettingsWarning::Unreadable(e.to_string())),
+                );
+            }
+        };
+        let (settings, mut warning) = parse(&text);
+        if let Some(SettingsWarning::Invalid(message)) = &mut warning {
+            // Keep the damaged file for the user before the next save replaces it.
+            let backup = self.path.with_file_name(INVALID_BACKUP_NAME);
+            match std::fs::write(&backup, text.as_bytes()) {
+                Ok(()) => message.push_str(&format!(" (copy kept at {})", backup.display())),
+                Err(e) => message.push_str(&format!(" (could not keep a copy: {e})")),
+            }
+        }
+        (settings, warning)
+    }
+
+    /// Atomically write settings (temporary file + rename).
+    pub fn save(&self, settings: &Settings) -> std::io::Result<()> {
+        let dir = self.path.parent().unwrap_or_else(|| Path::new("."));
+        std::fs::create_dir_all(dir)?;
+        let text = toml::to_string_pretty(&Settings {
+            schema_version: SETTINGS_SCHEMA_VERSION,
+            ..settings.clone()
+        })
+        .map_err(std::io::Error::other)?;
+        let mut tmp = tempfile::Builder::new()
+            .prefix(".settings-")
+            .tempfile_in(dir)?;
+        std::io::Write::write_all(&mut tmp, text.as_bytes())?;
+        tmp.as_file().sync_all()?;
+        tmp.persist(&self.path).map_err(|e| e.error)?;
+        Ok(())
+    }
+}
+
+/// Largest settings file accepted by [`import_settings`].
+const MAX_IMPORT_BYTES: u64 = 1024 * 1024;
+
+/// Write `settings` to `path` as a schema-versioned TOML export.
+pub fn export_settings(settings: &Settings, path: &Path) -> std::io::Result<()> {
+    let text = toml::to_string_pretty(&Settings {
+        schema_version: SETTINGS_SCHEMA_VERSION,
+        ..settings.clone()
+    })
+    .map_err(std::io::Error::other)?;
+    std::fs::write(path, text)
+}
+
+/// Read an exported settings file. Unlike [`SettingsStore::load`], invalid
+/// files are an error (nothing is applied), and the result has passed
+/// [`Settings::for_import`].
+pub fn import_settings(path: &Path) -> Result<Settings, String> {
+    let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
+    if len > MAX_IMPORT_BYTES {
+        return Err("file too large for a settings export".into());
+    }
+    let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let settings: Settings = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
+    if settings.schema_version > SETTINGS_SCHEMA_VERSION {
+        return Err(format!(
+            "settings schema {} is newer than supported ({SETTINGS_SCHEMA_VERSION})",
+            settings.schema_version
+        ));
+    }
+    Ok(settings.for_import())
+}
+
+/// Parse settings text with migration and recovery.
+pub fn parse(text: &str) -> (Settings, Option<SettingsWarning>) {
+    match toml::from_str::<Settings>(text) {
+        Ok(mut s) => {
+            let warning = (s.schema_version > SETTINGS_SCHEMA_VERSION)
+                .then_some(SettingsWarning::NewerSchema(s.schema_version));
+            // Schema 0 (pre-versioned) and 1 share the same fields; missing
+            // fields take defaults via `#[serde(default)]`.
+            s.schema_version = SETTINGS_SCHEMA_VERSION;
+            s.sanitize();
+            (s, warning)
+        }
+        Err(e) => (
+            Settings::default(),
+            Some(SettingsWarning::Invalid(e.message().to_owned())),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_and_its_journal_history_and_backups_stay_together() {
+        let base = Path::new("config");
+        let store = SettingsStore::under_config_dir(base);
+        let dir = base.join(STORAGE_KEY);
+        assert_eq!(store.path(), dir.join(FILE_NAME));
+        assert!(store.history_path().starts_with(&dir));
+        assert!(store.journal_path().starts_with(&dir));
+        assert!(store.backup_dir().starts_with(&dir));
+    }
+
+    #[test]
+    fn roundtrip_and_intent_storage() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("sub/settings.toml"));
+        let s = Settings {
+            language: LanguagePref::Explicit("pt-PT".into()),
+            theme: ThemePref::Dark,
+            unsigned_copies: true,
+            custom_profiles: BTreeMap::from([("Web 4:4:4".into(), CustomProfile::default())]),
+            active_custom: Some("Web 4:4:4".into()),
+            output_dir: Some(PathBuf::from("C:/Photos/Optimized")),
+            ..Settings::default()
+        };
+        store.save(&s).expect("save");
+        let text = std::fs::read_to_string(store.path()).expect("read");
+        assert!(text.contains("language = \"pt-PT\""));
+        assert!(text.contains("theme = \"dark\""));
+        assert_eq!(
+            store.load().0.selected_profile(),
+            Profile::Custom(CustomProfile::default())
+        );
+        assert_eq!(
+            parse("profile = 'lossless'").0.selected_profile(),
+            Profile::Lossless
+        );
+        assert_eq!(store.load(), (s, None));
+        assert!(!parse("profile = 'balanced'").0.unsigned_copies);
+    }
+
+    #[test]
+    fn resize_profiles_persist_and_unknown_selections_are_dropped() {
+        use svelpix_core::AspectRatio;
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("settings.toml"));
+        let rules = ResizeRules {
+            long_edge: 2048,
+            aspect: Some(AspectRatio::new(4, 5)),
+            ..ResizeRules::default()
+        };
+        let mut s = Settings {
+            resize_profiles: BTreeMap::from([("Blog".into(), rules)]),
+            active_resize: Some(ResizeChoice::Custom("Blog".into())),
+            ..Settings::default()
+        };
+        store.save(&s).expect("save");
+        let loaded = store.load().0;
+        assert_eq!(loaded.selected_resize(), Some(rules));
+        assert_eq!(loaded, s);
+
+        s.active_resize = Some(ResizeChoice::Preset("web".into()));
+        assert_eq!(s.selected_resize(), resize_preset("web"));
+        s.active_resize = Some(ResizeChoice::Preset("poster".into()));
+        s.resize_profiles.insert(
+            "Bad".into(),
+            ResizeRules {
+                max_megapixels: -1.0,
+                ..ResizeRules::default()
+            },
+        );
+        s.sanitize();
+        assert_eq!(s.active_resize, None);
+        assert!(!s.resize_profiles.contains_key("Bad"));
+        assert!(s.resize_profiles.contains_key("Blog"));
+        assert_eq!(parse("profile = 'balanced'").0.active_resize, None);
+    }
+
+    #[test]
+    fn copy_and_replacement_choices_persist_with_safe_defaults() {
+        let s = Settings::default();
+        assert_eq!(s.copy_destination, CopyDestination::SameFolder);
+        assert_eq!(s.copy_suffix, default_copy_suffix());
+        assert!(!s.replace_originals && !s.auto_replace);
+        assert_eq!(s.backup_mode, BackupMode::Folder);
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("settings.toml"));
+        let s = Settings {
+            copy_destination: CopyDestination::Folder,
+            copy_suffix: "_small".into(),
+            replace_originals: true,
+            backup_mode: BackupMode::Trash,
+            auto_replace: true,
+            ..Settings::default()
+        };
+        store.save(&s).expect("save");
+        assert_eq!(store.load(), (s, None));
+        // Files written before these fields existed keep the safe defaults.
+        let (old, _) = parse("output_dir = 'C:/Out'\nauto_optimize = true");
+        assert!(!old.replace_originals && !old.auto_replace);
+        assert_eq!(old.copy_destination, CopyDestination::SameFolder);
+    }
+
+    #[test]
+    fn copy_suffix_validation() {
+        assert!(is_valid_copy_suffix(&default_copy_suffix()));
+        assert!(is_valid_copy_suffix(" (web)"));
+        for bad in ["", "   ", "a/b", "a\\b", "x:y", "x*", "?", "a\tb"] {
+            assert!(!is_valid_copy_suffix(bad), "{bad:?}");
+        }
+        assert!(!is_valid_copy_suffix(
+            &"x".repeat(MAX_COPY_SUFFIX_CHARS + 1)
+        ));
+    }
+
+    #[test]
+    fn missing_file_gives_defaults_without_warning() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let (s, w) = SettingsStore::at(dir.path().join("none.toml")).load();
+        assert_eq!(s, Settings::default());
+        assert_eq!(s.language, LanguagePref::System);
+        assert_eq!(s.theme, ThemePref::System);
+        assert!(w.is_none());
+    }
+
+    #[test]
+    fn invalid_values_recover_with_warning() {
+        let (s, w) = parse("language = \"not a tag!\"\ntheme = \"dark\"");
+        assert_eq!(s, Settings::default());
+        assert!(matches!(w, Some(SettingsWarning::Invalid(_))));
+        let (_, w) = parse("theme = \"purple\"");
+        assert!(matches!(w, Some(SettingsWarning::Invalid(_))));
+    }
+
+    #[test]
+    fn invalid_file_is_backed_up_before_defaults_are_saved() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("settings.toml"));
+        std::fs::write(store.path(), "theme = \"purple\"").expect("write");
+        let (s, w) = store.load();
+        assert_eq!(s, Settings::default());
+        assert!(matches!(w, Some(SettingsWarning::Invalid(ref m)) if m.contains("copy kept")));
+        store.save(&s).expect("save");
+        let backup = std::fs::read_to_string(dir.path().join(INVALID_BACKUP_NAME)).expect("backup");
+        assert_eq!(backup, "theme = \"purple\"");
+    }
+
+    #[test]
+    fn import_drops_destructive_choices_and_clamps_values() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("export.toml");
+        let s = Settings {
+            replace_originals: true,
+            auto_replace: true,
+            backup_mode: BackupMode::None,
+            output_dir: Some(dir.path().join("missing")),
+            ui_scale: 500,
+            theme: ThemePref::Dark,
+            resource_mode: ResourceMode::Quiet,
+            exclude: vec!["*.tmp".into(), "  ".into()],
+            ..Settings::default()
+        };
+        export_settings(&s, &path).expect("export");
+        let imported = import_settings(&path).expect("import");
+        assert!(!imported.replace_originals && !imported.auto_replace);
+        assert_eq!(imported.backup_mode, BackupMode::Folder);
+        assert_eq!(imported.output_dir, None);
+        assert_eq!(imported.ui_scale, UI_SCALE_RANGE.1);
+        assert_eq!(imported.theme, ThemePref::Dark);
+        assert_eq!(imported.resource_mode, ResourceMode::Quiet);
+        assert_eq!(imported.exclude, vec!["*.tmp".to_owned()]);
+
+        std::fs::write(&path, "theme = \"purple\"").expect("w");
+        assert!(import_settings(&path).is_err());
+        std::fs::write(&path, "schema_version = 99").expect("w");
+        assert!(import_settings(&path).is_err());
+    }
+
+    #[test]
+    fn resets_keep_their_scope() {
+        let mut s = Settings {
+            theme: ThemePref::Dark,
+            ui_scale: 150,
+            profile: Profile::Lossless,
+            onboarding_complete: true,
+            ..Settings::default()
+        };
+        s.reset_appearance();
+        assert_eq!(
+            (s.theme, s.ui_scale, s.profile),
+            (ThemePref::System, 100, Profile::Lossless)
+        );
+        s.reset_all();
+        assert_eq!(s.profile, Profile::Balanced);
+        assert!(s.onboarding_complete);
+    }
+
+    #[test]
+    fn version_one_files_load_with_new_defaults() {
+        let (s, w) = parse("schema_version = 1\ntheme = \"dark\"");
+        assert!(w.is_none());
+        assert_eq!(s.schema_version, 2);
+        assert_eq!(s.ui_scale, 100);
+        assert_eq!(s.resource_mode, ResourceMode::Balanced);
+        assert!(s.restore_queue);
+    }
+
+    #[test]
+    fn migrates_unversioned_and_partial_files() {
+        let (s, w) = parse("theme = \"light\"");
+        assert!(w.is_none());
+        assert_eq!(s.theme, ThemePref::Light);
+        assert_eq!(s.schema_version, SETTINGS_SCHEMA_VERSION);
+        assert_eq!(s.language, LanguagePref::System);
+    }
+}

@@ -1,0 +1,62 @@
+# AGENTS.md
+
+Instructions for coding agents (Codex, Claude Code) working in this repository.
+
+## Commands
+
+- Check: `cargo check`
+- Lint: `cargo clippy --workspace --all-targets -- -D warnings`
+- Format check: `cargo fmt --all -- --check`
+- Test: `cargo test --workspace`
+- Branding: `./scripts/check-branding.ps1` (PowerShell 7)
+- Licenses/advisories: `cargo deny check`
+
+Native build needs CMake and NASM on `PATH` (libjpeg-turbo is built from source).
+
+## GPUI rules
+
+- Never mix GPUI distributions (official `gpui`, `gpui-kit`, forks such as `gpui-ce` or `gpui-box`). Use exactly one, with a pinned version.
+- GPUI is pre-1.0 and its API changes between releases. Look up the documentation for the pinned version through the `rustdoc` MCP server instead of relying on memory.
+- This workspace uses `gpui-kit = "=1.0.0"` only (see `docs/adr/0002-gpui-distribution.md`).
+
+## Architecture
+
+| Crate | Role | May depend on |
+| --- | --- | --- |
+| `svelpix-container` | JPEG marker inventory, HDR/motion signals, metadata splice | — |
+| `svelpix-codecs` | Decode (libjpeg-turbo), encode (jpeg-encoder), SSIMULACRA2 | — |
+| `svelpix-core` | Identity, policy, inspection, adaptive search, reason codes | container, codecs |
+| `svelpix-runtime` | Discovery, batch, writer, settings | core, codecs |
+| `svelpix-i18n` | Fluent catalogs, negotiation, formatting | — (product name passed in) |
+| `svelpix-cli` / `svelpix-mcp` / `svelpix-desktop` | Interfaces | everything above |
+
+Core crates never depend on GUI, CLI or MCP crates. All interfaces call the same engine.
+
+## Safety invariants
+
+- Never modify, move or delete an original. Every write goes through `svelpix_runtime::writer::write_output` (temporary file in the destination, verify, no-clobber commit).
+- Unsupported or unsafe input (HDR gain map, motion photo, unknown trailing data, unusual metadata layout, unsupported JPEG variant) is skipped with a `ReasonCode`. Never add a silent fallback that weakens this.
+- Changes to container parsing, metadata or skip rules need regression tests.
+- No panics on untrusted input; `unsafe` is denied workspace-wide.
+
+## Contracts (stable, independent of branding and language)
+
+- `ReasonCode` strings (`SCREAMING_SNAKE_CASE`), JSON field names and `RESULT_SCHEMA_VERSION` are machine contracts. Changing them is a breaking change.
+- MCP tool names (`get_capabilities`, `inspect_image`, `plan_optimization`, `optimize_images`, `validate_image`, `export_images`, `get_job_status`, `get_job_results`, `cancel_job`) and schemas are contracts. New tools need typed schemas, permission checks, docs (`docs/MCP.md`) and tests.
+- Settings schema: `SETTINGS_SCHEMA_VERSION`, storage key `svelpix` (not the display name).
+
+## Localization
+
+- Every user-visible string uses a Fluent key in **all** shipped locales (`en`, `pt-PT`, `pt-BR`, `es`, `fr`, `de`, `it`, `nl`, `ja`, `ko`, `zh-Hans`, `zh-Hant`) under `crates/svelpix-i18n/locales/`.
+- Use `{ $app }` for the product name. Never put the display name in a message or a key.
+- Localized output never changes numbers, decisions or machine-readable fields.
+
+## Identity
+
+Product name, slug and tagline come from `branding.toml` via `svelpix_core::identity`. Do not hard-code them. The project name is adopted and cleared by the owner. Do not register, publish or claim names, domains or packages.
+
+## Working rules
+
+- Do not commit, push, publish or upgrade dependencies unless asked.
+- Scratch files and images go in a temp folder, never in the repository.
+- Report test results as they are; never claim an unverified pass.

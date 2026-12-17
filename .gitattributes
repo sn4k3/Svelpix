@@ -1,0 +1,30 @@
+# Normalize text files to LF in the repository.
+* text=auto eol=lf
+
+# Windows-only scripts keep CRLF.
+*.ps1 text eol=crlf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# Binary assets and image fixtures: never diff or normalize.
+*.jpg  binary
+*.jpeg binary
+*.png  binary
+*.webp binary
+*.avif binary
+*.heic binary
+*.heif binary
+*.jxl  binary
+*.tif  binary
+*.tiff binary
+*.gif  binary
+*.dng  binary
+*.mp4  binary
+*.mov  binary
+*.ico  binary
+*.icns binary
+*.ttf  binary
+*.otf  binary
+
+# The official license text is kept byte-identical to upstream.
+LICENSE -text

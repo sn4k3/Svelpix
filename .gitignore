@@ -1,0 +1,51 @@
+# Rust build output (Cargo.lock is tracked: this workspace ships binaries)
+/target
+**/*.rs.bk
+*.pdb
+
+# Claude Code per-user settings
+.claude/settings.local.json
+
+# Local IDE / editor state
+.idea/
+.vscode/
+*.swp
+*~
+.DS_Store
+Thumbs.db
+
+# Logs, caches, profiling output
+*.log
+/logs/
+*.profraw
+*.profdata
+flamegraph*.svg
+
+# Temporary and optimized images produced while testing locally
+.svelpix-tmp-*
+.settings-*
+/Optimized/
+/tmp/
+/scratch/
+
+# Locally supplied private test images (never commit; see docs/TESTING.md)
+/tests/private/
+/tests/fixtures/private/
+
+# Private master specification (kept locally, never published)
+/docs/Svelpix-v*.md
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+*.pfx
+/dist
+
+# cargo-fuzz output and local corpora (may contain personal photos)
+/fuzz/target/
+/fuzz/corpus/
+/fuzz/artifacts/
+/fuzz/coverage/
+/fuzz/Cargo.lock

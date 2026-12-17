@@ -1,0 +1,58 @@
+queue-title = Fila de otimização
+queue-discovering = A procurar fotografias…
+queue-pending = A aguardar início · { $count }
+queue-empty = Ainda não há fotografias.
+queue-col-file = Ficheiro
+queue-col-type = Tipo
+queue-col-size = Antes / Depois
+queue-col-status = Estado
+queue-progress = { $total ->
+        [one] { $done } de { $total } concluído
+       *[other] { $done } de { $total } concluídos
+    }
+
+status-discovered = Em espera
+status-optimizing = A otimizar…
+status-optimized = Poupou { $percent }
+status-would-optimize = Pouparia { $percent }
+status-skipped = Ignorado
+status-failed = Falhou
+status-cancelled = Cancelado
+
+badge-hdr = HDR
+badge-hdr-sdr = HDR → SDR
+badge-motion = Movimento
+
+queue-search = Procurar ficheiros
+queue-no-match = Nenhum ficheiro corresponde à pesquisa ou ao filtro.
+queue-filter-all = Todos
+queue-filter-active = Em curso
+queue-filter-optimized = Otimizados
+queue-filter-skipped = Ignorados
+queue-filter-failed = Com falha
+queue-sort-added = Adição
+queue-sort-name = Nome
+queue-sort-size = Tamanho
+queue-sort-savings = Poupança
+queue-selected =
+    { $count ->
+        [one] { $count } ficheiro selecionado
+       *[other] { $count } ficheiros selecionados
+    }
+action-retry = Tentar novamente
+action-remove = Remover da lista
+action-show-in-folder = Mostrar na pasta
+action-clear-selection = Limpar seleção
+notice-queue-restored =
+    { $count ->
+        [one] Foi restaurado { $count } item da última sessão. Comece quando quiser.
+       *[other] Foram restaurados { $count } itens da última sessão. Comece quando quiser.
+    }
+action-open-default = Abrir no programa predefinido
+badge-resized = { $width } × { $height }
+badge-not-resized = Não redimensionada
+queue-not-resized = Não redimensionada: { $reason }
+badge-quality = Q{ $quality }
+badge-lossless = Sem perdas
+queue-compression = Qualidade JPEG { $quality } · pontuação SSIMULACRA2 { $score }
+queue-compression-lossless = Sem perdas: os mesmos píxeis, ficheiro mais pequeno

@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""Package a locked release build for Linux or macOS with native system tools."""
+import argparse
+import hashlib
+from pathlib import Path
+import platform
+import plistlib
+import shutil
+import subprocess
+import tempfile
+import time
+import tomllib
+
+ROOT = Path(__file__).resolve().parents[1]
+BRAND = tomllib.loads((ROOT / "branding.toml").read_text())
+PROJECT = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package"]
+SLUG = BRAND["identity"]["slug"]
+NAME = BRAND["identity"]["display_name"]
+LABEL = BRAND["identity"]["product_label"]
+APP_ID = BRAND["development"]["app_id"]
+VERSION = PROJECT["version"]
+LICENSE = PROJECT["license"]
+DESKTOP = SLUG + "-desktop"
+LOGO = ROOT / "crates" / DESKTOP / "assets/logo.svg"
+DOCS = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md")
+MACHINES = {"x86_64": ("amd64", 62), "aarch64": ("arm64", 183)}
+RUNTIME_VERSION = "20251108"
+RUNTIME_SHA256 = {
+    "x86_64": "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d",
+    "aarch64": "00cbdfcf917cc6c0ff6d3347d59e0ca1f7f45a6df1a428a0d6d8a78664d87444",
+}
+
+
+def run(*args, cwd=None):
+    subprocess.run(args, cwd=cwd, check=True)
+
+
+def write(path, text, mode=0o644):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    path.chmod(mode)
+
+
+def copy(source, destination, mode=0o644):
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(source, destination)
+    destination.chmod(mode)
+
+
+def payload(binaries, destination, docs):
+    for binary in (SLUG, DESKTOP):
+        copy(binaries / binary, destination / binary, 0o755)
+    for name in DOCS:
+        copy(ROOT / name, docs / name)
+    copy(LOGO, docs / LOGO.relative_to(ROOT))
+
+
+def digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def fetch(url, destination, sha256):
+    run("curl", "-fsSL", "--retry", "3", "--proto", "=https", url, "-o", destination)
+    if digest(destination) != sha256:
+        raise ValueError(f"Unexpected SHA-256 for {url}")
+
+
+def check_elf(path, machine):
+    with path.open("rb") as stream:
+        header = stream.read(20)
+    if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != MACHINES[machine][1]:
+        raise ValueError(f"Expected a 64-bit {machine} ELF file at {path}")
+
+
+def linux_tree(root, binaries, machine):
+    for binary in (SLUG, DESKTOP):
+        check_elf(binaries / binary, machine)
+    share = root / "usr/share"
+    payload(binaries, root / "usr/bin", share / "doc" / SLUG)
+    desktop = share / "applications" / f"{APP_ID}.desktop"
+    write(desktop, f"""[Desktop Entry]
+Type=Application
+Name={NAME}
+Comment={LABEL}
+Exec={DESKTOP} %F
+Icon={APP_ID}
+Terminal=false
+StartupWMClass={APP_ID}
+Categories=Graphics;Photography;
+MimeType=image/jpeg;
+""")
+    run("desktop-file-validate", desktop)
+    icons = share / "icons/hicolor"
+    copy(LOGO, icons / f"scalable/apps/{APP_ID}.svg")
+    png = icons / f"256x256/apps/{APP_ID}.png"
+    png.parent.mkdir(parents=True)
+    run("rsvg-convert", "-w", "256", "-h", "256", "-o", png, LOGO)
+
+
+def deb(root, out, machine):
+    arch = MACHINES[machine][0]
+    target = out / f"{SLUG}_{VERSION}-1_{arch}.deb"
+    write(root / "DEBIAN/control", f"""Package: {SLUG}
+Version: {VERSION}-1
+Section: graphics
+Priority: optional
+Architecture: {arch}
+Maintainer: {NAME} contributors <{SLUG}@localhost.invalid>
+Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libwayland-client0, libfontconfig1
+Recommends: xdg-desktop-portal
+Description: {LABEL}
+""")
+    run("dpkg-deb", "--build", "--root-owner-group", "-Zzstd", root, target)
+    run("dpkg-deb", "--info", target)
+    return target
+
+
+def rpm(root, out, machine):
+    top = root.parent / "rpm"
+    spec = top / f"{SLUG}.spec"
+    # Preserve the Rust binaries and retain RPM's automatic ELF dependencies.
+    write(spec, f"""%global debug_package %{{nil}}
+Name: {SLUG}
+Version: {VERSION}
+Release: 1
+Summary: {LABEL}
+License: {LICENSE}
+Requires: vulkan-loader, libwayland-client.so.0()(64bit), fontconfig
+Recommends: xdg-desktop-portal
+
+%description
+{LABEL}
+
+%install
+mkdir -p "%{{buildroot}}"
+cp -a "{root}/usr" "%{{buildroot}}/"
+
+%files
+/usr/bin/{SLUG}
+/usr/bin/{DESKTOP}
+/usr/share/applications/{APP_ID}.desktop
+/usr/share/icons/hicolor/*/apps/{APP_ID}.*
+/usr/share/doc/{SLUG}
+""")
+    tools = []
+    if platform.machine() != machine:
+        for tool in ("strip", "objdump"):
+            path = shutil.which(f"{machine}-linux-gnu-{tool}")
+            if not path:
+                raise ValueError(f"Missing {machine} binutils ({tool})")
+            tools.extend(["--define", f"__{tool} {path}"])
+    run("rpmbuild", "-bb", "--target", machine, "--define", f"_topdir {top}", *tools, spec)
+    package, = (top / "RPMS" / machine).glob("*.rpm")
+    run("rpm", "-qpR", package)
+    target = out / package.name
+    copy(package, target)
+    return target
+
+
+def archlinux(root, out, machine):
+    target = out / f"{SLUG}-{VERSION}-1-{machine}.pkg.tar.zst"
+    size = sum(p.stat().st_size for p in (root / "usr").rglob("*") if p.is_file())
+    write(root / ".PKGINFO", f"""pkgname = {SLUG}
+pkgver = {VERSION}-1
+pkgdesc = {LABEL}
+builddate = {int(time.time())}
+packager = {NAME} contributors
+size = {size}
+arch = {machine}
+license = {LICENSE}
+depend = glibc
+depend = gcc-libs
+depend = libxcb
+depend = libxkbcommon
+depend = libxkbcommon-x11
+depend = vulkan-icd-loader
+depend = wayland
+depend = fontconfig
+optdepend = xdg-desktop-portal: desktop file picker
+""")
+    owner = ["--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root"]
+    run("bsdtar", "-czf", ".MTREE", "--format=mtree",
+        "--options=!all,use-set,type,uid,gid,mode,time,size,sha256", *owner,
+        ".PKGINFO", "usr", cwd=root)
+    run("bsdtar", "--zstd", "-cf", target, *owner, ".PKGINFO", ".MTREE", "usr", cwd=root)
+    run("bsdtar", "-tf", target)
+    return target
+
+
+def appimage(root, out, machine):
+    work = root.parent
+    runtime = work / "runtime"
+    fetch(f"https://github.com/AppImage/type2-runtime/releases/download/{RUNTIME_VERSION}/runtime-{machine}",
+          runtime, RUNTIME_SHA256[machine])
+    check_elf(runtime, machine)
+    share = root / "usr/share"
+    docs = share / "doc" / SLUG
+    fetch(f"https://raw.githubusercontent.com/AppImage/type2-runtime/{RUNTIME_VERSION}/LICENSE",
+          docs / "AppImage-runtime.LICENSE", "aa154fc9070614bbe7921f89db11efd1dba7a1f3a41685958110e2230f9c0ca1")
+    # Keep Vulkan, drivers and the windowing stack on the host. Bundle the
+    # keyboard libraries that are often absent on Wayland-only installations.
+    for package, soname in (("libxkbcommon0", "libxkbcommon.so.0"),
+                            ("libxkbcommon-x11-0", "libxkbcommon-x11.so.0"),
+                            ("libxcb-xkb1", "libxcb-xkb.so.1")):
+        lib = Path("/usr/lib") / f"{machine}-linux-gnu" / soname
+        check_elf(lib, machine)
+        copy(lib, root / "usr/lib" / soname)
+        copy(Path("/usr/share/doc") / package / "copyright", docs / (package + ".copyright"))
+    copy(share / f"applications/{APP_ID}.desktop", root / f"{APP_ID}.desktop")
+    copy(share / f"icons/hicolor/256x256/apps/{APP_ID}.png", root / f"{APP_ID}.png")
+    (root / ".DirIcon").symlink_to(f"{APP_ID}.png")
+    write(root / "AppRun", f"""#!/bin/sh
+set -eu
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${{LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}}"
+exec "$APPDIR/usr/bin/{DESKTOP}" "$@"
+""", 0o755)
+    squash = work / "filesystem.squashfs"
+    run("mksquashfs", root, squash, "-all-root", "-noappend", "-no-progress", "-comp", "zstd")
+    target = out / f"{SLUG}-{VERSION}-{machine}.AppImage"
+    with target.open("wb") as stream:
+        for part in (runtime, squash):
+            with part.open("rb") as source:
+                shutil.copyfileobj(source, stream)
+    target.chmod(0o755)
+    run("unsquashfs", "-s", "-o", str(runtime.stat().st_size), target)
+    return target
+
+
+def macos(work, out, machine, binaries):
+    arch = "arm64" if machine == "aarch64" else "x86_64"
+    for binary in (SLUG, DESKTOP):
+        run("lipo", binaries / binary, "-verify_arch", arch)
+    volume = work / "volume"
+    app = volume / f"{NAME}.app"
+    contents = app / "Contents"
+    resources = contents / "Resources"
+    payload(binaries, contents / "MacOS", resources / "Documentation")
+    iconset = work / f"{SLUG}.iconset"
+    iconset.mkdir()
+    for points in (16, 32, 128, 256, 512):
+        for factor, suffix in ((1, ""), (2, "@2x")):
+            icon = iconset / f"icon_{points}x{points}{suffix}.png"
+            run("rsvg-convert", "-w", str(points * factor), "-o", icon, LOGO)
+    run("iconutil", "-c", "icns", iconset, "-o", resources / f"{SLUG}.icns")
+    numeric = VERSION.split("-")[0]
+    info = {
+        "CFBundleName": NAME, "CFBundleDisplayName": NAME,
+        "CFBundleIdentifier": APP_ID, "CFBundleExecutable": DESKTOP,
+        "CFBundleIconFile": SLUG + ".icns", "CFBundlePackageType": "APPL",
+        "CFBundleVersion": numeric, "CFBundleShortVersionString": numeric,
+        "NSHighResolutionCapable": True,
+        "CFBundleDocumentTypes": [{
+            "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": ["public.jpeg"],
+        }],
+    }
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    run("plutil", "-lint", contents / "Info.plist")
+    run("codesign", "--force", "--sign", "-", contents / "MacOS" / SLUG)
+    run("codesign", "--force", "--sign", "-", app)
+    run("codesign", "--verify", "--deep", "--strict", app)
+    (volume / "Applications").symlink_to("/Applications")
+    target = out / f"{SLUG}-{VERSION}-macos-{arch}.dmg"
+    run("hdiutil", "create", "-volname", NAME, "-srcfolder", volume, "-format", "UDZO", target)
+    run("hdiutil", "verify", target)
+    return target
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", default=VERSION, help="expected Cargo workspace version")
+    parser.add_argument("--bin-dir", type=Path, default=ROOT / "target/release")
+    parser.add_argument("--out-dir", type=Path, default=ROOT / "dist")
+    native = platform.machine()
+    parser.add_argument("--arch", choices=MACHINES, default="aarch64" if native == "arm64" else native)
+    args = parser.parse_args()
+    if args.version != VERSION:
+        parser.error(f"Expected version {VERSION}")
+    if args.arch not in MACHINES or platform.system() not in ("Linux", "Darwin"):
+        parser.error("Build on Linux or macOS for x86_64 or aarch64")
+    out = args.out_dir.resolve()
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=f"{SLUG}-packages-") as directory:
+        work = Path(directory)
+        if platform.system() == "Darwin":
+            packages = [macos(work, work, args.arch, args.bin_dir)]
+        else:
+            root = work / "tree"
+            linux_tree(root, args.bin_dir, args.arch)
+            packages = []
+            for package in (deb, rpm, archlinux, appimage):
+                # Package-specific metadata must never leak into another format.
+                stage = work / package.__name__ / "root"
+                shutil.copytree(root, stage)
+                packages.append(package(stage, work, args.arch))
+        for package in packages:
+            destination = out / package.name
+            copy(package, destination, package.stat().st_mode & 0o777)
+            write(out / (package.name + ".sha256"), f"{digest(destination)}  {package.name}\n")
+            print(destination)
+
+
+if __name__ == "__main__":
+    main()

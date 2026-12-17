@@ -1,0 +1,16 @@
+[package]
+name = "svelpix-i18n"
+description = "Embedded Fluent catalogs, locale negotiation and formatting (no GUI dependency)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+fluent-bundle.workspace = true
+sys-locale.workspace = true
+unic-langid.workspace = true
+
+[lints]
+workspace = true

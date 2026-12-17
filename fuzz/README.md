@@ -1,0 +1,23 @@
+# Fuzzing
+
+[cargo-fuzz](https://github.com/rust-fuzz/cargo-fuzz) targets for the parsers
+that read untrusted input. This crate is not a workspace member: libFuzzer
+needs a nightly toolchain.
+
+| Target | Covers |
+| --- | --- |
+| `jpeg_inventory` | Marker inventory, container signals (XMP, MPF, ICC, trailing data), quality estimation |
+| `exif_orientation` | EXIF/TIFF parsing |
+| `gain_map` | UltraHDR / ISO 21496-1 gain maps and MPF |
+| `motion_photo` | Motion Photo XMP and trailing video |
+| `inspect` | The full inspection every interface runs |
+
+```powershell
+cargo install cargo-fuzz
+cargo +nightly fuzz run jpeg_inventory -- -max_total_time=300
+```
+
+Seed a corpus with your own JPEGs in `fuzz/corpus/<target>/` (ignored by Git;
+never commit personal photos). A crash reproduces with
+`cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<file>`; add the
+input as a regression test in the crate that owns the parser.

@@ -1,0 +1,33 @@
+//! Svelpix engine: identity, policies, capability model, optimizer and
+//! validation. Independent of any UI, CLI, MCP or OS integration.
+
+pub mod export;
+pub mod identity;
+pub mod inspect;
+pub mod optimize;
+pub mod policy;
+mod prepare;
+pub mod reason;
+pub mod regions;
+pub mod validate;
+
+pub use export::{
+    AspectRatio, ExportFormat, ExportGeometry, ExportOptions, ExportOutcome, ExportPreset,
+    ExportResult, Exported, RESIZE_PRESETS, ResizeRules, export, plan_geometry, planned_geometry,
+    resize_preset,
+};
+pub use identity::{Identity, identity};
+pub use inspect::{Capability, ImageFormat, Inspection, JpegDescriptor, inspect, sniff_format};
+pub use optimize::{
+    Candidate, CandidateSummary, CheckStatus, EngineInfo, OptimizeOutcome, OptimizeResult,
+    Optimized, Skipped, ValidationCheck, ValidationReport, optimize,
+};
+pub use policy::{
+    CustomProfile, MinSavings, OptimizationPolicy, Profile, ResourceLimits, Sampling,
+    estimate_job_memory,
+};
+pub use reason::ReasonCode;
+pub use validate::{SecondaryMetric, ValidationOutcome, validate};
+
+/// Version of machine-readable result schemas (CLI JSON, MCP results).
+pub const RESULT_SCHEMA_VERSION: &str = "1.0";

@@ -1,0 +1,51 @@
+[package]
+name = "svelpix-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Kept out of the main workspace: libFuzzer needs a nightly toolchain.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+svelpix-container = { path = "../crates/svelpix-container" }
+svelpix-core = { path = "../crates/svelpix-core" }
+
+[[bin]]
+name = "jpeg_inventory"
+path = "fuzz_targets/jpeg_inventory.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "exif_orientation"
+path = "fuzz_targets/exif_orientation.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gain_map"
+path = "fuzz_targets/gain_map.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "motion_photo"
+path = "fuzz_targets/motion_photo.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "inspect"
+path = "fuzz_targets/inspect.rs"
+test = false
+doc = false
+bench = false

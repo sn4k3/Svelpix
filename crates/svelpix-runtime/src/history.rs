@@ -1,0 +1,554 @@
+//! Local optimization history in SQLite.
+//!
+//! One row per processed file: fingerprints (BLAKE3), paths (omitted in
+//! privacy mode), profile and engine revision, status, reason, metrics,
+//! sizes and the validation report as JSON. Image contents are never stored.
+//! The database lives next to the settings file and is separate from any
+//! in-flight write state, so clearing history cannot break a running batch.
+//!
+//! Several processes (desktop app, CLI, MCP server) may use the same file:
+//! SQLite serializes writers, WAL mode lets readers proceed, and a busy
+//! timeout waits for a short lock instead of failing. History is advisory:
+//! callers must keep optimizing when it is unavailable.
+
+use std::collections::HashSet;
+use std::path::Path;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use rusqlite::{Connection, OptionalExtension, params};
+use serde::{Deserialize, Serialize};
+use svelpix_core::{EngineInfo, Profile};
+use thiserror::Error;
+
+use crate::batch::{FileResult, FileStatus};
+
+/// File name of the history database inside the settings folder.
+pub const HISTORY_FILE_NAME: &str = "history.sqlite3";
+/// Database schema version (`PRAGMA user_version`).
+pub const HISTORY_SCHEMA_VERSION: i64 = 1;
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
+const SECONDS_PER_DAY: i64 = 86_400;
+
+/// History preferences (part of the settings file).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct HistorySettings {
+    /// Record processed files and skip sources that are earlier outputs.
+    pub enabled: bool,
+    /// Store fingerprints and results but no file paths.
+    pub privacy_mode: bool,
+    /// Delete entries older than this many days; `0` keeps them forever.
+    pub retention_days: u32,
+}
+
+impl Default for HistorySettings {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            privacy_mode: false,
+            retention_days: 365,
+        }
+    }
+}
+
+#[derive(Debug, Error)]
+pub enum HistoryError {
+    #[error("history database: {0}")]
+    Db(#[from] rusqlite::Error),
+    #[error("history folder: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("history schema {0} is newer than supported ({HISTORY_SCHEMA_VERSION})")]
+    NewerSchema(i64),
+}
+
+/// Who recorded a batch, and with which policy.
+#[derive(Debug, Clone)]
+pub struct RunContext {
+    /// `cli`, `desktop` or `mcp`.
+    pub interface: &'static str,
+    pub profile: Profile,
+    pub privacy_mode: bool,
+}
+
+/// Aggregate figures over the whole history.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct HistoryStats {
+    pub entries: u64,
+    pub optimized: u64,
+    pub skipped: u64,
+    pub failed: u64,
+    pub cancelled: u64,
+    /// Bytes of the originals of optimized files.
+    pub original_bytes: u64,
+    /// Bytes of the written outputs.
+    pub output_bytes: u64,
+    pub saved_bytes: u64,
+    /// Unix seconds of the oldest and newest entries.
+    pub first_recorded: Option<i64>,
+    pub last_recorded: Option<i64>,
+}
+
+/// One history row, as reported back.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct HistoryEntry {
+    pub recorded_at: i64,
+    pub interface: String,
+    pub profile: String,
+    pub engine: String,
+    pub source_path: Option<String>,
+    pub output_path: Option<String>,
+    pub source_hash: Option<String>,
+    pub output_hash: Option<String>,
+    pub status: String,
+    pub reason: Option<String>,
+    pub method: Option<String>,
+    pub quality: Option<u8>,
+    pub score: Option<f64>,
+    pub original_bytes: u64,
+    pub output_bytes: Option<u64>,
+    pub saved_bytes: u64,
+}
+
+/// An open history database.
+#[derive(Debug)]
+pub struct History {
+    conn: Connection,
+}
+
+/// Unix time in seconds.
+pub fn unix_now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
+}
+
+/// RFC 3339 UTC timestamp (`2026-12-13T09:30:00Z`) for Unix seconds.
+pub fn iso_utc(unix_seconds: i64) -> String {
+    let secs = unix_seconds.max(0);
+    let days = secs / SECONDS_PER_DAY;
+    let rem = secs % SECONDS_PER_DAY;
+    // Civil-from-days (H. Hinnant), proleptic Gregorian calendar.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rem / 3600,
+        rem % 3600 / 60,
+        rem % 60
+    )
+}
+
+/// Engine revision string stored with every entry.
+pub fn engine_revision() -> String {
+    let e = EngineInfo::current();
+    format!(
+        "{}; {}; {}; {}",
+        e.engine_version, e.encoder, e.lossless_transcoder, e.metric_version
+    )
+}
+
+fn status_id(s: FileStatus) -> &'static str {
+    match s {
+        FileStatus::Optimized => "optimized",
+        FileStatus::WouldOptimize => "would_optimize",
+        FileStatus::Skipped => "skipped",
+        FileStatus::Failed => "failed",
+        FileStatus::Cancelled => "cancelled",
+        FileStatus::Exported => "exported",
+        FileStatus::WouldExport => "would_export",
+    }
+}
+
+fn to_i64(v: u64) -> i64 {
+    i64::try_from(v).unwrap_or(i64::MAX)
+}
+
+fn to_u64(v: i64) -> u64 {
+    u64::try_from(v).unwrap_or(0)
+}
+
+impl History {
+    /// Open (creating if needed) the database at `path`.
+    pub fn open(path: &Path) -> Result<Self, HistoryError> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.busy_timeout(BUSY_TIMEOUT)?;
+        // WAL lets other processes read while one writes. Not fatal if the
+        // file system refuses it.
+        let _ = conn.pragma_update(None, "journal_mode", "WAL");
+        Self::init(conn)
+    }
+
+    /// In-memory database (tests).
+    pub fn open_in_memory() -> Result<Self, HistoryError> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(conn: Connection) -> Result<Self, HistoryError> {
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > HISTORY_SCHEMA_VERSION {
+            return Err(HistoryError::NewerSchema(version));
+        }
+        if version < 1 {
+            conn.execute_batch(
+                "BEGIN;
+                 CREATE TABLE IF NOT EXISTS files (
+                     id             INTEGER PRIMARY KEY,
+                     recorded_at    INTEGER NOT NULL,
+                     interface      TEXT NOT NULL,
+                     profile        TEXT NOT NULL,
+                     engine         TEXT NOT NULL,
+                     source_path    TEXT,
+                     output_path    TEXT,
+                     source_hash    TEXT,
+                     output_hash    TEXT,
+                     status         TEXT NOT NULL,
+                     reason         TEXT,
+                     detail         TEXT,
+                     method         TEXT,
+                     quality        INTEGER,
+                     score          REAL,
+                     original_bytes INTEGER NOT NULL,
+                     output_bytes   INTEGER,
+                     saved_bytes    INTEGER NOT NULL,
+                     validation     TEXT
+                 );
+                 CREATE INDEX IF NOT EXISTS files_output_hash ON files(output_hash);
+                 CREATE INDEX IF NOT EXISTS files_recorded_at ON files(recorded_at);
+                 PRAGMA user_version = 1;
+                 COMMIT;",
+            )?;
+        }
+        Ok(Self { conn })
+    }
+
+    /// Record a batch's results in one transaction. Dry-run results
+    /// (`would_optimize`) are not recorded: nothing was written.
+    /// Returns the number of rows added.
+    pub fn record(
+        &mut self,
+        ctx: &RunContext,
+        results: &[FileResult],
+        now: i64,
+    ) -> Result<usize, HistoryError> {
+        let engine = engine_revision();
+        let tx = self.conn.transaction()?;
+        let mut added = 0;
+        {
+            let mut stmt = tx.prepare(
+                "INSERT INTO files (recorded_at, interface, profile, engine, source_path,
+                     output_path, source_hash, output_hash, status, reason, detail, method,
+                     quality, score, original_bytes, output_bytes, saved_bytes, validation)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
+                     ?16, ?17, ?18)",
+            )?;
+            for r in results.iter().filter(|r| {
+                !matches!(
+                    r.status,
+                    FileStatus::WouldOptimize | FileStatus::WouldExport
+                )
+            }) {
+                let path = |p: Option<&Path>| {
+                    (!ctx.privacy_mode)
+                        .then(|| p.map(|p| p.to_string_lossy().into_owned()))
+                        .flatten()
+                };
+                let validation = r
+                    .validation
+                    .as_ref()
+                    .and_then(|v| serde_json::to_string(v).ok());
+                stmt.execute(params![
+                    now,
+                    ctx.interface,
+                    ctx.profile.id(),
+                    engine,
+                    path(Some(&r.source_path)),
+                    path(r.output_path.as_deref()),
+                    r.source_hash,
+                    r.output_hash,
+                    status_id(r.status),
+                    r.reason.map(|c| c.code()),
+                    // Details can contain paths; privacy mode drops them.
+                    if ctx.privacy_mode {
+                        None
+                    } else {
+                        r.detail.as_deref()
+                    },
+                    r.method,
+                    r.quality,
+                    r.score,
+                    to_i64(r.original_bytes),
+                    r.output_bytes.map(to_i64),
+                    // Exports are not savings: a resized copy is a new file.
+                    to_i64(if r.status == FileStatus::Exported {
+                        0
+                    } else {
+                        r.saved_bytes
+                    }),
+                    validation,
+                ])?;
+                added += 1;
+            }
+        }
+        tx.commit()?;
+        Ok(added)
+    }
+
+    /// Hashes of sources already handled (optimized, exported or skipped for
+    /// an expected reason). Watch folders use this to avoid reprocessing
+    /// files after a restart.
+    pub fn processed_sources(&self) -> Result<HashSet<String>, HistoryError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT source_hash FROM files
+             WHERE source_hash IS NOT NULL AND status IN ('optimized', 'exported', 'skipped')",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Hashes of every output that was actually written.
+    pub fn known_outputs(&self) -> Result<HashSet<String>, HistoryError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT output_hash FROM files
+             WHERE status = 'optimized' AND output_hash IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Aggregate statistics.
+    pub fn stats(&self) -> Result<HistoryStats, HistoryError> {
+        let stats = self.conn.query_row(
+            "SELECT COUNT(*),
+                    COALESCE(SUM(status = 'optimized'), 0),
+                    COALESCE(SUM(status = 'skipped'), 0),
+                    COALESCE(SUM(status = 'failed'), 0),
+                    COALESCE(SUM(status = 'cancelled'), 0),
+                    COALESCE(SUM(CASE WHEN status = 'optimized' THEN original_bytes END), 0),
+                    COALESCE(SUM(CASE WHEN status = 'optimized' THEN output_bytes END), 0),
+                    COALESCE(SUM(CASE WHEN status = 'optimized' THEN saved_bytes END), 0),
+                    MIN(recorded_at),
+                    MAX(recorded_at)
+             FROM files",
+            [],
+            |r| {
+                Ok(HistoryStats {
+                    entries: to_u64(r.get(0)?),
+                    optimized: to_u64(r.get(1)?),
+                    skipped: to_u64(r.get(2)?),
+                    failed: to_u64(r.get(3)?),
+                    cancelled: to_u64(r.get(4)?),
+                    original_bytes: to_u64(r.get(5)?),
+                    output_bytes: to_u64(r.get(6)?),
+                    saved_bytes: to_u64(r.get(7)?),
+                    first_recorded: r.get(8)?,
+                    last_recorded: r.get(9)?,
+                })
+            },
+        )?;
+        Ok(stats)
+    }
+
+    /// The most recent entries, newest first.
+    pub fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>, HistoryError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT recorded_at, interface, profile, engine, source_path, output_path,
+                    source_hash, output_hash, status, reason, method, quality, score,
+                    original_bytes, output_bytes, saved_bytes
+             FROM files ORDER BY recorded_at DESC, id DESC LIMIT ?1",
+        )?;
+        let rows = stmt.query_map([to_i64(limit as u64)], |r| {
+            Ok(HistoryEntry {
+                recorded_at: r.get(0)?,
+                interface: r.get(1)?,
+                profile: r.get(2)?,
+                engine: r.get(3)?,
+                source_path: r.get(4)?,
+                output_path: r.get(5)?,
+                source_hash: r.get(6)?,
+                output_hash: r.get(7)?,
+                status: r.get(8)?,
+                reason: r.get(9)?,
+                method: r.get(10)?,
+                quality: r.get(11)?,
+                score: r.get(12)?,
+                original_bytes: to_u64(r.get(13)?),
+                output_bytes: r.get::<_, Option<i64>>(14)?.map(to_u64),
+                saved_bytes: to_u64(r.get(15)?),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Delete entries older than `retention_days` (no-op for `0`).
+    pub fn prune(&self, retention_days: u32, now: i64) -> Result<usize, HistoryError> {
+        if retention_days == 0 {
+            return Ok(0);
+        }
+        let cutoff = now.saturating_sub(i64::from(retention_days) * SECONDS_PER_DAY);
+        Ok(self
+            .conn
+            .execute("DELETE FROM files WHERE recorded_at < ?1", [cutoff])?)
+    }
+
+    /// Delete every entry and compact the file.
+    pub fn clear(&self) -> Result<usize, HistoryError> {
+        let n = self.conn.execute("DELETE FROM files", [])?;
+        self.conn.execute_batch("VACUUM")?;
+        Ok(n)
+    }
+
+    /// Whether a stored output hash exists (single lookup).
+    pub fn is_known_output(&self, hash: &str) -> Result<bool, HistoryError> {
+        Ok(self
+            .conn
+            .query_row(
+                "SELECT 1 FROM files WHERE status = 'optimized' AND output_hash = ?1 LIMIT 1",
+                [hash],
+                |_| Ok(()),
+            )
+            .optional()?
+            .is_some())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::path::PathBuf;
+    use svelpix_core::{ImageFormat, ReasonCode};
+
+    fn result(status: FileStatus, out_hash: Option<&str>) -> FileResult {
+        FileResult {
+            job_id: 1,
+            source_path: PathBuf::from("C:/photos/a.jpg"),
+            output_path: out_hash.map(|_| PathBuf::from("D:/out/a.jpg")),
+            status,
+            reason: (status == FileStatus::Skipped).then_some(ReasonCode::InsufficientSavings),
+            detail: Some("C:/photos/a.jpg detail".into()),
+            format: ImageFormat::Jpeg,
+            original_bytes: 1000,
+            output_bytes: out_hash.map(|_| 700),
+            saved_bytes: if out_hash.is_some() { 300 } else { 0 },
+            hdr_detected: false,
+            motion_detected: false,
+            method: out_hash.map(|_| "reencode"),
+            score: out_hash.map(|_| 91.5),
+            quality: out_hash.map(|_| 88),
+            progressive: None,
+            candidates_evaluated: 3,
+            validation: None,
+            duration_ms: 5,
+            source_hash: Some("src".into()),
+            output_hash: out_hash.map(str::to_owned),
+            replaced_original: false,
+            backup_path: None,
+            export_size: None,
+            not_resized: None,
+        }
+    }
+
+    fn ctx(privacy_mode: bool) -> RunContext {
+        RunContext {
+            interface: "cli",
+            profile: Profile::Balanced,
+            privacy_mode,
+        }
+    }
+
+    #[test]
+    fn records_stats_known_outputs_and_skips_dry_runs() {
+        let mut h = History::open_in_memory().expect("open");
+        let rows = [
+            result(FileStatus::Optimized, Some("out1")),
+            result(FileStatus::Skipped, None),
+            result(FileStatus::WouldOptimize, Some("dry")),
+        ];
+        assert_eq!(h.record(&ctx(false), &rows, 1_000).expect("record"), 2);
+        let known = h.known_outputs().expect("known");
+        assert_eq!(known, HashSet::from(["out1".to_owned()]));
+        assert!(h.is_known_output("out1").expect("lookup"));
+        assert!(!h.is_known_output("dry").expect("lookup"));
+        let s = h.stats().expect("stats");
+        assert_eq!((s.entries, s.optimized, s.skipped), (2, 1, 1));
+        assert_eq!(
+            (s.original_bytes, s.output_bytes, s.saved_bytes),
+            (1000, 700, 300)
+        );
+        assert_eq!(
+            (s.first_recorded, s.last_recorded),
+            (Some(1_000), Some(1_000))
+        );
+        let recent = h.recent(10).expect("recent");
+        assert_eq!(recent.len(), 2);
+        assert_eq!(recent[0].source_path.as_deref(), Some("C:/photos/a.jpg"));
+        assert!(
+            recent[0]
+                .engine
+                .contains(svelpix_core::identity::ENGINE_VERSION)
+        );
+    }
+
+    #[test]
+    fn privacy_mode_stores_no_paths_or_details() {
+        let mut h = History::open_in_memory().expect("open");
+        h.record(&ctx(true), &[result(FileStatus::Optimized, Some("o"))], 5)
+            .expect("record");
+        let e = &h.recent(1).expect("recent")[0];
+        assert_eq!(
+            (e.source_path.as_deref(), e.output_path.as_deref()),
+            (None, None)
+        );
+        let detail: Option<String> = h
+            .conn
+            .query_row("SELECT detail FROM files", [], |r| r.get(0))
+            .expect("detail");
+        assert_eq!(detail, None);
+        assert_eq!(e.output_hash.as_deref(), Some("o"));
+    }
+
+    #[test]
+    fn retention_prune_and_clear() {
+        let mut h = History::open_in_memory().expect("open");
+        let day = SECONDS_PER_DAY;
+        h.record(&ctx(false), &[result(FileStatus::Skipped, None)], 10 * day)
+            .expect("old");
+        h.record(&ctx(false), &[result(FileStatus::Skipped, None)], 40 * day)
+            .expect("new");
+        assert_eq!(h.prune(0, 41 * day).expect("keep forever"), 0);
+        assert_eq!(h.prune(30, 41 * day).expect("prune"), 1);
+        assert_eq!(h.stats().expect("stats").entries, 1);
+        assert_eq!(h.clear().expect("clear"), 1);
+        assert_eq!(h.stats().expect("stats"), HistoryStats::default());
+    }
+
+    #[test]
+    fn file_database_persists_and_refuses_newer_schema() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("sub").join(HISTORY_FILE_NAME);
+        {
+            let mut h = History::open(&path).expect("create");
+            h.record(&ctx(false), &[result(FileStatus::Optimized, Some("x"))], 1)
+                .expect("record");
+        }
+        let h = History::open(&path).expect("reopen");
+        assert!(h.is_known_output("x").expect("lookup"));
+        h.conn
+            .pragma_update(None, "user_version", 99)
+            .expect("bump");
+        drop(h);
+        assert!(matches!(
+            History::open(&path),
+            Err(HistoryError::NewerSchema(99))
+        ));
+    }
+}

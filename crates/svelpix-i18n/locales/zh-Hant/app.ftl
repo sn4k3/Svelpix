@@ -1,0 +1,258 @@
+# 主視窗與共用標籤。產品名稱一律使用 $app 預留位置
+# （來自 branding.toml），絕不直接寫出。
+
+app-tagline = 體積更小，光彩依舊。
+jpeg-filter = JPEG 圖片
+replace-originals = 取代原始檔案
+copy-destination-same-folder = 同一個資料夾（加上字尾）
+copy-destination-folder = 自選資料夾
+copy-suffix = 字尾
+copy-suffix-example = 範例：{ $name }
+copy-suffix-invalid = 請輸入不含 \ / : * ? " < > | 的字尾
+replace-hint = 自動最佳化會立即開始處理佇列。每次取代前都會先儲存備份。
+backup-folder = 備份到資料夾
+backup-trash = 將副本移至資源回收筒
+backup-none = 不備份
+backup-default = 選擇資料夾…
+backup-trash-hint = 在清空資源回收筒之前，都可以復原副本。
+backup-none-hint = 取代後無法復原。自動最佳化會立即開始處理佇列。
+backup-trash-error = 無法確認是否已移至資源回收筒。請檢查位於 { $path } 的備份。
+action-replace = 最佳化並取代
+replace-store-required = 取代原始檔案需要本機設定資料夾來存放備份。
+app-provisional-name = 暫定名稱
+
+drop-title = 將相片或資料夾拖放到此處
+drop-hint = 最佳化 JPEG 檔案，同時完整保留原始檔案。
+drop-quick-toggles = 快速設定：SDR、中繼資料等
+notice-dismiss = 關閉通知
+drop-active = 放開即可加入
+
+action-add-files = 新增檔案…
+action-add-folder = 新增資料夾…
+action-optimize = 最佳化
+action-cancel = 取消
+action-pause = 暫停
+action-resume = 繼續
+action-open-output = 開啟資料夾
+action-change-output = 變更…
+action-clear = 清除清單
+action-choose-output = 選擇輸出資料夾…
+action-settings = 設定
+action-close = 關閉
+action-done = 完成
+
+label-profile = 最佳化設定檔
+label-output = 輸出
+label-output-not-set = 未設定
+label-auto-optimize = 自動最佳化
+label-recursive = 包含子資料夾
+label-preservation = 嚴格保護 HDR 與中繼資料
+
+profile-lossless = 無損
+profile-lossless-desc = 保持每個像素不變，節省的空間通常較少。
+profile-maximum-quality = 最高品質
+profile-maximum-quality-desc = 優先保留精細細節，即使檔案仍然較大。
+profile-balanced = 平衡
+profile-balanced-desc = 適合大多數相片。在保留細節的同時縮小檔案大小。
+profile-maximum-compression = 最大壓縮
+profile-maximum-compression-desc = 優先縮小檔案，可能會損失部分細節。
+profile-tip-custom-desc = 使用您選擇的設定，編碼一次或進行自適應搜尋。
+
+summary-original = 原始大小
+summary-output = 輸出大小
+summary-saved = 節省空間
+summary-none = —
+session-title = 本次工作階段摘要
+session-optimized = 已最佳化 { $count } 個檔案
+profile-new = 新增…
+profile-edit = 編輯…
+profile-default-name = 自訂 { $count }
+profile-editor = 自訂設定檔
+profile-name = 設定檔名稱
+profile-name-help = 請輸入 1 到 48 個字元的唯一名稱，以便在清單中識別此設定檔。
+profile-quality-help = 範圍為 1 到 100。數值越高，保留的細節越多，檔案通常也越大。即使設為 100 仍可能損失細節。
+profile-score-help = 將最佳化後的圖片與原圖比較。分數低於此門檻的相片會被略過。調高門檻可只接受更相近的結果。
+profile-sampling-help = 「來源」會沿用原圖的取樣方式。4:4:4 保留完整的色彩解析度；4:2:2 將水平方向減半；4:2:0 則將水平與垂直方向都減半。
+profile-tables-help = 這些表格決定 JPEG 捨棄哪些細節。建議先從 Robidoux 開始。附錄 K 是傳統選項，MS-SSIM 則更重視視覺相似度。
+profile-coding-help = 漸進式 JPEG 會先顯示模糊的預覽，並在載入過程中逐漸變清晰。關閉後會改為由上而下依序載入。
+profile-help = 此設定檔依您的設定編碼一次，啟用後則進行自適應搜尋。品質或節省不足時會略過相片。支援的 HDR 增益圖會被保留。
+profile-invalid-name = 請輸入 1 到 48 個字元的名稱。
+profile-duplicate = 已有相同名稱的設定檔，請改用其他名稱。
+profile-quality = JPEG 品質
+profile-score = 最低 SSIMULACRA2
+profile-sampling = 色度次取樣
+profile-source = 來源
+profile-tables = 量化表
+profile-annex = 附錄 K
+profile-coding = 編碼
+profile-progressive = 漸進式 JPEG
+profile-confirm-delete = 確認刪除
+profile-delete = 刪除設定檔
+profile-save = 儲存並使用
+profile-summary = 嘗試一次 · 品質 { $quality } · 最低 SSIMULACRA2 { $score }
+profile-444 = 4:4:4
+profile-422 = 4:2:2
+profile-420 = 4:2:0
+profile-robidoux = Robidoux
+profile-msssim = MS-SSIM
+profile-sequential = 循序式 JPEG
+profile-tip-adaptive = 自適應 JPEG 品質 · { $low }–{ $high }
+    最多重新編碼 { $count } 次，另加 2 次無損嘗試
+    來源次取樣 · Robidoux 量化表
+    循序式與漸進式 JPEG
+profile-tip-lossless = 像素完全相同 · 不重新量化
+    原始次取樣與量化表
+    2 次嘗試 · 循序式與漸進式 JPEG
+profile-tip-custom = 固定 JPEG 品質 · { $quality }
+    次取樣 · { $sampling }
+    量化表 · { $tables } · { $coding }
+profile-tip-score = SSIMULACRA2 ≥ { $score } · 區域 ≥ { $region }
+profile-tip-savings = 最低節省 · { $percent }% 且 { $kib } KiB
+
+summary-files = { $count } 個檔案
+
+onboarding-title = 歡迎使用 { $app }
+onboarding-body = 請選擇要儲存最佳化副本的位置。{ $app } 會保留您的資料夾結構。
+onboarding-choose = 選擇輸出資料夾
+onboarding-later = 稍後
+
+notice-output-required = 請先選擇輸出資料夾，再進行最佳化。
+session-counts = 已最佳化 { $optimized } · 已略過 { $skipped } · 已取消 { $cancelled } · 失敗 { $failed }
+notice-settings-recovered = 無法讀取您的設定檔案，因此改用預設值。如有可能，損毀的檔案會以 settings.invalid.toml 為名保留在同一個資料夾中。
+notice-dialog-failed = 無法開啟系統的檔案對話方塊。
+
+about-title = 關於 { $app }
+about-version = 版本 { $version }
+about-provisional = 「{ $app }」為暫定名稱。
+about-copyright = © { $publisher }
+about-license = 依 Apache License 2.0 授權。
+about-description = { $app } 可在不造成可見畫質損失的前提下縮小 JPEG 相片，並保留其中繼資料；除非您選擇取代，否則不會更動原始檔案。
+about-section-system = 系統
+about-section-components = 元件
+about-version-label = 版本
+about-build-release = 發行版本
+about-build-debug = 偵錯版本
+about-os = 作業系統
+about-target = 建置目標
+about-displays = 顯示器
+about-display-primary = 主要
+about-display-current = 此視窗
+about-data-folder = 資料資料夾
+about-data-folder-none = 無法使用
+about-ui = 介面
+about-decoder = 解碼器
+about-encoder = 編碼器
+about-transcoder = 無損轉碼器
+about-metric = 品質指標
+about-schema = 結果結構描述
+about-copy = 複製資訊
+about-copied = 資訊已複製到剪貼簿。
+about-open-data = 開啟資料資料夾
+notice-history-unavailable = 批次已完成，但無法更新本機歷程記錄：{ $error }
+preview-before = 原圖 · { $size }
+preview-after = 最佳化副本 · { $size }
+preview-loading = 正在載入預覽…
+preview-failed = 無法顯示預覽：{ $error }
+preview-note = SDR 預覽，色彩以 sRGB 顯示
+preview-gestures = 縮放與平移同步 · 捲動滾輪可縮放，拖曳可移動
+preview-slider-gestures = 捲動縮放，拖曳移動 · 拖曳分隔線進行比較
+preview-slider = 使用滑桿比較
+preview-divider = 比較分隔線
+quick-toggles-title = 快速設定
+quick-toggles-hint = 按兩次 Ctrl 或 Esc 關閉
+preview-zoom-in = 放大
+preview-zoom-out = 縮小
+preview-fit = 符合視窗
+preview-fit-hint = 將整張相片調整至面板大小
+preview-native = 1:1
+preview-size-mismatch = 原圖與副本的尺寸不同。
+preview-native-hint = 實際大小 · 每個圖片像素對應一個螢幕像素
+preview-zoom = { $percent }%
+preview-close = 關閉預覽
+preview-open-row = 開啟 { $name } 的最佳化前後預覽
+settings-section-history = 歷程記錄
+settings-history-enabled = 保留本機歷程記錄（可辨識 { $app } 已建立的副本）
+settings-history-privacy = 隱私模式：不儲存檔案路徑
+settings-history-retention = 保留項目時間
+settings-history-days = { $days } 天
+settings-history-forever = 永久
+settings-history-loading = 正在載入歷程記錄…
+settings-history-unavailable = 無法使用歷程記錄：{ $error }
+settings-history-empty = 歷程記錄是空的。
+settings-history-recent = 最近的項目（由新到舊，時間為 UTC）
+settings-history-stats = 共 { $entries } 筆項目，已最佳化 { $optimized } 個，累計節省 { $saved }。
+action-clear-history = 清除歷程記錄
+action-clear-history-confirm = 再按一次即可刪除所有歷程記錄
+notice-history-cleared = 已刪除 { $count } 筆歷程記錄。
+
+## Help menu
+
+help-menu = 說明
+help-about = 關於 { $app }
+help-user-guide = 使用者指南
+help-whats-new = 新功能
+help-check-updates = 檢查更新
+help-report-issue = 回報問題
+help-ask-question = 提出問題
+help-suggest = 建議改進或新功能
+help-report-compatibility = 回報 HDR 或動態相片檔案
+help-report-security = 回報安全性漏洞
+help-copy-system-info = 複製系統資訊
+help-open-settings-folder = 開啟設定資料夾
+help-website = 網站 (GitHub)
+help-donate = 贊助
+help-donate-github = GitHub Sponsors
+help-donate-paypal = PayPal
+
+profile-mode = 壓縮
+profile-mode-help = 自適應壓縮會在您設定的上限內，尋找仍符合最低 SSIMULACRA2 分數的最低 JPEG 品質。關閉時，相片以所選品質編碼一次。
+profile-adaptive = 自適應壓縮
+profile-quality-range = JPEG 品質範圍
+profile-quality-range-help = 搜尋從上限開始，只要相片仍符合最低分數就繼續降低，但不會低於下限。下限越高，保留的細節越有保證。
+profile-summary-adaptive = 自適應 · 品質 { $min }–{ $quality } · 最低 SSIMULACRA2 { $score }
+profile-tip-custom-adaptive = 自適應 JPEG 品質 · { $min }–{ $quality }
+    次取樣 · { $sampling }
+    量化表 · { $tables } · { $coding }
+label-resize = 調整尺寸
+resize-none = 不調整尺寸
+resize-none-desc = 副本保留原始尺寸。
+resize-needs-copies = 調整尺寸僅適用於副本。若要使用，請關閉取代原始檔。
+resize-default-name = 調整尺寸 { $count }
+resize-unlimited = 不限
+resize-editor = 尺寸設定檔
+resize-help = 這些規則僅適用於副本。相片絕不會被放大，已在限制內的相片照常最佳化。
+resize-long-edge = 長邊
+resize-long-edge-help = 不論方向，限制最長的一邊。留空表示不限。
+resize-box = 邊界框
+resize-box-help = 最大寬度與高度，皆可留空。除非固定方向，邊界框會隨相片旋轉。
+resize-box-width = 最大寬度
+resize-box-height = 最大高度
+resize-megapixels = 百萬像素
+resize-megapixels-help = 限制總像素數，例如 12 代表 12 MP。留空表示不限。
+resize-aspect = 長寬比
+resize-aspect-help = 調整尺寸前，依此比例裁切相片中央。「原始」保留整張相片。
+resize-aspect-original = 原始
+resize-aspect-custom = 自訂
+resize-orientation = 方向
+resize-orientation-help = 預設情況下，比例與邊界框會跟隨相片：橫向相片的 4:5 會變為 5:4。固定方向後將完全依輸入套用。
+resize-fixed-orientation = 固定方向
+resize-unit-px = px
+resize-unit-mp = MP
+resize-invalid-number = 請輸入不超過 65,535 的整數像素與不超過 1,000 的百萬像素，或將欄位留空。
+resize-invalid-aspect = 請以 寬:高 輸入比例，例如 3:4。
+resize-empty = 請至少設定一條規則。
+resize-rule-long-edge = 長邊 ≤ { $px } px
+resize-rule-width = 寬度 ≤ { $px } px
+resize-rule-height = 高度 ≤ { $px } px
+resize-rule-box = 不超過 { $width } × { $height } px
+resize-rule-megapixels = ≤ { $mp } MP
+resize-rule-aspect = 裁切 { $ratio }
+resize-preset-web = 網頁 (2560 px)
+resize-preset-email = 電子郵件 (1600 px)
+resize-preset-full-hd = Full HD (1920 × 1080)
+resize-preset-uhd-4k = 4K UHD (3840 × 2160)
+resize-preset-max-12mp = 1200 萬像素
+resize-preset-square = 正方形 1:1 (1080 px)
+resize-preset-portrait-4-5 = 直式 4:5 (1080 × 1350)
+resize-preset-wallpaper-16-9 = 桌布 16:9 (4K)
+resize-preset-print-3-2 = 列印 3:2

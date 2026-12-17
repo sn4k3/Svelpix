@@ -1,0 +1,47 @@
+queue-title = 最佳化佇列
+queue-discovering = 正在尋找相片…
+queue-pending = 等待開始 · { $count }
+queue-empty = 尚無相片。
+queue-col-file = 檔案
+queue-col-type = 類型
+queue-col-size = 最佳化前 / 後
+queue-col-status = 狀態
+queue-progress = 已完成 { $done } / { $total }
+
+status-discovered = 等待中
+status-optimizing = 正在最佳化…
+status-optimized = 已節省 { $percent }
+status-would-optimize = 預計節省 { $percent }
+status-skipped = 已略過
+status-failed = 失敗
+status-cancelled = 已取消
+
+badge-hdr = HDR
+badge-hdr-sdr = HDR → SDR
+badge-motion = 動態
+
+queue-search = 搜尋檔案
+queue-no-match = 沒有符合搜尋或篩選條件的檔案。
+queue-filter-all = 全部
+queue-filter-active = 進行中
+queue-filter-optimized = 已最佳化
+queue-filter-skipped = 已略過
+queue-filter-failed = 失敗
+queue-sort-added = 加入順序
+queue-sort-name = 名稱
+queue-sort-size = 大小
+queue-sort-savings = 節省
+queue-selected = 已選取 { $count } 個檔案
+action-retry = 重試
+action-remove = 從清單中移除
+action-show-in-folder = 在資料夾中顯示
+action-clear-selection = 清除選取
+notice-queue-restored = 已從上次的工作階段還原 { $count } 個項目。準備好後即可開始。
+action-open-default = 以預設應用程式開啟
+badge-resized = { $width } × { $height }
+badge-not-resized = 未調整尺寸
+queue-not-resized = 未調整尺寸：{ $reason }
+badge-quality = Q{ $quality }
+badge-lossless = 無損
+queue-compression = JPEG 品質 { $quality } · SSIMULACRA2 分數 { $score }
+queue-compression-lossless = 無損：像素相同，檔案更小

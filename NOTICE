@@ -1,0 +1,11 @@
+Svelpix
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Copyright 2026 PTRTECH
+
+This software is based in part on the work of the Independent JPEG Group.
+
+This product includes or statically links third-party components that remain
+under their own licenses. See THIRD_PARTY_NOTICES.md for attributions,
+license identifiers and the license texts that must accompany binary
+distributions (including the libjpeg-turbo Modified BSD License).

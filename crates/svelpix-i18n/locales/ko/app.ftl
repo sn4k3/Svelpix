@@ -1,0 +1,269 @@
+# 메인 창과 공통 레이블. 제품 이름은 항상 $app 자리 표시자(branding.toml에서
+# 가져옴)로 쓰고, 직접 적지 않습니다.
+
+app-tagline = 용량은 작게, 화질은 그대로.
+jpeg-filter = JPEG 이미지
+replace-originals = 원본 교체
+copy-destination-same-folder = 같은 폴더(접미사 추가)
+copy-destination-folder = 직접 선택한 폴더
+copy-suffix = 접미사
+copy-suffix-example = 예: { $name }
+copy-suffix-invalid = \ / : * ? " < > | 문자를 제외한 접미사를 입력하세요
+replace-hint = 자동 최적화를 켜면 대기열 처리가 바로 시작됩니다. 교체하기 전에 각 파일을 백업합니다.
+backup-folder = 폴더에 백업
+backup-trash = 사본을 휴지통으로 이동
+backup-none = 백업 안 함
+backup-default = 폴더 선택…
+backup-trash-hint = 휴지통을 비우기 전까지 사본을 복구할 수 있습니다.
+backup-none-hint = 교체한 파일은 되돌릴 수 없습니다. 자동 최적화를 켜면 처리가 바로 시작됩니다.
+backup-trash-error = 휴지통으로 이동했는지 확인할 수 없습니다. 백업 위치를 확인하세요: { $path }
+action-replace = 최적화 후 교체
+replace-store-required = 교체하려면 백업을 저장할 로컬 설정 폴더가 필요합니다.
+app-provisional-name = 임시 작업명
+
+drop-title = 사진이나 폴더를 여기에 놓으세요
+drop-hint = 원본은 그대로 두고 JPEG 파일을 최적화합니다.
+drop-quick-toggles = 빠른 설정: SDR, 메타데이터 등
+notice-dismiss = 알림 닫기
+drop-active = 놓으면 추가됩니다
+
+action-add-files = 파일 추가…
+action-add-folder = 폴더 추가…
+action-optimize = 최적화
+action-cancel = 취소
+action-pause = 일시 중지
+action-resume = 다시 시작
+action-open-output = 폴더 열기
+action-change-output = 변경…
+action-clear = 목록 지우기
+action-choose-output = 출력 폴더 선택…
+action-settings = 설정
+action-close = 닫기
+action-done = 완료
+
+label-profile = 최적화 프로필
+label-output = 출력
+label-output-not-set = 설정 안 됨
+label-auto-optimize = 자동 최적화
+label-recursive = 하위 폴더 포함
+label-preservation = HDR 및 메타데이터 엄격 보호
+
+profile-lossless = 무손실
+profile-lossless-desc = 모든 픽셀을 그대로 유지합니다. 용량 절감 효과는 적을 수 있습니다.
+profile-maximum-quality = 최고 품질
+profile-maximum-quality-desc = 파일이 더 크더라도 세부 표현을 우선합니다.
+profile-balanced = 균형
+profile-balanced-desc = 대부분의 사진에 권장합니다. 세부 표현을 유지하면서 파일 크기를 줄입니다.
+profile-maximum-compression = 최대 압축
+profile-maximum-compression-desc = 파일 크기 감소를 우선합니다. 일부 세부 표현이 손실될 수 있습니다.
+profile-tip-custom-desc = 선택한 설정으로 한 번 인코딩하거나 적응형 검색을 합니다.
+
+summary-original = 원본 크기
+summary-output = 출력 크기
+summary-saved = 절약한 용량
+summary-none = —
+session-title = 세션 요약
+session-optimized = { $count ->
+       *[other] 파일 { $count }개 최적화됨
+    }
+profile-new = 새로 만들기…
+profile-edit = 편집…
+profile-default-name = 사용자 지정 { $count }
+profile-editor = 사용자 지정 프로필
+profile-name = 프로필 이름
+profile-name-help = 목록에서 이 프로필을 구분할 수 있도록 1~48자의 고유한 이름을 입력하세요.
+profile-quality-help = 1~100 사이의 값입니다. 값이 높을수록 세부 표현이 더 많이 남지만 보통 파일이 커집니다. 100이라도 세부 표현이 손실될 수 있습니다.
+profile-score-help = 최적화한 이미지를 원본과 비교합니다. 점수가 이 기준보다 낮은 사진은 건너뜁니다. 값을 높이면 원본과 더 가까운 결과만 허용합니다.
+profile-sampling-help = 원본은 원본의 샘플링을 유지합니다. 4:4:4는 색상 해상도를 그대로 유지하고, 4:2:2는 가로 방향을, 4:2:0은 가로와 세로 방향을 모두 절반으로 줄입니다.
+profile-tables-help = 이 테이블은 JPEG가 버릴 세부 정보를 결정합니다. 먼저 Robidoux를 사용해 보세요. Annex K는 전통적인 방식이고, MS-SSIM은 시각적 유사성을 중시합니다.
+profile-coding-help = 프로그레시브 JPEG는 불러오는 동안 흐릿한 미리보기가 점점 선명해집니다. 끄면 위에서 아래로 순서대로 불러옵니다.
+profile-help = 이 프로필은 설정대로 한 번 인코딩하거나, 켜면 적응형으로 검색합니다. 품질이나 절감량이 부족하면 사진을 건너뜁니다. 지원되는 HDR 게인 맵은 보존됩니다.
+profile-invalid-name = 1~48자 사이의 이름을 입력하세요.
+profile-duplicate = 같은 이름의 프로필이 이미 있습니다. 다른 이름을 입력하세요.
+profile-quality = JPEG 품질
+profile-score = 최소 SSIMULACRA2
+profile-sampling = 크로마 서브샘플링
+profile-source = 원본
+profile-tables = 양자화 테이블
+profile-annex = Annex K
+profile-coding = 인코딩
+profile-progressive = 프로그레시브 JPEG
+profile-confirm-delete = 삭제 확인
+profile-delete = 프로필 삭제
+profile-save = 저장 후 사용
+profile-summary = 1회 시도 · 품질 { $quality } · 최소 SSIMULACRA2 { $score }
+profile-444 = 4:4:4
+profile-422 = 4:2:2
+profile-420 = 4:2:0
+profile-robidoux = Robidoux
+profile-msssim = MS-SSIM
+profile-sequential = 순차 JPEG
+profile-tip-adaptive = 적응형 JPEG 품질 · { $low }–{ $high }
+    최대 { $count }회 재인코딩 + 무손실 시도 2회
+    원본 서브샘플링 · Robidoux 테이블
+    순차 및 프로그레시브 JPEG
+profile-tip-lossless = 동일한 픽셀 · 재양자화 없음
+    원본 서브샘플링 및 테이블
+    2회 시도 · 순차 및 프로그레시브 JPEG
+profile-tip-custom = 고정 JPEG 품질 · { $quality }
+    서브샘플링 · { $sampling }
+    테이블 · { $tables } · { $coding }
+profile-tip-score = SSIMULACRA2 ≥ { $score } · 영역 ≥ { $region }
+profile-tip-savings = 최소 절감량 · { $percent }% 및 { $kib } KiB
+
+summary-files =
+    { $count ->
+       *[other] 파일 { $count }개
+    }
+
+onboarding-title = { $app }에 오신 것을 환영합니다
+onboarding-body = 최적화한 사본을 저장할 위치를 선택하세요. 폴더 구조는 { $app }에서 그대로 유지됩니다.
+onboarding-choose = 출력 폴더 선택
+onboarding-later = 나중에
+
+notice-output-required = 최적화하기 전에 출력 폴더를 선택하세요.
+session-counts = 최적화 { $optimized } · 건너뜀 { $skipped } · 취소 { $cancelled } · 실패 { $failed }
+notice-settings-recovered = 설정 파일을 읽을 수 없어 기본값을 사용합니다. 가능하면 손상된 파일은 같은 폴더에 settings.invalid.toml로 보관됩니다.
+notice-dialog-failed = 시스템 파일 대화 상자를 열 수 없습니다.
+
+about-title = { $app } 정보
+about-version = 버전 { $version }
+about-provisional = “{ $app }”은(는) 임시 작업명입니다.
+about-copyright = © { $publisher }
+about-license = Apache License 2.0에 따라 배포됩니다.
+about-description = { $app }에서는 눈에 띄는 화질 저하 없이 JPEG 사진의 크기를 줄이고 메타데이터를 보존합니다. 직접 교체를 선택하지 않는 한 원본은 변경하지 않습니다.
+about-section-system = 시스템
+about-section-components = 구성 요소
+about-version-label = 버전
+about-build-release = 릴리스 빌드
+about-build-debug = 디버그 빌드
+about-os = 운영 체제
+about-target = 빌드 대상
+about-displays = 디스플레이
+about-display-primary = 주 디스플레이
+about-display-current = 현재 창
+about-data-folder = 데이터 폴더
+about-data-folder-none = 사용할 수 없음
+about-ui = 인터페이스
+about-decoder = 디코더
+about-encoder = 인코더
+about-transcoder = 무손실 트랜스코더
+about-metric = 품질 지표
+about-schema = 결과 스키마
+about-copy = 정보 복사
+about-copied = 정보를 클립보드에 복사했습니다.
+about-open-data = 데이터 폴더 열기
+notice-history-unavailable = 일괄 처리는 완료되었지만 로컬 기록을 업데이트하지 못했습니다: { $error }
+preview-before = 원본 · { $size }
+preview-after = 최적화한 사본 · { $size }
+preview-loading = 미리보기 불러오는 중…
+preview-failed = 미리보기를 표시할 수 없습니다: { $error }
+preview-note = SDR 미리보기, 색상은 sRGB로 표시됩니다
+preview-gestures = 확대/축소와 이동이 연동됩니다 · 스크롤하여 확대/축소, 드래그하여 이동
+preview-slider-gestures = 스크롤하여 확대하고 드래그하여 이동 · 구분선을 드래그하여 비교
+preview-slider = 슬라이더로 비교
+preview-divider = 비교 구분선
+quick-toggles-title = 빠른 설정
+quick-toggles-hint = Ctrl을 두 번 누르거나 Esc로 닫기
+preview-zoom-in = 확대
+preview-zoom-out = 축소
+preview-fit = 화면에 맞춤
+preview-fit-hint = 사진 전체를 패널에 맞춤
+preview-native = 1:1
+preview-size-mismatch = 원본과 사본의 크기(해상도)가 서로 다릅니다.
+preview-native-hint = 실제 크기 · 이미지 픽셀 1개를 화면 픽셀 1개로 표시
+preview-zoom = { $percent }%
+preview-close = 미리보기 닫기
+preview-open-row = { $name }의 최적화 전후 미리보기 열기
+settings-section-history = 기록
+settings-history-enabled = 로컬 기록 보관 ({ $app } 사본을 인식)
+settings-history-privacy = 개인 정보 보호 모드: 파일 경로를 저장하지 않음
+settings-history-retention = 항목 보관 기간
+settings-history-days = { $days ->
+       *[other] { $days }일
+    }
+settings-history-forever = 무기한
+settings-history-loading = 기록 불러오는 중…
+settings-history-unavailable = 기록을 사용할 수 없습니다: { $error }
+settings-history-empty = 기록이 비어 있습니다.
+settings-history-recent = 최근 항목(최신순, 시간은 UTC)
+settings-history-stats = { $entries ->
+       *[other] 항목 { $entries }개
+    }, 최적화 { $optimized }개, 총 { $saved } 절약했습니다.
+action-clear-history = 기록 지우기
+action-clear-history-confirm = 모든 기록을 삭제하려면 한 번 더 클릭하세요
+notice-history-cleared = { $count ->
+       *[other] 기록 항목 { $count }개를 삭제했습니다.
+    }
+
+## Help menu
+
+help-menu = 도움말
+help-about = { $app } 정보
+help-user-guide = 사용자 가이드
+help-whats-new = 새로운 기능
+help-check-updates = 업데이트 확인
+help-report-issue = 문제 신고
+help-ask-question = 질문하기
+help-suggest = 개선 사항 또는 새 기능 제안
+help-report-compatibility = HDR 또는 모션 포토 파일 신고
+help-report-security = 보안 취약점 신고
+help-copy-system-info = 시스템 정보 복사
+help-open-settings-folder = 설정 폴더 열기
+help-website = 웹사이트(GitHub)
+help-donate = 후원하기
+help-donate-github = GitHub Sponsors
+help-donate-paypal = PayPal
+
+profile-mode = 압축
+profile-mode-help = 적응형 압축은 최대값 이하에서 최소 SSIMULACRA2 점수를 충족하는 가장 낮은 JPEG 품질을 찾습니다. 끄면 선택한 품질로 한 번 인코딩합니다.
+profile-adaptive = 적응형 압축
+profile-quality-range = JPEG 품질 범위
+profile-quality-range-help = 위쪽 값에서 검색을 시작해 사진이 최소 점수를 충족하는 동안 품질을 낮추지만, 아래쪽 값보다 낮추지는 않습니다. 아래쪽 값이 높을수록 디테일이 더 확실히 남습니다.
+profile-summary-adaptive = 적응형 · 품질 { $min }–{ $quality } · 최소 SSIMULACRA2 { $score }
+profile-tip-custom-adaptive = 적응형 JPEG 품질 · { $min }–{ $quality }
+    서브샘플링 · { $sampling }
+    테이블 · { $tables } · { $coding }
+label-resize = 크기 조정
+resize-none = 크기 조정 안 함
+resize-none-desc = 사본은 원래 크기를 유지합니다.
+resize-needs-copies = 크기 조정은 사본에만 적용됩니다. 사용하려면 원본 바꾸기를 끄세요.
+resize-default-name = 크기 조정 { $count }
+resize-unlimited = 제한 없음
+resize-editor = 크기 조정 프로필
+resize-help = 이 규칙은 사본에만 적용됩니다. 사진은 절대 확대되지 않으며, 이미 제한 안에 있는 사진은 평소대로 최적화됩니다.
+resize-long-edge = 긴 변
+resize-long-edge-help = 방향과 관계없이 가장 긴 변을 제한합니다. 비워 두면 제한하지 않습니다.
+resize-box = 경계 상자
+resize-box-help = 최대 너비와 높이입니다. 둘 다 비워 둘 수 있습니다. 방향을 고정하지 않으면 상자가 사진과 함께 회전합니다.
+resize-box-width = 최대 너비
+resize-box-height = 최대 높이
+resize-megapixels = 메가픽셀
+resize-megapixels-help = 전체 픽셀 수를 제한합니다(12 MP는 12). 비워 두면 제한하지 않습니다.
+resize-aspect = 가로세로 비율
+resize-aspect-help = 크기를 조정하기 전에 사진 중앙을 이 비율로 자릅니다. 원본은 사진 전체를 유지합니다.
+resize-aspect-original = 원본
+resize-aspect-custom = 사용자 지정
+resize-orientation = 방향
+resize-orientation-help = 기본적으로 비율과 상자는 사진을 따릅니다. 가로 사진에서는 4:5가 5:4가 됩니다. 입력한 그대로 적용하려면 방향을 고정하세요.
+resize-fixed-orientation = 방향 고정
+resize-unit-px = px
+resize-unit-mp = MP
+resize-invalid-number = 65,535 이하의 정수 픽셀과 1,000 이하의 메가픽셀을 입력하거나 비워 두세요.
+resize-invalid-aspect = 비율을 너비:높이 형식으로 입력하세요(예: 3:4).
+resize-empty = 규칙을 하나 이상 설정하세요.
+resize-rule-long-edge = 긴 변 ≤ { $px } px
+resize-rule-width = 너비 ≤ { $px } px
+resize-rule-height = 높이 ≤ { $px } px
+resize-rule-box = { $width } × { $height } px 이내
+resize-rule-megapixels = ≤ { $mp } MP
+resize-rule-aspect = 자르기 { $ratio }
+resize-preset-web = 웹 (2560 px)
+resize-preset-email = 이메일 (1600 px)
+resize-preset-full-hd = Full HD (1920 × 1080)
+resize-preset-uhd-4k = 4K UHD (3840 × 2160)
+resize-preset-max-12mp = 12메가픽셀
+resize-preset-square = 정사각형 1:1 (1080 px)
+resize-preset-portrait-4-5 = 세로 4:5 (1080 × 1350)
+resize-preset-wallpaper-16-9 = 배경화면 16:9 (4K)
+resize-preset-print-3-2 = 인쇄 3:2

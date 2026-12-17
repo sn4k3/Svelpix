@@ -1,0 +1,3 @@
+[mcp_servers.rustdoc]
+command = "npx"
+args = ["-y", "mcp-rustdoc"]

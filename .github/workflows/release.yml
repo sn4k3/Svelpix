@@ -1,0 +1,69 @@
+# DRAFT release workflow. It builds and uploads workflow artifacts only.
+# It never creates a GitHub release, tag or package. Publication stays disabled
+# until the owner authorizes it and the gates in docs/RELEASING.md are met.
+name: Release (draft, no publication)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to validate against Cargo.toml (for example 0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    name: Windows x64 portable build (unsigned)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # v1
+        with:
+          toolchain: 1.100.1
+      - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      - name: Validate version input
+        shell: pwsh
+        env:
+          REQUESTED_VERSION: ${{ inputs.version }}
+        run: |
+          if ($env:REQUESTED_VERSION -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') { throw "Not a SemVer version: $env:REQUESTED_VERSION" }
+          $line = Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1
+          $cargoVersion = $line.Matches[0].Groups[1].Value
+          if ($cargoVersion -ne $env:REQUESTED_VERSION) { throw "Cargo.toml version $cargoVersion does not match $env:REQUESTED_VERSION" }
+      - name: Branding consistency
+        shell: pwsh
+        run: ./scripts/check-branding.ps1
+      - name: Test
+        run: cargo test --locked --workspace
+      - name: Build, stage, SBOM, ZIP and checksum
+        shell: pwsh
+        run: ./scripts/package-portable.ps1 -OutDir dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-x64-unsigned
+          path: dist/*.zip*
+          retention-days: 7
+
+  build-unix:
+    uses: ./.github/workflows/unix.yml
+    with:
+      version: ${{ inputs.version }}
+
+  publication-gate:
+    # Always evaluated so the blocker is visible in the run summary.
+    name: Public release gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Require final, cleared identity
+        shell: pwsh
+        run: ./scripts/check-branding.ps1 -RequirePublicRelease

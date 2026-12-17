@@ -1,0 +1,162 @@
+//! Opt-in source preparation: remove metadata or discard the HDR gain map
+//! before the normal pipeline runs. The prepared bytes keep the original
+//! codestream (identical pixels). They are inspected again with the same
+//! strict rules, so a removal can never admit a layout the engine would
+//! otherwise refuse.
+use std::borrow::Cow;
+
+use svelpix_container::exif;
+use svelpix_container::gainmap;
+use svelpix_container::jpeg::{JpegInventory, SegmentKind};
+
+use crate::inspect::Inspection;
+use crate::policy::OptimizationPolicy;
+use crate::reason::ReasonCode;
+
+/// What [`prepare`] changed.
+pub(crate) struct Prepared<'a> {
+    pub data: Cow<'a, [u8]>,
+    pub stripped: bool,
+    pub hdr_discarded: bool,
+    pub credential_omitted: bool,
+}
+
+impl Prepared<'_> {
+    pub fn changed(&self) -> bool {
+        matches!(self.data, Cow::Owned(_))
+    }
+}
+
+/// Apply `strip_metadata`/`discard_hdr` to a source that `inspection`
+/// admitted. Returns the source unchanged when neither applies.
+pub(crate) fn prepare<'a>(
+    data: &'a [u8],
+    inspection: &Inspection,
+    policy: &OptimizationPolicy,
+) -> Result<Prepared<'a>, (ReasonCode, String)> {
+    let discard = policy.discard_hdr && inspection.hdr_detected;
+    if !inspection.capability.optimize_same_format || !(discard || policy.strip_metadata) {
+        return Ok(Prepared {
+            data: Cow::Borrowed(data),
+            stripped: false,
+            hdr_discarded: false,
+            credential_omitted: false,
+        });
+    }
+    let motion = inspection.motion_detected;
+    if discard && motion {
+        return Err((
+            ReasonCode::UnsupportedOperation,
+            "discarding HDR from a Motion Photo is not supported".into(),
+        ));
+    }
+    let inv =
+        JpegInventory::parse(data).map_err(|e| (ReasonCode::InvalidContainer, e.to_string()))?;
+    let ultra = if inspection.hdr_detected {
+        Some(
+            gainmap::parse(data, &inv)
+                .map_err(|e| (ReasonCode::UnsupportedHdrVariant, format!("gain map: {e}")))?,
+        )
+    } else {
+        None
+    };
+    let strip = policy.strip_metadata;
+    let keep_hdr = ultra.is_some() && !discard;
+    // The verified camera layout only parses with its own records in place.
+    let camera = keep_hdr && ultra.as_ref().is_some_and(|u| u.camera_segments > 0);
+    let credential = ultra.as_ref().and_then(|u| u.credential.clone());
+    let orientation = inspection
+        .jpeg
+        .as_ref()
+        .and_then(|d| d.signals.orientation)
+        .unwrap_or(1);
+    let hdr_xmp = inv.segments.iter().any(|s| {
+        s.kind == SegmentKind::Xmp && gainmap::is_structural_xmp(&data[s.payload.clone()])
+    });
+
+    enum Action {
+        Keep,
+        Drop,
+        Orientation,
+    }
+    let mut exif_seen = false;
+    let mut action = |kind: SegmentKind| {
+        use SegmentKind as K;
+        let keep = |b: bool| if b { Action::Keep } else { Action::Drop };
+        match kind {
+            K::Mpf | K::IsoGainMap => keep(!discard),
+            // XMP carries the gain-map and Motion Photo directories.
+            K::Xmp | K::ExtendedXmp if strip => keep(keep_hdr || motion),
+            K::Xmp | K::ExtendedXmp => keep(!(discard && hdr_xmp)),
+            K::UnknownApp | K::CameraSettings => {
+                keep(camera || (!strip && !discard && kind == K::CameraSettings))
+            }
+            K::Exif if strip => {
+                if std::mem::replace(&mut exif_seen, true) {
+                    Action::Drop
+                } else {
+                    Action::Orientation
+                }
+            }
+            K::Iptc | K::Comment | K::FlashPix | K::Jfxx => keep(!strip),
+            _ => Action::Keep,
+        }
+    };
+
+    let prefix_end = inv.metadata_prefix_end();
+    let mut out = vec![0xFF, 0xD8];
+    let mut late_drops = Vec::new();
+    for seg in inv
+        .segments
+        .iter()
+        .filter(|s| s.kind.is_metadata() && s.range.end <= inv.eoi_end)
+    {
+        let act = if credential.as_ref() == Some(&seg.range) {
+            Action::Drop
+        } else {
+            action(seg.kind)
+        };
+        let leading = seg.range.start < prefix_end;
+        match act {
+            Action::Keep if leading => out.extend_from_slice(&data[seg.range.clone()]),
+            Action::Keep => {}
+            Action::Drop if leading => {}
+            Action::Drop => late_drops.push(seg.range.clone()),
+            Action::Orientation if leading => {
+                let body = exif::orientation_only(orientation);
+                let len = u16::try_from(body.len() + 2).unwrap_or(u16::MAX);
+                out.extend_from_slice(&[0xFF, 0xE1]);
+                out.extend_from_slice(&len.to_be_bytes());
+                out.extend_from_slice(&body);
+            }
+            // Inspection never admits a late EXIF segment.
+            Action::Orientation => {
+                return Err((
+                    ReasonCode::UnsupportedMetadataLayout,
+                    "EXIF after the image tables".into(),
+                ));
+            }
+        }
+    }
+    let mut pos = prefix_end;
+    for r in &late_drops {
+        out.extend_from_slice(&data[pos..r.start]);
+        pos = r.end;
+    }
+    out.extend_from_slice(&data[pos..inv.eoi_end]);
+    if !discard {
+        out.extend_from_slice(&data[inv.trailing.clone()]);
+    }
+    if let Some(u) = ultra.as_ref().filter(|_| keep_hdr) {
+        let integrity = |e: String| (ReasonCode::MetadataIntegrityFailed, e);
+        let out_inv = JpegInventory::parse(&out).map_err(|e| integrity(e.to_string()))?;
+        gainmap::reindex(&mut out, &out_inv, u.padding)
+            .map_err(|e| integrity(format!("gain map: {e}")))?;
+    }
+    Ok(Prepared {
+        stripped: strip,
+        hdr_discarded: discard,
+        credential_omitted: credential.is_some(),
+        data: Cow::Owned(out),
+    })
+}

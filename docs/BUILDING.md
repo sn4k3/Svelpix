@@ -1,0 +1,126 @@
+# Building
+
+## Windows 11 x64 (primary, verified)
+
+Prerequisites:
+
+| Tool | Notes | Verified with |
+| --- | --- | --- |
+| rustup | The toolchain is pinned in `rust-toolchain.toml` and installed on first use | Rust 1.100.1 |
+| Visual Studio 2022 Build Tools | "Desktop development with C++" workload (MSVC + Windows SDK). Found automatically; `cl` does not need to be on `PATH` | — |
+| CMake ≥ 3.x | Builds libjpeg-turbo from source | CMake 4.4.4 |
+| NASM | Required: SIMD is mandatory (`require-simd`) | NASM 2.16.01 |
+
+```powershell
+cargo build                     # debug
+cargo build --release           # optimized (thin LTO)
+cargo run -p svelpix-desktop      # desktop app
+cargo run -p svelpix-cli -- --help
+```
+
+Outputs: `target\<profile>\svelpix.exe` and `target\<profile>\svelpix-desktop.exe`.
+Release builds of the desktop app use the Windows GUI subsystem (no console
+window).
+
+### Local builds in synced folders
+
+Cargo automatically places intermediate builds, dependencies, tests and
+incremental caches under `$CARGO_HOME/artifacts/svelpix/{workspace-path-hash}`.
+Cargo home defaults to `~/.cargo`. Each checkout gets its own directory.
+The same configuration applies to Cargo invocations from an IDE.
+Final binaries and debug symbols still go to `target` by default.
+
+To keep **all** outputs local, use a dedicated PowerShell 7 terminal
+in the repository root. Run the first command once per session.
+
+```powershell
+./scripts/use-local-target.ps1
+cargo build --release
+cargo metadata --no-deps --format-version 1 | ConvertFrom-Json | Format-List target_directory,build_directory
+```
+
+The script sets `CARGO_TARGET_DIR` for that terminal and its child processes.
+Close it before working on another project. An already running IDE does
+not inherit the terminal setting. For the IDE, set `CARGO_TARGET_DIR`
+in the project's Cargo environment to the path printed by the script.
+Run the script again after moving the checkout to get the new path.
+
+### Notes
+
+- `.cargo/config.toml` links the C runtime statically on MSVC
+  ([ADR 0004](adr/0004-static-msvc-crt.md)).
+- Dependencies are optimized (`opt-level = 2`) even in debug builds, so
+  codecs and metric run at usable speed.
+- `Cargo.lock` is committed. Use `--locked` for reproducible builds.
+
+## Linux x64 and ARM64
+
+Use the pinned Rust toolchain on Debian 12, once per architecture. The
+dependencies script installs the compiler, GPUI libraries, packaging tools
+and an X11 test environment. Run it in a clean build machine or container.
+
+```bash
+sudo bash scripts/install-linux-deps.sh
+cargo test --locked --workspace
+cargo build --locked --release --workspace
+python3 scripts/package-unix.py
+dbus-run-session -- xvfb-run -a bash scripts/check-linux-packages.sh dist
+```
+
+The packager uses Python 3.11 or newer. It reads `target/release` by default.
+Use `--bin-dir` to point to a different release directory and `--out-dir` for
+a dedicated output directory. Use one output directory per architecture.
+For a cross-build, pass `--arch aarch64` or `--arch x86_64` and install the
+corresponding Debian multiarch libraries and GNU binutils. The script checks
+the actual ELF machine ID before staging binaries.
+
+| Output | Target | Install or run |
+| --- | --- | --- |
+| `.deb` | Debian 12, compatible Ubuntu systems | `sudo apt install ./<file>.deb` |
+| `.rpm` | RHEL 10 and compatible desktop systems | `sudo dnf install ./<file>.rpm` |
+| `.pkg.tar.zst` | Arch Linux x86_64 or Arch Linux ARM aarch64 | `sudo pacman -U ./<file>.pkg.tar.zst` |
+| `.AppImage` | Linux with glibc 2.35 or newer | `chmod +x <file>.AppImage`, then run it |
+
+The desktop needs a graphical session, Vulkan drivers and a desktop portal
+for file dialogs. The AppImage bundles the XKB libraries and uses host
+graphics, font and display services. Use `--appimage-extract-and-run` if
+FUSE is unavailable. The AppImage build fetches a pinned Type 2 runtime
+and its license and verifies their SHA-256 digests before assembly.
+Native packages install both executables in `/usr/bin` and register the
+desktop as a JPEG viewer option.
+
+## macOS x64 and ARM64
+
+Build on an Intel Mac or an Apple Silicon Mac with Xcode command line
+tools and the pinned Rust toolchain. The script checks the Mach-O
+architecture with `lipo` and uses `iconutil`, `codesign` and `hdiutil`.
+
+```bash
+brew install cmake nasm librsvg python@3.13
+cargo test --locked --workspace
+cargo build --locked --release --workspace
+python3.13 scripts/package-unix.py
+cd dist && shasum -a 256 -c ./*.sha256
+```
+
+Mount the DMG and drag the app to Applications. The CLI is inside the
+bundle at `Contents/MacOS/svelpix`. Finder can send JPEG files to the
+running app. These internal builds use ad hoc signatures and have no
+Developer ID or Apple notarization. Gatekeeper may block downloaded builds.
+
+## Desktop launches
+
+Only the desktop acquires a per-user OS lock. A second launch sends absolute
+paths to the existing window, or requests activation when given no paths.
+The CLI and MCP server remain independent. Each session has a private inbox
+so interrupted launches cannot replay requests after restart.
+
+## Checks
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace
+./scripts/check-branding.ps1
+cargo deny check     # needs: cargo install --locked cargo-deny
+```

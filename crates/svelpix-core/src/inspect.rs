@@ -1,0 +1,365 @@
+//! Read-only source inspection and the per-file capability decision.
+
+use serde::Serialize;
+use svelpix_container::jpeg::{FrameCoding, JpegInventory};
+use svelpix_container::quant::{QualityEstimate, estimate_quality};
+use svelpix_container::{ContainerSignals, analyze, gainmap, motion};
+
+use crate::policy::{OptimizationPolicy, ResourceLimits};
+use crate::reason::ReasonCode;
+
+/// Detected container format.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ImageFormat {
+    Jpeg,
+    Png,
+    Webp,
+    Avif,
+    Heif,
+    Jxl,
+    Tiff,
+    Gif,
+    Unknown,
+}
+
+impl ImageFormat {
+    /// Conventional format name (identical in every language).
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Jpeg => "JPEG",
+            Self::Png => "PNG",
+            Self::Webp => "WebP",
+            Self::Avif => "AVIF",
+            Self::Heif => "HEIF",
+            Self::Jxl => "JPEG XL",
+            Self::Tiff => "TIFF",
+            Self::Gif => "GIF",
+            Self::Unknown => "?",
+        }
+    }
+}
+
+/// Detect the format from file signatures (never from the extension).
+pub fn sniff_format(data: &[u8]) -> ImageFormat {
+    let at = |o: usize, sig: &[u8]| data.get(o..o + sig.len()) == Some(sig);
+    if at(0, &[0xFF, 0xD8, 0xFF]) {
+        ImageFormat::Jpeg
+    } else if at(0, b"\x89PNG\r\n\x1a\n") {
+        ImageFormat::Png
+    } else if at(0, b"RIFF") && at(8, b"WEBP") {
+        ImageFormat::Webp
+    } else if at(4, b"ftypavif") || at(4, b"ftypavis") {
+        ImageFormat::Avif
+    } else if at(4, b"ftypheic") || at(4, b"ftypheix") || at(4, b"ftypmif1") || at(4, b"ftyphevc") {
+        ImageFormat::Heif
+    } else if at(0, &[0xFF, 0x0A]) || at(0, b"\0\0\0\x0cJXL \r\n\x87\n") {
+        ImageFormat::Jxl
+    } else if at(0, b"II*\0") || at(0, b"MM\0*") {
+        ImageFormat::Tiff
+    } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        ImageFormat::Gif
+    } else {
+        ImageFormat::Unknown
+    }
+}
+
+/// Immutable description of a JPEG source.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct JpegDescriptor {
+    pub width: u16,
+    pub height: u16,
+    pub components: u8,
+    pub precision: u8,
+    pub coding: FrameCoding,
+    /// Luma sampling factors (h, v) for 3-component images.
+    pub luma_sampling: (u8, u8),
+    pub segments: usize,
+    pub scans: usize,
+    /// Best-fit IJG quality of the source luma quantization table. A search
+    /// hint only; it never replaces validation.
+    pub estimated_quality: Option<QualityEstimate>,
+    pub signals: ContainerSignals,
+}
+
+/// Whether same-format optimization may proceed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Capability {
+    pub inspect: bool,
+    pub optimize_same_format: bool,
+    pub reason: Option<ReasonCode>,
+    pub detail: Option<String>,
+}
+
+/// Full inspection result.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Inspection {
+    pub format: ImageFormat,
+    pub file_bytes: u64,
+    pub jpeg: Option<JpegDescriptor>,
+    pub hdr_detected: bool,
+    pub motion_detected: bool,
+    pub capability: Capability,
+}
+
+impl Inspection {
+    fn unsupported(format: ImageFormat, len: usize, reason: ReasonCode, detail: String) -> Self {
+        Self {
+            format,
+            file_bytes: len as u64,
+            jpeg: None,
+            hdr_detected: false,
+            motion_detected: false,
+            capability: Capability {
+                inspect: format == ImageFormat::Jpeg,
+                optimize_same_format: false,
+                reason: Some(reason),
+                detail: Some(detail),
+            },
+        }
+    }
+}
+
+/// Inspect bytes and decide whether same-format optimization is supported
+/// under the strict preservation policy. Pure function; performs no I/O.
+pub fn inspect(data: &[u8], limits: &ResourceLimits) -> Inspection {
+    inspect_for_optimization(
+        data,
+        &OptimizationPolicy {
+            limits: *limits,
+            ..Default::default()
+        },
+    )
+}
+
+/// Check the same eligibility gates using this batch's copy policy.
+pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
+    let format = sniff_format(data);
+    if format != ImageFormat::Jpeg {
+        return Inspection::unsupported(
+            format,
+            data.len(),
+            ReasonCode::UnsupportedFormat,
+            format!("{format:?} is not supported in this release"),
+        );
+    }
+    let inv = match JpegInventory::parse(data) {
+        Ok(inv) => inv,
+        Err(e) => {
+            return Inspection::unsupported(
+                format,
+                data.len(),
+                ReasonCode::InvalidContainer,
+                e.to_string(),
+            );
+        }
+    };
+    let signals = analyze(data, &inv);
+    let frame = &inv.frame;
+    let luma = frame
+        .components
+        .first()
+        .map_or((1, 1), |c| (c.h_sampling, c.v_sampling));
+    let descriptor = JpegDescriptor {
+        width: frame.width,
+        height: frame.height,
+        components: u8::try_from(frame.components.len()).unwrap_or(u8::MAX),
+        precision: frame.precision,
+        coding: frame.coding,
+        luma_sampling: luma,
+        segments: inv.segments.len(),
+        scans: inv.scan_count,
+        estimated_quality: estimate_quality(data, &inv),
+        signals: signals.clone(),
+    };
+    let hdr = signals.hdr_detected();
+    let motion = signals.motion_detected();
+    let block = decide(data, &inv, &signals, &descriptor, policy);
+    Inspection {
+        format,
+        file_bytes: data.len() as u64,
+        jpeg: Some(descriptor),
+        hdr_detected: hdr,
+        motion_detected: motion,
+        capability: Capability {
+            inspect: true,
+            optimize_same_format: block.is_none(),
+            reason: block.as_ref().map(|b| b.0),
+            detail: block.map(|b| b.1),
+        },
+    }
+}
+
+fn decide(
+    data: &[u8],
+    inv: &JpegInventory,
+    s: &ContainerSignals,
+    d: &JpegDescriptor,
+    policy: &OptimizationPolicy,
+) -> Option<(ReasonCode, String)> {
+    let limits = &policy.limits;
+    let file_bytes = data.len() as u64;
+    use ReasonCode as R;
+    // An Ultra HDR v1 file with a verified layout keeps its gain map
+    // byte-exact after the re-encoded image (docs/adr/0016); any other
+    // gain-map or multi-picture signal blocks optimization.
+    let ultra_hdr = if s.hdr_detected() {
+        match gainmap::parse(data, inv) {
+            Ok(u) => Some(u),
+            Err(e) => return Some((R::UnsupportedHdrVariant, format!("gain map: {e}"))),
+        }
+    } else {
+        None
+    };
+    let gain_map_ok = ultra_hdr.is_some();
+    if let Some(u) = &ultra_hdr
+        && (u.map_width > d.width || u.map_height > d.height)
+    {
+        return Some((
+            R::ResourceLimit,
+            "gain map exceeds base image dimensions".into(),
+        ));
+    }
+    // A Motion Photo 1.0 with a verified layout keeps its video byte-exact
+    // after the re-encoded image (docs/adr/0015); any other motion signal or
+    // trailing data blocks optimization.
+    let motion = if s.motion_detected() {
+        match motion::parse(data, inv) {
+            Ok(m) => Some(m),
+            Err(e) => return Some((R::UnsupportedMotionPhoto, format!("motion photo: {e}"))),
+        }
+    } else {
+        None
+    };
+    // An Ultra HDR motion photo: both independent parsers must describe the
+    // same bytes after the image (gain map, then video).
+    if let Some(m) = &motion {
+        let agree = match &ultra_hdr {
+            Some(u) => m.gain_map.as_ref() == Some(&u.gain_map) && m.trailing == u.trailing,
+            None => m.gain_map.is_none(),
+        };
+        if !agree {
+            return Some((
+                R::UnsupportedHdrVariant,
+                "gain map and motion video layouts disagree".into(),
+            ));
+        }
+    }
+    let motion_ok = motion.is_some();
+    if s.trailing_bytes > 0 && !motion_ok && !gain_map_ok {
+        return Some((
+            R::UnknownAuxiliaryData,
+            format!("{} bytes after end of image", s.trailing_bytes),
+        ));
+    }
+    // Only the complete vivo layout accounts for every private marker
+    // and a verified camera album following the gain map.
+    let accounted = ultra_hdr.as_ref().map_or(0, |u| u.camera_segments);
+    if s.unknown_app_segments != accounted {
+        return Some((
+            R::UnknownAuxiliaryData,
+            format!(
+                "{} unrecognized application segment(s)",
+                s.unknown_app_segments
+            ),
+        ));
+    }
+    if !s.metadata_leading
+        && match &ultra_hdr {
+            Some(u) => u.relocate.is_empty(),
+            None => inv.relocatable_metadata(None).is_none(),
+        }
+    {
+        return Some((
+            R::UnsupportedMetadataLayout,
+            "metadata cannot be safely moved before the image tables".into(),
+        ));
+    }
+    if s.icc_segments > 0 && !s.icc_complete {
+        return Some((
+            R::UnsupportedMetadataLayout,
+            "incomplete or inconsistent ICC profile".into(),
+        ));
+    }
+    if !d.coding.is_huffman_dct() {
+        return Some((R::UnsupportedJpegVariant, format!("{:?} coding", d.coding)));
+    }
+    if d.precision != 8 {
+        return Some((
+            R::UnsupportedJpegVariant,
+            format!("{}-bit precision", d.precision),
+        ));
+    }
+    match d.components {
+        1 => {}
+        3 => {
+            if s.adobe_transform == Some(0) {
+                return Some((
+                    R::UnsupportedJpegVariant,
+                    "RGB-coded JPEG (Adobe transform 0)".into(),
+                ));
+            }
+            let chroma_full = inv.frame.components[1..]
+                .iter()
+                .all(|c| c.h_sampling == 1 && c.v_sampling == 1);
+            if !chroma_full || !matches!(d.luma_sampling, (1 | 2, 1 | 2)) {
+                return Some((
+                    R::UnsupportedJpegVariant,
+                    "unusual chroma sampling layout".into(),
+                ));
+            }
+        }
+        n => {
+            return Some((
+                R::UnsupportedJpegVariant,
+                format!("{n}-component JPEG (CMYK/YCCK or unknown)"),
+            ));
+        }
+    }
+    if file_bytes > limits.max_file_bytes {
+        return Some((
+            R::ResourceLimit,
+            format!("file larger than {} bytes", limits.max_file_bytes),
+        ));
+    }
+    let pixels = u64::from(d.width) * u64::from(d.height);
+    if d.height == 0 || pixels > limits.max_pixels {
+        return Some((
+            R::ResourceLimit,
+            format!("{pixels} pixels exceeds limit or height unknown"),
+        ));
+    }
+    if !policy.unsigned_copies && ultra_hdr.is_some_and(|u| u.credential.is_some()) {
+        return Some((
+            R::ContentCredentials,
+            "recompression invalidates the camera C2PA credential".into(),
+        ));
+    }
+    None
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sniffs_formats() {
+        assert_eq!(sniff_format(b"\xFF\xD8\xFF\xE0"), ImageFormat::Jpeg);
+        assert_eq!(sniff_format(b"\x89PNG\r\n\x1a\n...."), ImageFormat::Png);
+        assert_eq!(sniff_format(b"RIFF\0\0\0\0WEBPVP8 "), ImageFormat::Webp);
+        assert_eq!(sniff_format(b"hello"), ImageFormat::Unknown);
+    }
+
+    #[test]
+    fn non_jpeg_is_unsupported() {
+        let i = inspect(b"\x89PNG\r\n\x1a\n0000", &ResourceLimits::default());
+        assert_eq!(i.capability.reason, Some(ReasonCode::UnsupportedFormat));
+        assert!(!i.capability.optimize_same_format);
+    }
+
+    #[test]
+    fn truncated_jpeg_is_invalid_container() {
+        let i = inspect(b"\xFF\xD8\xFF\xE0\x00\x10JFIF", &ResourceLimits::default());
+        assert_eq!(i.capability.reason, Some(ReasonCode::InvalidContainer));
+    }
+}

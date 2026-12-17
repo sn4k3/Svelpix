@@ -1,0 +1,1084 @@
+//! Bounded batch runner shared by the CLI, desktop app and (later) MCP.
+
+use std::collections::HashSet;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::Deserialize;
+use serde::Serialize;
+use svelpix_core::{
+    ExportOptions, ExportOutcome, ImageFormat, OptimizationPolicy, OptimizeOutcome, ReasonCode,
+    ValidationReport, estimate_job_memory, export, inspect::inspect_for_optimization, optimize,
+};
+
+use crate::discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
+use crate::paths::resolve;
+use crate::replace::{InPlace, replace_in_place};
+use crate::writer::{CollisionPolicy, WriteFailure, Written, write_output};
+
+/// Per-file terminal status. Serialized names are a stable machine contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileStatus {
+    Optimized,
+    /// Dry run: a valid smaller output was found but not written.
+    WouldOptimize,
+    Skipped,
+    Failed,
+    Cancelled,
+    /// Explicit export written to the output folder.
+    Exported,
+    /// Dry-run export: a valid output was produced but not written.
+    WouldExport,
+}
+
+/// Result for one source file.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct FileResult {
+    pub job_id: u64,
+    pub source_path: PathBuf,
+    pub output_path: Option<PathBuf>,
+    pub status: FileStatus,
+    pub reason: Option<ReasonCode>,
+    pub detail: Option<String>,
+    pub format: ImageFormat,
+    pub original_bytes: u64,
+    pub output_bytes: Option<u64>,
+    pub saved_bytes: u64,
+    pub hdr_detected: bool,
+    pub motion_detected: bool,
+    /// `lossless_transcode` or `reencode` for optimized files.
+    pub method: Option<&'static str>,
+    /// SSIMULACRA2 score; absent for lossless transcodes (pixel-exact).
+    pub score: Option<f64>,
+    pub quality: Option<u8>,
+    pub progressive: Option<bool>,
+    pub candidates_evaluated: usize,
+    pub validation: Option<ValidationReport>,
+    pub duration_ms: u64,
+    /// BLAKE3 of the source bytes as read (hex), when the file was read.
+    pub source_hash: Option<String>,
+    /// BLAKE3 of the output bytes (hex) for optimized or would-optimize files.
+    pub output_hash: Option<String>,
+    /// True when the original was replaced in place (`output_path` is then
+    /// the source path).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub replaced_original: bool,
+    /// Verified copy of the replaced original, when backups are on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub backup_path: Option<PathBuf>,
+    /// Pixel size of an exported output.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub export_size: Option<(u16, u16)>,
+    /// Why resize rules were not applied to a file that was optimized
+    /// instead (see `ExportOptions::optimize_fallback`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub not_resized: Option<ReasonCode>,
+}
+
+impl FileResult {
+    /// Record a commit. A name already holding exactly these bytes means an
+    /// earlier run made this copy: nothing was written, so it is a skip.
+    fn set_written(&mut self, w: Written, done: FileStatus) {
+        self.output_path = Some(w.path);
+        if w.existing {
+            self.status = FileStatus::Skipped;
+            self.reason = Some(ReasonCode::IdenticalOutputExists);
+            self.detail = Some("an identical output already exists".into());
+            self.output_bytes = None;
+            self.saved_bytes = 0;
+        } else {
+            self.status = done;
+        }
+    }
+
+    fn set_write_failure(&mut self, e: WriteFailure) {
+        self.status = match e.reason {
+            ReasonCode::Cancelled => FileStatus::Cancelled,
+            // Only in-place refusals (read-only, hard links, network share,
+            // not smaller) are skips; every writer error stays a failure.
+            ReasonCode::UnsupportedOperation | ReasonCode::InsufficientSavings => {
+                FileStatus::Skipped
+            }
+            _ => FileStatus::Failed,
+        };
+        self.reason = Some(e.reason);
+        self.detail = Some(e.detail);
+        self.output_bytes = None;
+        self.output_hash = None;
+        self.saved_bytes = 0;
+    }
+    fn bare(
+        job_id: u64,
+        path: &Path,
+        status: FileStatus,
+        reason: ReasonCode,
+        detail: String,
+    ) -> Self {
+        Self {
+            job_id,
+            source_path: path.to_path_buf(),
+            output_path: None,
+            status,
+            reason: Some(reason),
+            detail: Some(detail),
+            format: ImageFormat::Unknown,
+            original_bytes: 0,
+            output_bytes: None,
+            saved_bytes: 0,
+            hdr_detected: false,
+            motion_detected: false,
+            method: None,
+            score: None,
+            quality: None,
+            progressive: None,
+            candidates_evaluated: 0,
+            validation: None,
+            duration_ms: 0,
+            source_hash: None,
+            output_hash: None,
+            replaced_original: false,
+            backup_path: None,
+            export_size: None,
+            not_resized: None,
+        }
+    }
+}
+
+/// Aggregate statistics. `saved_bytes` counts optimized (or would-optimize)
+/// files only; skipped/failed files never count as compressed.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct BatchSummary {
+    pub discovered: u64,
+    pub processed: u64,
+    pub optimized: u64,
+    pub skipped: u64,
+    pub failed: u64,
+    pub cancelled: u64,
+    /// Exported (or would-export) files; their sizes are in xported_*,
+    /// never in the savings totals.
+    #[serde(default)]
+    pub exported: u64,
+    #[serde(default)]
+    pub exported_original_bytes: u64,
+    #[serde(default)]
+    pub exported_output_bytes: u64,
+    pub hdr_detected: u64,
+    pub motion_detected: u64,
+    /// Original bytes of optimized files.
+    pub original_bytes: u64,
+    /// Output bytes of optimized files.
+    pub output_bytes: u64,
+    pub saved_bytes: u64,
+    pub duration_ms: u64,
+}
+
+impl BatchSummary {
+    pub fn record(&mut self, r: &FileResult) {
+        self.processed += 1;
+        self.hdr_detected += u64::from(r.hdr_detected);
+        self.motion_detected += u64::from(r.motion_detected);
+        match r.status {
+            FileStatus::Optimized | FileStatus::WouldOptimize => {
+                self.optimized += 1;
+                self.original_bytes += r.original_bytes;
+                self.output_bytes += r.output_bytes.unwrap_or(r.original_bytes);
+                self.saved_bytes += r.saved_bytes;
+            }
+            FileStatus::Skipped => self.skipped += 1,
+            FileStatus::Failed => self.failed += 1,
+            FileStatus::Cancelled => self.cancelled += 1,
+            FileStatus::Exported | FileStatus::WouldExport => {
+                self.exported += 1;
+                self.exported_original_bytes += r.original_bytes;
+                self.exported_output_bytes += r.output_bytes.unwrap_or(0);
+            }
+        }
+    }
+
+    /// Weighted savings ratio over optimized files (0.0–1.0).
+    pub fn savings_ratio(&self) -> f64 {
+        if self.original_bytes == 0 {
+            0.0
+        } else {
+            self.saved_bytes as f64 / self.original_bytes as f64
+        }
+    }
+}
+
+/// Events emitted while a batch runs. Bounded: at most one `Discovered`,
+/// one `Started` and one `Finished` per file.
+#[derive(Debug, Clone)]
+pub enum BatchEvent {
+    Discovered { job_id: u64, path: PathBuf },
+    Started { job_id: u64 },
+    Finished(Box<FileResult>),
+}
+
+/// What a batch does with each source.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Operation {
+    /// Same-format optimization (the default, strict preservation).
+    #[default]
+    Optimize,
+    /// Explicit export (resize/format conversion) into `output_dir`. Never
+    /// in place; the minimum-savings rule does not apply.
+    Export(ExportOptions),
+}
+
+/// Resource modes (spec §11). Serialized names are a machine contract.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ResourceMode {
+    /// Fewer workers so the computer stays responsive. The OS scheduling
+    /// priority is not changed.
+    Quiet,
+    #[default]
+    Balanced,
+    /// All logical CPUs (at most 16), still bounded by the memory budget.
+    Maximum,
+}
+
+impl ResourceMode {
+    pub const ALL: [Self; 3] = [Self::Quiet, Self::Balanced, Self::Maximum];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Quiet => "quiet",
+            Self::Balanced => "balanced",
+            Self::Maximum => "maximum",
+        }
+    }
+
+    pub fn from_id(id: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|m| m.id() == id)
+    }
+
+    /// Worker threads for this mode; `max_workers > 0` caps the result.
+    pub fn workers(self, max_workers: usize) -> usize {
+        let cpus = std::thread::available_parallelism().map_or(2, std::num::NonZero::get);
+        let n = match self {
+            Self::Quiet => (cpus / 4).clamp(1, 2),
+            Self::Balanced => auto_workers(),
+            Self::Maximum => cpus.clamp(1, 16),
+        };
+        if max_workers > 0 {
+            n.min(max_workers)
+        } else {
+            n
+        }
+    }
+}
+
+/// A batch request.
+#[derive(Debug, Clone, Default)]
+pub struct BatchRequest {
+    pub roots: Vec<PathBuf>,
+    pub recursive: bool,
+    /// Destination root. Required unless `dry_run` or `copy_suffix` is set.
+    pub output_dir: Option<PathBuf>,
+    /// Write each copy next to its source as `<stem><suffix>.<ext>` instead
+    /// of under `output_dir`. Sources whose stem already ends with the suffix
+    /// are earlier copies and are not discovered. Ignored for in-place runs.
+    pub copy_suffix: Option<String>,
+    pub policy: OptimizationPolicy,
+    pub dry_run: bool,
+    pub collision: CollisionPolicy,
+    /// Worker threads; `0` = automatic.
+    pub workers: usize,
+    /// BLAKE3 hashes (hex) of outputs written earlier (local history). A
+    /// source with one of these hashes is skipped as `ALREADY_OPTIMIZED`.
+    pub known_outputs: Arc<HashSet<String>>,
+    /// Replace originals in place (explicit opt-in). `output_dir` is then
+    /// ignored. Only enabled after explicit authorization.
+    pub in_place: Option<Arc<InPlace>>,
+    /// Files discovered elsewhere (watch folders), processed before `roots`.
+    /// Their `relative` path decides the output layout.
+    pub files: Vec<DiscoveredFile>,
+    /// Optimize (default) or export.
+    pub operation: Operation,
+    /// Exclusion patterns and size limits applied during discovery.
+    /// Excluded files are not reported.
+    pub filter: DiscoveryFilter,
+    /// Also omit a recognized camera C2PA manifest when replacing originals
+    /// (explicit opt-in). Without it, `policy.unsigned_copies` only applies
+    /// to separate copies and signed originals are skipped in place.
+    pub unsigned_in_place: bool,
+}
+
+/// The policy one file runs with: omitting camera credentials needs
+/// `policy.unsigned_copies`, and in place also `unsigned_in_place`.
+fn file_policy(req: &BatchRequest) -> OptimizationPolicy {
+    let mut policy = req.policy;
+    policy.unsigned_copies &= req.in_place.is_none() || req.unsigned_in_place;
+    policy
+}
+
+/// Shared control flags for a running batch.
+#[derive(Debug, Default)]
+pub struct BatchControl {
+    pub cancel: AtomicBool,
+    pub pause: AtomicBool,
+}
+
+/// Automatic worker count: half the logical CPUs, at least 1, at most 8.
+/// Each worker holds one decoded image plus one candidate at a time.
+pub fn auto_workers() -> usize {
+    std::thread::available_parallelism()
+        .map_or(2, |n| n.get() / 2)
+        .clamp(1, 8)
+}
+
+const QUEUE_BOUND: usize = 256;
+
+/// Working-memory budget shared by the workers of one batch. Each file
+/// reserves its estimate before decoding and releases it when done, so large
+/// images run with fewer files in parallel instead of exhausting memory.
+#[derive(Debug)]
+pub struct MemoryBudget {
+    available: Mutex<u64>,
+    freed: Condvar,
+}
+
+/// A reservation; returns its bytes to the budget when dropped.
+#[derive(Debug)]
+pub struct MemoryReservation<'a> {
+    budget: &'a MemoryBudget,
+    bytes: u64,
+}
+
+impl MemoryBudget {
+    pub fn new(total_bytes: u64) -> Self {
+        Self {
+            available: Mutex::new(total_bytes),
+            freed: Condvar::new(),
+        }
+    }
+
+    /// Wait until `bytes` are free and reserve them. `None` if cancelled
+    /// while waiting. `bytes` must not exceed the total budget, or this
+    /// waits until cancelled.
+    pub fn reserve(&self, bytes: u64, cancel: &AtomicBool) -> Option<MemoryReservation<'_>> {
+        let mut available = self
+            .available
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        loop {
+            if cancel.load(Ordering::Relaxed) {
+                return None;
+            }
+            if *available >= bytes {
+                *available -= bytes;
+                return Some(MemoryReservation {
+                    budget: self,
+                    bytes,
+                });
+            }
+            available = self
+                .freed
+                .wait_timeout(available, Duration::from_millis(100))
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+}
+
+impl Drop for MemoryReservation<'_> {
+    fn drop(&mut self) {
+        let mut available = self
+            .budget
+            .available
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        *available = available.saturating_add(self.bytes);
+        self.budget.freed.notify_all();
+    }
+}
+
+/// Run a batch to completion (or cancellation), calling `on_event` from
+/// worker threads. Blocks the calling thread; run it off the UI thread.
+pub fn run_batch(
+    req: &BatchRequest,
+    control: &BatchControl,
+    on_event: &(dyn Fn(BatchEvent) + Send + Sync),
+) -> BatchSummary {
+    let started = Instant::now();
+    let workers = if req.workers == 0 {
+        auto_workers()
+    } else {
+        req.workers
+    };
+    let (tx, rx) = sync_channel::<(u64, DiscoveredFile)>(QUEUE_BOUND);
+    let rx = Arc::new(Mutex::new(rx));
+    let summary = Mutex::new(BatchSummary::default());
+    let next_id = AtomicU64::new(1);
+    let budget = MemoryBudget::new(req.policy.limits.memory_budget_bytes);
+    // Compare like with like: discovery walks resolved roots, and the output
+    // folder is excluded by its resolved path to prevent feedback loops. It
+    // is created first so it resolves even when nested inside a source root.
+    if let (false, Some(out)) = (req.dry_run, req.output_dir.as_deref()) {
+        let _ = std::fs::create_dir_all(out); // failures surface per file as WRITE_FAILED
+    }
+    // In-place runs never resolve a root that is itself a link or junction:
+    // discovery then reports it as skipped instead of replacing the files
+    // it points to.
+    let is_link =
+        |p: &PathBuf| std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink());
+    let mut roots: Vec<PathBuf> = req
+        .roots
+        .iter()
+        .map(|p| {
+            if req.in_place.is_some() && is_link(p) {
+                p.clone()
+            } else {
+                resolve(p).unwrap_or_else(|_| p.clone())
+            }
+        })
+        .collect();
+    // The journal folder (backups, journal, settings) is never a source of
+    // an in-place run, with or without backups for this run.
+    let journal_dir = req
+        .in_place
+        .as_deref()
+        .and_then(|i| i.journal.dir())
+        .map(|p| resolve(p).unwrap_or_else(|_| p.to_path_buf()));
+    // Explicit file roots bypass the directory walker's exclusion filter.
+    if let Some(dir) = &journal_dir {
+        roots.retain(|p| !p.starts_with(dir));
+    }
+    let exclude: Vec<PathBuf> = req
+        .output_dir
+        .iter()
+        .map(|p| resolve(p).unwrap_or_else(|_| p.clone()))
+        .chain(journal_dir)
+        .collect();
+    // Managed backup trees can be inside an input folder, including those
+    // chosen in earlier sessions when the current run has backups off.
+    let backup_name = crate::settings::backup_folder_name();
+    tracing::info!(
+        workers,
+        dry_run = req.dry_run,
+        in_place = req.in_place.is_some(),
+        export = matches!(req.operation, Operation::Export(_)),
+        roots = req.roots.len() + req.files.len(),
+        "batch started"
+    );
+    let finish = |r: FileResult| {
+        // Redacted by default: no paths or metadata above trace level.
+        tracing::debug!(
+            job_id = r.job_id,
+            status = ?r.status,
+            reason = r.reason.map(|c| c.code()),
+            original_bytes = r.original_bytes,
+            output_bytes = r.output_bytes,
+            duration_ms = r.duration_ms,
+            "file finished"
+        );
+        tracing::trace!(job_id = r.job_id, path = %r.source_path.display(), "file path");
+        if let Ok(mut s) = summary.lock() {
+            s.record(&r);
+        }
+        on_event(BatchEvent::Finished(Box::new(r)));
+    };
+
+    std::thread::scope(|scope| {
+        for _ in 0..workers {
+            let rx = Arc::clone(&rx);
+            let (finish, budget) = (&finish, &budget);
+            scope.spawn(move || worker(&rx, req, control, budget, on_event, finish));
+        }
+        // Discovery runs on this thread and applies backpressure via the
+        // bounded channel.
+        let mut emit = |d: Discovery| {
+            if control.cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            if let Discovery::File(file) = &d
+                && !req.filter.accepts(file)
+            {
+                return true;
+            }
+            if req.in_place.is_some()
+                && let Discovery::File(file) = &d
+                && file.path.ancestors().skip(1).any(|p| {
+                    p.file_name()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&backup_name))
+                })
+            {
+                return true;
+            }
+            // Same-folder copies land next to their sources; never feed them back.
+            if let (None, Some(suffix), Discovery::File(file)) =
+                (&req.in_place, &req.copy_suffix, &d)
+                && is_suffixed_copy(&file.path, suffix)
+            {
+                return true;
+            }
+            let job_id = next_id.fetch_add(1, Ordering::Relaxed);
+            if let Ok(mut s) = summary.lock() {
+                s.discovered += 1;
+            }
+            match d {
+                Discovery::File(f) => {
+                    on_event(BatchEvent::Discovered {
+                        job_id,
+                        path: f.path.clone(),
+                    });
+                    tx.send((job_id, f)).is_ok()
+                }
+                Discovery::LinkSkipped(p) => {
+                    on_event(BatchEvent::Discovered {
+                        job_id,
+                        path: p.clone(),
+                    });
+                    finish(FileResult::bare(
+                        job_id,
+                        &p,
+                        FileStatus::Skipped,
+                        ReasonCode::LinkSkipped,
+                        "symbolic links and junctions are not followed".into(),
+                    ));
+                    true
+                }
+                Discovery::Unreadable(p, e) => {
+                    on_event(BatchEvent::Discovered {
+                        job_id,
+                        path: p.clone(),
+                    });
+                    finish(FileResult::bare(
+                        job_id,
+                        &p,
+                        FileStatus::Failed,
+                        ReasonCode::ReadFailed,
+                        e,
+                    ));
+                    true
+                }
+            }
+        };
+        for f in &req.files {
+            if !emit(Discovery::File(f.clone())) {
+                break;
+            }
+        }
+        discover(&roots, req.recursive, &exclude, &mut emit);
+        drop(tx);
+    });
+
+    let mut s = summary.into_inner().unwrap_or_default();
+    s.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    tracing::info!(
+        processed = s.processed,
+        optimized = s.optimized,
+        exported = s.exported,
+        skipped = s.skipped,
+        failed = s.failed,
+        cancelled = s.cancelled,
+        saved_bytes = s.saved_bytes,
+        duration_ms = s.duration_ms,
+        "batch finished"
+    );
+    s
+}
+
+fn worker(
+    rx: &Mutex<Receiver<(u64, DiscoveredFile)>>,
+    req: &BatchRequest,
+    control: &BatchControl,
+    budget: &MemoryBudget,
+    on_event: &(dyn Fn(BatchEvent) + Send + Sync),
+    finish: &(dyn Fn(FileResult) + Sync),
+) {
+    loop {
+        let next = match rx.lock() {
+            Ok(guard) => guard.recv(),
+            Err(_) => return,
+        };
+        let Ok((job_id, file)) = next else { return };
+        // Pause: do not start new work while paused (unless cancelled).
+        while control.pause.load(Ordering::Relaxed) && !control.cancel.load(Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        if control.cancel.load(Ordering::Relaxed) {
+            finish(FileResult::bare(
+                job_id,
+                &file.path,
+                FileStatus::Cancelled,
+                ReasonCode::Cancelled,
+                "cancelled before start".into(),
+            ));
+            continue;
+        }
+        on_event(BatchEvent::Started { job_id });
+        finish(process_file(job_id, &file, req, budget, &control.cancel));
+    }
+}
+
+/// Snapshot of a source used to detect concurrent modification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SourceSnapshot {
+    len: u64,
+    modified: Option<SystemTime>,
+    hash: blake3::Hash,
+}
+
+fn snapshot(path: &Path, data: &[u8]) -> std::io::Result<SourceSnapshot> {
+    let meta = std::fs::metadata(path)?;
+    Ok(SourceSnapshot {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+        hash: blake3::hash(data),
+    })
+}
+
+/// Optimize one file and (unless dry run) write it to the output folder.
+pub fn process_file(
+    job_id: u64,
+    file: &DiscoveredFile,
+    req: &BatchRequest,
+    budget: &MemoryBudget,
+    cancel: &AtomicBool,
+) -> FileResult {
+    let started = Instant::now();
+    let mut result = process_inner(job_id, file, req, budget, cancel);
+    result.duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    result
+}
+
+fn process_inner(
+    job_id: u64,
+    file: &DiscoveredFile,
+    req: &BatchRequest,
+    budget: &MemoryBudget,
+    cancel: &AtomicBool,
+) -> FileResult {
+    let path = &file.path;
+    let fail =
+        |status, reason, detail: String| FileResult::bare(job_id, path, status, reason, detail);
+    let meta = match std::fs::symlink_metadata(path) {
+        Ok(m) => m,
+        Err(e) => return fail(FileStatus::Failed, ReasonCode::ReadFailed, e.to_string()),
+    };
+    if meta.file_type().is_symlink() {
+        return fail(
+            FileStatus::Skipped,
+            ReasonCode::LinkSkipped,
+            "link not followed".into(),
+        );
+    }
+    if meta.len() > req.policy.limits.max_file_bytes {
+        let mut r = fail(
+            FileStatus::Skipped,
+            ReasonCode::ResourceLimit,
+            "file too large".into(),
+        );
+        r.original_bytes = meta.len();
+        return r;
+    }
+    let data = match std::fs::read(path) {
+        Ok(d) => d,
+        Err(e) => return fail(FileStatus::Failed, ReasonCode::ReadFailed, e.to_string()),
+    };
+    let before = match snapshot(path, &data) {
+        Ok(s) => s,
+        Err(e) => return fail(FileStatus::Failed, ReasonCode::ReadFailed, e.to_string()),
+    };
+    let source_hash = before.hash.to_hex().to_string();
+    if req.known_outputs.contains(&source_hash) {
+        let mut r = fail(
+            FileStatus::Skipped,
+            ReasonCode::AlreadyOptimized,
+            "identical to an output recorded in local history".into(),
+        );
+        r.original_bytes = data.len() as u64;
+        r.source_hash = Some(source_hash);
+        return r;
+    }
+
+    // Reserve working memory from the header dimensions before decoding.
+    let policy = file_policy(req);
+    let header = inspect_for_optimization(&data, &policy);
+    let (width, height) = header
+        .jpeg
+        .as_ref()
+        .map_or((0, 0), |j| (u32::from(j.width), u32::from(j.height)));
+    let need = estimate_job_memory(
+        width,
+        height,
+        data.len() as u64,
+        req.policy.profile,
+        header.hdr_detected && header.capability.optimize_same_format,
+    );
+    let total = req.policy.limits.memory_budget_bytes;
+    if need > total {
+        let mut r = fail(
+            FileStatus::Skipped,
+            ReasonCode::ResourceLimit,
+            format!(
+                "needs about {} MiB of working memory; the budget is {} MiB",
+                need.div_ceil(1 << 20),
+                total >> 20
+            ),
+        );
+        r.original_bytes = data.len() as u64;
+        r.source_hash = Some(source_hash);
+        return r;
+    }
+    let Some(_reservation) = budget.reserve(need, cancel) else {
+        let mut r = fail(
+            FileStatus::Cancelled,
+            ReasonCode::Cancelled,
+            "cancelled while waiting for memory".into(),
+        );
+        r.original_bytes = data.len() as u64;
+        return r;
+    };
+
+    // With `optimize_fallback`, a photo the rules leave as it is, or one that
+    // cannot be resized safely (HDR gain map, motion photo, camera
+    // credentials, data after the image), is optimized as usual instead.
+    let mut not_resized = None;
+    if let Operation::Export(options) = req.operation
+        && !(options.optimize_fallback
+            && svelpix_core::planned_geometry(&data, &options, &policy)
+                .is_some_and(|(g, w, h)| g.is_unchanged(w, h)))
+    {
+        let r = export_inner(ExportJob {
+            job_id,
+            file,
+            req,
+            data: &data,
+            before: &before,
+            source_hash: source_hash.clone(),
+            options: &options,
+            cancel,
+        });
+        if !(options.optimize_fallback && r.status == FileStatus::Skipped) {
+            return r;
+        }
+        not_resized = Some((
+            r.reason,
+            format!("not resized: {}", r.detail.unwrap_or_default()),
+        ));
+    }
+    let res = optimize(&data, &policy, cancel);
+    let mut r = FileResult {
+        format: res.inspection.format,
+        original_bytes: data.len() as u64,
+        hdr_detected: res.inspection.hdr_detected,
+        motion_detected: res.inspection.motion_detected,
+        source_hash: Some(source_hash),
+        ..fail(
+            FileStatus::Skipped,
+            ReasonCode::UnsupportedFormat,
+            String::new(),
+        )
+    };
+    match res.outcome {
+        OptimizeOutcome::Skipped(s) => {
+            r.status = match s.reason {
+                ReasonCode::Cancelled => FileStatus::Cancelled,
+                reason if reason.is_expected_skip() => FileStatus::Skipped,
+                _ => FileStatus::Failed,
+            };
+            r.reason = Some(s.reason);
+            r.detail = Some(s.detail);
+            r.candidates_evaluated = s.evaluated.len();
+            r
+        }
+        OptimizeOutcome::Optimized(o) => {
+            r.reason = None;
+            if let Some((reason, detail)) = not_resized {
+                r.not_resized = reason;
+                r.detail = Some(detail);
+            }
+            r.output_bytes = Some(o.output_bytes);
+            r.saved_bytes = o.original_bytes - o.output_bytes;
+            r.method = Some(o.selected.candidate.method_id());
+            r.score = o.selected.score;
+            r.quality = o.selected.candidate.quality();
+            r.progressive = Some(o.selected.candidate.progressive());
+            r.candidates_evaluated = o.evaluated.len();
+            r.validation = Some(o.validation);
+            r.output_hash = Some(blake3::hash(&o.bytes).to_hex().to_string());
+            if req.dry_run {
+                r.status = FileStatus::WouldOptimize;
+                return r;
+            }
+            let precommit = || source_unchanged(path, &before, cancel);
+            if let Some(inp) = req.in_place.as_deref() {
+                match replace_in_place(inp, path, &data, &o.bytes, precommit) {
+                    Ok(done) => {
+                        r.status = FileStatus::Optimized;
+                        r.output_path = Some(path.clone());
+                        r.replaced_original = true;
+                        r.backup_path = done.backup_path;
+                    }
+                    Err(e) => r.set_write_failure(e),
+                }
+                return r;
+            }
+            if let Some(suffix) = &req.copy_suffix {
+                let (Some(dir), Some(name)) = (path.parent(), suffixed_name(path, suffix)) else {
+                    r.status = FileStatus::Failed;
+                    r.reason = Some(ReasonCode::PathNotAllowed);
+                    r.detail = Some("invalid copy name".into());
+                    return r;
+                };
+                match write_output(dir, Path::new(&name), &o.bytes, req.collision, precommit) {
+                    Ok(w) => r.set_written(w, FileStatus::Optimized),
+                    Err(e) => r.set_write_failure(e),
+                }
+                return r;
+            }
+            let Some(out_dir) = req.output_dir.as_deref() else {
+                r.status = FileStatus::Failed;
+                r.reason = Some(ReasonCode::WriteFailed);
+                r.detail = Some("no output folder configured".into());
+                return r;
+            };
+            match write_output(out_dir, &file.relative, &o.bytes, req.collision, precommit) {
+                Ok(w) => r.set_written(w, FileStatus::Optimized),
+                Err(e) => r.set_write_failure(e),
+            }
+            r
+        }
+    }
+}
+
+/// Pre-commit check: not cancelled and the source is unchanged since it was
+/// read (size, modification time and content hash).
+fn source_unchanged(
+    path: &Path,
+    before: &SourceSnapshot,
+    cancel: &AtomicBool,
+) -> Result<(), WriteFailure> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(WriteFailure {
+            reason: ReasonCode::Cancelled,
+            detail: "cancelled before commit".into(),
+        });
+    }
+    let now = std::fs::read(path)
+        .and_then(|d| snapshot(path, &d))
+        .map_err(|e| WriteFailure {
+            reason: ReasonCode::SourceChanged,
+            detail: e.to_string(),
+        })?;
+    if now == *before {
+        Ok(())
+    } else {
+        Err(WriteFailure {
+            reason: ReasonCode::SourceChanged,
+            detail: "source modified during processing".into(),
+        })
+    }
+}
+
+struct ExportJob<'a> {
+    job_id: u64,
+    file: &'a DiscoveredFile,
+    req: &'a BatchRequest,
+    data: &'a [u8],
+    before: &'a SourceSnapshot,
+    source_hash: String,
+    options: &'a ExportOptions,
+    cancel: &'a AtomicBool,
+}
+
+/// Export one file into the output folder (explicit export operation).
+fn export_inner(j: ExportJob<'_>) -> FileResult {
+    let path = &j.file.path;
+    let res = export(j.data, j.options, &j.req.policy, j.cancel);
+    let mut r = FileResult {
+        format: res.inspection.format,
+        original_bytes: j.data.len() as u64,
+        hdr_detected: res.inspection.hdr_detected,
+        motion_detected: res.inspection.motion_detected,
+        source_hash: Some(j.source_hash),
+        ..FileResult::bare(
+            j.job_id,
+            path,
+            FileStatus::Skipped,
+            ReasonCode::UnsupportedFormat,
+            String::new(),
+        )
+    };
+    let e = match res.outcome {
+        ExportOutcome::Skipped(s) => {
+            r.status = match s.reason {
+                ReasonCode::Cancelled => FileStatus::Cancelled,
+                reason if reason.is_expected_skip() => FileStatus::Skipped,
+                _ => FileStatus::Failed,
+            };
+            r.reason = Some(s.reason);
+            r.detail = Some(s.detail);
+            return r;
+        }
+        ExportOutcome::Exported(e) => e,
+    };
+    r.reason = None;
+    r.detail = None;
+    r.output_bytes = Some(e.output_bytes);
+    r.saved_bytes = e.original_bytes.saturating_sub(e.output_bytes);
+    r.method = Some("export");
+    r.score = Some(e.score);
+    r.quality = Some(e.quality);
+    r.progressive = Some(true);
+    r.candidates_evaluated = e.candidates_evaluated;
+    r.validation = Some(e.validation);
+    r.output_hash = Some(blake3::hash(&e.bytes).to_hex().to_string());
+    r.export_size = Some((e.width, e.height));
+    if j.req.dry_run {
+        r.status = FileStatus::WouldExport;
+        return r;
+    }
+    let precommit = || source_unchanged(path, j.before, j.cancel);
+    // Exports are never written over an original: a same-folder copy or the
+    // output folder.
+    let written = match (
+        &j.req.in_place,
+        &j.req.copy_suffix,
+        j.req.output_dir.as_deref(),
+    ) {
+        (None, Some(suffix), _) => {
+            let (Some(dir), Some(name)) = (path.parent(), suffixed_name(path, suffix)) else {
+                r.status = FileStatus::Failed;
+                r.reason = Some(ReasonCode::PathNotAllowed);
+                r.detail = Some("invalid copy name".into());
+                return r;
+            };
+            write_output(dir, Path::new(&name), &e.bytes, j.req.collision, precommit)
+        }
+        (None, None, Some(out_dir)) => write_output(
+            out_dir,
+            &j.file.relative,
+            &e.bytes,
+            j.req.collision,
+            precommit,
+        ),
+        _ => {
+            r.status = FileStatus::Failed;
+            r.reason = Some(ReasonCode::UnsupportedOperation);
+            r.detail = Some("exports need a separate output folder or same-folder copies".into());
+            r.output_bytes = None;
+            r.saved_bytes = 0;
+            return r;
+        }
+    };
+    match written {
+        Ok(w) => r.set_written(w, FileStatus::Exported),
+        Err(e) => r.set_write_failure(e),
+    }
+    r
+}
+
+/// `<stem><suffix>.<ext>` for a same-folder copy; `None` for an invalid suffix
+/// or a path without a file name.
+fn suffixed_name(path: &Path, suffix: &str) -> Option<std::ffi::OsString> {
+    if !crate::settings::is_valid_copy_suffix(suffix) {
+        return None;
+    }
+    let mut name = path.file_stem()?.to_os_string();
+    name.push(suffix);
+    if let Some(ext) = path.extension() {
+        name.push(".");
+        name.push(ext);
+    }
+    Some(name)
+}
+
+/// Whether `path` looks like a same-folder copy made with `suffix`
+/// (also after a collision rename such as `photo-x (1).jpg`).
+fn is_suffixed_copy(path: &Path, suffix: &str) -> bool {
+    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let stem = stem.to_lowercase();
+    let suffix = suffix.to_lowercase();
+    let base = match stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
+        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
+        _ => stem.as_str(),
+    };
+    !suffix.is_empty() && base.ends_with(&suffix)
+}
+
+#[cfg(test)]
+mod copy_name_tests {
+    use super::*;
+
+    #[test]
+    fn names_and_recognizes_same_folder_copies() {
+        let name = |p: &str| suffixed_name(Path::new(p), "-svelpix");
+        assert_eq!(name("C:/a/IMG 1.JPG"), Some("IMG 1-svelpix.JPG".into()));
+        assert_eq!(name("noext"), Some("noext-svelpix".into()));
+        assert_eq!(suffixed_name(Path::new("a.jpg"), "a/b"), None);
+        assert!(is_suffixed_copy(Path::new("x/IMG-Svelpix.jpg"), "-svelpix"));
+        assert!(is_suffixed_copy(
+            Path::new("x/IMG-svelpix (2).jpg"),
+            "-svelpix"
+        ));
+        assert!(!is_suffixed_copy(Path::new("x/IMG.jpg"), "-svelpix"));
+        assert!(!is_suffixed_copy(Path::new("x/IMG (2).jpg"), "-svelpix"));
+    }
+}
+
+#[cfg(test)]
+mod credential_policy_tests {
+    use super::*;
+
+    /// Omitting camera credentials from a replaced original takes both
+    /// opt-ins; copies only need the policy flag.
+    #[test]
+    fn in_place_omission_needs_its_own_opt_in() {
+        let in_place = Arc::new(InPlace {
+            journal: crate::replace::Journal::open_in_memory().expect("journal"),
+            backup_dir: None,
+        });
+        let effective = |unsigned_copies, unsigned_in_place, in_place: Option<Arc<InPlace>>| {
+            file_policy(&BatchRequest {
+                policy: OptimizationPolicy {
+                    unsigned_copies,
+                    ..Default::default()
+                },
+                unsigned_in_place,
+                in_place,
+                ..Default::default()
+            })
+            .unsigned_copies
+        };
+        assert!(effective(true, false, None));
+        assert!(!effective(false, true, None));
+        assert!(!effective(true, false, Some(in_place.clone())));
+        assert!(!effective(false, true, Some(in_place.clone())));
+        assert!(effective(true, true, Some(in_place)));
+    }
+}
+
+#[cfg(test)]
+mod budget_tests {
+    use super::*;
+
+    #[test]
+    fn reservations_wait_release_and_cancel() {
+        let budget = MemoryBudget::new(100);
+        let cancel = AtomicBool::new(false);
+        let a = budget.reserve(60, &cancel).expect("fits");
+        let b = budget.reserve(40, &cancel).expect("fits exactly");
+        std::thread::scope(|s| {
+            let waiter = s.spawn(|| budget.reserve(50, &cancel).map(|r| r.bytes));
+            std::thread::sleep(Duration::from_millis(150));
+            assert!(!waiter.is_finished(), "must wait while the budget is full");
+            drop(a);
+            assert_eq!(waiter.join().expect("join"), Some(50));
+        });
+        drop(b);
+        cancel.store(true, Ordering::Relaxed);
+        assert!(budget.reserve(1, &cancel).is_none());
+        cancel.store(false, Ordering::Relaxed);
+        assert!(budget.reserve(100, &cancel).is_some(), "all bytes returned");
+    }
+}

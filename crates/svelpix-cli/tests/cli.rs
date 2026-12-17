@@ -1,0 +1,496 @@
+use std::io::{BufRead, BufReader, Write};
+use std::path::Path;
+use std::process::{Command, Stdio};
+
+use svelpix_codecs::{ChromaSampling, JpegEncodeParams, QuantTables, encode_jpeg, synthetic};
+
+const BIN: &str = env!("CARGO_BIN_EXE_svelpix");
+
+fn write_jpeg(path: &Path, quality: u8) -> Vec<u8> {
+    let bytes = encode_jpeg(
+        &synthetic::photo_like(320, 240),
+        &JpegEncodeParams {
+            quality,
+            sampling: ChromaSampling { h: 2, v: 2 },
+            tables: QuantTables::AnnexK,
+            progressive: false,
+        },
+    )
+    .expect("encode");
+    std::fs::write(path, &bytes).expect("write");
+    bytes
+}
+
+/// The binary with an isolated settings/history folder, so tests never
+/// touch the user's real configuration.
+fn cmd(cfg: &Path) -> Command {
+    let mut c = Command::new(BIN);
+    c.env("SVELPIX_CONFIG_DIR", cfg);
+    c
+}
+
+fn run(cfg: &Path, args: &[&str]) -> std::process::Output {
+    cmd(cfg)
+        .args(["--language", "en"])
+        .args(args)
+        .output()
+        .expect("spawn")
+}
+
+#[test]
+fn inspect_json_is_clean_and_versioned() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let p = dir.path().join("a.jpg");
+    write_jpeg(&p, 90);
+    let out = run(
+        &dir.path().join("cfg"),
+        &["inspect", "--json", p.to_str().expect("utf8")],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("stdout is JSON only");
+    assert_eq!(v["schema_version"], "1.0");
+    assert_eq!(v["results"][0]["inspection"]["format"], "jpeg");
+    assert_eq!(
+        v["results"][0]["inspection"]["capability"]["optimize_same_format"],
+        true
+    );
+}
+
+#[test]
+fn optimize_requires_output_unless_dry_run() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let out = run(
+        &dir.path().join("cfg"),
+        &["optimize", dir.path().to_str().expect("utf8")],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    let out = run(&dir.path().join("cfg"), &["optimize", "--bogus-flag"]);
+    assert_eq!(out.status.code(), Some(2));
+}
+
+#[test]
+fn optimize_json_writes_separate_output() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    let original = write_jpeg(&src.join("photo.jpg"), 100);
+    std::fs::write(src.join("notes.jpg"), b"not really a jpeg").expect("w");
+    let out_dir = dir.path().join("out");
+    let out = run(
+        &dir.path().join("cfg"),
+        &[
+            "optimize",
+            src.to_str().expect("utf8"),
+            "--output",
+            out_dir.to_str().expect("utf8"),
+            "--json",
+        ],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(v["summary"]["optimized"], 1);
+    assert_eq!(v["summary"]["skipped"], 1);
+    let skipped = v["results"]
+        .as_array()
+        .expect("results")
+        .iter()
+        .find(|r| r["status"] == "skipped")
+        .expect("skipped");
+    assert_eq!(skipped["reason"], "UNSUPPORTED_FORMAT");
+    assert!(out_dir.join("in/photo.jpg").exists());
+    assert_eq!(std::fs::read(src.join("photo.jpg")).expect("r"), original);
+}
+
+#[test]
+fn human_output_is_localized() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let p = dir.path().join("a.jpg");
+    write_jpeg(&p, 100);
+    let out = cmd(&dir.path().join("cfg"))
+        .args([
+            "--language",
+            "pt-PT",
+            "optimize",
+            "--dry-run",
+            p.to_str().expect("utf8"),
+        ])
+        .output()
+        .expect("spawn");
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(text.contains("ficheiro processado"), "{text}");
+    assert!(text.contains("Pouparia"), "{text}");
+}
+
+#[test]
+fn mcp_stdio_session_speaks_only_json_rpc() {
+    let dir = tempfile::tempdir().expect("tmp");
+    write_jpeg(&dir.path().join("a.jpg"), 90);
+    let out = tempfile::tempdir().expect("out");
+    let mut child = cmd(&dir.path().join("cfg"))
+        .args([
+            "mcp",
+            "serve",
+            "--stdio",
+            "--allow-read",
+            dir.path().to_str().expect("utf8"),
+            "--allow-write",
+            out.path().to_str().expect("utf8"),
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("spawn");
+    let mut stdin = child.stdin.take().expect("stdin");
+    let mut stdout = BufReader::new(child.stdout.take().expect("stdout"));
+    let mut send = |v: serde_json::Value| {
+        writeln!(stdin, "{v}").expect("send");
+        stdin.flush().expect("flush");
+    };
+    let mut recv = || {
+        let mut line = String::new();
+        stdout.read_line(&mut line).expect("read");
+        serde_json::from_str::<serde_json::Value>(&line)
+            .unwrap_or_else(|_| panic!("non-JSON on stdout: {line:?}"))
+    };
+
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"svelpix-test","version":"0"}}}),
+    );
+    let init = recv();
+    assert_eq!(init["id"], 1);
+    assert_eq!(init["result"]["serverInfo"]["name"], "svelpix");
+    assert!(init["result"]["capabilities"]["tools"].is_object());
+    send(serde_json::json!({"jsonrpc":"2.0","method":"notifications/initialized"}));
+
+    send(serde_json::json!({"jsonrpc":"2.0","id":2,"method":"tools/list"}));
+    let list = recv();
+    let names: Vec<&str> = list["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .filter_map(|t| t["name"].as_str())
+        .collect();
+    assert_eq!(names.len(), 9, "{names:?}");
+    for expected in [
+        "get_capabilities",
+        "inspect_image",
+        "plan_optimization",
+        "optimize_images",
+        "validate_image",
+        "export_images",
+        "get_job_status",
+        "get_job_results",
+        "cancel_job",
+    ] {
+        assert!(names.contains(&expected), "missing {expected}: {names:?}");
+    }
+    let optimize_tool = list["result"]["tools"]
+        .as_array()
+        .expect("tools")
+        .iter()
+        .find(|t| t["name"] == "optimize_images")
+        .expect("optimize_images");
+    assert_eq!(optimize_tool["annotations"]["readOnlyHint"], false);
+    assert_eq!(optimize_tool["annotations"]["destructiveHint"], false);
+
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{
+        "name":"inspect_image","arguments":{"path":"a.jpg"}}}),
+    );
+    let call = recv();
+    assert_eq!(
+        call["result"]["structuredContent"]["format"], "jpeg",
+        "{call}"
+    );
+    assert_eq!(call["result"]["structuredContent"]["optimizable"], true);
+
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{
+        "name":"inspect_image","arguments":{"path":"../../../../Windows/win.ini"}}}),
+    );
+    let denied = recv();
+    let text = denied.to_string();
+    assert!(text.contains("PATH_NOT_ALLOWED"), "{text}");
+
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":5,"method":"tools/call","params":{
+        "name":"optimize_images","arguments":{"paths":["a.jpg"],"output_dir":"o","wait_seconds":60}}}),
+    );
+    let job = recv();
+    let sc = &job["result"]["structuredContent"];
+    assert_eq!(sc["state"], "completed", "{job}");
+    assert_eq!(sc["summary"]["processed"], 1, "{job}");
+    assert!(
+        sc["job_id"]
+            .as_str()
+            .is_some_and(|id| id.starts_with("job_"))
+    );
+
+    send(
+        serde_json::json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{
+        "name":"optimize_images","arguments":{"paths":["a.jpg"],"output_dir":"../escape"}}}),
+    );
+    let escape = recv().to_string();
+    assert!(escape.contains("PATH_NOT_ALLOWED"), "{escape}");
+
+    drop(stdin);
+    let status = child.wait().expect("wait");
+    assert!(status.success(), "server exit {status:?}");
+}
+
+#[test]
+fn history_dedupes_outputs_and_reports() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    write_jpeg(&src.join("photo.jpg"), 100);
+    let out1 = dir.path().join("out1");
+    let out2 = dir.path().join("out2");
+    let s = |p: &Path| p.to_str().expect("utf8").to_owned();
+
+    let first = run(&cfg, &["optimize", &s(&src), "-o", &s(&out1), "--json"]);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    assert!(cfg.join("history.sqlite3").exists());
+
+    // The output fed back in is recognized and not recompressed.
+    let second = run(&cfg, &["optimize", &s(&out1), "-o", &s(&out2), "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&second.stdout).expect("json");
+    assert_eq!(v["results"][0]["reason"], "ALREADY_OPTIMIZED", "{v}");
+    assert_eq!(v["summary"]["optimized"], 0);
+
+    // --no-history neither reads nor writes it.
+    let third = run(
+        &cfg,
+        &[
+            "optimize",
+            &s(&out1),
+            "-o",
+            &s(&out2),
+            "--json",
+            "--no-history",
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&third.stdout).expect("json");
+    assert_ne!(v["results"][0]["reason"], "ALREADY_OPTIMIZED", "{v}");
+
+    let stats = run(&cfg, &["history", "stats", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&stats.stdout).expect("json");
+    assert_eq!(v["command"], "history_stats");
+    assert_eq!(v["stats"]["entries"], 2);
+    assert_eq!(v["stats"]["optimized"], 1);
+    assert_eq!(v["stats"]["skipped"], 1);
+
+    let list = run(&cfg, &["history", "list"]);
+    let text = String::from_utf8_lossy(&list.stdout);
+    assert!(text.contains("[ALREADY_OPTIMIZED]"), "{text}");
+
+    let clear = run(&cfg, &["history", "clear"]);
+    assert!(String::from_utf8_lossy(&clear.stdout).contains("2 history entries deleted"));
+    let stats = run(&cfg, &["history", "stats"]);
+    assert!(String::from_utf8_lossy(&stats.stdout).contains("empty"));
+}
+
+#[test]
+fn replace_requires_yes_keeps_a_backup_and_restores() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let photos = dir.path().join("photos");
+    std::fs::create_dir(&photos).expect("mkdir");
+    let src = photos.join("a.jpg");
+    let original = write_jpeg(&src, 100);
+    let photos_arg = photos.to_str().expect("utf8");
+
+    // Without --yes nothing happens.
+    let out = run(&cfg, &["optimize", photos_arg, "--replace"]);
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--yes"));
+    assert_eq!(std::fs::read(&src).expect("r"), original);
+    // Permission to omit credentials is restricted to separate copies.
+    let out = run(
+        &cfg,
+        &[
+            "optimize",
+            photos_arg,
+            "--replace",
+            "--yes",
+            "--unsigned-copies",
+        ],
+    );
+    assert_eq!(out.status.code(), Some(2));
+    assert_eq!(std::fs::read(&src).expect("r"), original);
+    // --replace and --output are exclusive.
+    let out = run(
+        &cfg,
+        &["optimize", photos_arg, "--replace", "--yes", "-o", "x"],
+    );
+    assert_eq!(out.status.code(), Some(2));
+
+    let out = run(
+        &cfg,
+        &["optimize", photos_arg, "--replace", "--yes", "--json"],
+    );
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    let r = &v["results"][0];
+    assert_eq!(r["status"], "optimized", "{r}");
+    assert_eq!(r["replaced_original"], true);
+    let replaced = std::fs::read(&src).expect("r");
+    assert!(replaced.len() < original.len());
+    assert_eq!(
+        r["output_hash"].as_str().expect("hash"),
+        blake3::hash(&replaced).to_hex().as_str()
+    );
+    let backup = r["backup_path"].as_str().expect("backup");
+    assert!(
+        Path::new(backup).starts_with(&cfg),
+        "backups live in the config folder"
+    );
+    assert_eq!(std::fs::read(backup).expect("backup"), original);
+    // No temporary files are left next to the photo.
+    assert_eq!(std::fs::read_dir(&photos).expect("ls").count(), 1);
+
+    let out = run(&cfg, &["journal", "list", "--json"]);
+    let v: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    assert_eq!(v["command"], "journal_list");
+    let entry = &v["entries"][0];
+    assert_eq!(entry["state"], "committed");
+    let id = entry["id"].as_i64().expect("id").to_string();
+
+    let out = run(&cfg, &["journal", "restore", &id]);
+    assert_eq!(
+        out.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(std::fs::read(&src).expect("r"), original);
+    let out = run(&cfg, &["journal", "list"]);
+    assert!(String::from_utf8_lossy(&out.stdout).contains("restored"));
+    // A second restore is refused.
+    let out = run(&cfg, &["journal", "restore", &id]);
+    assert_eq!(out.status.code(), Some(1));
+}
+
+#[test]
+fn export_validate_and_benchmark_commands() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let input = dir.path().join("in");
+    std::fs::create_dir_all(input.join("skip")).expect("mkdir");
+    let original = write_jpeg(&input.join("a.jpg"), 95);
+    write_jpeg(&input.join("skip/b.jpg"), 95);
+    let out = dir.path().join("out");
+    let csv = dir.path().join("report.csv");
+    let s = |p: &Path| p.to_str().expect("utf8").to_owned();
+
+    // Export: resized copy, exclusions honoured, CSV written, original untouched.
+    let o = run(
+        &cfg,
+        &[
+            "export",
+            "--preset",
+            "custom",
+            "--max-width",
+            "160",
+            "--max-height",
+            "160",
+            "--min-score",
+            "75",
+            "--exclude",
+            "skip/**",
+            "--csv",
+            &s(&csv),
+            "--json",
+            "-o",
+            &s(&out),
+            &s(&input),
+        ],
+    );
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+    assert_eq!(v["summary"]["exported"], 1, "{v}");
+    let r = &v["results"][0];
+    assert_eq!(r["status"], "exported");
+    assert_eq!(std::fs::read(input.join("a.jpg")).expect("read"), original);
+    assert!(!out.join("skip").exists());
+    let report = std::fs::read_to_string(&csv).expect("csv");
+    assert_eq!(report.lines().count(), 2, "{report}");
+
+    // Unsupported formats are refused before any work.
+    let o = run(
+        &cfg,
+        &["export", "--format", "avif", "-o", &s(&out), &s(&input)],
+    );
+    assert_ne!(o.status.code(), Some(0));
+
+    // Validate: a re-encode at lower quality is compared; identical files
+    // fail on savings with exit code 3.
+    let candidate = dir.path().join("c.jpg");
+    write_jpeg(&candidate, 80);
+    let o = run(
+        &cfg,
+        &[
+            "validate",
+            "--json",
+            &s(&input.join("a.jpg")),
+            &s(&candidate),
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+    assert!(
+        v["result"]["report"]["checks"]
+            .as_array()
+            .is_some_and(|c| !c.is_empty()),
+        "{v}"
+    );
+    let same = run(
+        &cfg,
+        &[
+            "validate",
+            &s(&input.join("a.jpg")),
+            &s(&input.join("a.jpg")),
+        ],
+    );
+    assert_eq!(same.status.code(), Some(3));
+
+    // Benchmark: reports written, images untouched.
+    let bench = dir.path().join("bench");
+    let o = run(&cfg, &["benchmark", "-o", &s(&bench), &s(&input)]);
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(bench.join("benchmark.json").is_file());
+    assert!(bench.join("benchmark.csv").is_file());
+    assert_eq!(std::fs::read(input.join("a.jpg")).expect("read"), original);
+}

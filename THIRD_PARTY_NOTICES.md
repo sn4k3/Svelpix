@@ -1,0 +1,236 @@
+# Third-party notices
+
+Svelpix is licensed under Apache-2.0. The third-party
+components below keep their own licenses. This file is maintained by hand for
+the components that need specific attribution, and it is backed by a generated
+Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
+
+Status: **Gate A audit**. It covers the current workspace on Windows x64 (MSVC).
+Before any public binary distribution (Gate C), regenerate the inventory for
+every shipped target, review it, and bundle this file with the artifacts.
+
+## Components that require attribution in binary distributions
+
+### libjpeg-turbo 3.1.0 (statically linked, C/assembly source built from crates.io)
+
+- Used for: JPEG decoding (the TurboJPEG API).
+- Provenance: source bundled in the `turbojpeg-sys` 1.2.0 crate (`libjpeg-turbo/`
+  directory), compiled with CMake and NASM at build time. No prebuilt binary
+  is downloaded.
+- Licenses: IJG License (libjpeg API library), Modified (3-clause) BSD License
+  (TurboJPEG API and build system), zlib License (SIMD code, subsumed by the
+  IJG License in the context of the library).
+- Required statement: **This software is based in part on the work of the
+  Independent JPEG Group.**
+- Because the TurboJPEG API is used, the Modified BSD License text must be
+  included in product documentation:
+
+```text
+The Modified (3-clause) BSD License
+
+Copyright (C)2009-2024 D. R. Commander.  All Rights Reserved.
+Copyright (C)2015 Viktor Szathmáry.  All Rights Reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met:
+
+- Redistributions of source code must retain the above copyright notice,
+  this list of conditions and the following disclaimer.
+- Redistributions in binary form must reproduce the above copyright notice,
+  this list of conditions and the following disclaimer in the documentation
+  and/or other materials provided with the distribution.
+- Neither the name of the libjpeg-turbo Project nor the names of its
+  contributors may be used to endorse or promote products derived from this
+  software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS",
+AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+ARE DISCLAIMED.  IN NO EVENT SHALL THE COPYRIGHT HOLDERS OR CONTRIBUTORS BE
+LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+POSSIBILITY OF SUCH DAMAGE.
+```
+
+The full IJG README (`README.ijg`) and `LICENSE.md` are in the
+`turbojpeg-sys-1.2.0/libjpeg-turbo/` directory of the crate source. They must
+ship unaltered with any distribution that includes libjpeg-turbo source.
+
+### jpeg-encoder 0.7.1
+
+- Used for: JPEG encoding of candidates.
+- License: `(MIT OR Apache-2.0) AND IJG`. The IJG terms cover the portions
+  derived from the Independent JPEG Group's software (see `LICENSE-IJG` in the
+  crate). The IJG attribution statement above satisfies its clause 2.
+
+### ssimulacra2 0.5.1 (ssimulacra2-rs)
+
+- Used for: perceptual quality scoring (colour conversion and the reference
+  implementation in tests).
+- License: BSD-2-Clause, Copyright (c) 2022-2022, the rav1e contributors.
+- Derived code: `crates/svelpix-codecs/src/metric.rs` is a memory-lean
+  restructuring of the crate's scoring (blur constants, SSIM and edge maps,
+  downscale and weights are copied from it) and carries the same notice.
+  Binary distributions must include the BSD-2-Clause license text and this
+  copyright line.
+
+### butteraugli 0.10.0
+
+- Used for: the informational secondary metric in validation reports
+  (never decides a result).
+- Provenance: a pure-Rust port of the libjxl Butteraugli metric, published
+  by Imazen; no C code.
+- License: BSD-3-Clause, Copyright (c) the JPEG XL Project Authors. Binary
+  distributions must include the BSD-3-Clause license text (the crate's
+  `LICENSE`) and this copyright line.
+
+### tracing 0.1.45, tracing-subscriber 0.3.24, notify 9.0.0
+
+- Used for: diagnostic logging (`--verbose`, `SVELPIX_LOG`) and folder
+  watching (`svelpix watch`; the desktop app already used `notify`).
+- Licenses: MIT (tracing, tracing-subscriber); CC0-1.0 (notify). No attribution text is required beyond the generated inventory.
+
+### turbojpeg 1.6.0 / turbojpeg-sys 1.2.0 (Rust bindings)
+
+- License: MIT OR Unlicense (bindings only; see libjpeg-turbo above for the
+  native library).
+
+### GPUI (gpui-kit 1.0.0, gpui 0.3.0, gpui-base 1.0.0, gpui-component 1.0.0)
+
+- Used for: the desktop UI.
+- License: Apache-2.0. `gpui` and `gpui_platform` are the GPUI crates
+  published from the Zed repository. Only the Apache-2.0 GPUI crates are used; no
+  GPL-licensed Zed application code is included. See
+  [ADR 0002](docs/adr/0002-gpui-distribution.md).
+- `gpui-kit-assets` 1.0.0 (Apache-2.0) bundles the Lucide icons listed
+  below. It ships no fonts.
+
+### Lucide icons 1.43.0 (bundled through gpui-kit-assets 1.0.0)
+
+- Used for: every icon in the desktop UI. `svelpix-desktop` embeds only
+  gpui-kit's default component icons and the few extra icons the app uses
+  (`crates/svelpix-desktop/src/assets.rs`), not the whole catalog.
+- License: ISC; the icons derived from the Feather project are under MIT.
+  Source: `LICENSE-LUCIDE` in the `gpui-kit-assets` crate.
+
+```text
+ISC License
+
+Copyright (c) 2026 Lucide Icons and Contributors
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
+Icons derived from Feather (the list is in `LICENSE-LUCIDE`):
+
+```text
+The MIT License (MIT)
+
+Copyright (c) 2013-present Cole Bemis
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+### Model Context Protocol SDK (rmcp 3.15.0)
+
+- License: Apache-2.0.
+
+### SQLite 3.55.0 (statically linked through rusqlite 0.44.0 / libsqlite3-sys 0.41.0)
+
+- SQLite is in the public domain (the source carries the SQLite blessing
+  instead of a license). No attribution is required; it is listed here for
+  completeness.
+- `rusqlite` and `libsqlite3-sys`: MIT.
+
+### trash 5.4.2
+
+The desktop uses this crate to send verified copies to the system trash.
+
+```text
+Copyright 2019 Artúr Barnabás Kovács
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and
+associated documentation files (the "Software"), to deal in the Software without restriction,
+including without limitation the rights to use, copy, modify, merge, publish, distribute,
+sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT
+NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+## Reviewed license exceptions
+
+These come from `cargo deny check licenses` and are recorded in `deny.toml`.
+
+| Crate | License | Where it is used | Decision |
+| --- | --- | --- | --- |
+| `jpeg-encoder` 0.7.1 | IJG (in combination) | Encoder, all targets | Allowed; attribution above |
+| `option-ext` 0.2.0 | MPL-2.0 | Via `directories` → `dirs-sys`, all targets | Allowed: unmodified, file-level copyleft only. Source is available from crates.io |
+| `dwrote` 0.11.5 | MPL-2.0 | GPUI text stack; not linked on Windows MSVC in the current build | Allowed for the same reason; re-check per target |
+| `cbindgen` 0.28.0 | MPL-2.0 | Build-time tool in the GPUI tree on non-Windows targets; not shipped | Allowed (build tool) |
+| `self_cell` 1.3.0 | `Apache-2.0 OR GPL-2.0-only` | GPUI dependency | Used under Apache-2.0 |
+| `r-efi` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | UEFI targets only | Used under MIT/Apache-2.0; not linked on Windows |
+
+## Fonts, icons and test data
+
+- The desktop app uses the system UI font and the Lucide icons bundled with
+  `gpui-kit-assets` (see above). The app icon comes from the project's
+  original SVG.
+- Test images are generated at runtime from code (see
+  [docs/TESTING.md](docs/TESTING.md)). No third-party photographs are
+  committed.
+
+## Full Cargo inventory
+
+Regenerate the per-crate list (all license families and versions) with:
+
+```powershell
+cargo deny list -l license -f human
+```
+
+At this audit the graph contained these license families: 0BSD, Apache-2.0,
+Apache-2.0 WITH LLVM-exception, BSD-2-Clause, BSD-3-Clause, BSL-1.0, CC0-1.0,
+IJG, ISC, MIT, MIT-0, MPL-2.0, Unicode-3.0, Unlicense and Zlib. GPL-2.0-only
+and LGPL-2.1-or-later appear only as alternatives in dual- or tri-licensed
+crates. The graph covers every platform that GPUI supports, so it lists more
+crates than a Windows build links.
+
+An SBOM is not produced yet. It is a Gate C release requirement (see
+[docs/RELEASING.md](docs/RELEASING.md)).

@@ -1,0 +1,144 @@
+//! Stable, language-neutral reason codes for skips and failures.
+//!
+//! The serialized form (`SCREAMING_SNAKE_CASE`) is a public machine contract
+//! shared by the CLI JSON output, MCP results and history. Never rename a
+//! variant; add new ones instead. Localized messages live in `svelpix-i18n`
+//! under `reason.<code-in-kebab-case>` keys.
+
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ReasonCode {
+    UnsupportedFormat,
+    InvalidContainer,
+    UnsupportedJpegVariant,
+    UnsupportedHdrVariant,
+    ContentCredentials,
+    UnsupportedMotionPhoto,
+    UnknownAuxiliaryData,
+    UnsupportedMetadataLayout,
+    UnsupportedOperation,
+    HdrValidationUnavailable,
+    QualityThresholdNotMet,
+    InsufficientSavings,
+    MetadataIntegrityFailed,
+    DecodeFailed,
+    EncodeFailed,
+    SourceChanged,
+    ResourceLimit,
+    OutputCollision,
+    ReadFailed,
+    WriteFailed,
+    PathNotAllowed,
+    LinkSkipped,
+    Cancelled,
+    /// The source is byte-identical to an output this app wrote earlier
+    /// (local history), so it is not recompressed.
+    AlreadyOptimized,
+    /// The embedded ICC profile cannot be interpreted for quality scoring
+    /// (LUT-based, CMYK, Lab connection space or malformed). Lossless
+    /// optimization is still possible.
+    UnsupportedColorProfile,
+    /// A file with the output name already holds exactly the bytes this run
+    /// produced (an earlier copy with the same settings), so no duplicate
+    /// is written.
+    IdenticalOutputExists,
+}
+
+impl ReasonCode {
+    pub const ALL: [Self; 26] = [
+        Self::UnsupportedFormat,
+        Self::InvalidContainer,
+        Self::UnsupportedJpegVariant,
+        Self::UnsupportedHdrVariant,
+        Self::ContentCredentials,
+        Self::UnsupportedMotionPhoto,
+        Self::UnknownAuxiliaryData,
+        Self::UnsupportedMetadataLayout,
+        Self::UnsupportedOperation,
+        Self::HdrValidationUnavailable,
+        Self::QualityThresholdNotMet,
+        Self::InsufficientSavings,
+        Self::MetadataIntegrityFailed,
+        Self::DecodeFailed,
+        Self::EncodeFailed,
+        Self::SourceChanged,
+        Self::ResourceLimit,
+        Self::OutputCollision,
+        Self::ReadFailed,
+        Self::WriteFailed,
+        Self::PathNotAllowed,
+        Self::LinkSkipped,
+        Self::Cancelled,
+        Self::AlreadyOptimized,
+        Self::UnsupportedColorProfile,
+        Self::IdenticalOutputExists,
+    ];
+
+    /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::UnsupportedFormat => "UNSUPPORTED_FORMAT",
+            Self::InvalidContainer => "INVALID_CONTAINER",
+            Self::UnsupportedJpegVariant => "UNSUPPORTED_JPEG_VARIANT",
+            Self::UnsupportedHdrVariant => "UNSUPPORTED_HDR_VARIANT",
+            Self::ContentCredentials => "CONTENT_CREDENTIALS",
+            Self::UnsupportedMotionPhoto => "UNSUPPORTED_MOTION_PHOTO",
+            Self::UnknownAuxiliaryData => "UNKNOWN_AUXILIARY_DATA",
+            Self::UnsupportedMetadataLayout => "UNSUPPORTED_METADATA_LAYOUT",
+            Self::UnsupportedOperation => "UNSUPPORTED_OPERATION",
+            Self::HdrValidationUnavailable => "HDR_VALIDATION_UNAVAILABLE",
+            Self::QualityThresholdNotMet => "QUALITY_THRESHOLD_NOT_MET",
+            Self::InsufficientSavings => "INSUFFICIENT_SAVINGS",
+            Self::MetadataIntegrityFailed => "METADATA_INTEGRITY_FAILED",
+            Self::DecodeFailed => "DECODE_FAILED",
+            Self::EncodeFailed => "ENCODE_FAILED",
+            Self::SourceChanged => "SOURCE_CHANGED",
+            Self::ResourceLimit => "RESOURCE_LIMIT",
+            Self::OutputCollision => "OUTPUT_COLLISION",
+            Self::ReadFailed => "READ_FAILED",
+            Self::WriteFailed => "WRITE_FAILED",
+            Self::PathNotAllowed => "PATH_NOT_ALLOWED",
+            Self::LinkSkipped => "LINK_SKIPPED",
+            Self::Cancelled => "CANCELLED",
+            Self::AlreadyOptimized => "ALREADY_OPTIMIZED",
+            Self::UnsupportedColorProfile => "UNSUPPORTED_COLOR_PROFILE",
+            Self::IdenticalOutputExists => "IDENTICAL_OUTPUT_EXISTS",
+        }
+    }
+
+    /// Localization key, e.g. `reason-unsupported-hdr-variant`.
+    pub fn l10n_key(self) -> String {
+        format!(
+            "reason-{}",
+            self.code().to_ascii_lowercase().replace('_', "-")
+        )
+    }
+
+    /// True when the outcome is an expected skip rather than a failure.
+    pub fn is_expected_skip(self) -> bool {
+        !matches!(
+            self,
+            Self::DecodeFailed
+                | Self::EncodeFailed
+                | Self::ReadFailed
+                | Self::WriteFailed
+                | Self::MetadataIntegrityFailed
+                | Self::SourceChanged
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn code_matches_serde() {
+        for r in ReasonCode::ALL {
+            let json = serde_json::to_string(&r).expect("ser");
+            assert_eq!(json, format!("\"{}\"", r.code()));
+        }
+    }
+}

@@ -1,0 +1,21 @@
+[package]
+name = "svelpix-codecs"
+description = "Pixel codecs and perceptual metrics behind safe interfaces"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+butteraugli.workspace = true
+jpeg-encoder.workspace = true
+rayon.workspace = true
+serde.workspace = true
+ssimulacra2.workspace = true
+thiserror.workspace = true
+turbojpeg = { version = "1.5.1", default-features = false, features = ["cmake", "require-simd"] }
+
+
+[lints]
+workspace = true
