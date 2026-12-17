@@ -9,7 +9,6 @@ use svelpix_core::identity::{Links, links};
 /// Repository pages, relative to `repository_url`.
 const USER_GUIDE: &str = "blob/main/docs/USER_GUIDE.md";
 const CHANGELOG: &str = "blob/main/CHANGELOG.md";
-const RELEASES: &str = "releases/latest";
 const BUG_REPORT: &str = "issues/new?template=bug_report.yml";
 const FEATURE_REQUEST: &str = "issues/new?template=feature_request.yml";
 const COMPATIBILITY_REPORT: &str = "issues/new?template=hdr_compatibility.yml";
@@ -23,7 +22,6 @@ struct HelpTargets {
     website: Option<String>,
     guide: Option<String>,
     changelog: Option<String>,
-    releases: Option<String>,
     bug: Option<String>,
     question: Option<String>,
     feature: Option<String>,
@@ -61,7 +59,6 @@ impl HelpTargets {
             website: links.repository.clone(),
             guide: page(USER_GUIDE),
             changelog: page(CHANGELOG),
-            releases: page(RELEASES),
             bug: page(BUG_REPORT),
             question: page(QUESTION),
             feature: page(FEATURE_REQUEST),
@@ -142,7 +139,7 @@ impl SvelpixApp {
             .dropdown_menu_with_anchor(Anchor::TopRight, move |menu, window, cx| {
                 let t = &targets;
                 let l = &t.labels;
-                let (about_app, copy_app) = (app.clone(), app.clone());
+                let (about_app, copy_app, update_app) = (app.clone(), app.clone(), app.clone());
                 let folder = t.data_folder.clone();
                 let donate = t.clone();
                 menu.min_w(px(260.))
@@ -177,7 +174,14 @@ impl SvelpixApp {
                     .separator()
                     .item(link(&l.guide, Symbol::BookOpen, &t.guide))
                     .item(link(&l.whats_new, Symbol::Sparkles, &t.changelog))
-                    .item(link(&l.updates, Symbol::Download, &t.releases))
+                    .item(
+                        PopupMenuItem::new(l.updates.clone())
+                            .icon(Icon::new(Symbol::Download))
+                            .on_click(move |_, _, cx| {
+                                _ = update_app
+                                    .update(cx, |this, cx| this.check_for_updates(true, cx));
+                            }),
+                    )
                     .separator()
                     .item(link(&l.bug, Symbol::Bug, &t.bug))
                     .item(link(

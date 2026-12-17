@@ -218,3 +218,17 @@ cli-help-export-arg-aspect = Centre-crop to an aspect ratio such as 1:1, 4:5 or 
 cli-help-export-arg-fixed_orientation = Apply --aspect and the size box as given instead of turning them with the photo.
 cli-help-common-arg-strip_metadata = Remove metadata from outputs (EXIF, XMP, IPTC, comments); the ICC profile, orientation and HDR gain-map or Motion Photo structure are kept.
 cli-help-common-arg-discard_hdr = Write HDR gain-map photos as SDR only; the gain map and its HDR metadata are dropped.
+
+## update
+
+cli-help-update = Check for a newer release and install it.
+cli-help-update-arg-check = Only check; do not download or install.
+cli-help-update-arg-yes = Download and install without asking.
+cli-help-update-arg-prerelease = Include prerelease versions.
+cli-update-up-to-date = { $app } { $version } is the latest version.
+cli-update-available = { $app } { $version } is available (installed: { $current }). Release page: { $url }
+cli-update-needs-yes = Add --yes to download, verify and install it.
+cli-update-downloading = Downloading { $name } ({ $size })…
+cli-update-after-exit = The installer starts when this command exits.
+cli-update-installed = Installed { $app } { $version }.
+cli-update-failed = Update failed: { $error }

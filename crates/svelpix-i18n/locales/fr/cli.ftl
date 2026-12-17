@@ -188,3 +188,17 @@ cli-help-export-arg-aspect = Recadre le centre à un format comme 1:1, 4:5 ou 16
 cli-help-export-arg-fixed_orientation = Applique --aspect et le cadre de taille tels quels, sans les faire pivoter avec la photo.
 cli-help-common-arg-strip_metadata = Supprime les métadonnées des fichiers produits (EXIF, XMP, IPTC, commentaires) ; le profil ICC, l’orientation et la structure de gain map HDR ou de Motion Photo sont conservés.
 cli-help-common-arg-discard_hdr = Enregistre les photos HDR avec gain map en SDR uniquement ; la gain map et ses métadonnées HDR sont supprimées.
+
+## update
+
+cli-help-update = Rechercher une version plus récente et l’installer.
+cli-help-update-arg-check = Vérifier seulement ; ne rien télécharger ni installer.
+cli-help-update-arg-yes = Télécharger et installer sans demander.
+cli-help-update-arg-prerelease = Inclure les préversions.
+cli-update-up-to-date = { $app } { $version } est la version la plus récente.
+cli-update-available = { $app } { $version } est disponible (installée : { $current }). Page de la version : { $url }
+cli-update-needs-yes = Ajoutez --yes pour la télécharger, la vérifier et l’installer.
+cli-update-downloading = Téléchargement de { $name } ({ $size })…
+cli-update-after-exit = Le programme d’installation démarre à la fin de cette commande.
+cli-update-installed = { $app } { $version } installé.
+cli-update-failed = Échec de la mise à jour : { $error }

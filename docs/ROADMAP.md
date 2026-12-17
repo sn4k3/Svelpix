@@ -34,7 +34,7 @@ Status: **implemented, with the open items listed below.**
 | --- | --- |
 | `cargo fmt --all -- --check` | pass |
 | `cargo clippy --workspace --all-targets -- -D warnings` | pass |
-| `cargo test --workspace` | pass (2026-12-17): 223 tests (cli 2 + 8 integration, codecs 22, container 35, core 53, desktop 23, i18n 14 over 12 locales, mcp 12, runtime 45 + 9 integration), including the in-place fault-injection matrix, metric bit-identity, ICC-scoring, localized-help, the Gate B lossless, regional-check, MCP job, pseudo-locale, quantization-estimate, history, memory-budget, preview, key-binding, Ultra HDR, ISO 21496-1, HDR Motion Photo, MicroVideo, export/validate, resize-rule, adaptive custom profile and queue-view tests |
+| `cargo test --workspace` | pass (2026-12-17): 242 tests (cli 2 + 8 integration, codecs 22, container 35, core 53, desktop 23, i18n 14 over 12 locales, mcp 12, runtime 45 + 9 integration, update 14 + 5 integration; 1 live GitHub test ignored by default), including the in-place fault-injection matrix, metric bit-identity, ICC-scoring, localized-help, the Gate B lossless, regional-check, MCP job, pseudo-locale, quantization-estimate, history, memory-budget, preview, key-binding, Ultra HDR, ISO 21496-1, HDR Motion Photo, MicroVideo, export/validate, resize-rule, adaptive custom profile and queue-view, update-selection, checksum and install-script tests |
 | `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
 | `./scripts/check-branding.ps1` | ok, also with `-RequirePublicRelease` (2026-12-17) |
 | GitHub YAML (8 files) | parses (PyYAML); **not** checked with actionlint, and workflows have **not run on GitHub** (no remote) |

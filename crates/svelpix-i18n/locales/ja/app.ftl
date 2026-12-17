@@ -244,3 +244,33 @@ resize-preset-square = 正方形 1:1 (1080 px)
 resize-preset-portrait-4-5 = 縦長 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = 壁紙 16:9 (4K)
 resize-preset-print-3-2 = 印刷 3:2
+
+## Updates
+
+update-check-now = アップデートを確認
+update-checking = アップデートを確認しています…
+update-up-to-date = { $app } は最新です（{ $version }）。
+update-current = 現在のバージョン: { $version }
+update-available-title = { $app } { $version } が利用可能です
+update-badge = アップデートあり
+update-badge-progress = 更新中…
+update-whats-new = 新機能
+update-install = インストールして再起動
+update-skip = このバージョンをスキップ
+update-later = 後で
+update-close = 閉じる
+update-cancel = キャンセル
+update-retry = 再試行
+update-release-page = リリースページ
+update-downloading = ダウンロード中 { $done } / { $total }
+update-installing = インストールしています。完了すると { $app } が自動的に再起動します。
+update-cancelled = ダウンロードをキャンセルしました。
+update-manual = このコピーは自動で更新できません。リリースページからバージョン { $version } をダウンロードしてください。
+update-admin-prompt = パッケージのインストールには管理者パスワードの入力が求められます。
+update-wait-batch = 更新する前に、実行中の最適化を完了するか停止してください。
+update-error-network = GitHub に接続できませんでした。接続を確認して、後でもう一度お試しください。
+update-error-unsupported = このコピーは自動で更新できません。リリースページから新しいバージョンをダウンロードしてください。
+update-error-checksum = ダウンロードを検証できなかったため、インストールしませんでした。
+update-error-not-writable = { $path } に書き込めません。{ $app } を書き込み可能なフォルダーに移動するか、リリースページから更新してください。
+update-error-elevation = 管理者権限が必要ですが、パスワードを求める手段がありません。リリースページからパッケージをインストールしてください。
+update-error-install = インストールに失敗しました（{ $detail }）。現在のバージョンは変更されていません。

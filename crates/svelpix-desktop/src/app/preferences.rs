@@ -117,6 +117,7 @@ impl SvelpixApp {
         self.save();
         self.apply_theme(window, cx);
         self.apply_motion(cx);
+        self.schedule_update_checks(cx);
         self.refresh_language(window, cx);
         self.sync_language_picker(window, cx);
         let suffix = self.settings.copy_suffix.clone();

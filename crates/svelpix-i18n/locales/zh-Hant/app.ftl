@@ -256,3 +256,33 @@ resize-preset-square = 正方形 1:1 (1080 px)
 resize-preset-portrait-4-5 = 直式 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = 桌布 16:9 (4K)
 resize-preset-print-3-2 = 列印 3:2
+
+## Updates
+
+update-check-now = 檢查更新
+update-checking = 正在檢查更新…
+update-up-to-date = { $app } 已是最新版本（{ $version }）。
+update-current = 目前版本：{ $version }
+update-available-title = { $app } { $version } 現已推出
+update-badge = 有可用的更新
+update-badge-progress = 正在更新…
+update-whats-new = 新功能
+update-install = 安裝並重新啟動
+update-skip = 略過此版本
+update-later = 稍後
+update-close = 關閉
+update-cancel = 取消
+update-retry = 重試
+update-release-page = 發行頁面
+update-downloading = 正在下載 { $done } / { $total }
+update-installing = 正在安裝。完成後 { $app } 會自動重新啟動。
+update-cancelled = 下載已取消。
+update-manual = 此副本無法自行更新。請從發行頁面下載 { $version } 版。
+update-admin-prompt = 安裝套件時系統會要求輸入管理員密碼。
+update-wait-batch = 請先完成或停止目前的最佳化再更新。
+update-error-network = 無法連線至 GitHub。請檢查網路連線，稍後再試。
+update-error-unsupported = 此副本無法自行更新。請從發行頁面下載新版本。
+update-error-checksum = 無法驗證下載的檔案，因此未安裝。
+update-error-not-writable = 無法寫入 { $path }。請將 { $app } 移至可寫入的資料夾，或從發行頁面更新。
+update-error-elevation = 需要系統管理員權限，但沒有可用的密碼提示。請從發行頁面安裝套件。
+update-error-install = 安裝失敗（{ $detail }）。目前版本未變更。

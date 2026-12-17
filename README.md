@@ -84,7 +84,8 @@ first rule is to do no harm:
   The tested vivo X200 Ultra layout with C2PA is skipped by default;
   [unsigned copies](docs/USER_GUIDE.md#camera-content-credentials) are
   optional.
-- **It works offline.** No account, no telemetry, no network access.
+- **It works offline.** No account and no telemetry. The only network
+  request is an update check you can turn off.
 
 ## Features
 
@@ -223,9 +224,10 @@ keeps verified backups. See [docs/MCP.md](docs/MCP.md).
 
 ## Privacy
 
-Svelpix does not connect to the network, collect telemetry or require an
-account. It reads only the files you give it and writes only the copies you
-ask for. See [docs/PRIVACY.md](docs/PRIVACY.md) and
+Svelpix does not collect telemetry or require an account. Its only network
+request is the update check against GitHub releases, which you can turn off
+in Settings → Updates. It reads only the files you give it and writes only
+the copies you ask for. See [docs/PRIVACY.md](docs/PRIVACY.md) and
 [docs/FILE_SAFETY.md](docs/FILE_SAFETY.md).
 
 ## Building from source

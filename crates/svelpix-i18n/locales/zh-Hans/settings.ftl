@@ -68,3 +68,10 @@ settings-strip-metadata-hint = 从输出中移除 EXIF（包括位置和相机�
 settings-discard-hdr = 以 SDR 压缩（舍弃 HDR）
 settings-discard-hdr-hint = 带增益图的 HDR 照片将保存为普通 SDR JPEG：增益图及其 HDR 元数据被舍弃，并且可以调整尺寸。HDR 动态照片会被跳过。
 settings-unsigned-copies-hint = 部分相机会使用 C2PA 内容凭据为照片签名。任何重新压缩都会使签名失效，因此默认跳过这类照片。开启后，副本将不带凭据写入；原件保持不变。
+
+## Updates
+
+settings-section-updates = 更新
+settings-updates-auto = 自动检查更新
+settings-updates-auto-hint = 启动时以及每 12 小时，{ $app } 会向 GitHub 询问是否有新版本。这是它唯一的网络请求：不会发送关于你或你的照片的任何信息，未经你确认也不会安装任何内容。
+settings-updates-prereleases = 包括预发布版本

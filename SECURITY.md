@@ -41,6 +41,12 @@ In scope:
   / `--allow-write` grants, or leaking file contents.
 - Loss of HDR gain maps, motion video or metadata in a file that Svelpix reports
   as optimized successfully.
+- The updater (`svelpix-update`): installing a package that does not match
+  the SHA-256 published with the release, downloading from anywhere but the
+  release's own assets, or running the install steps on attacker-controlled
+  paths. Packages are not code-signed yet, so the checksum and HTTPS to
+  GitHub are the only checks: whoever can publish a release can also publish
+  its checksum.
 - Supply-chain problems in the dependency closure.
 
 Out of scope: denial of service caused by deliberately huge inputs that stay

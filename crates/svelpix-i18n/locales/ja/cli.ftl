@@ -176,3 +176,17 @@ cli-help-export-arg-aspect = 1:1、4:5、16:9 などの比率で中央を切り�
 cli-help-export-arg-fixed_orientation = --aspect とサイズ枠を写真に合わせて回転させず、指定どおりに適用します。
 cli-help-common-arg-strip_metadata = 出力からメタデータ（EXIF、XMP、IPTC、コメント）を削除します。ICC プロファイル、向き、HDR ゲインマップや Motion Photo の構造は保持されます。
 cli-help-common-arg-discard_hdr = ゲインマップ付き HDR 写真を SDR のみで書き出します。ゲインマップと HDR メタデータは破棄されます。
+
+## update
+
+cli-help-update = 新しいリリースを確認してインストールします。
+cli-help-update-arg-check = 確認のみ行い、ダウンロードやインストールはしません。
+cli-help-update-arg-yes = 確認せずにダウンロードしてインストールします。
+cli-help-update-arg-prerelease = プレリリース版を含めます。
+cli-update-up-to-date = { $app } { $version } が最新バージョンです。
+cli-update-available = { $app } { $version } が利用可能です（インストール済み: { $current }）。リリースページ: { $url }
+cli-update-needs-yes = ダウンロード、検証、インストールを行うには --yes を追加してください。
+cli-update-downloading = { $name } をダウンロードしています（{ $size }）…
+cli-update-after-exit = このコマンドの終了後にインストーラーが起動します。
+cli-update-installed = { $app } { $version } をインストールしました。
+cli-update-failed = アップデートに失敗しました: { $error }

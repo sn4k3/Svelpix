@@ -267,3 +267,33 @@ resize-preset-square = 정사각형 1:1 (1080 px)
 resize-preset-portrait-4-5 = 세로 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = 배경화면 16:9 (4K)
 resize-preset-print-3-2 = 인쇄 3:2
+
+## Updates
+
+update-check-now = 업데이트 확인
+update-checking = 업데이트를 확인하는 중…
+update-up-to-date = { $app }이(가) 최신 버전입니다({ $version }).
+update-current = 현재 버전: { $version }
+update-available-title = { $app } { $version }을(를) 사용할 수 있습니다
+update-badge = 업데이트 있음
+update-badge-progress = 업데이트 중…
+update-whats-new = 새로운 기능
+update-install = 설치 후 다시 시작
+update-skip = 이 버전 건너뛰기
+update-later = 나중에
+update-close = 닫기
+update-cancel = 취소
+update-retry = 다시 시도
+update-release-page = 릴리스 페이지
+update-downloading = 다운로드 중 { $done } / { $total }
+update-installing = 설치하는 중입니다. 완료되면 { $app }이(가) 자동으로 다시 시작됩니다.
+update-cancelled = 다운로드를 취소했습니다.
+update-manual = 이 사본은 스스로 업데이트할 수 없습니다. 릴리스 페이지에서 { $version } 버전을 다운로드하세요.
+update-admin-prompt = 패키지를 설치하려면 시스템에서 관리자 암호를 요청합니다.
+update-wait-batch = 업데이트하기 전에 진행 중인 최적화를 마치거나 중지하세요.
+update-error-network = GitHub에 연결할 수 없습니다. 연결을 확인하고 나중에 다시 시도하세요.
+update-error-unsupported = 이 사본은 스스로 업데이트할 수 없습니다. 릴리스 페이지에서 새 버전을 다운로드하세요.
+update-error-checksum = 다운로드를 확인할 수 없어 설치하지 않았습니다.
+update-error-not-writable = { $path }에 쓸 수 없습니다. { $app }을(를) 쓰기 가능한 폴더로 옮기거나 릴리스 페이지에서 업데이트하세요.
+update-error-elevation = 관리자 권한이 필요하지만 암호를 요청할 방법이 없습니다. 릴리스 페이지에서 패키지를 설치하세요.
+update-error-install = 설치에 실패했습니다({ $detail }). 현재 버전은 변경되지 않았습니다.

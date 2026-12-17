@@ -244,3 +244,33 @@ resize-preset-square = Quadrato 1:1 (1080 px)
 resize-preset-portrait-4-5 = Verticale 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = Sfondo 16:9 (4K)
 resize-preset-print-3-2 = Stampa 3:2
+
+## Updates
+
+update-check-now = Controlla aggiornamenti
+update-checking = Ricerca aggiornamenti…
+update-up-to-date = { $app } è aggiornato ({ $version }).
+update-current = Versione installata: { $version }.
+update-available-title = { $app } { $version } è disponibile
+update-badge = Aggiornamento disponibile
+update-badge-progress = Aggiornamento in corso…
+update-whats-new = Novità
+update-install = Installa e riavvia
+update-skip = Salta questa versione
+update-later = Più tardi
+update-close = Chiudi
+update-cancel = Annulla
+update-retry = Riprova
+update-release-page = Pagina della versione
+update-downloading = Download: { $done } di { $total }
+update-installing = Installazione in corso. { $app } si riavvia da solo al termine.
+update-cancelled = Il download è stato annullato.
+update-manual = Questa copia non può aggiornarsi da sola. Scarica la versione { $version } dalla pagina della versione.
+update-admin-prompt = Il sistema chiederà la password di amministratore per installare il pacchetto.
+update-wait-batch = Completa o interrompi l’ottimizzazione in corso prima di aggiornare.
+update-error-network = Impossibile raggiungere GitHub. Controlla la connessione e riprova più tardi.
+update-error-unsupported = Questa copia non può aggiornarsi da sola. Scarica la nuova versione dalla pagina della versione.
+update-error-checksum = Non è stato possibile verificare il download, quindi non è stato installato.
+update-error-not-writable = Impossibile scrivere in { $path }. Sposta { $app } in una cartella scrivibile o aggiorna dalla pagina della versione.
+update-error-elevation = Servono i diritti di amministratore e non è disponibile alcuna richiesta di password. Installa il pacchetto dalla pagina della versione.
+update-error-install = Installazione non riuscita ({ $detail }). La versione attuale non è cambiata.

@@ -272,3 +272,33 @@ resize-preset-square = Vierkant 1:1 (1080 px)
 resize-preset-portrait-4-5 = Staand 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = Achtergrond 16:9 (4K)
 resize-preset-print-3-2 = Afdruk 3:2
+
+## Updates
+
+update-check-now = Controleren op updates
+update-checking = Zoeken naar updates…
+update-up-to-date = { $app } is bijgewerkt ({ $version }).
+update-current = Je hebt versie { $version }.
+update-available-title = { $app } { $version } is beschikbaar
+update-badge = Update beschikbaar
+update-badge-progress = Bijwerken…
+update-whats-new = Wat is er nieuw
+update-install = Installeren en herstarten
+update-skip = Deze versie overslaan
+update-later = Later
+update-close = Sluiten
+update-cancel = Annuleren
+update-retry = Opnieuw proberen
+update-release-page = Releasepagina
+update-downloading = Downloaden: { $done } van { $total }
+update-installing = Bezig met installeren. { $app } start daarna vanzelf opnieuw.
+update-cancelled = Het downloaden is geannuleerd.
+update-manual = Deze kopie kan zichzelf niet bijwerken. Download versie { $version } via de releasepagina.
+update-admin-prompt = Je systeem vraagt om een beheerderswachtwoord om het pakket te installeren.
+update-wait-batch = Rond de lopende optimalisatie af of stop die voordat je bijwerkt.
+update-error-network = GitHub is niet bereikbaar. Controleer de verbinding en probeer het later opnieuw.
+update-error-unsupported = Deze kopie kan zichzelf niet bijwerken. Download de nieuwe versie via de releasepagina.
+update-error-checksum = De download kon niet worden gecontroleerd en is daarom niet geïnstalleerd.
+update-error-not-writable = Kan niet schrijven naar { $path }. Verplaats { $app } naar een map waarin je kunt schrijven, of werk bij via de releasepagina.
+update-error-elevation = Beheerdersrechten zijn nodig en er is geen wachtwoordvenster beschikbaar. Installeer het pakket via de releasepagina.
+update-error-install = De installatie is mislukt ({ $detail }). De huidige versie is niet gewijzigd.

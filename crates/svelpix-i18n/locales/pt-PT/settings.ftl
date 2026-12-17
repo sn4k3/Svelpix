@@ -68,3 +68,10 @@ settings-strip-metadata-hint = Remove dos ficheiros gerados o EXIF (incluindo lo
 settings-discard-hdr = Comprimir em SDR (descartar HDR)
 settings-discard-hdr-hint = As fotografias HDR com gain map são gravadas como JPEG SDR normais: a gain map e os seus metadados HDR são descartados, e passam a poder ser redimensionadas. Os Motion Photos HDR são ignorados.
 settings-unsigned-copies-hint = Algumas câmaras assinam as fotografias com credenciais de conteúdo C2PA. Qualquer recompressão invalida essa assinatura, por isso estas fotografias são ignoradas por omissão. Se ativar, as cópias são gravadas sem a credencial; o original mantém-na intacta.
+
+## Updates
+
+settings-section-updates = Atualizações
+settings-updates-auto = Procurar atualizações automaticamente
+settings-updates-auto-hint = Ao arrancar e a cada 12 horas, o { $app } pergunta ao GitHub se há uma versão mais recente. É o único pedido de rede: nada sobre si ou as suas fotos é enviado, e nada é instalado sem a sua confirmação.
+settings-updates-prereleases = Incluir versões de pré-lançamento

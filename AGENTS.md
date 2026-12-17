@@ -28,6 +28,7 @@ Native build needs CMake and NASM on `PATH` (libjpeg-turbo is built from source)
 | `svelpix-core` | Identity, policy, inspection, adaptive search, reason codes | container, codecs |
 | `svelpix-runtime` | Discovery, batch, writer, settings | core, codecs |
 | `svelpix-i18n` | Fluent catalogs, negotiation, formatting | — (product name passed in) |
+| `svelpix-update` | GitHub release check, verified download, install per package kind | core |
 | `svelpix-cli` / `svelpix-mcp` / `svelpix-desktop` | Interfaces | everything above |
 
 Core crates never depend on GUI, CLI or MCP crates. All interfaces call the same engine.

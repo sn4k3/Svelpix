@@ -71,6 +71,7 @@ impl SvelpixApp {
             .occlude()
             .pr_2()
             .gap_2()
+            .children(self.render_update_badge(cx))
             .child(self.render_help_menu(cx))
             .child(
                 Button::new("open-settings")

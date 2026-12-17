@@ -208,3 +208,17 @@ cli-help-export-arg-aspect = 1:1, 4:5, 16:9 같은 비율로 중앙을 자릅니
 cli-help-export-arg-fixed_orientation = --aspect와 크기 상자를 사진에 맞춰 회전하지 않고 지정한 그대로 적용합니다.
 cli-help-common-arg-strip_metadata = 출력에서 메타데이터(EXIF, XMP, IPTC, 주석)를 제거합니다. ICC 프로필, 방향, HDR 게인 맵 또는 Motion Photo 구조는 유지됩니다.
 cli-help-common-arg-discard_hdr = 게인 맵이 있는 HDR 사진을 SDR로만 저장합니다. 게인 맵과 HDR 메타데이터는 버려집니다.
+
+## update
+
+cli-help-update = 새 릴리스를 확인하고 설치합니다.
+cli-help-update-arg-check = 확인만 하고 다운로드하거나 설치하지 않습니다.
+cli-help-update-arg-yes = 묻지 않고 다운로드하여 설치합니다.
+cli-help-update-arg-prerelease = 시험판 버전을 포함합니다.
+cli-update-up-to-date = { $app } { $version }이(가) 최신 버전입니다.
+cli-update-available = { $app } { $version }을(를) 사용할 수 있습니다(설치됨: { $current }). 릴리스 페이지: { $url }
+cli-update-needs-yes = 다운로드, 확인, 설치하려면 --yes를 추가하세요.
+cli-update-downloading = { $name } 다운로드 중({ $size })…
+cli-update-after-exit = 이 명령이 끝나면 설치 프로그램이 시작됩니다.
+cli-update-installed = { $app } { $version }을(를) 설치했습니다.
+cli-update-failed = 업데이트 실패: { $error }

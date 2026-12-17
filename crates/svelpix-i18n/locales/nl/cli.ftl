@@ -218,3 +218,17 @@ cli-help-export-arg-aspect = Snijdt het midden bij tot een verhouding zoals 1:1,
 cli-help-export-arg-fixed_orientation = Past --aspect en het formaatkader toe zoals opgegeven, zonder ze met de foto mee te draaien.
 cli-help-common-arg-strip_metadata = Verwijdert metadata uit de uitvoer (EXIF, XMP, IPTC, opmerkingen); ICC-profiel, oriëntatie en de structuur van HDR-gain-map of Motion Photo blijven behouden.
 cli-help-common-arg-discard_hdr = Slaat HDR-foto’s met gain-map alleen als SDR op; de gain-map en de HDR-metadata vervallen.
+
+## update
+
+cli-help-update = Zoeken naar een nieuwere versie en die installeren.
+cli-help-update-arg-check = Alleen controleren; niets downloaden of installeren.
+cli-help-update-arg-yes = Downloaden en installeren zonder te vragen.
+cli-help-update-arg-prerelease = Voorlopige versies meenemen.
+cli-update-up-to-date = { $app } { $version } is de nieuwste versie.
+cli-update-available = { $app } { $version } is beschikbaar (geïnstalleerd: { $current }). Releasepagina: { $url }
+cli-update-needs-yes = Voeg --yes toe om de versie te downloaden, te controleren en te installeren.
+cli-update-downloading = { $name } downloaden ({ $size })…
+cli-update-after-exit = Het installatieprogramma start zodra deze opdracht is afgelopen.
+cli-update-installed = { $app } { $version } geïnstalleerd.
+cli-update-failed = Bijwerken mislukt: { $error }

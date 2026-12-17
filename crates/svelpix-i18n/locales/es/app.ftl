@@ -244,3 +244,33 @@ resize-preset-square = Cuadrado 1:1 (1080 px)
 resize-preset-portrait-4-5 = Retrato 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = Fondo de pantalla 16:9 (4K)
 resize-preset-print-3-2 = Impresión 3:2
+
+## Updates
+
+update-check-now = Buscar actualizaciones
+update-checking = Buscando actualizaciones…
+update-up-to-date = { $app } está actualizado ({ $version }).
+update-current = Tienes la versión { $version }.
+update-available-title = { $app } { $version } está disponible
+update-badge = Actualización disponible
+update-badge-progress = Actualizando…
+update-whats-new = Novedades
+update-install = Instalar y reiniciar
+update-skip = Omitir esta versión
+update-later = Más tarde
+update-close = Cerrar
+update-cancel = Cancelar
+update-retry = Reintentar
+update-release-page = Página de la versión
+update-downloading = Descargando { $done } de { $total }
+update-installing = Instalando. { $app } se reinicia solo al terminar.
+update-cancelled = Se canceló la descarga.
+update-manual = Esta copia no puede actualizarse sola. Descarga la versión { $version } desde la página de la versión.
+update-admin-prompt = El sistema pedirá la contraseña de administrador para instalar el paquete.
+update-wait-batch = Termina o detén la optimización en curso antes de actualizar.
+update-error-network = No se pudo conectar con GitHub. Comprueba la conexión e inténtalo más tarde.
+update-error-unsupported = Esta copia no puede actualizarse sola. Descarga la nueva versión desde la página de la versión.
+update-error-checksum = No se pudo verificar la descarga, así que no se instaló.
+update-error-not-writable = No se puede escribir en { $path }. Mueve { $app } a una carpeta con permiso de escritura o actualiza desde la página de la versión.
+update-error-elevation = Se necesitan permisos de administrador y no hay forma de pedir la contraseña. Instala el paquete desde la página de la versión.
+update-error-install = La instalación falló ({ $detail }). La versión actual no ha cambiado.

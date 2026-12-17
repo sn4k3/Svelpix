@@ -195,6 +195,38 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
+### Update check: ureq, rustls and ring
+
+The update checker (`svelpix-update`) talks HTTPS to the GitHub releases API
+with these crates. Certificates are checked by the operating system's verifier
+(`rustls-platform-verifier`).
+
+- `ureq` 3.6.0: MIT OR Apache-2.0.
+- `rustls` 0.23.49: Apache-2.0 OR ISC OR MIT.
+- `rustls-platform-verifier` 0.7.1: MIT OR Apache-2.0.
+- `rustls-webpki` 0.103.17 (ISC-style, notice below; files under
+  `third-party/chromium` carry the Chromium BSD-3-Clause license).
+- `ring` 0.17.14: ISC-style for its own code (notice below); code taken from
+  BoringSSL is under Apache-2.0, with the Go Authors and Chromium BSD-style
+  notices in the crate's `LICENSE-BoringSSL`.
+
+```text
+ring: Copyright 2015-2025 Brian Smith.
+rustls-webpki: Copyright 2015 Brian Smith.
+
+Permission to use, copy, modify, and/or distribute this software for any
+purpose with or without fee is hereby granted, provided that the above
+copyright notice and this permission notice appear in all copies.
+
+THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY
+SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION
+OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN
+CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+```
+
 ## Reviewed license exceptions
 
 These come from `cargo deny check licenses` and are recorded in `deny.toml`.
@@ -207,6 +239,7 @@ These come from `cargo deny check licenses` and are recorded in `deny.toml`.
 | `cbindgen` 0.28.0 | MPL-2.0 | Build-time tool in the GPUI tree on non-Windows targets; not shipped | Allowed (build tool) |
 | `self_cell` 1.3.0 | `Apache-2.0 OR GPL-2.0-only` | GPUI dependency | Used under Apache-2.0 |
 | `r-efi` | `MIT OR Apache-2.0 OR LGPL-2.1-or-later` | UEFI targets only | Used under MIT/Apache-2.0; not linked on Windows |
+| `webpki-root-certs` | CDLA-Permissive-2.0 | Via `rustls-platform-verifier` on wasm32 only; not shipped | Allowed (no shipped target links it) |
 
 ## Fonts, icons and test data
 

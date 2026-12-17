@@ -68,3 +68,10 @@ settings-strip-metadata-hint = 출력에서 EXIF(위치 및 카메라 정보 포
 settings-discard-hdr = SDR로 압축(HDR 버리기)
 settings-discard-hdr-hint = 게인 맵이 있는 HDR 사진을 일반 SDR JPEG로 저장합니다. 게인 맵과 HDR 메타데이터는 버려지며 크기 조정도 가능해집니다. HDR Motion Photo는 건너뜁니다.
 settings-unsigned-copies-hint = 일부 카메라는 C2PA 콘텐츠 자격 증명으로 사진에 서명합니다. 다시 압축하면 이 서명이 무효가 되므로 이러한 사진은 기본적으로 건너뜁니다. 켜면 사본은 자격 증명 없이 저장되며 원본은 그대로 유지됩니다.
+
+## Updates
+
+settings-section-updates = 업데이트
+settings-updates-auto = 자동으로 업데이트 확인
+settings-updates-auto-hint = 시작할 때와 12시간마다 { $app }이(가) GitHub에 새 버전이 있는지 묻습니다. 이것이 유일한 네트워크 요청이며, 사용자나 사진에 관한 정보는 전송되지 않고 확인 없이 아무것도 설치되지 않습니다.
+settings-updates-prereleases = 시험판 버전 포함

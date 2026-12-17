@@ -100,7 +100,7 @@ impl SvelpixApp {
         ]
     }
 
-    fn info_switch_row(&self, key: &'static str, switch: Switch) -> gpui_kit::Div {
+    pub(super) fn info_switch_row(&self, key: &'static str, switch: Switch) -> gpui_kit::Div {
         let label = self.t(key);
         let hint = self.t(&format!("{key}-hint"));
         let (title, body) = (label.clone(), hint.clone());
@@ -408,6 +408,7 @@ impl SvelpixApp {
                     .child(row("settings-history-retention").child(retention_buttons)),
             )
             .children(self.render_preferences(compact, cx))
+            .child(self.render_updates_section(compact, cx))
             .child(self.render_about(compact, window, cx))
     }
 }

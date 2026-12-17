@@ -22,7 +22,7 @@ pub use history::{History, HistoryError, HistorySettings, HistoryStats, RunConte
 pub use replace::{InPlace, Journal, JournalEntry, JournalError, OpState, PruneReport, Replaced};
 pub use settings::{
     AccessibilityPref, BackupMode, CopyDestination, LanguagePref, ResizeChoice, Settings,
-    SettingsStore, SettingsWarning, ThemePref, UI_SCALE_RANGE, export_settings, import_settings,
-    is_valid_profile_name,
+    SettingsStore, SettingsWarning, ThemePref, UI_SCALE_RANGE, UpdateSettings, export_settings,
+    import_settings, is_valid_profile_name,
 };
 pub use writer::{CollisionPolicy, WriteFailure, write_output};

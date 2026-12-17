@@ -39,6 +39,10 @@ exceptions = [
     { allow = ["MPL-2.0"], crate = "dwrote" },
     # Build-time code generator for GPUI's macOS backend; not distributed.
     { allow = ["MPL-2.0"], crate = "cbindgen" },
+    # Mozilla's root certificates as data, pulled by rustls-platform-verifier
+    # (update check) on wasm32 only; never built for a shipped target, where
+    # the operating system's certificate store is used instead.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-root-certs" },
 ]
 
 [licenses.private]

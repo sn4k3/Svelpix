@@ -29,6 +29,7 @@ use svelpix_runtime::{
 
 mod extra;
 mod help;
+mod update;
 
 #[derive(Parser, Debug)]
 struct Cli {
@@ -68,11 +69,26 @@ enum Command {
         #[command(subcommand)]
         command: JournalCommand,
     },
+    /// Check for a newer release and install it.
+    Update(UpdateArgs),
     /// Local Model Context Protocol server.
     Mcp {
         #[command(subcommand)]
         command: McpCommand,
     },
+}
+
+#[derive(Args, Debug)]
+struct UpdateArgs {
+    /// Only check; do not download or install.
+    #[arg(long, conflicts_with = "yes")]
+    check: bool,
+    /// Download and install without asking.
+    #[arg(long)]
+    yes: bool,
+    /// Include prerelease versions.
+    #[arg(long)]
+    prerelease: bool,
 }
 
 #[derive(Args, Debug)]
@@ -276,6 +292,7 @@ fn main() -> ExitCode {
         Command::Watch(args) => extra::cmd_watch(&args, &l10n),
         Command::History { command } => cmd_history(&command, &l10n),
         Command::Journal { command } => cmd_journal(&command, &l10n),
+        Command::Update(args) => update::run(args.check, args.yes, args.prerelease, &l10n),
         Command::Mcp {
             command:
                 McpCommand::Serve {

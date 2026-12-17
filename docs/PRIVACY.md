@@ -1,14 +1,25 @@
 # Privacy
 
-- **No network.** Svelpix makes no network requests: no telemetry, analytics,
-  crash upload, update check, account or activation. The MCP server uses
-  stdio only and opens no port.
+- **One network request: the update check.** The desktop app asks the
+  GitHub releases API of the project repository whether a newer version
+  exists, a few seconds after start and then every 12 hours. It sends a
+  plain HTTPS request with a generic user agent (`svelpix-updater/<version>`)
+  and nothing about you, your files or your settings; GitHub sees your IP
+  address as with any web request. Turn it off in **Settings → Updates**
+  (or `check_automatically = false` under `[updates]` in `settings.toml`);
+  **Check for updates** and `svelpix update` then check only when you ask. A
+  download happens only after you choose **Install and restart**, and only from the
+  release's own assets. There is no telemetry, analytics, crash upload,
+  account or activation. The CLI and the MCP server make no network
+  requests except `svelpix update`; the MCP server uses stdio only and
+  opens no port.
 - **Local processing.** Images are read, processed in memory and written to
   the output folder you choose. Nothing is sent anywhere.
 - **What is stored.** Your settings (language, theme, profile and custom
   profiles, auto-optimize, recursion, copy destination and suffix, output
   folder, replacement and backup choices, unsigned copies, onboarding flag and
-  history preferences) in `settings.toml`, and the local history in
+  history and update-check preferences, including a skipped version and the
+  time of the last check) in `settings.toml`, and the local history in
   `history.sqlite3`. Both live in the data folder: `%APPDATA%\svelpix` on
   Windows, `~/.config/svelpix` on Linux, `~/Library/Application
   Support/svelpix` on macOS, or the folder named by `SVELPIX_CONFIG_DIR`.
@@ -34,9 +45,11 @@
   chose in the app). Both stay on your computer, are
   separate from the history (clearing history does not touch them) and are
   kept until you delete them.
-- **Metadata.** Optimized copies keep the original metadata exactly, including
-  GPS location if present. Svelpix does not remove metadata; strip it with
-  another tool before sharing if you need to.
+- **Metadata.** By default optimized copies keep the original metadata
+  exactly, including GPS location if present. Turn on **Settings → General →
+  Remove metadata** to drop EXIF (including location), XMP, IPTC and
+  comments from the output (see the
+  [user guide](USER_GUIDE.md#settings)). The original is never changed.
 - **MCP.** An agent connected to the server can only read inside the folders
   you grant with `--allow-read` and write copies inside `--allow-write`.
   Responses contain paths inside those folders, sizes, reason codes and

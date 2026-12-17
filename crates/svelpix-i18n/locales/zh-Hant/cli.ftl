@@ -181,3 +181,17 @@ cli-help-export-arg-aspect = 依 1:1、4:5 或 16:9 等比例裁切中央。
 cli-help-export-arg-fixed_orientation = 依原樣套用 --aspect 與尺寸框，不隨相片旋轉。
 cli-help-common-arg-strip_metadata = 從輸出中移除中繼資料（EXIF、XMP、IPTC、註解）；保留 ICC 描述檔、方向，以及 HDR 增益圖或動態相片的結構。
 cli-help-common-arg-discard_hdr = 僅以 SDR 儲存含增益圖的 HDR 相片；捨棄增益圖及其 HDR 中繼資料。
+
+## update
+
+cli-help-update = 檢查是否有新版本並安裝。
+cli-help-update-arg-check = 僅檢查，不下載也不安裝。
+cli-help-update-arg-yes = 不詢問，直接下載並安裝。
+cli-help-update-arg-prerelease = 包含搶先版。
+cli-update-up-to-date = { $app } { $version } 已是最新版本。
+cli-update-available = { $app } { $version } 現已推出（已安裝：{ $current }）。發行頁面：{ $url }
+cli-update-needs-yes = 加入 --yes 以下載、驗證並安裝。
+cli-update-downloading = 正在下載 { $name }（{ $size }）…
+cli-update-after-exit = 此命令結束後將啟動安裝程式。
+cli-update-installed = 已安裝 { $app } { $version }。
+cli-update-failed = 更新失敗：{ $error }

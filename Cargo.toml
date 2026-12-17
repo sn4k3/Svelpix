@@ -9,6 +9,7 @@ members = [
     "crates/svelpix-runtime",
     "crates/svelpix-i18n",
     "crates/svelpix-mcp",
+    "crates/svelpix-update",
     "crates/svelpix-cli",
     "crates/svelpix-desktop",
 ]
@@ -19,6 +20,7 @@ default-members = [
     "crates/svelpix-runtime",
     "crates/svelpix-i18n",
     "crates/svelpix-mcp",
+    "crates/svelpix-update",
     "crates/svelpix-cli",
     "crates/svelpix-desktop",
 ]
@@ -37,6 +39,7 @@ svelpix-core = { path = "crates/svelpix-core" }
 svelpix-runtime = { path = "crates/svelpix-runtime" }
 svelpix-i18n = { path = "crates/svelpix-i18n" }
 svelpix-mcp = { path = "crates/svelpix-mcp" }
+svelpix-update = { path = "crates/svelpix-update" }
 
 async-channel = "2.5.0"
 blake3 = "1.8.9"
@@ -60,6 +63,11 @@ schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 rayon = "1.12.0"
+# TLS for the update check only: ring provider (no C/asm toolchain beyond the
+# existing one) and the operating system's certificate store.
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+semver = "1.0.28"
+sha2 = "0.11.3"
 ssimulacra2 = "0.5.1"
 sys-locale = "0.3.2"
 tempfile = "3.27.0"
@@ -70,6 +78,7 @@ toml = "1.2.3"
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.24", default-features = false, features = ["fmt", "std"] }
 unic-langid = "0.9.6"
+ureq = { version = "3.6.0", default-features = false, features = ["rustls-no-provider", "platform-verifier"] }
 url = "2.5.9"
 walkdir = "3.1.1"
 winapi-util = "0.1.11"

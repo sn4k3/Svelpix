@@ -277,7 +277,7 @@ The **?** button beside the gear opens the Help menu:
 - **About** jumps to the About section at the end of Settings.
 - **Website (GitHub)** and **Donate** (GitHub Sponsors, PayPal).
 - **User guide** (also F1), **What's new** (the changelog) and **Check for
-  updates** (the latest release page).
+  updates** (see [Updates](#updates)).
 - **Report an issue**, **Ask a question**, **Suggest an improvement or new
   feature**, **Report an HDR or Motion Photo file** and **Report a security
   vulnerability** open the matching GitHub form in your browser. Nothing is
@@ -329,6 +329,9 @@ shown disabled.
   **Reset all settings** (click twice). Imported settings never turn on
   replacing originals, and folders that don't exist on this computer are
   cleared.
+- **Updates**: **Check for updates automatically** (on by default; see
+  [Updates](#updates)), **Include prerelease versions**, the result of the
+  last check and **Check for updates**.
 - **About**: the version, license, system details (operating system, build
   target, displays, language, data folder) and the component versions
   (interface, decoder, encoder, transcoder, quality metric, result schema).
@@ -345,6 +348,37 @@ the app; the settings file is then `<folder>\settings.toml`.
 You can also pass files or folders on the command line, for example
 `svelpix-desktop D:\Photos\Trip`. They are added to the queue as if you had
 dropped them, and are optimized right away when *Auto-optimize* is on.
+
+## Updates
+
+The app checks the project's GitHub releases a few seconds after it starts
+and then every 12 hours. Nothing about you or your files is sent (see
+[PRIVACY.md](PRIVACY.md)). Turn it off in **Settings → Updates**; **Help →
+Check for updates** and the button in Settings still work.
+
+When a newer version exists, an **Update available** button appears in the title bar
+and a dialog shows the release notes:
+
+- **Install and restart** downloads the package for your installation, checks its
+  SHA-256 checksum against the one published with the release (a package
+  without a checksum, or with a different one, is refused) and installs it.
+  The title-bar button shows the download progress; **Cancel** stops it.
+- **Skip this version** hides the notice until a newer version comes out;
+  **Later** closes the dialog for now.
+
+How it installs depends on how you installed the app:
+
+| Installation | Update |
+| --- | --- |
+| Windows installer (MSI) | The app closes, the new MSI runs with a progress window and the app starts again. |
+| Windows portable ZIP | The app closes, the files are replaced (the old ones are restored if copying fails) and the app starts again. Your settings are not in the app folder and are kept. |
+| Linux AppImage | The file is replaced; the new version starts after the app closes. |
+| Linux `.deb`, `.rpm`, Arch package | Installed with the system package manager; you are asked for your password. |
+| macOS app | The app bundle is replaced after the app closes; you are asked for your password only if the Applications folder is not writable for you. |
+| Anything else (built from source, `cargo install`) | Only the release page is offered. |
+
+The update waits while a batch is running. Downloads are kept in a
+temporary folder and removed after the install or a day later.
 
 ## Backups and recovery
 

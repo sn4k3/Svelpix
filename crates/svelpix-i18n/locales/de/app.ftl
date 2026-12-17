@@ -244,3 +244,33 @@ resize-preset-square = Quadrat 1:1 (1080 px)
 resize-preset-portrait-4-5 = Hochformat 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = Hintergrundbild 16:9 (4K)
 resize-preset-print-3-2 = Druck 3:2
+
+## Updates
+
+update-check-now = Nach Updates suchen
+update-checking = Suche nach Updates…
+update-up-to-date = { $app } ist auf dem neuesten Stand ({ $version }).
+update-current = Installierte Version: { $version }.
+update-available-title = { $app } { $version } ist verfügbar
+update-badge = Update verfügbar
+update-badge-progress = Wird aktualisiert…
+update-whats-new = Neuerungen
+update-install = Installieren und neu starten
+update-skip = Diese Version überspringen
+update-later = Später
+update-close = Schließen
+update-cancel = Abbrechen
+update-retry = Erneut versuchen
+update-release-page = Release-Seite
+update-downloading = Download: { $done } von { $total }
+update-installing = Wird installiert. { $app } startet danach von selbst neu.
+update-cancelled = Der Download wurde abgebrochen.
+update-manual = Diese Kopie kann sich nicht selbst aktualisieren. Version { $version } ist auf der Release-Seite erhältlich.
+update-admin-prompt = Das System fragt nach dem Administratorpasswort, um das Paket zu installieren.
+update-wait-batch = Vor dem Update die laufende Optimierung abschließen oder stoppen.
+update-error-network = GitHub ist nicht erreichbar. Bitte die Verbindung prüfen und es später erneut versuchen.
+update-error-unsupported = Diese Kopie kann sich nicht selbst aktualisieren. Die neue Version ist auf der Release-Seite erhältlich.
+update-error-checksum = Der Download konnte nicht überprüft werden und wurde daher nicht installiert.
+update-error-not-writable = In { $path } kann nicht geschrieben werden. { $app } in einen beschreibbaren Ordner verschieben oder über die Release-Seite aktualisieren.
+update-error-elevation = Administratorrechte sind nötig, aber keine Passwortabfrage ist verfügbar. Das Paket bitte über die Release-Seite installieren.
+update-error-install = Die Installation ist fehlgeschlagen ({ $detail }). Die aktuelle Version bleibt unverändert.

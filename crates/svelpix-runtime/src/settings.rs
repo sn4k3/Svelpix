@@ -154,6 +154,32 @@ pub fn is_valid_copy_suffix(suffix: &str) -> bool {
         })
 }
 
+/// Update check preferences (`[updates]`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UpdateSettings {
+    /// Ask GitHub for a newer release at start and every 12 hours. This is
+    /// the only network request; on by default, and it can be turned off.
+    pub check_automatically: bool,
+    /// Offer prereleases as well.
+    pub prereleases: bool,
+    /// A version the user chose to skip: no reminder until a newer one.
+    pub skipped_version: Option<String>,
+    /// Unix time (seconds) of the last successful check.
+    pub last_check: Option<u64>,
+}
+
+impl Default for UpdateSettings {
+    fn default() -> Self {
+        Self {
+            check_automatically: true,
+            prereleases: false,
+            skipped_version: None,
+            last_check: None,
+        }
+    }
+}
+
 /// Persisted settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -219,6 +245,7 @@ pub struct Settings {
     /// Maximize the window while comparing and restore it afterwards. On by
     /// default.
     pub preview_maximize: bool,
+    pub updates: UpdateSettings,
 }
 
 impl Default for Settings {
@@ -258,6 +285,7 @@ impl Default for Settings {
             restore_queue: true,
             preview_slider: false,
             preview_maximize: true,
+            updates: UpdateSettings::default(),
         }
     }
 }
@@ -285,6 +313,14 @@ impl Settings {
         }
         if self.active_resize.is_some() && self.selected_resize().is_none() {
             self.active_resize = None;
+        }
+        if self
+            .updates
+            .skipped_version
+            .as_ref()
+            .is_some_and(|v| v.len() > 64 || v.chars().any(char::is_control))
+        {
+            self.updates.skipped_version = None;
         }
     }
 

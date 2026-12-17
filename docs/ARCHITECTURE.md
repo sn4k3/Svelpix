@@ -12,6 +12,9 @@ flowchart TD
   runtime[svelpix-runtime] --> core
   desktop --> i18n[svelpix-i18n]
   cli --> i18n
+  desktop --> update[svelpix-update]
+  cli --> update
+  update --> core
   core[svelpix-core] --> container[svelpix-container]
   core --> codecs[svelpix-codecs]
 ```
@@ -25,7 +28,8 @@ flowchart TD
 | `svelpix-core` | Identity from `branding.toml`, `Profile` and `OptimizationPolicy`, `inspect` (format sniffing, capability decision with a `ReasonCode`) and `optimize` (adaptive search). Pure functions over byte slices. |
 | `svelpix-runtime` | `discover` (no link following, depth limit, output-folder exclusion), `run_batch` (bounded workers, events, pause/cancel, shared working-memory budget reserved per file before decoding), `write_output` (the only writer), settings storage, local history (SQLite, `history`; fingerprints and results, used to skip earlier outputs). |
 | `svelpix-i18n` | Fluent catalogs, `Localizer`, language negotiation, byte/percent formatting. |
-| `svelpix-cli` | `svelpix` binary: `inspect`, `optimize`, `history`, `journal`, `mcp serve`. |
+| `svelpix-update` | Update check against GitHub releases (ureq + rustls with the OS certificate verifier), asset selection per installation kind and architecture, streamed download with a mandatory SHA-256 check, and installation (MSI, portable ZIP with rollback, AppImage, deb/rpm/pacman via `pkexec`, macOS bundle swap). The only crate that uses the network. |
+| `svelpix-cli` | `svelpix` binary: `inspect`, `optimize`, `history`, `journal`, `update`, `mcp serve`. |
 | `svelpix-mcp` | rmcp stdio server: deny-by-default read, write and replace grants, inspection and dry-run planning, and optimization jobs (status, paged results, cancel). |
 | `svelpix-desktop` | GPUI app: window, queue model, before/after preview, statistics, history, settings and About. The batch runs on a dedicated thread, and the UI drains events every 120 ms. |
 

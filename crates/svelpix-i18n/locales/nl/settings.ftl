@@ -68,3 +68,10 @@ settings-strip-metadata-hint = Verwijdert EXIF (inclusief locatie en cameragegev
 settings-discard-hdr = Comprimeren als SDR (HDR verwijderen)
 settings-discard-hdr-hint = HDR-foto’s met gain-map worden als gewone SDR-JPEG’s opgeslagen: de gain-map en de HDR-metadata vervallen, en ze kunnen worden geschaald. HDR-Motion Photos worden overgeslagen.
 settings-unsigned-copies-hint = Sommige camera’s ondertekenen foto’s met C2PA-inhoudsreferenties. Elke hercompressie maakt die handtekening ongeldig, dus zulke foto’s worden standaard overgeslagen. Als dit aanstaat, worden kopieën zonder de referentie geschreven; het origineel behoudt die ongewijzigd.
+
+## Updates
+
+settings-section-updates = Updates
+settings-updates-auto = Automatisch controleren op updates
+settings-updates-auto-hint = Bij het starten en elke 12 uur vraagt { $app } aan GitHub of er een nieuwere versie is. Dit is het enige netwerkverzoek: er wordt niets over jou of je foto's verstuurd, en niets wordt zonder jouw bevestiging geïnstalleerd.
+settings-updates-prereleases = Voorlopige versies meenemen

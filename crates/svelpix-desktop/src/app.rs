@@ -17,6 +17,7 @@ mod resize;
 mod settings;
 mod statistics;
 mod title_bar;
+mod updates;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -176,6 +177,7 @@ pub struct SvelpixApp {
     /// The notice the dismiss timer belongs to.
     notice_shown: Option<SharedString>,
     _notice_timer: Option<Task<()>>,
+    updates: updates::Updates,
     preview: Option<PreviewState>,
     /// History totals and newest entries shown in History (loaded off the
     /// UI thread).
@@ -349,7 +351,7 @@ impl SvelpixApp {
                 }
             }
         });
-        let app = Self {
+        let mut app = Self {
             editor: None,
             _launches: launches,
             logo: Arc::new(Image::from_bytes(
@@ -376,6 +378,7 @@ impl SvelpixApp {
             notice,
             notice_shown: None,
             _notice_timer: None,
+            updates: updates::Updates::new(),
             preview: None,
             history_stats: None,
             confirm_clear_history: false,
@@ -411,6 +414,10 @@ impl SvelpixApp {
         app.apply_theme(window, cx);
         app.apply_motion(cx);
         app.focus_handle.focus(window, cx);
+        cx.background_executor()
+            .spawn(async { svelpix_update::cleanup_stale() })
+            .detach();
+        app.schedule_update_checks(cx);
         // Files passed on the command line ("Open with") are queued once the
         // window exists, exactly as if they had been dropped.
         if !initial_paths.is_empty() {
@@ -926,7 +933,7 @@ impl SvelpixApp {
 
     /// Escape returns to the queue before closing a retained preview.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.close_quick_toggles(cx) {
+        if self.close_update_dialog(cx) || self.close_quick_toggles(cx) {
             return;
         }
         if self.editor.is_some() {
@@ -2195,6 +2202,9 @@ impl Render for SvelpixApp {
         self.schedule_notice_dismiss(cx);
         if let Some(notice) = &self.notice {
             root = root.child(self.render_notice(notice.clone(), cx));
+        }
+        if self.updates.dialog {
+            root = root.child(self.render_update_dialog(cx));
         }
         let panel = v_flex().flex_1().min_h_0().p_4().gap_4();
         if let Some(editor) = &self.editor {

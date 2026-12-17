@@ -244,3 +244,33 @@ resize-preset-square = Carré 1:1 (1080 px)
 resize-preset-portrait-4-5 = Portrait 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = Fond d’écran 16:9 (4K)
 resize-preset-print-3-2 = Impression 3:2
+
+## Updates
+
+update-check-now = Rechercher des mises à jour
+update-checking = Recherche de mises à jour…
+update-up-to-date = { $app } est à jour ({ $version }).
+update-current = Vous avez la version { $version }.
+update-available-title = { $app } { $version } est disponible
+update-badge = Mise à jour disponible
+update-badge-progress = Mise à jour…
+update-whats-new = Nouveautés
+update-install = Installer et redémarrer
+update-skip = Ignorer cette version
+update-later = Plus tard
+update-close = Fermer
+update-cancel = Annuler
+update-retry = Réessayer
+update-release-page = Page de la version
+update-downloading = Téléchargement : { $done } sur { $total }
+update-installing = Installation en cours. { $app } redémarre tout seul à la fin.
+update-cancelled = Le téléchargement a été annulé.
+update-manual = Cette copie ne peut pas se mettre à jour elle-même. Téléchargez la version { $version } depuis la page de la version.
+update-admin-prompt = Le système demandera le mot de passe administrateur pour installer le paquet.
+update-wait-batch = Terminez ou arrêtez l’optimisation en cours avant de mettre à jour.
+update-error-network = Impossible de joindre GitHub. Vérifiez la connexion et réessayez plus tard.
+update-error-unsupported = Cette copie ne peut pas se mettre à jour elle-même. Téléchargez la nouvelle version depuis la page de la version.
+update-error-checksum = Le téléchargement n’a pas pu être vérifié ; il n’a donc pas été installé.
+update-error-not-writable = Impossible d’écrire dans { $path }. Déplacez { $app } dans un dossier accessible en écriture, ou mettez à jour depuis la page de la version.
+update-error-elevation = Des droits administrateur sont nécessaires et aucune invite de mot de passe n’est disponible. Installez le paquet depuis la page de la version.
+update-error-install = L’installation a échoué ({ $detail }). La version actuelle n’a pas changé.

@@ -272,3 +272,33 @@ resize-preset-square = Square 1:1 (1080 px)
 resize-preset-portrait-4-5 = Portrait 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = Wallpaper 16:9 (4K)
 resize-preset-print-3-2 = Print 3:2
+
+## Updates
+
+update-check-now = Check for updates
+update-checking = Checking for updates…
+update-up-to-date = { $app } is up to date ({ $version }).
+update-current = You have version { $version }.
+update-available-title = { $app } { $version } is available
+update-badge = Update available
+update-badge-progress = Updating…
+update-whats-new = What's new
+update-install = Install and restart
+update-skip = Skip this version
+update-later = Later
+update-close = Close
+update-cancel = Cancel
+update-retry = Try again
+update-release-page = Release page
+update-downloading = Downloading { $done } of { $total }
+update-installing = Installing. { $app } restarts by itself when it is done.
+update-cancelled = The download was cancelled.
+update-manual = This copy cannot update itself. Download version { $version } from the release page.
+update-admin-prompt = Your system asks for an administrator password to install the package.
+update-wait-batch = Finish or stop the current optimization before updating.
+update-error-network = Could not reach GitHub. Check the connection and try again later.
+update-error-unsupported = This copy cannot update itself. Download the new version from the release page.
+update-error-checksum = The download could not be verified, so it was not installed.
+update-error-not-writable = Cannot write to { $path }. Move { $app } to a folder you can write to, or update from the release page.
+update-error-elevation = Administrator rights are needed and no password prompt is available. Install the package from the release page.
+update-error-install = The installation failed ({ $detail }). The current version is unchanged.

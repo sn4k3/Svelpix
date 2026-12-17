@@ -68,3 +68,10 @@ settings-strip-metadata-hint = 出力から EXIF（位置情報やカメラ情�
 settings-discard-hdr = SDR で圧縮（HDR を破棄）
 settings-discard-hdr-hint = ゲインマップ付き HDR 写真を通常の SDR JPEG として書き出します。ゲインマップと HDR メタデータは破棄され、サイズ変更もできるようになります。HDR の Motion Photo はスキップされます。
 settings-unsigned-copies-hint = 一部のカメラは写真に C2PA コンテンツ認証情報で署名します。再圧縮するとこの署名は無効になるため、こうした写真は既定でスキップされます。オンにすると、コピーは認証情報なしで書き出され、元の写真はそのまま保持されます。
+
+## Updates
+
+settings-section-updates = アップデート
+settings-updates-auto = アップデートを自動的に確認
+settings-updates-auto-hint = 起動時と 12 時間ごとに、{ $app } は新しいバージョンがあるか GitHub に問い合わせます。これが唯一のネットワーク通信です。あなたや写真に関する情報は送信されず、確認なしに何もインストールされません。
+settings-updates-prereleases = プレリリース版を含める

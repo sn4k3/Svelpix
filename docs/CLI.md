@@ -216,6 +216,25 @@ The in-place replacement journal (`journal.sqlite3` next to the settings).
 | `journal restore <id>` | Puts the verified backup of a replaced file back. Refused if the file changed after it was replaced, or if there was no backup. Exit code 1 on refusal. |
 | `journal prune --older-than-days <n> --yes [--json]` | Deletes backups of replacements that finished (replaced or restored) at least `n` days ago, after settling interrupted ones. A backup whose content no longer matches the recorded original is kept and listed. Exit code 2 without `--yes`. JSON: `{schema_version, command: "journal_prune", report: {removed, freed_bytes, missing, kept}}`. |
 
+## `svelpix update [--check] [--yes] [--prerelease]`
+
+Checks the project's GitHub releases for a newer version (the only command
+that uses the network; see [PRIVACY.md](PRIVACY.md)).
+
+| Option | Meaning |
+| --- | --- |
+| `--check` | Only report whether a newer version exists and where. |
+| `--yes` | Download and install it. Without `--yes` (and without `--check`) the command reports the update and how to install it, and changes nothing. |
+| `--prerelease` | Consider pre-releases too. |
+
+The package matching this installation (MSI, portable ZIP, AppImage,
+`.deb`, `.rpm`, Arch package or macOS app) is downloaded, checked against
+the SHA-256 checksum published with the release and installed the same way
+as in the app (see the [user guide](USER_GUIDE.md#updates)). An installation
+that cannot be updated in place (built from source, `cargo install`) only
+gets the release link. Windows installs finish after the command exits.
+Exit code 1 if the check, download, verification or install fails.
+
 ## Exit codes
 
 | Code | Meaning |

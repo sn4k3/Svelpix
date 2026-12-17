@@ -24,6 +24,7 @@ icon_assets!(
         Lightbulb,
         MessageCircleQuestionMark,
         Pin,
+        RefreshCw,
         Scaling,
         PinOff,
         ShieldAlert,

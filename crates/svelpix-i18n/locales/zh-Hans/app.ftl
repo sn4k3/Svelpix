@@ -244,3 +244,33 @@ resize-preset-square = 正方形 1:1 (1080 px)
 resize-preset-portrait-4-5 = 竖版 4:5 (1080 × 1350)
 resize-preset-wallpaper-16-9 = 壁纸 16:9 (4K)
 resize-preset-print-3-2 = 打印 3:2
+
+## Updates
+
+update-check-now = 检查更新
+update-checking = 正在检查更新…
+update-up-to-date = { $app } 已是最新版本（{ $version }）。
+update-current = 当前版本：{ $version }
+update-available-title = { $app } { $version } 现已推出
+update-badge = 有可用更新
+update-badge-progress = 正在更新…
+update-whats-new = 新功能
+update-install = 安装并重启
+update-skip = 跳过此版本
+update-later = 稍后
+update-close = 关闭
+update-cancel = 取消
+update-retry = 重试
+update-release-page = 发布页面
+update-downloading = 正在下载 { $done } / { $total }
+update-installing = 正在安装。完成后 { $app } 会自动重启。
+update-cancelled = 下载已取消。
+update-manual = 此副本无法自行更新。请从发布页面下载 { $version } 版本。
+update-admin-prompt = 安装软件包时系统会要求输入管理员密码。
+update-wait-batch = 请先完成或停止当前的优化再更新。
+update-error-network = 无法连接 GitHub。请检查网络连接，稍后再试。
+update-error-unsupported = 此副本无法自行更新。请从发布页面下载新版本。
+update-error-checksum = 无法验证下载的文件，因此未安装。
+update-error-not-writable = 无法写入 { $path }。请将 { $app } 移到可写入的文件夹，或从发布页面更新。
+update-error-elevation = 需要管理员权限，但没有可用的密码提示。请从发布页面安装软件包。
+update-error-install = 安装失败（{ $detail }）。当前版本未改变。
