@@ -26,6 +26,8 @@ First release.
 
 ### Added
 
+- Windows ARM64: portable ZIP and MSI (`-Arch arm64` in `scripts/package-portable.ps1` and `scripts/package-msi.ps1`, cross-compiled on x64), built by the release workflow next to x64. Not yet tested on ARM64 hardware.
+- WinGet: `scripts/winget-manifest.ps1` writes the manifests (package `PTRTECH.Svelpix`, x64 and ARM64 MSIs) from the files of a published release, and `.github/workflows/winget.yml` submits them to microsoft/winget-pkgs with wingetcreate when the `WINGET_TOKEN` secret is set.
 - Windows installer: one MSI for every language (`svelpix-<version>-windows-x64-unsigned.msi`) instead of one per language; the installer has no dialogs and the app picks its own language.
 - Publisher and copyright holder: PTRTECH (`branding.toml` `[distribution] publisher`). It appears in NOTICE, the About section, the MSI publisher and the Windows file properties (CompanyName, LegalCopyright).
 - Desktop queue: an HDR photo written as SDR (Compress as SDR) shows an **HDR → SDR** badge instead of **HDR**.

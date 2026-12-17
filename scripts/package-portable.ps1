@@ -1,17 +1,18 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Build the unsigned Windows x64 portable ZIP with an SBOM and a checksum.
+  Build the unsigned Windows portable ZIP (x64 or ARM64) with an SBOM and a checksum.
 
 .DESCRIPTION
   Builds svelpix.exe and svelpix-desktop.exe in release mode (unless -NoBuild),
   stages them with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and README.md,
   writes a CycloneDX 1.5 SBOM (sbom.cdx.json) of the crates linked into the
-  two programs, smoke-tests `svelpix --version` from the staged folder, then
-  writes <name>.zip and <name>.zip.sha256 into -OutDir.
+  two programs, smoke-tests `svelpix --version` from the staged folder (when
+  this machine can run the target), then writes <name>.zip and
+  <name>.zip.sha256 into -OutDir.
 
   The SBOM lists every crate reachable through normal (non-dev, non-build)
-  dependencies of svelpix-cli and svelpix-desktop for x86_64-pc-windows-msvc,
+  dependencies of svelpix-cli and svelpix-desktop for the target triple,
   with its version, purl and declared license, plus the native libraries
   that are compiled into the programs from source.
 
@@ -20,17 +21,23 @@
 
 .EXAMPLE
   ./scripts/package-portable.ps1 -OutDir $env:TEMP\svelpix-dist
+  ./scripts/package-portable.ps1 -Arch arm64   # cross-builds on an x64 machine
 #>
 param(
     # Output folder (created if needed). Default: dist/ in the repository.
     [string] $OutDir = (Join-Path $PSScriptRoot '..' 'dist'),
-    # Use the existing target/release binaries.
+    # Target architecture. arm64 cross-compiles on x64 (MSVC ARM64 build tools
+    # and `rustup target add aarch64-pc-windows-msvc` are needed).
+    [ValidateSet('x64', 'arm64')]
+    [string] $Arch = 'x64',
+    # Use the existing target/<triple>/release binaries.
     [switch] $NoBuild
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
+$triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }[$Arch]
 
 # Native code compiled from source into the programs (not visible as crates).
 # Keep in sync with THIRD_PARTY_NOTICES.md.
@@ -44,11 +51,11 @@ try {
     $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
     $slug = (Select-String -Path branding.toml -Pattern '^slug\s*=\s*"(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
     if (-not $NoBuild) {
-        cargo build --locked --release -p svelpix-cli -p svelpix-desktop
+        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     }
 
-    $name = "$slug-$version-windows-x64-unsigned"
+    $name = "$slug-$version-windows-$Arch-unsigned"
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $OutDir = (Resolve-Path $OutDir).Path
     $stage = Join-Path $OutDir $name
@@ -58,9 +65,9 @@ try {
         Remove-Item -LiteralPath $stage -Recurse -Force
     }
     New-Item -ItemType Directory $stage | Out-Null
-    $meta = cargo metadata --locked --format-version 1 --filter-platform x86_64-pc-windows-msvc | ConvertFrom-Json -AsHashtable
+    $meta = cargo metadata --locked --format-version 1 --filter-platform $triple | ConvertFrom-Json -AsHashtable
     if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed ($LASTEXITCODE)" }
-    $release = Join-Path $meta.target_directory 'release'
+    $release = Join-Path $meta.target_directory $triple 'release'
     Copy-Item -LiteralPath (Join-Path $release 'svelpix.exe'), (Join-Path $release 'svelpix-desktop.exe') -Destination $stage
     Copy-Item LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, README.md $stage
 
@@ -118,7 +125,7 @@ try {
             tools      = @([ordered]@{ name = 'scripts/package-portable.ps1' })
             component  = [ordered]@{ type = 'application'; name = $slug; version = $version }
             properties = @(
-                [ordered]@{ name = 'svelpix:target'; value = 'x86_64-pc-windows-msvc' },
+                [ordered]@{ name = 'svelpix:target'; value = $triple },
                 [ordered]@{ name = 'svelpix:git-commit'; value = $commit },
                 [ordered]@{ name = 'svelpix:signed'; value = 'false' }
             )
@@ -129,10 +136,17 @@ try {
     [IO.File]::WriteAllText($bomPath, ($bom | ConvertTo-Json -Depth 8) + "`n")
 
     # --- Smoke test from the staged folder ---------------------------------
-    $versionLine = & (Join-Path $stage 'svelpix.exe') --version
-    if ($LASTEXITCODE -ne 0) { throw "svelpix --version failed ($LASTEXITCODE)" }
-    $displayName = (Select-String -Path branding.toml -Pattern '^display_name\s*=\s*"(.+)"').Matches[0].Groups[1].Value
-    if ($versionLine -cne "$displayName $version") { throw "Unexpected CLI identity: $versionLine" }
+    # x64 runs everywhere (ARM64 Windows emulates it); ARM64 needs an ARM64 host.
+    $hostArch = [Runtime.InteropServices.RuntimeInformation]::OSArchitecture.ToString().ToLowerInvariant()
+    if ($Arch -eq 'x64' -or $hostArch -eq 'arm64') {
+        $versionLine = & (Join-Path $stage 'svelpix.exe') --version
+        if ($LASTEXITCODE -ne 0) { throw "svelpix --version failed ($LASTEXITCODE)" }
+        $displayName = (Select-String -Path branding.toml -Pattern '^display_name\s*=\s*"(.+)"').Matches[0].Groups[1].Value
+        if ($versionLine -cne "$displayName $version") { throw "Unexpected CLI identity: $versionLine" }
+    }
+    else {
+        $versionLine = "(not run: $Arch binaries on a $hostArch host)"
+    }
 
     # --- ZIP and checksum ----------------------------------------------------
     $zip = "$stage.zip"

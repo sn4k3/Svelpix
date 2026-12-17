@@ -33,15 +33,21 @@ permissions):
 
 1. Validates that the `version` input is SemVer and equals the workspace
    version in `Cargo.toml`.
-2. Runs the branding check and the full test suite.
-3. Runs `scripts/package-portable.ps1 -OutDir dist`, which builds
-   `svelpix.exe` and `svelpix-desktop.exe` in release mode and stages a portable
-   ZIP labeled **unsigned** with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, the
-   README and a CycloneDX 1.5 SBOM (`sbom.cdx.json`). It runs
-   `svelpix --version` from the staged folder and writes a SHA-256 checksum
-   file.
-4. (The same script builds the bundle locally; use `-NoBuild` to reuse
-   `target/release`. The default output `dist/` is ignored by Git.)
+2. Runs the branding check and, on x64, the full test suite.
+3. For Windows x64 and ARM64 (matrix; ARM64 is cross-compiled on the x64
+   runner, so its tests and `--version` smoke test cannot run there), installs
+   WiX 7.0.1, accepts its EULA (`wix eula accept wix7`) and runs
+   `scripts/package-msi.ps1 -Arch <arch> -OutDir dist`. That calls
+   `scripts/package-portable.ps1`, which builds `svelpix.exe` and
+   `svelpix-desktop.exe` in release mode and stages a portable ZIP labeled
+   **unsigned** with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, the README and a
+   CycloneDX 1.5 SBOM (`sbom.cdx.json`), runs `svelpix --version` from the
+   staged folder when the host can, then builds the MSI. Every file gets a
+   SHA-256 checksum file.
+4. (The same scripts build locally; `-Arch arm64` needs the MSVC ARM64 build
+   tools and `rustup target add aarch64-pc-windows-msvc`; use `-NoBuild` on the
+   portable script to reuse `target/<triple>/release`. The default output
+   `dist/` is ignored by Git.)
 5. Calls `.github/workflows/unix.yml` to test and package Linux and macOS
    on native x64 and ARM64 runners. The [build instructions](BUILDING.md#linux-x64-and-arm64)
    cover the four Linux formats and the ad hoc signed macOS app in a DMG.
@@ -50,6 +56,35 @@ permissions):
 6. A separate job runs the public-release identity gate
    (`check-branding.ps1 -RequirePublicRelease`); it passes since the name was
    cleared (2026-12-17).
+
+## WinGet
+
+Package identifier `PTRTECH.Svelpix` (`[distribution] winget_id` in
+`branding.toml`).
+
+1. Publish a GitHub release (tag `vX.Y.Z`, not a prerelease) with
+   `svelpix-X.Y.Z-windows-x64-unsigned.msi` and, optionally,
+   `-arm64-unsigned.msi` attached, from the release workflow artifacts.
+2. `.github/workflows/winget.yml` runs on `release: published` (or manually
+   with a tag). It downloads those MSIs, and `scripts/winget-manifest.ps1`
+   writes the version, default-locale and installer manifests (schema 1.12.0,
+   per-user WiX installers, SHA-256 and ProductCode per architecture). They
+   are kept as the `winget-manifests` artifact.
+3. With the `WINGET_TOKEN` repository secret (a classic token with the
+   `public_repo` scope), it runs the pinned, hash-checked wingetcreate
+   1.28.1.0 `submit`, which forks microsoft/winget-pkgs under the token's
+   owner and opens the pull request. Without the secret, or while the
+   repository is private, nothing is submitted. A manual run submits only
+   with `submit: true`.
+
+The first version of a package is reviewed by the WinGet moderators; later
+versions are usually merged automatically when validation passes. Local
+check: `winget validate --manifest <folder>` (passed 2026-12-17 for 0.1.0 with
+locally built MSIs).
+
+WiX 6 and later require accepting the WiX OSMF EULA. The Open Source
+Maintenance Fee applies to organizations that earn revenue from software
+built with WiX; the owner decides whether it applies.
 
 ## Still to do before the first public release (Gate C)
 

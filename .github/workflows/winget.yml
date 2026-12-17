@@ -1,0 +1,79 @@
+# WinGet: after the owner publishes a GitHub release with the MSIs attached,
+# write the manifests from those exact files and, when the WINGET_TOKEN secret
+# exists, open the pull request in microsoft/winget-pkgs with wingetcreate.
+# It never creates a release. See docs/RELEASING.md#winget.
+name: WinGet
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (for example v0.1.0)'
+        required: true
+        type: string
+      submit:
+        description: 'Open the pull request in microsoft/winget-pkgs'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  manifests:
+    name: Manifests and submission
+    if: github.event_name == 'workflow_dispatch' || !github.event.release.prerelease
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.TAG }}
+          persist-credentials: false
+      - name: Download the release MSIs
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download $env:TAG --repo $env:GITHUB_REPOSITORY --pattern '*.msi' --dir release
+      - name: Write the manifests
+        id: manifest
+        shell: pwsh
+        run: |
+          if ($env:TAG -notmatch '^v(\d+\.\d+\.\d+)$') { throw "WinGet needs a vX.Y.Z tag, got '$env:TAG'" }
+          ./scripts/winget-manifest.ps1 -Version $Matches[1] -Tag $env:TAG -InstallerDir release -OutDir winget
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget-manifests
+          path: winget
+          retention-days: 30
+      - name: Submit to microsoft/winget-pkgs
+        if: github.event_name == 'release' || inputs.submit
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          # Classic token with the public_repo scope; wingetcreate forks
+          # winget-pkgs under its owner and opens the pull request from there.
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          # wingetcreate reads the token from here, so it never is an argument.
+          WINGET_CREATE_GITHUB_TOKEN: ${{ secrets.WINGET_TOKEN }}
+          MANIFEST_DIR: ${{ steps.manifest.outputs.manifest_dir }}
+        run: |
+          if (-not $env:WINGET_TOKEN) {
+            Write-Host '::warning::WINGET_TOKEN is not set: manifests written (artifact winget-manifests), nothing submitted.'
+            exit 0
+          }
+          # WinGet validation downloads the installers, so they must be public.
+          $visibility = gh repo view $env:GITHUB_REPOSITORY --json visibility --jq .visibility
+          if ($visibility -ne 'PUBLIC') { throw "The repository is $visibility; WinGet cannot download private release files." }
+          $exe = Join-Path $env:RUNNER_TEMP 'wingetcreate.exe'
+          Invoke-WebRequest -Uri 'https://github.com/microsoft/winget-create/releases/download/v1.28.1.0/wingetcreate.exe' -OutFile $exe
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
+          if ($hash -ne '63D980BA79E97042395BD6EB5992C2DB9E01E9E7A8A22958A95C288F27310413') { throw "wingetcreate.exe hash mismatch: $hash" }
+          $id = (Get-ChildItem $env:MANIFEST_DIR -Filter '*.installer.yaml').Name -replace '\.installer\.yaml$'
+          & $exe submit --no-open --prtitle "New version: $id $($env:TAG.TrimStart('v'))" $env:MANIFEST_DIR
+          if ($LASTEXITCODE -ne 0) { throw "wingetcreate submit failed ($LASTEXITCODE)" }

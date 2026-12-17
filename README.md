@@ -50,8 +50,8 @@ The same engine runs in a desktop app, a command line tool and a local
 ## Screenshots
 
 <p align="center">
-  <img src="media/svelpix-desktop-optimized.png" width="49%" alt="The queue after optimizing four HDR photos: before and after sizes, savings and compression badges">
   <img src="media/svelpix-desktop-main.png" width="49%" alt="The empty queue with the drop zone, profiles, resize and output options">
+  <img src="media/svelpix-desktop-optimized.png" width="49%" alt="The queue after optimizing four HDR photos: before and after sizes, savings and compression badges">
 </p>
 <p align="center">
   <img src="media/svelpix-desktop-compare1.jpg" alt="Comparing the original and the optimized copy with a slider">
@@ -131,8 +131,9 @@ has a `.sha256` checksum next to it.
 
 | System | File | How to install |
 | --- | --- | --- |
-| Windows 11 x64 | `svelpix-<version>-windows-x64-unsigned.msi` | Run it. Installs for your user only (no administrator rights), adds a Start menu shortcut and puts `svelpix` on your `PATH`. |
-| Windows 11 x64, portable | `svelpix-<version>-windows-x64-unsigned.zip` | Extract anywhere and run `svelpix-desktop.exe`. |
+| Windows 11 (x64 / ARM64) | `svelpix-<version>-windows-x64-unsigned.msi` / `-arm64-unsigned.msi` | Run it. Installs for your user only (no administrator rights), adds a Start menu shortcut and puts `svelpix` on your `PATH`. |
+| Windows 11, WinGet | `winget install PTRTECH.Svelpix` | Installs the MSI for your architecture (once the package is accepted in the WinGet repository). |
+| Windows 11 (x64 / ARM64), portable | `svelpix-<version>-windows-x64-unsigned.zip` / `-arm64-unsigned.zip` | Extract anywhere and run `svelpix-desktop.exe`. |
 | Debian 12, Ubuntu | `svelpix_<version>-1_amd64.deb` / `_arm64.deb` | `sudo apt install ./svelpix_<version>-1_amd64.deb` |
 | RHEL 10 and compatible | `svelpix-<version>-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./svelpix-<version>-1.x86_64.rpm` |
 | Arch Linux | `svelpix-<version>-1-x86_64.pkg.tar.zst` / `-aarch64` | `sudo pacman -U ./svelpix-<version>-1-x86_64.pkg.tar.zst` |

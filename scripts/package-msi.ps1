@@ -8,8 +8,8 @@
   -StageDir is given), then builds installer/windows/Package.wxs with WiX
   (the `wix` .NET tool, v4 or later) into one MSI for every language: the
   installer has no dialogs, and the app picks its own language at run time.
-  Writes <slug>-<version>-windows-x64-unsigned.msi and a .sha256 file into
-  -OutDir.
+  Writes <slug>-<version>-windows-<arch>-unsigned.msi and a .sha256 file
+  into -OutDir (-Arch x64 or arm64).
 
   Names and identifiers come from branding.toml and Cargo.toml. Nothing is
   signed and nothing is published. See docs/RELEASING.md.
@@ -19,7 +19,9 @@
 #>
 param(
     [string] $OutDir = (Join-Path $PSScriptRoot '..' 'dist'),
-    # An already staged portable folder (from package-portable.ps1).
+    [ValidateSet('x64', 'arm64')]
+    [string] $Arch = 'x64',
+    # An already staged portable folder (from package-portable.ps1, same -Arch).
     [string] $StageDir,
     # Version override for upgrade tests (numeric x.y.z only).
     [string] $Version,
@@ -56,8 +58,8 @@ $manufacturer = try { Get-TomlString $branding 'distribution' 'publisher' } catc
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 if (-not $StageDir) {
-    & (Join-Path $PSScriptRoot 'package-portable.ps1') -OutDir $OutDir
-    $StageDir = Join-Path $OutDir "$slug-$cargoVersion-windows-x64-unsigned"
+    & (Join-Path $PSScriptRoot 'package-portable.ps1') -OutDir $OutDir -Arch $Arch
+    $StageDir = Join-Path $OutDir "$slug-$cargoVersion-windows-$Arch-unsigned"
 }
 $StageDir = (Resolve-Path $StageDir).Path
 
@@ -79,8 +81,8 @@ $componentGuids = foreach ($id in 'DesktopApp', 'Cli', 'Documents', 'StartMenuSh
 }
 
 $wxs = Join-Path $root 'installer/windows/Package.wxs'
-$msi = Join-Path $OutDir "$slug-$Version-windows-x64-unsigned.msi"
-& $Wix build $wxs -arch x64 -culture en-US `
+$msi = Join-Path $OutDir "$slug-$Version-windows-$Arch-unsigned.msi"
+& $Wix build $wxs -arch $Arch -culture en-US `
     -loc (Join-Path $root 'installer/windows/en-US.wxl') `
     -d "DisplayName=$displayName" -d "Manufacturer=$manufacturer" -d "ProductLabel=$label" `
     -d "Slug=$slug" -d "Version=$Version" -d "UpgradeCode=$upgradeCode" -d "SourceDir=$StageDir" @componentGuids `
