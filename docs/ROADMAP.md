@@ -213,8 +213,8 @@ These need the owner. Nothing here has been done or claimed:
 5. **Support channel** (e.g. Discussions): not configured; SUPPORT.md lists
    none.
 6. **Remote repository, branch protection, required checks, release
-   environment**: the private repository `sn4k3/Svelpix` holds the code
-   (pushed by the owner, 2026-12-17). The protected `release` environment
+   environment**: the repository `sn4k3/Svelpix` holds the code and is
+   public since 2026-12-18, when 0.1.0 was published. The protected `release` environment
    (required reviewer, `v*` tags, `WINGET_TOKEN`) exists (2026-12-17). Branch
    protection and required checks: not yet.
 7. **Code signing**: releases ship unsigned (owner decision, 2026-12-17);

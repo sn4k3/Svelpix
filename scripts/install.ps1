@@ -341,3 +341,5 @@ try {
 } finally {
     Remove-Item -LiteralPath $temporary -Recurse -Force -ErrorAction SilentlyContinue
 }
+# A WinGet attempt that fell back to the release leaves its exit code behind.
+$global:LASTEXITCODE = 0

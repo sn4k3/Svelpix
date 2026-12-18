@@ -135,3 +135,5 @@ if (Test-Path -LiteralPath $data) {
     Write-Host "Settings, history and backups were kept in $data. Delete that folder yourself if you no longer need them."
 }
 if ($script:Failed -gt 0) { throw "$script:Failed item(s) could not be removed." }
+# `winget list` fails when the package is not installed; do not report that.
+$global:LASTEXITCODE = 0

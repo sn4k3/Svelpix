@@ -1,6 +1,6 @@
 # Releasing
 
-**Version 0.1.0 is prepared but not published.** Releases need
+**Version 0.1.0 was published on 2026-12-18** (WinGet pull request microsoft/winget-pkgs#510120). Releases need
 explicit owner authorization. Agents and contributors must not create tags,
 GitHub releases, or registry or store listings. The release workflow can
 create a **draft** release when the owner asks for it; publishing the draft

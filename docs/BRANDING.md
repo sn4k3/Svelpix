@@ -9,7 +9,7 @@
 | Tagline | *Less size. Same brilliance.* (provisional, optional) |
 | `provisional` | `false` |
 | `public_name_cleared` | `true`: accepted by the owner (2026-12-17) |
-| Repository URL | `https://github.com/sn4k3/Svelpix` (private until release clearance) |
+| Repository URL | `https://github.com/sn4k3/Svelpix` (public since 2026-12-18) |
 | Publisher / copyright holder | `PTRTECH` (`[distribution] publisher`) |
 | App ID | `pt.ptrtech.svelpix` (`[distribution] app_id`): Linux desktop entry, icons and window class, macOS bundle identifier |
 | MSI UpgradeCode | `6C30D598-761A-4B2A-8AA7-2599515DCD6C` (`[distribution] installer_upgrade_code`); permanent after 0.1.0, component GUIDs derive from it |
