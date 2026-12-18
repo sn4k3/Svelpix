@@ -94,12 +94,16 @@ desktop as a JPEG viewer option.
 Build on an Intel Mac or an Apple Silicon Mac with Xcode command line
 tools and the pinned Rust toolchain. The script checks the Mach-O
 architecture with `lipo` and uses `iconutil`, `codesign` and `hdiutil`.
+It needs Python 3.11 or later and renders the icons with `rsvg-convert`
+when it is installed, otherwise with `resvg`. On Intel Macs Homebrew has
+no prebuilt `librsvg`, so `resvg` through cargo is much faster.
 
 ```bash
-brew install cmake nasm librsvg python@3.13
+brew install cmake nasm
+cargo install resvg --version 0.51.0 --locked
 cargo test --locked --workspace
 cargo build --locked --release --workspace
-python3.13 scripts/package-unix.py
+python3 scripts/package-unix.py
 cd dist && shasum -a 256 -c ./*.sha256
 ```
 

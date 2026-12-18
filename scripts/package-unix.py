@@ -35,6 +35,15 @@ def run(*args, cwd=None):
     subprocess.run(args, cwd=cwd, check=True)
 
 
+def render_svg(svg, png, width, height=None):
+    """Render with rsvg-convert (Linux packages) or resvg (macOS CI)."""
+    size = ["-w", str(width)] + (["-h", str(height)] if height else [])
+    if shutil.which("rsvg-convert"):
+        run("rsvg-convert", *size, "-o", png, svg)
+    else:
+        run("resvg", *size, svg, png)
+
+
 def write(path, text, mode=0o644):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
@@ -95,7 +104,7 @@ MimeType=image/jpeg;
     copy(LOGO, icons / f"scalable/apps/{APP_ID}.svg")
     png = icons / f"256x256/apps/{APP_ID}.png"
     png.parent.mkdir(parents=True)
-    run("rsvg-convert", "-w", "256", "-h", "256", "-o", png, LOGO)
+    render_svg(LOGO, png, 256, 256)
 
 
 def deb(root, out, machine):
@@ -241,7 +250,7 @@ def macos(work, out, machine, binaries):
     for points in (16, 32, 128, 256, 512):
         for factor, suffix in ((1, ""), (2, "@2x")):
             icon = iconset / f"icon_{points}x{points}{suffix}.png"
-            run("rsvg-convert", "-w", str(points * factor), "-o", icon, LOGO)
+            render_svg(LOGO, icon, points * factor)
     run("iconutil", "-c", "icns", iconset, "-o", resources / f"{SLUG}.icns")
     numeric = VERSION.split("-")[0]
     info = {
