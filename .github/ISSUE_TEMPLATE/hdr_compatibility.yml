@@ -55,7 +55,7 @@ body:
       label: Motion Photo / Live Photo
       options:
         - Unknown
-        - None
+        - No motion (still photo)
         - Motion Photo (video inside the JPEG)
         - MicroVideo (older Google layout)
         - Apple Live Photo (separate video file)
