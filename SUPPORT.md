@@ -25,12 +25,11 @@ Svelpix 0.1 is an early release, and support is best-effort.
 
 ## Where to ask
 
+- **Questions and usage help**: ask in
+  [GitHub Discussions](https://github.com/sn4k3/Svelpix/discussions).
 - **Bugs**: open an issue with the *Bug report* form.
 - **HDR or Motion Photo device results**: use the *HDR / Motion Photo
   compatibility* form. Uploading images is never required.
 - **Ideas**: use the *Feature request* form.
 - **Security vulnerabilities**: do **not** open an issue. Follow
   [SECURITY.md](SECURITY.md).
-
-A discussion forum or other support channel has not been set up yet. None is
-listed here until the owner configures one.

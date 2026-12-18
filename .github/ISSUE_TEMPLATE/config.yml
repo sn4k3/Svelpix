@@ -4,3 +4,6 @@ contact_links:
   - name: Report a security vulnerability
     url: https://github.com/sn4k3/Svelpix/security/advisories/new
     about: Please report security problems privately, not in a public issue.
+  - name: Ask a question or get help
+    url: https://github.com/sn4k3/Svelpix/discussions
+    about: Questions, usage help and general discussion go to GitHub Discussions.

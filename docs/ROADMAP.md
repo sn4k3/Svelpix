@@ -210,8 +210,9 @@ These need the owner. Nothing here has been done or claimed:
 3. **Security reporting route**: done (2026-12-17). GitHub private
    vulnerability reporting, with an email fallback, in SECURITY.md.
 4. **Code of Conduct enforcement contact**: done (2026-12-17), by email.
-5. **Support channel** (e.g. Discussions): not configured; SUPPORT.md lists
-   none.
+5. **Support channel**: done (2026-12-18). GitHub Discussions
+   (<https://github.com/sn4k3/Svelpix/discussions>), linked from SUPPORT.md and
+   the issue chooser.
 6. **Remote repository, branch protection, required checks, release
    environment**: the repository `sn4k3/Svelpix` holds the code and is
    public since 2026-12-18, when 0.1.0 was published. The protected `release` environment
