@@ -2,7 +2,9 @@
 
 **Version 0.1.0 is prepared but not published.** Releases need
 explicit owner authorization. Agents and contributors must not create tags,
-GitHub releases, or registry or store listings.
+GitHub releases, or registry or store listings. The release workflow can
+create a **draft** release when the owner asks for it; publishing the draft
+(which creates the tag) stays the owner's act.
 
 ## Release gates (all required)
 
@@ -37,11 +39,12 @@ GitHub releases, or registry or store listings.
 ## Draft workflow
 
 `.github/workflows/release.yml` (manual `workflow_dispatch`, read-only
-permissions):
+permissions except the optional draft job):
 
 1. Validates that the `version` input is SemVer and equals the workspace
    version in `Cargo.toml`.
-2. Runs the branding check and, on x64, the full test suite.
+2. Runs the branding check and, on x64, the full test suite (in release mode
+   with the package build's flags, so the build reuses the compiled code).
 3. For Windows x64 and ARM64 (matrix; ARM64 is cross-compiled on the x64
    runner, so its tests and `--version` smoke test cannot run there), installs
    WiX 7.0.1, accepts its EULA (`wix eula accept wix7`) and runs
@@ -60,10 +63,28 @@ permissions):
    on native x64 and ARM64 runners. The [build instructions](BUILDING.md#linux-x64-and-arm64)
    cover the four Linux formats and the ad hoc signed macOS app in a DMG.
    The workflow keeps the packages and SHA-256 checksums as internal
-   artifacts for seven days. It never creates a release.
+   artifacts for seven days.
 6. A separate job runs the public-release identity gate
    (`check-branding.ps1 -RequirePublicRelease`); it passes since the name was
    cleared (2026-12-17).
+7. With `create_draft` ticked, and only from `main`, a last job waits for
+   every build, downloads all artifacts (each file with its `.sha256`) and
+   creates the draft release `vX.Y.Z` on the built commit, titled with the
+   display name and with the CHANGELOG section as notes
+   (`scripts/release-notes.ps1`). It is the only job with `contents: write`,
+   fails if a release with that tag already exists, and never publishes.
+
+To release: run the workflow with the version and `create_draft`, check the
+draft at the repository's Releases page (notes, 28 files), then **Publish
+release** (not a prerelease, set as latest). Publishing creates the tag and
+starts the WinGet workflow. Without `create_draft`, the same draft can be made
+by hand from the run's artifacts:
+
+```powershell
+gh run download <run-id> -R sn4k3/Svelpix -D $dir
+./scripts/release-notes.ps1 -Version X.Y.Z > notes.md
+gh release create vX.Y.Z -R sn4k3/Svelpix --draft --target <sha> --title "Svelpix X.Y.Z" --notes-file notes.md (Get-ChildItem $dir -Recurse -File).FullName
+```
 
 ## Install scripts
 
