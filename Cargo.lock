@@ -7164,7 +7164,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svelpix-cli"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "clap",
@@ -7184,7 +7184,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-codecs"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "butteraugli",
  "jpeg-encoder",
@@ -7197,7 +7197,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-container"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "proptest",
  "serde",
@@ -7206,7 +7206,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "criterion",
@@ -7220,13 +7220,14 @@ dependencies = [
 
 [[package]]
 name = "svelpix-desktop"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "async-channel",
  "directories",
  "embed-resource",
  "gpui-kit",
  "image",
+ "log",
  "notify",
  "raw-window-handle",
  "resvg 0.51.0",
@@ -7247,7 +7248,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-i18n"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "fluent-bundle",
  "sys-locale",
@@ -7256,7 +7257,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "rmcp",
@@ -7274,7 +7275,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-runtime"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "directories",
@@ -7295,7 +7296,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-update"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "rustls",
  "semver",

@@ -286,7 +286,7 @@ pub fn parse(data: &[u8], inv: &JpegInventory) -> Result<UltraHdr, GainMapError>
             || map_inv
                 .segments
                 .iter()
-                .any(|s| s.kind == SegmentKind::UnknownApp))
+                .any(|s| matches!(s.kind, SegmentKind::UnknownApp | SegmentKind::VendorDebug)))
     {
         return Err(GainMapError::Metadata("unrecognized vivo gain map"));
     }

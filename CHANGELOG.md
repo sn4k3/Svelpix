@@ -7,15 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-18
+
 ### Added
 
 - Build provenance attestations for every release package
   (`gh attestation verify <file> -R sn4k3/Svelpix`).
+- AppStream metadata in the Linux packages (DEB, RPM, Arch, AppImage), so
+  software centres show a description, screenshots and links.
+- The desktop app logs to the terminal; `SVELPIX_LOG=info` (or `RUST_LOG`)
+  shows rendering and GPU details for bug reports.
+- **Remove camera debug data**, on by default: removes only camera debug
+  data such as Qualcomm `QTI Debug Metadata` and keeps all other metadata
+  byte for byte. Turn it off in Settings, or use `--keep-debug-data`
+  (`keep_debug_data` in the policy). Results report `debug_data_removed`.
 
 ### Fixed
 
+- Photos from Qualcomm-based phones that carry camera debug data
+  (`QTI Debug Metadata`, often hundreds of KB) were skipped as
+  `UNKNOWN_AUXILIARY_DATA`. A complete, self-consistent record is now
+  recognized and removed by default (see Remove camera debug data above).
 - `install.ps1` and `uninstall.ps1` ended with a non-zero exit code after a
   successful run when the WinGet package was not installed.
+- The queue list now shows a scrollbar.
+- Selecting files no longer moves the queue rows: the selection actions
+  replace the column header instead of adding a row above it.
 
 ## [0.1.0] - 2026-12-18
 

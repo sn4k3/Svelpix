@@ -220,6 +220,9 @@ pub struct Settings {
     /// Remove metadata from outputs (ICC, orientation and HDR/Motion Photo
     /// structure are kept). Off by default.
     pub strip_metadata: bool,
+    /// Remove only camera debug data (other metadata is kept). On by
+    /// default.
+    pub strip_debug_data: bool,
     /// Write HDR gain-map photos as SDR only. Off by default.
     pub discard_hdr: bool,
     pub recursive: bool,
@@ -271,6 +274,7 @@ impl Default for Settings {
             unsigned_copies: false,
             unsigned_in_place: false,
             strip_metadata: false,
+            strip_debug_data: true,
             discard_hdr: false,
             recursive: true,
             onboarding_complete: false,

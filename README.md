@@ -81,6 +81,8 @@ first rule is to do no harm:
   skipped. They are never re-encoded as plain SDR JPEGs.
 - **Camera metadata is preserved.** EXIF, ICC profiles and XMP are copied
   unchanged. The app updates the HDR image index and skips unknown layouts.
+  Camera debug data that only the maker uses (Qualcomm `QTI Debug Metadata`)
+  is removed by default; a setting keeps it.
   The tested vivo X200 Ultra layout with C2PA is skipped by default;
   [unsigned copies](docs/USER_GUIDE.md#camera-content-credentials) are
   optional.

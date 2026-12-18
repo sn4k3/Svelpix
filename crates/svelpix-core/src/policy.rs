@@ -226,6 +226,13 @@ pub struct OptimizationPolicy {
     /// `unsigned_copies`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strip_metadata: bool,
+    /// Keep recognized camera debug data (such as Qualcomm
+    /// `QTI Debug Metadata`) byte for byte. By default it is removed and
+    /// every other metadata segment is kept; `strip_metadata` removes it
+    /// regardless. Records that a verified camera layout depends on are
+    /// always kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub keep_debug_data: bool,
     /// Write HDR gain-map photos as SDR only: the gain map, its index and
     /// the HDR XMP packet are dropped. Motion Photos with a gain map are
     /// skipped.

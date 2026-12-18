@@ -53,7 +53,7 @@ impl SvelpixApp {
     /// button beside the label instead of taking space below it.
     /// The on/off options of the General section; also shown by the quick
     /// toggles popup (Ctrl twice on the queue).
-    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 4] {
+    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 5] {
         let listen = |set: fn(&mut Settings, bool)| {
             cx.listener(move |this: &mut Self, checked: &bool, _, cx| {
                 set(&mut this.settings, *checked);
@@ -90,6 +90,12 @@ impl SvelpixApp {
                 Switch::new("discard-hdr")
                     .checked(s.discard_hdr)
                     .on_change(listen(|s, v| s.discard_hdr = v)),
+            ),
+            self.info_switch_row(
+                "settings-strip-debug-data",
+                Switch::new("strip-debug-data")
+                    .checked(s.strip_debug_data)
+                    .on_change(listen(|s, v| s.strip_debug_data = v)),
             ),
             self.info_switch_row(
                 "settings-strip-metadata",

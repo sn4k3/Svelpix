@@ -1,5 +1,5 @@
-//! Opt-in source preparation: remove metadata or discard the HDR gain map
-//! before the normal pipeline runs. The prepared bytes keep the original
+//! Source preparation: remove camera debug data (default), metadata or the
+//! HDR gain map (opt-in) before the normal pipeline runs. The prepared bytes keep the original
 //! codestream (identical pixels). They are inspected again with the same
 //! strict rules, so a removal can never admit a layout the engine would
 //! otherwise refuse.
@@ -17,6 +17,7 @@ use crate::reason::ReasonCode;
 pub(crate) struct Prepared<'a> {
     pub data: Cow<'a, [u8]>,
     pub stripped: bool,
+    pub debug_removed: bool,
     pub hdr_discarded: bool,
     pub credential_omitted: bool,
 }
@@ -27,21 +28,25 @@ impl Prepared<'_> {
     }
 }
 
-/// Apply `strip_metadata`/`discard_hdr` to a source that `inspection`
-/// admitted. Returns the source unchanged when neither applies.
+/// Apply `strip_metadata`/`discard_hdr` and the default camera debug data
+/// removal (`keep_debug_data` opts out) to a source that `inspection`
+/// admitted. Returns the source unchanged when none applies.
 pub(crate) fn prepare<'a>(
     data: &'a [u8],
     inspection: &Inspection,
     policy: &OptimizationPolicy,
 ) -> Result<Prepared<'a>, (ReasonCode, String)> {
     let discard = policy.discard_hdr && inspection.hdr_detected;
-    if !inspection.capability.optimize_same_format || !(discard || policy.strip_metadata) {
-        return Ok(Prepared {
-            data: Cow::Borrowed(data),
-            stripped: false,
-            hdr_discarded: false,
-            credential_omitted: false,
-        });
+    let unchanged = || Prepared {
+        data: Cow::Borrowed(data),
+        stripped: false,
+        debug_removed: false,
+        hdr_discarded: false,
+        credential_omitted: false,
+    };
+    let requested = discard || policy.strip_metadata || !policy.keep_debug_data;
+    if !inspection.capability.optimize_same_format || !requested {
+        return Ok(unchanged());
     }
     let motion = inspection.motion_detected;
     if discard && motion {
@@ -52,6 +57,14 @@ pub(crate) fn prepare<'a>(
     }
     let inv =
         JpegInventory::parse(data).map_err(|e| (ReasonCode::InvalidContainer, e.to_string()))?;
+    let has_debug = inv
+        .segments
+        .iter()
+        .any(|s| s.kind == SegmentKind::VendorDebug);
+    // Debug removal (the default) leaves files without debug data untouched.
+    if !(discard || policy.strip_metadata || has_debug) {
+        return Ok(unchanged());
+    }
     let ultra = if inspection.hdr_detected {
         Some(
             gainmap::parse(data, &inv)
@@ -64,6 +77,10 @@ pub(crate) fn prepare<'a>(
     let keep_hdr = ultra.is_some() && !discard;
     // The verified camera layout only parses with its own records in place.
     let camera = keep_hdr && ultra.as_ref().is_some_and(|u| u.camera_segments > 0);
+    let drop_debug = (strip || !policy.keep_debug_data) && has_debug && !camera;
+    if !(discard || strip || drop_debug) {
+        return Ok(unchanged());
+    }
     let credential = ultra.as_ref().and_then(|u| u.credential.clone());
     let orientation = inspection
         .jpeg
@@ -99,6 +116,8 @@ pub(crate) fn prepare<'a>(
                 }
             }
             K::Iptc | K::Comment | K::FlashPix | K::Jfxx => keep(!strip),
+            // Part of the verified camera layout, or opaque debug data.
+            K::VendorDebug => keep(!drop_debug),
             _ => Action::Keep,
         }
     };
@@ -155,6 +174,7 @@ pub(crate) fn prepare<'a>(
     }
     Ok(Prepared {
         stripped: strip,
+        debug_removed: drop_debug,
         hdr_discarded: discard,
         credential_omitted: credential.is_some(),
         data: Cow::Owned(out),

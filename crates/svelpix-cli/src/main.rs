@@ -862,6 +862,10 @@ pub(crate) struct BatchOpts {
     /// HDR gain-map or Motion Photo structure are kept.
     #[arg(long)]
     strip_metadata: bool,
+    /// Keep camera debug data (such as Qualcomm QTI Debug Metadata), which
+    /// is removed by default; ignored with --strip-metadata.
+    #[arg(long)]
+    keep_debug_data: bool,
     /// Write HDR gain-map photos as SDR only (the gain map is dropped).
     #[arg(long)]
     discard_hdr: bool,
@@ -919,6 +923,7 @@ impl BatchOpts {
         OptimizationPolicy {
             unsigned_copies,
             strip_metadata: self.strip_metadata,
+            keep_debug_data: self.keep_debug_data,
             discard_hdr: self.discard_hdr,
             profile,
             min_savings: MinSavings {

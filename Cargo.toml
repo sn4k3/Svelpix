@@ -26,7 +26,7 @@ default-members = [
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 rust-version = "1.100"
 license = "Apache-2.0"
@@ -55,6 +55,8 @@ rfd = "=0.18.0"
 # Same major/minor as GPUI's own `image` dependency (RenderImage frames).
 image = { version = "0.25.10", default-features = false }
 jpeg-encoder = "0.7.1"
+# Already in the tree through GPUI; the desktop app prints its records.
+log = "0.4.35"
 notify = "9.0.0"
 resvg = { version = "0.51.0", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled"] }

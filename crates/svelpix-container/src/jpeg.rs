@@ -113,6 +113,10 @@ pub enum SegmentKind {
     FlashPix,
     /// Camera settings recorded as a printable APP6 key/value list.
     CameraSettings,
+    /// A complete, self-consistent group of Qualcomm camera debug APP4
+    /// chunks ("QTI Debug Metadata"): an opaque record that refers to
+    /// nothing else in the file.
+    VendorDebug,
     /// APPn with an unrecognized identifier.
     UnknownApp,
     Comment,
@@ -144,6 +148,7 @@ impl SegmentKind {
                 | Self::IsoGainMap
                 | Self::FlashPix
                 | Self::CameraSettings
+                | Self::VendorDebug
                 | Self::UnknownApp
                 | Self::Comment
         )
@@ -210,6 +215,7 @@ impl JpegInventory {
                     let eoi_end = pos;
                     let frame = frame.ok_or(ContainerError::NoImageData)?;
                     crate::fpxr::classify(data, &mut segments);
+                    crate::qti::classify(data, &mut segments);
                     return Ok(Self {
                         file_len: data.len(),
                         segments,

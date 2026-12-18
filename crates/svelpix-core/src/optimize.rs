@@ -555,6 +555,13 @@ pub(crate) fn note_preparation(validation: &mut ValidationReport, p: &prepare::P
             Some("removal requested; kept ICC profile, orientation and gain-map or Motion Photo structure".into()),
         ));
     }
+    if p.debug_removed && !p.stripped {
+        validation.checks.push(check(
+            "debug_data_removed",
+            CheckStatus::Passed,
+            Some("camera debug data dropped, other metadata kept byte for byte".into()),
+        ));
+    }
     if p.hdr_discarded {
         validation.checks.push(check(
             "hdr_discarded",

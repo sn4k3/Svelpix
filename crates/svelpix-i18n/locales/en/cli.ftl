@@ -217,6 +217,7 @@ cli-help-export-arg-max_megapixels = Maximum pixel count in megapixels, such as 
 cli-help-export-arg-aspect = Centre-crop to an aspect ratio such as 1:1, 4:5 or 16:9.
 cli-help-export-arg-fixed_orientation = Apply --aspect and the size box as given instead of turning them with the photo.
 cli-help-common-arg-strip_metadata = Remove metadata from outputs (EXIF, XMP, IPTC, comments); the ICC profile, orientation and HDR gain-map or Motion Photo structure are kept.
+cli-help-common-arg-keep_debug_data = Keep camera debug data (such as Qualcomm debug records), which is removed by default; ignored with --strip-metadata.
 cli-help-common-arg-discard_hdr = Write HDR gain-map photos as SDR only; the gain map and its HDR metadata are dropped.
 
 ## update

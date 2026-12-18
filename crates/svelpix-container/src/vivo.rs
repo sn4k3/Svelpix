@@ -88,8 +88,10 @@ pub(crate) fn recognize(
         _ => None,
     };
     // Never let an additional unknown segment hitch a ride on this exception.
+    // The six QTI chunks may also be recognized on their own (VendorDebug).
     let camera_segments = 7 + usize::from(credential.is_some());
-    if segments.iter().filter(|s| s.kind == UnknownApp).count() != camera_segments {
+    let private = |s: &&crate::jpeg::Segment| matches!(s.kind, UnknownApp | VendorDebug);
+    if segments.iter().filter(private).count() != camera_segments {
         return None;
     }
     Some(Layout {

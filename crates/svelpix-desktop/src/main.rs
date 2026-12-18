@@ -4,6 +4,7 @@
 mod app;
 mod assets;
 mod instance;
+mod logging;
 mod model;
 mod preview;
 mod theme;
@@ -15,6 +16,7 @@ use svelpix_core::identity;
 use svelpix_runtime::{Settings, SettingsStore};
 
 fn main() -> std::io::Result<()> {
+    logging::init();
     let initial_paths: Vec<_> = std::env::args_os()
         .skip(1)
         .map(std::path::PathBuf::from)

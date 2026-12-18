@@ -175,6 +175,7 @@ cli-help-export-arg-max_megapixels = 最大画素数（メガピクセル、例:
 cli-help-export-arg-aspect = 1:1、4:5、16:9 などの比率で中央を切り抜きます。
 cli-help-export-arg-fixed_orientation = --aspect とサイズ枠を写真に合わせて回転させず、指定どおりに適用します。
 cli-help-common-arg-strip_metadata = 出力からメタデータ（EXIF、XMP、IPTC、コメント）を削除します。ICC プロファイル、向き、HDR ゲインマップや Motion Photo の構造は保持されます。
+cli-help-common-arg-keep_debug_data = カメラのデバッグデータ（Qualcomm のデバッグ記録など）を保持します。既定では削除されます。--strip-metadata と併用した場合は無視されます。
 cli-help-common-arg-discard_hdr = ゲインマップ付き HDR 写真を SDR のみで書き出します。ゲインマップと HDR メタデータは破棄されます。
 
 ## update

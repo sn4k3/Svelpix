@@ -46,6 +46,24 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --workspace ${{ inputs.version != '' && '--release' || '' }}
+      # Same conditions as the AppImage catalog test: Xvfb with software
+      # Vulkan (lavapipe), no GPU. Fails if the window shows no content.
+      # TODO: remove continue-on-error once the blank window is fixed.
+      - name: Desktop draws under Xvfb (software Vulkan)
+        continue-on-error: true
+        env:
+          PROFILE: ${{ inputs.version != '' && 'release' || 'debug' }}
+        run: |
+          cargo build --locked -p svelpix-desktop ${{ inputs.version != '' && '--release' || '' }}
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' \
+            bash scripts/check-desktop-render.sh "target/$PROFILE/svelpix-desktop"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: render-check-linux-${{ matrix.arch }}${{ inputs.version != '' && '-release' || '' }}
+          path: render-check/
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Build and verify DEB, RPM, Arch and AppImage
         if: inputs.version != ''
         env:

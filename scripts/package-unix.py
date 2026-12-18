@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Package a locked release build for Linux or macOS with native system tools."""
 import argparse
+from xml.sax.saxutils import escape
 import hashlib
 from pathlib import Path
 import platform
 import plistlib
+import re
 import shutil
 import subprocess
 import tempfile
@@ -85,6 +87,69 @@ def check_elf(path, machine):
         raise ValueError(f"Expected a 64-bit {machine} ELF file at {path}")
 
 
+def release_date():
+    """The CHANGELOG date of this version, or None while it is unreleased."""
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    match = re.search(rf"^## \[{re.escape(VERSION)}\] - (\d{{4}}-\d{{2}}-\d{{2}})$", changelog, re.M)
+    return match.group(1) if match else None
+
+
+def metainfo(path):
+    """AppStream metadata for software centres and the AppImage catalog."""
+    raw = HOMEPAGE.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/media/"
+    date = release_date()
+    release = f'<release version="{VERSION}" date="{date}"/>' if date else f'<release version="{VERSION}"/>'
+    e = lambda text: escape(text, {'"': "&quot;"})
+    write(path, f"""<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>{e(APP_ID)}</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>{e(LICENSE)}</project_license>
+  <name>{e(NAME)}</name>
+  <summary>{e(BRAND["identity"]["tagline"])}</summary>
+  <developer id="{e(".".join(APP_ID.split(".")[:2]))}">
+    <name>{e(PUBLISHER)}</name>
+  </developer>
+  <description>
+    <p>{e(NAME)} makes JPEG photos smaller without visible quality loss, offline. For each
+    photo it first tries lossless rewrites, then re-encodings measured with the SSIMULACRA2
+    perceptual metric, and keeps the smallest result that passes the chosen profile.</p>
+    <ul>
+      <li>Originals are never modified unless you ask; replacing keeps a verified backup</li>
+      <li>Ultra HDR gain maps and Motion Photo videos are kept byte-for-byte</li>
+      <li>EXIF, ICC profiles and XMP are preserved</li>
+      <li>Lossless, maximum quality, balanced and maximum compression profiles</li>
+      <li>Desktop app, command line tool and local MCP server for AI agents</li>
+    </ul>
+  </description>
+  <launchable type="desktop-id">{e(APP_ID)}.desktop</launchable>
+  <url type="homepage">{e(HOMEPAGE)}</url>
+  <url type="bugtracker">{e(HOMEPAGE)}/issues</url>
+  <url type="vcs-browser">{e(HOMEPAGE)}</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>Queue with profiles and output options</caption>
+      <image>{e(raw)}svelpix-desktop-main.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Before and after comparison</caption>
+      <image>{e(raw)}svelpix-desktop-compare1.jpg</image>
+    </screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>{e(SLUG)}</binary>
+    <binary>{e(DESKTOP)}</binary>
+  </provides>
+  <releases>
+    {release}
+  </releases>
+</component>
+""")
+    if shutil.which("appstreamcli"):
+        run("appstreamcli", "validate", "--no-net", "--explain", path)
+
+
 def linux_tree(root, binaries, machine):
     for binary in (SLUG, DESKTOP):
         check_elf(binaries / binary, machine)
@@ -103,6 +168,7 @@ Categories=Graphics;Photography;
 MimeType=image/jpeg;
 """)
     run("desktop-file-validate", desktop)
+    metainfo(share / "metainfo" / f"{APP_ID}.metainfo.xml")
     icons = share / "icons/hicolor"
     copy(LOGO, icons / f"scalable/apps/{APP_ID}.svg")
     png = icons / f"256x256/apps/{APP_ID}.png"
@@ -156,6 +222,7 @@ cp -a "{root}/usr" "%{{buildroot}}/"
 /usr/bin/{SLUG}
 /usr/bin/{DESKTOP}
 /usr/share/applications/{APP_ID}.desktop
+/usr/share/metainfo/{APP_ID}.metainfo.xml
 /usr/share/icons/hicolor/*/apps/{APP_ID}.*
 /usr/share/doc/{SLUG}
 """)

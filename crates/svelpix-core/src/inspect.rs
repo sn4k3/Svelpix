@@ -255,7 +255,14 @@ fn decide(
     // Only the complete vivo layout accounts for every private marker
     // and a verified camera album following the gain map.
     let accounted = ultra_hdr.as_ref().map_or(0, |u| u.camera_segments);
-    if s.unknown_app_segments != accounted {
+    // The verified vivo layout counts its QTI chunks among its own records.
+    let vendor = inv
+        .segments
+        .iter()
+        .filter(|seg| seg.kind == svelpix_container::jpeg::SegmentKind::VendorDebug)
+        .count();
+    let private = s.unknown_app_segments + if accounted > 0 { vendor } else { 0 };
+    if private != accounted {
         return Some((
             R::UnknownAuxiliaryData,
             format!(

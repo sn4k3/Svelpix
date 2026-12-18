@@ -232,6 +232,13 @@ Skips are a safety feature, not errors. Common reasons:
   to the output file size. For camera previews with a stale first Screen Nail
   offset, the app checks the layout and lengths before copying the original
   bytes unchanged. Unknown layouts are still skipped.
+- **Qualcomm camera debug data** (`QTI Debug Metadata`), which many
+  Qualcomm-based phones write into every photo and which can be several
+  hundred KB, is only useful to the camera maker. When the record is
+  complete, **Remove camera debug data** (on by default) removes it and
+  keeps EXIF, location and everything else byte for byte. This is often the
+  largest saving on these photos. Turn it off to keep the data unchanged
+  (`--keep-debug-data` in the CLI); **Remove metadata** always removes it.
 - **Extra data / metadata layout**: the file has structures Svelpix cannot copy
   exactly yet, so it does not touch it.
 - **Color profile cannot be used**: the photo carries a color profile Svelpix

@@ -212,6 +212,8 @@ pub struct SvelpixApp {
     system_high_contrast: bool,
     /// Settings page scroll position; About scrolls it to the end.
     settings_scroll: gpui_kit::ScrollHandle,
+    /// Queue list scroll position, shared with its scrollbar.
+    queue_scroll: gpui_kit::UniformListScrollHandle,
     /// Keyboard focus of the comparison slider's divider.
     divider_focus: gpui_kit::FocusHandle,
     /// Focus inside the comparison, so its shortcuts apply.
@@ -401,6 +403,7 @@ impl SvelpixApp {
             confirm_reset: false,
             system_high_contrast: crate::theme::system_high_contrast(),
             settings_scroll: gpui_kit::ScrollHandle::new(),
+            queue_scroll: gpui_kit::UniformListScrollHandle::new(),
             divider_focus: cx.focus_handle().tab_stop(true),
             preview_focus: cx.focus_handle(),
             double_ctrl: Default::default(),
@@ -684,6 +687,7 @@ impl SvelpixApp {
                 profile: self.settings.selected_profile(),
                 min_savings: self.settings.min_savings,
                 strip_metadata: self.settings.strip_metadata,
+                keep_debug_data: !self.settings.strip_debug_data,
                 discard_hdr: self.settings.discard_hdr,
                 ..Default::default()
             },
@@ -1834,6 +1838,12 @@ impl SvelpixApp {
                     .child(self.t("queue-col-size")),
             )
             .child(div().w(rems(11.)).child(self.t("queue-col-status")));
+        // The selection bar takes the column header's place at the same
+        // height, so selecting never moves the rows under the pointer.
+        let columns = match self.render_selection_bar(cx) {
+            Some(bar) => bar.into_any_element(),
+            None => header.into_any_element(),
+        };
         v_flex()
             .flex_1()
             .min_h_0()
@@ -1851,8 +1861,7 @@ impl SvelpixApp {
                     .child(self.import_actions(cx)),
             )
             .child(self.render_queue_toolbar(cx))
-            .children(self.render_selection_bar(cx))
-            .child(header)
+            .child(columns)
             .when(total == 0, |el| {
                 el.child(div().p_4().text_sm().child(self.t(
                     if self.queue.is_empty() && self.pending.is_empty() {
@@ -1863,16 +1872,25 @@ impl SvelpixApp {
                 )))
             })
             .when(total > 0, |el| {
+                // The scrollbar sits on a fixed parent: on the list itself it
+                // would scroll away with the rows.
                 el.child(
-                    uniform_list(
-                        "queue",
-                        total,
-                        cx.processor(|this, range: Range<usize>, _window, cx| {
-                            range.map(|i| this.render_item(i, cx)).collect::<Vec<_>>()
-                        }),
-                    )
-                    .flex_1()
-                    .min_h_0(),
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_h_0()
+                        .child(
+                            uniform_list(
+                                "queue",
+                                total,
+                                cx.processor(|this, range: Range<usize>, _window, cx| {
+                                    range.map(|i| this.render_item(i, cx)).collect::<Vec<_>>()
+                                }),
+                            )
+                            .track_scroll(&self.queue_scroll)
+                            .size_full(),
+                        )
+                        .vertical_scrollbar(&self.queue_scroll),
                 )
             })
             .child(self.render_footer(cx))

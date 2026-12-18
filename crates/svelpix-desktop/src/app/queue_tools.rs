@@ -279,9 +279,10 @@ impl SvelpixApp {
             .selected_rows()
             .any(|r| matches!(r.state, RowState::Done(_)));
         Some(
+            // Same height as the column header it replaces.
             h_flex()
                 .px_4()
-                .py_1()
+                .h_8()
                 .gap_2()
                 .flex_shrink_0()
                 .bg(theme.accent)
