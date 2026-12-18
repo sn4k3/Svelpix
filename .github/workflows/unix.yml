@@ -11,6 +11,11 @@ on:
 permissions:
   contents: read
 
+# .cargo/config.toml puts build-dir under the cargo home, which rust-cache does
+# not save; keep it in ./target on CI so dependency builds are cached.
+env:
+  CARGO_BUILD_BUILD_DIR: target
+
 jobs:
   linux:
     name: Linux ${{ matrix.arch }}
@@ -31,6 +36,9 @@ jobs:
         with:
           persist-credentials: false
       - run: bash scripts/install-linux-deps.sh
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ inputs.version != '' && 'release' || 'ci' }}-${{ matrix.arch }}
       - name: Check native architecture
         run: test "$(uname -m)" = "${{ matrix.machine }}"
       - name: Lint desktop and engine
@@ -86,6 +94,8 @@ jobs:
           command -v cmake >/dev/null || brew install cmake
           brew install nasm
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: ${{ inputs.version != '' && 'release' || 'ci' }}-${{ matrix.arch }}
       - name: Test
         run: cargo test --locked --workspace ${{ inputs.version != '' && '--release' || '' }}
       - name: Build and verify application bundle and DMG

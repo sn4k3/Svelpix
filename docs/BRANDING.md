@@ -13,6 +13,7 @@
 | Publisher / copyright holder | `PTRTECH` (`[distribution] publisher`) |
 | App ID | `pt.ptrtech.svelpix` (`[distribution] app_id`): Linux desktop entry, icons and window class, macOS bundle identifier |
 | MSI UpgradeCode | `6C30D598-761A-4B2A-8AA7-2599515DCD6C` (`[distribution] installer_upgrade_code`); permanent after 0.1.0, component GUIDs derive from it |
+| Linux package maintainer | `author` and `maintainer_email` (`Tiago Conceição <tiago_caza@hotmail.com>`): DEB `Maintainer`, RPM `Packager`, Arch `packager`; RPM `Vendor` is the publisher |
 | Homepage | The repository URL: DEB `Homepage`, RPM `URL`, Arch `url`, MSI Installed apps links, WinGet `PackageUrl` |
 
 The owner has adopted Svelpix and accepted its clearance (2026-12-17).

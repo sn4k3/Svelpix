@@ -14,6 +14,11 @@ on:
 permissions:
   contents: read
 
+# .cargo/config.toml puts build-dir under the cargo home, which rust-cache does
+# not save; keep it in ./target on CI so dependency builds are cached.
+env:
+  CARGO_BUILD_BUILD_DIR: target
+
 jobs:
   build-windows:
     name: Windows ${{ matrix.arch }} ZIP and MSI (unsigned)
@@ -50,18 +55,20 @@ jobs:
       - name: Branding consistency
         shell: pwsh
         run: ./scripts/check-branding.ps1
-      - name: Test
-        if: matrix.arch == 'x64'
-        run: cargo test --locked --workspace
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: release-${{ matrix.arch }}
       - name: Install WiX
         shell: pwsh
         # WiX 7 asks for its OSMF EULA (see docs/RELEASING.md).
         run: |
           dotnet tool install --global wix --version 7.0.1
           wix eula accept wix7
-      - name: Build, stage, SBOM, ZIP, MSI and checksums
+      # x64 runs the tests in release mode with the build's flags, so the
+      # package build reuses them (ARM64 tests cannot run on this runner).
+      - name: Test, build, stage, SBOM, ZIP, MSI and checksums
         shell: pwsh
-        run: ./scripts/package-msi.ps1 -Arch ${{ matrix.arch }} -OutDir dist
+        run: ./scripts/package-msi.ps1 -Arch ${{ matrix.arch }} -OutDir dist ${{ matrix.arch == 'x64' && '-Test' || '' }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: windows-${{ matrix.arch }}-unsigned

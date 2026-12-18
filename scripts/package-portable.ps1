@@ -31,7 +31,10 @@ param(
     [ValidateSet('x64', 'arm64')]
     [string] $Arch = 'x64',
     # Use the existing target/<triple>/release binaries.
-    [switch] $NoBuild
+    [switch] $NoBuild,
+    # Run the workspace tests first, in release mode with the same flags as
+    # the build, so the build reuses the compiled dependencies.
+    [switch] $Test
 )
 
 $ErrorActionPreference = 'Stop'
@@ -58,8 +61,12 @@ try {
         $userHome = [Environment]::GetFolderPath('UserProfile')
         $remap = @("--remap-path-prefix=$root=svelpix", "--remap-path-prefix=$userHome=~") |
             ForEach-Object { "'$_'" }
-        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop `
-            --config "target.$triple.rustflags=[$($remap -join ', ')]"
+        $flags = "target.$triple.rustflags=[$($remap -join ', ')]"
+        if ($Test) {
+            cargo test --locked --release --target $triple --workspace --config $flags
+            if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
+        }
+        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop --config $flags
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     }
 

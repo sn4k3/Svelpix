@@ -13,7 +13,10 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# .cargo/config.toml puts build-dir under the cargo home, which rust-cache does
+# not save; keep it in ./target on CI so dependency builds are cached.
 env:
+  CARGO_BUILD_BUILD_DIR: target
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 

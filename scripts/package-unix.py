@@ -19,6 +19,8 @@ NAME = BRAND["identity"]["display_name"]
 LABEL = BRAND["identity"]["product_label"]
 APP_ID = BRAND["distribution"]["app_id"]
 HOMEPAGE = BRAND["distribution"]["repository_url"]
+PUBLISHER = BRAND["distribution"]["publisher"]
+MAINTAINER = f'{BRAND["distribution"]["author"]} <{BRAND["distribution"]["maintainer_email"]}>'
 VERSION = PROJECT["version"]
 LICENSE = PROJECT["license"]
 DESKTOP = SLUG + "-desktop"
@@ -116,7 +118,7 @@ Version: {VERSION}-1
 Section: graphics
 Priority: optional
 Architecture: {arch}
-Maintainer: {NAME} contributors <{SLUG}@localhost.invalid>
+Maintainer: {MAINTAINER}
 Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libwayland-client0, libfontconfig1
 Recommends: xdg-desktop-portal
 Homepage: {HOMEPAGE}
@@ -138,6 +140,8 @@ Release: 1
 Summary: {LABEL}
 License: {LICENSE}
 URL: {HOMEPAGE}
+Vendor: {PUBLISHER}
+Packager: {MAINTAINER}
 Requires: vulkan-loader, libwayland-client.so.0()(64bit), fontconfig
 Recommends: xdg-desktop-portal
 
@@ -178,7 +182,7 @@ pkgver = {VERSION}-1
 pkgdesc = {LABEL}
 url = {HOMEPAGE}
 builddate = {int(time.time())}
-packager = {NAME} contributors
+packager = {MAINTAINER}
 size = {size}
 arch = {machine}
 license = {LICENSE}

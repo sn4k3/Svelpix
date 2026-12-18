@@ -40,6 +40,9 @@ publisher = "PTRTECH"
 # Author shown in About, and the first year of the copyright notice
 # ("Copyright <since>-<current year> © <publisher>").
 author = "Tiago Conceição"
+# Contact for the Linux packages (DEB Maintainer, RPM Packager, Arch packager),
+# shown with `author`.
+maintainer_email = "tiago_caza@hotmail.com"
 copyright_since = 2026
 # Reverse-DNS application identifier: Linux desktop file, icons and window
 # class, macOS bundle identifier. Changing it after a release breaks launchers,

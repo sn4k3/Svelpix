@@ -25,7 +25,9 @@ param(
     [string] $StageDir,
     # Version override for upgrade tests (numeric x.y.z only).
     [string] $Version,
-    [string] $Wix = 'wix'
+    [string] $Wix = 'wix',
+    # Passed to package-portable.ps1: run the release-mode tests before the build.
+    [switch] $Test
 )
 
 $ErrorActionPreference = 'Stop'
@@ -61,7 +63,7 @@ if ($homepage -notmatch '^https://[^\s"]+$') { throw 'invalid repository_url' }
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 if (-not $StageDir) {
-    & (Join-Path $PSScriptRoot 'package-portable.ps1') -OutDir $OutDir -Arch $Arch
+    & (Join-Path $PSScriptRoot 'package-portable.ps1') -OutDir $OutDir -Arch $Arch -Test:$Test
     $StageDir = Join-Path $OutDir "$slug-$cargoVersion-windows-$Arch-unsigned"
 }
 $StageDir = (Resolve-Path $StageDir).Path
