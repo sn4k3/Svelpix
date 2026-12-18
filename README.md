@@ -191,7 +191,9 @@ the script tells you where it is.
 
 Download the file for your system from the
 [latest release](https://github.com/sn4k3/Svelpix/releases/latest). Each file
-has a `.sha256` checksum next to it.
+has a `.sha256` checksum next to it. From 0.1.1 on, each package also has a
+build provenance attestation that proves it was built by this repository's
+release workflow: `gh attestation verify <file> -R sn4k3/Svelpix`.
 
 | System | File | How to install |
 | --- | --- | --- |

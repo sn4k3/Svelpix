@@ -44,8 +44,10 @@ In scope:
   the SHA-256 published with the release, downloading from anywhere but the
   release's own assets, or running the install steps on attacker-controlled
   paths. Packages are not code-signed yet, so the checksum and HTTPS to
-  GitHub are the only checks: whoever can publish a release can also publish
-  its checksum.
+  GitHub are the only checks the updater makes: whoever can publish a release
+  can also publish its checksum. From 0.1.1 on, releases also carry build
+  provenance attestations (`gh attestation verify <file> -R sn4k3/Svelpix`),
+  which tie each package to the release workflow and commit.
 - Supply-chain problems in the dependency closure.
 
 Out of scope: denial of service caused by deliberately huge inputs that stay

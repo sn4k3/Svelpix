@@ -1,0 +1,13 @@
+# Spell check (crate-ci/typos), run by CI. Translations are reviewed by
+# language, not by an English dictionary, so only the en locale is checked.
+[files]
+extend-exclude = [
+    "crates/svelpix-i18n/locales/*",
+    "!crates/svelpix-i18n/locales/en/",
+    "Cargo.lock",
+    "*.svg",
+]
+
+[default.extend-words]
+# JPEG marker names such as APPn.
+Pn = "Pn"

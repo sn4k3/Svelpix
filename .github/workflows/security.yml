@@ -8,7 +8,7 @@ on:
       - '**/Cargo.toml'
       - 'Cargo.lock'
       - 'deny.toml'
-      - '.github/workflows/security.yml'
+      - '.github/workflows/**'
   schedule:
     - cron: '17 4 * * 1'
   workflow_dispatch:
@@ -52,3 +52,15 @@ jobs:
           echo "turbojpeg-sys $version"
           grep -q "turbojpeg-sys\` $version" THIRD_PARTY_NOTICES.md
           grep -q "Independent JPEG Group" NOTICE
+
+  dependency-review:
+    # Blocks a pull request that adds a dependency (crate or action) with a
+    # known vulnerability. Licenses stay with cargo-deny (deny.toml).
+    name: Dependency review
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          license-check: false

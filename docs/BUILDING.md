@@ -91,8 +91,9 @@ desktop as a JPEG viewer option.
 
 ## macOS x64 and ARM64
 
-Build on an Intel Mac or an Apple Silicon Mac with Xcode command line
-tools and the pinned Rust toolchain. The script checks the Mach-O
+Build on an Apple Silicon Mac (or an Intel Mac) with Xcode command line
+tools and the pinned Rust toolchain. The release workflow builds both
+architectures on Apple Silicon and cross-compiles x64 (see below). The script checks the Mach-O
 architecture with `lipo` and uses `iconutil`, `codesign` and `hdiutil`.
 It needs Python 3.11 or later and renders the icons with `rsvg-convert`
 when it is installed, otherwise with `resvg`. On Intel Macs Homebrew has
@@ -105,6 +106,16 @@ cargo test --locked --workspace
 cargo build --locked --release --workspace
 python3 scripts/package-unix.py
 cd dist && shasum -a 256 -c ./*.sha256
+```
+
+To build the x64 DMG on Apple Silicon (tests run on arm64; the x64 build
+runs under Rosetta 2):
+
+```bash
+rustup target add x86_64-apple-darwin
+cargo build --locked --release --workspace --target x86_64-apple-darwin
+target/x86_64-apple-darwin/release/svelpix --version
+python3 scripts/package-unix.py --arch x86_64 --bin-dir target/x86_64-apple-darwin/release
 ```
 
 Mount the DMG and drag the app to Applications. The CLI is inside the

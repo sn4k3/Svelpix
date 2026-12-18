@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Build provenance attestations for every release package
+  (`gh attestation verify <file> -R sn4k3/Svelpix`).
+
+### Fixed
+
+- `install.ps1` and `uninstall.ps1` ended with a non-zero exit code after a
+  successful run when the WinGet package was not installed.
+
 ## [0.1.0] - 2026-12-17
 
 First release. Everything below is new.

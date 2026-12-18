@@ -59,16 +59,22 @@ permissions except the optional draft job):
    tools and `rustup target add aarch64-pc-windows-msvc`; use `-NoBuild` on the
    portable script to reuse `target/<triple>/release`. The default output
    `dist/` is ignored by Git.)
-5. Calls `.github/workflows/unix.yml` to test and package Linux and macOS
-   on native x64 and ARM64 runners. The [build instructions](BUILDING.md#linux-x64-and-arm64)
+5. Calls `.github/workflows/unix.yml` to test and package Linux (native x64
+   and ARM64 runners) and macOS (both on Apple Silicon: ARM64 is tested
+   there, x64 is cross-compiled and smoke-tested through Rosetta 2). The [build instructions](BUILDING.md#linux-x64-and-arm64)
    cover the four Linux formats and the ad hoc signed macOS app in a DMG.
    The workflow keeps the packages and SHA-256 checksums as internal
    artifacts for seven days.
 6. A separate job runs the public-release identity gate
    (`check-branding.ps1 -RequirePublicRelease`); it passes since the name was
    cleared (2026-12-17).
-7. With `create_draft` ticked, and only from `main`, a last job waits for
-   every build, downloads all artifacts (each file with its `.sha256`) and
+7. A job signs build provenance attestations (Sigstore, through
+   `actions/attest-build-provenance`) for every package: the ZIPs, MSIs,
+   DEB, RPM, Arch, AppImage and DMG files. Anyone can check that a file came
+   from this workflow and commit with `gh attestation verify <file> -R
+   sn4k3/Svelpix`. 0.1.0 was released before this job existed and has none.
+8. With `create_draft` ticked, and only from `main`, a last job waits for
+   every build and the attestations, downloads all artifacts (each file with its `.sha256`) and
    creates the draft release `vX.Y.Z` on the built commit, titled with the
    display name and with the CHANGELOG section as notes
    (`scripts/release-notes.ps1`). It is the only job with `contents: write`,
