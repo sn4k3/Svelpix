@@ -102,7 +102,7 @@ process's peak working set sampled every 50 ms (a lower bound).
 and 4:4:4) with a manifest of parameters, Pillow and libjpeg-turbo versions
 and SHA-256 per file. Two generations on the same machine were
 byte-identical. It is synthetic only; a corpus of real photographs with
-provenance is still a launch blocker.
+provenance is still missing (see [ROADMAP](ROADMAP.md#owner-side-items)).
 
 ```powershell
 cargo build --release -p svelpix-cli

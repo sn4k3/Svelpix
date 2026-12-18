@@ -30,7 +30,8 @@ No photographs are committed. Every test image is **generated in code**:
 - HDR and Motion Photo detection uses synthetic segments that follow the
   published signatures (MPF APP2, `hdrgm`, ISO 21496-1 URN, `GCamera` /
   `Container` XMP, a trailing `ftyp` box). **These are not real device files.**
-  Real-device validation is a Gate C blocker.
+  Real-device results are listed in
+  [COMPATIBILITY.md](COMPATIBILITY.md#tested-devices).
 
 Private samples can be kept in `tests/private/` (ignored by Git). Never commit
 them. See [tests/fixtures/README.md](../tests/fixtures/README.md).

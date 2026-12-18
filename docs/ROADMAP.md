@@ -2,7 +2,8 @@
 
 Gates follow the private master specification (v1.7, section 18; not in the repository). A box is
 ticked only with evidence: a command that was run and its result, or a
-recorded manual check. Last updated: 2026-12-13.
+recorded manual check. Version 0.1.0 shipped on 2026-12-18 and includes
+Gates A to C. Last updated: 2026-12-18.
 
 ## Gate A: Foundation and working JPEG vertical slice (internal alpha)
 
@@ -37,7 +38,7 @@ Status: **implemented, with the open items listed below.**
 | `cargo test --workspace` | pass (2026-12-17): 242 tests (cli 2 + 8 integration, codecs 22, container 35, core 53, desktop 23, i18n 14 over 12 locales, mcp 12, runtime 45 + 9 integration, update 14 + 5 integration; 1 live GitHub test ignored by default), including the in-place fault-injection matrix, metric bit-identity, ICC-scoring, localized-help, the Gate B lossless, regional-check, MCP job, pseudo-locale, quantization-estimate, history, memory-budget, preview, key-binding, Ultra HDR, ISO 21496-1, HDR Motion Photo, MicroVideo, export/validate, resize-rule, adaptive custom profile and queue-view, update-selection, checksum and install-script tests |
 | `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
 | `./scripts/check-branding.ps1` | ok, also with `-RequirePublicRelease` (2026-12-17) |
-| GitHub YAML (8 files) | parses (PyYAML); **not** checked with actionlint, and workflows have **not run on GitHub** (no remote) |
+| GitHub workflows | CI (Windows, Linux x64/ARM64, macOS), Security, CodeQL, the release build and WinGet pass on GitHub (2026-12-18) |
 | Markdown relative links | all resolve (script check) |
 | Desktop app manual launch | window opened, followed the system dark theme, rendered pt-PT automatically, onboarding shown |
 | Desktop GUI batch | folder argument + `SVELPIX_CONFIG_DIR`: 2 JPEGs optimized into mirrored output, originals' SHA-256 unchanged, queue alignment bug found and fixed |
@@ -48,9 +49,6 @@ Status: **implemented, with the open items listed below.**
 - GUI drag and drop and file dialogs: manual pass done by the owner on
   2026-12-14, no problems reported (`docs/TESTING.md`). Live theme/language
   switching and the keyboard shortcuts still have no recorded manual pass.
-- CI workflows have never run (owner decision 2026-12-14: leave the work
-  uncommitted for now). NASM installation on GitHub runners and the
-  native Linux and macOS jobs are untested on hosted runners.
 - CLI `--help` is localized (descriptions and headings); clap's parse errors
   and syntax tokens such as `[default: …]` are still English.
 
@@ -73,7 +71,7 @@ Status: **implemented, with the open items listed below.**
 - [x] Regional check: worst of up to 6 representative tiles (smoothest and
       most detailed) within 10 points of the profile threshold.
 - [ ] Profile and regional-margin calibration on a provenance-tracked corpus
-      with blinded visual comparisons (needs a corpus; see launch blockers).
+      with blinded visual comparisons (needs a corpus; see owner-side items).
 - [x] Color: ICC-aware scoring for matrix/TRC profiles (sRGB, Display P3,
       Adobe RGB, ProPhoto, Rec. 2020, gray), `UNSUPPORTED_COLOR_PROFILE` for
       the rest ([ADR 0011](adr/0011-icc-aware-scoring.md)). Not yet: LUT-based
@@ -129,9 +127,8 @@ Status: **implemented, with the open items listed below.**
 
 ## Gate C: HDR, Motion Photos, native integrations (public v1)
 
-Accepted by the owner for 0.1.0 (2026-12-17). The open items below are not
-release blockers; they continue after 0.1.0, and claims stay limited to the
-tested files.
+Shipped in 0.1.0. The open items below continue after it, and claims stay
+limited to the tested files.
 
 - [x] Ultra HDR v1 gain-map preservation: primary re-encoded, gain map
       byte-exact (BLAKE3 in the report), MPF retargeted and re-parsed, HDR
@@ -159,7 +156,7 @@ tested files.
 - [x] Portable build and SBOM: `scripts/package-portable.ps1` stages the
       unsigned ZIP with a CycloneDX 1.5 SBOM (501 components) and SHA-256;
       verified locally 2026-12-13 (12.9 MiB ZIP, `svelpix --version` runs from
-      the extracted copy). Used by the release workflow, which has not run.
+      the extracted copy). The release workflow built the 0.1.0 packages with it.
 - [x] Per-user WiX MSI (en-US, pt-PT): built with WiX 7.0.1, ICE validation
       clean (only the expected per-user ICE91 warnings); silent install,
       upgrade 0.1.0 → 0.1.1, refused downgrade and uninstall verified on the
@@ -199,25 +196,15 @@ unless stated.
 Shell integration, more input formats (PNG, AVIF, JPEG XL, WebP, HEIC), other
 platforms, and hardening. See the specification.
 
-## Launch blockers (owner-side, not engineering)
+## Owner-side items
 
-These need the owner. Nothing here has been done or claimed:
+Open:
 
-1. **Name**: done (2026-12-17). Svelpix is adopted and the owner accepted the
-   clearance (`public_name_cleared = true`).
-2. **Publisher / copyright holder**: done (2026-12-17). PTRTECH, in NOTICE,
-   `branding.toml`, the installer, the Windows file properties and About.
-3. **Security reporting route**: done (2026-12-17). GitHub private
-   vulnerability reporting, with an email fallback, in SECURITY.md.
-4. **Code of Conduct enforcement contact**: done (2026-12-17), by email.
-5. **Support channel**: done (2026-12-18). GitHub Discussions
-   (<https://github.com/sn4k3/Svelpix/discussions>), linked from SUPPORT.md and
-   the issue chooser.
-6. **Remote repository, branch protection, required checks, release
-   environment**: the repository `sn4k3/Svelpix` holds the code and is
-   public since 2026-12-18, when 0.1.0 was published. The protected `release` environment
-   (required reviewer, `v*` tags, `WINGET_TOKEN`) exists (2026-12-17). Branch
-   protection and required checks: not yet.
-7. **Code signing**: releases ship unsigned (owner decision, 2026-12-17);
-   artifacts are labeled `unsigned`.
-8. **Real HDR and Motion Photo device samples** with redistribution rights.
+1. **Branch protection and required checks** on `main`.
+2. **Real HDR and Motion Photo device samples** with redistribution rights,
+   and a provenance-tracked corpus of real photographs.
+
+Settled for 0.1.0: name and clearance, publisher (PTRTECH), security and Code
+of Conduct contacts, support channel (GitHub Discussions), public repository
+with a protected `release` environment, and unsigned releases (see
+[RELEASING](RELEASING.md)).

@@ -34,7 +34,7 @@ CI runs both (`.github/workflows/security.yml`), on a weekly schedule as well.
 | Component | Version | How it is built | License | Obligations |
 | --- | --- | --- | --- | --- |
 | libjpeg-turbo | 3.1.0 | Source bundled in `turbojpeg-sys` 1.2.0, built with CMake and NASM, statically linked | IJG, BSD-3-Clause, Zlib | IJG statement in documentation; BSD text with binaries (both in THIRD_PARTY_NOTICES.md and NOTICE) |
-| MSVC C runtime | toolchain | Statically linked (`+crt-static`) | Microsoft redistribution terms for the VC++ runtime | Review before public binaries ship |
+| MSVC C runtime | toolchain | Statically linked (`+crt-static`) | Microsoft redistribution terms for the VC++ runtime | Terms not yet confirmed (see open items) |
 
 The security workflow checks that the libjpeg-turbo entry stays in sync with
 `Cargo.lock`.
@@ -55,8 +55,8 @@ under MIT. Both texts are in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Test images are generated
 in code.
 
-## Open items before public distribution
+## Open items
 
-- Review the generated SBOM (`scripts/package-portable.ps1`) for every
-  shipped target; only Windows x64 is generated today.
+- Only the Windows portable ZIPs carry an SBOM
+  (`scripts/package-portable.ps1`); the Linux and macOS packages have none.
 - Confirm the MSVC runtime redistribution terms for static linking.

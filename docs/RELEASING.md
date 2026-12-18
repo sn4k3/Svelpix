@@ -6,35 +6,24 @@ GitHub releases, or registry or store listings. The release workflow can
 create a **draft** release when the owner asks for it; publishing the draft
 (which creates the tag) stays the owner's act.
 
-## Release gates (all required)
+## Release checklist
 
-- [x] Owner authorization for this specific release.
-- [x] Final name approved and cleared: `provisional = false`,
-      `public_name_cleared = true` (owner, 2026-12-17; see [BRANDING.md](BRANDING.md)).
-- [x] Gate C accepted by the owner for 0.1.0 (2026-12-17): the automated
-      gate passes and the evidence is in the ROADMAP; the open items (real
-      device samples, HDR calibration, CJK review) move past 0.1.0, and the
-      docs limit every claim to the tested files.
-- [x] Private security reporting route enabled and listed in SECURITY.md;
-      Code of Conduct reporting route configured (2026-12-17).
-- [x] Publisher / copyright holder named in NOTICE (PTRTECH).
-- [x] Code signing decided: releases ship unsigned (owner, 2026-12-17).
-- [x] WiX OSMF fee: does not apply (owner, 2026-12-17).
-- [x] Licensing audit for every shipped target (Windows, Linux, macOS;
-      2026-12-17): THIRD_PARTY_NOTICES.md reviewed, including the Linux-only
-      ISC crates and the libraries bundled in the AppImage; `cargo deny check`
-      passes; the portable ZIP carries a CycloneDX SBOM (536 components).
-- [x] CHANGELOG entry moved from `Unreleased` to the version, with the date
-      (0.1.0, 2026-12-17; change the date if the release day differs).
-- [x] `CITATION.cff` `version` and `date-released` match the release
-      (0.1.0, 2026-12-17; update both with the CHANGELOG date).
-- [x] Repository `sn4k3/Svelpix` made public only after the gates above; the
-      README badges (release, downloads, CI, security) stay blank while it is
-      private.
-- [x] Release-day docs: the supported-versions table in SECURITY.md, the
-      wording in SUPPORT.md, and the README install table checked against the
-      file names the packaging scripts produce (2026-12-17).
-- [x] Screenshots of the desktop app added to `media/` and the README (2026-12-17).
+- [ ] Owner authorization for this specific release.
+- [ ] `./scripts/check-branding.ps1 -RequirePublicRelease`, `cargo deny check`
+      and the full test suite pass.
+- [ ] THIRD_PARTY_NOTICES.md reviewed for dependency changes on every shipped
+      target (Windows, Linux, macOS).
+- [ ] CHANGELOG entry moved from `Unreleased` to the version, with the
+      release date.
+- [ ] `CITATION.cff` `version` and `date-released` match the CHANGELOG.
+- [ ] Workspace version in `Cargo.toml` bumped.
+- [ ] SECURITY.md supported-versions table and the README install table
+      match the release and the file names the packaging scripts produce.
+
+Settled once, for 0.1.0 (owner, 2026-12-17): the name is cleared
+([BRANDING.md](BRANDING.md)); PTRTECH is the publisher; security and Code of
+Conduct reporting routes are configured; releases ship unsigned; the WiX OSMF
+fee does not apply.
 
 ## Draft workflow
 
@@ -96,8 +85,7 @@ gh release create vX.Y.Z -R sn4k3/Svelpix --draft --target <sha> --title "Svelpi
 
 `scripts/install.ps1`, `scripts/install.sh`, `scripts/uninstall.ps1` and
 `scripts/uninstall.sh` are fetched from the `main` branch by the one-line
-commands in the README, so they only work once the repository is public and a
-release exists. They carry their own copy of the repository, display name,
+commands in the README. They carry their own copy of the repository, display name,
 slug and WinGet id; `scripts/check-branding.ps1` fails if those differ from
 `branding.toml`. They pick assets by the file names the packaging scripts
 produce and refuse any file without a matching `.sha256`.
@@ -106,7 +94,8 @@ After publishing a release, run each one once on a clean machine or VM
 (Windows: `irm … | iex`; Ubuntu or Fedora: `bash -c "$(curl …)"`) and its
 uninstall counterpart. Checked before 0.1.0 (2026-12-17): syntax,
 shellcheck, PowerShell 5.1 and 7, and the list, changelog and error paths
-against another public repository; a real install was not possible yet.
+against another public repository. A real install from a published release
+has not been recorded yet.
 
 ## WinGet
 
@@ -125,24 +114,19 @@ Package identifier `PTRTECH.Svelpix` (`[distribution] winget_id` in
    approve each submission. With the `WINGET_TOKEN` secret (stored in that
    environment; a classic token with the `public_repo` scope), it runs the pinned, hash-checked wingetcreate
    1.28.1.0 `submit`, which forks microsoft/winget-pkgs under the token's
-   owner and opens the pull request. Without the secret, or while the
-   repository is private, nothing is submitted. A manual run submits only
-   with `submit: true`.
+   owner and opens the pull request. Without the secret nothing is
+   submitted. A manual run submits only with `submit: true`.
 
-The first version of a package is reviewed by the WinGet moderators; later
-versions are usually merged automatically when validation passes. Local
-check: `winget validate --manifest <folder>` (passed 2026-12-17 for 0.1.0 with
-locally built MSIs).
+0.1.0 was submitted as microsoft/winget-pkgs#510120. Later versions are
+usually merged automatically when validation passes. Local check:
+`winget validate --manifest <folder>`.
 
 WiX 6 and later require accepting the WiX OSMF EULA. The Open Source
 Maintenance Fee does not apply to this project (owner decision, 2026-12-17).
 
-## Still to do before the first public release (Gate C)
+## Artifact content
 
-- Nothing else beyond the gates above. The protected `release` environment
-  (required reviewer, `v*` tags, `WINGET_TOKEN`) exists since 2026-12-17.
-
-Artifact content checked 2026-12-17 (portable ZIP x64): only the two
+Checked 2026-12-17 (portable ZIP x64): only the two
 programs, LICENSE, NOTICE, README, THIRD_PARTY_NOTICES.md and the SBOM. The
 packaging script remaps build paths (`--remap-path-prefix`), so the
 binaries carry no user name or checkout folder; tracked files hold no

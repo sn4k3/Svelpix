@@ -8,10 +8,11 @@ ships yet.
 
 | Platform | Status | Evidence |
 | --- | --- | --- |
-| Windows 11 x64 (MSVC) | Builds; all tests pass; desktop app launched manually | Local runs, see [TESTING.md](TESTING.md) |
-| Linux x64 | Headless crates (engine, CLI, MCP) are configured in CI; desktop not built | CI job defined, not yet run on GitHub |
-| Windows 11 ARM64 | Cross-compiled from x64 (ZIP and MSI build and validate); not run on ARM64 hardware | Local cross-build 2026-12-17 |
-| macOS | Not tested | — |
+| Windows 11 x64 (MSVC) | All tests pass; desktop app used manually | CI and local runs, see [TESTING.md](TESTING.md) |
+| Windows 11 ARM64 | Cross-compiled from x64 (ZIP and MSI build and validate); not run on ARM64 hardware | Release workflow |
+| Linux x64 and ARM64 | All tests pass, including the desktop; packages checked under Xvfb | CI on native runners, [TESTING.md](TESTING.md#desktop-packaging-checks) |
+| macOS ARM64 (Apple Silicon) | All tests pass; desktop app not checked by hand | CI |
+| macOS x64 | Cross-compiled; `svelpix --version` runs under Rosetta 2 | Release workflow |
 
 ## Formats and operations
 
@@ -92,9 +93,10 @@ The EXIF orientation is not changed, because pixels are not rotated.
   [ADR 0012](adr/0012-in-place-replacement.md)); it does not carry over
   explicit ACLs or alternate data streams. Deduplication is limited to
   recognizing earlier outputs through the local history.
-- No real-device HDR or Motion Photo samples have been tested. Detection and
-  Motion Photo preservation are covered by synthetic files built from the
-  published format only; no device or app is claimed as compatible.
+- Real-device HDR results cover only the files under
+  [Tested devices](#tested-devices). No real Motion Photo has been tested:
+  Motion Photo preservation is covered by synthetic files built from the
+  published format only. No other device or app is claimed as compatible.
 
 ## Reason codes
 

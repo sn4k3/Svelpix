@@ -5,9 +5,9 @@ components below keep their own licenses. This file is maintained by hand for
 the components that need specific attribution, and it is backed by a generated
 Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
 
-Status: **Gate A audit**. It covers the current workspace on Windows x64 (MSVC).
-Before any public binary distribution (Gate C), regenerate the inventory for
-every shipped target, review it, and bundle this file with the artifacts.
+Status: reviewed for 0.1.0 (2026-12-17) on every shipped target (Windows,
+Linux, macOS). This file ships in every package. Review it again when
+dependencies change, before each release.
 
 ## Components that require attribution in binary distributions
 
@@ -295,5 +295,5 @@ and LGPL-2.1-or-later appear only as alternatives in dual- or tri-licensed
 crates. The graph covers every platform that GPUI supports, so it lists more
 crates than a Windows build links.
 
-An SBOM is not produced yet. It is a Gate C release requirement (see
-[docs/RELEASING.md](docs/RELEASING.md)).
+The Windows portable ZIPs carry a CycloneDX SBOM (`sbom.cdx.json`; see
+[docs/RELEASING.md](docs/RELEASING.md#sbom)).
