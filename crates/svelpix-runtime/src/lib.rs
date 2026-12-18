@@ -18,7 +18,10 @@ pub use batch::{
     MemoryReservation, Operation, ResourceMode, auto_workers, process_file, run_batch,
 };
 pub use discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
-pub use history::{History, HistoryError, HistorySettings, HistoryStats, RunContext};
+pub use history::{
+    History, HistoryError, HistoryInsights, HistorySettings, HistoryStats, MonthSavings,
+    ReasonCount, RunContext,
+};
 pub use replace::{InPlace, Journal, JournalEntry, JournalError, OpState, PruneReport, Replaced};
 pub use settings::{
     AccessibilityPref, BackupMode, CopyDestination, LanguagePref, ResizeChoice, Settings,

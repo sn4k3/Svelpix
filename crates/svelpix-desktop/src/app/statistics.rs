@@ -1,5 +1,6 @@
 //! Observed outcomes for the running session and retained local history.
 use super::*;
+use gpui_kit::component::chart::BarChart;
 
 impl SvelpixApp {
     pub(super) fn render_statistics(&self, cx: &App) -> impl IntoElement {
@@ -54,6 +55,213 @@ impl SvelpixApp {
                         cx,
                     )),
             )
+            .children(self.history_details(cx))
+    }
+
+    /// Breakdowns of the local history: method mix, quality, per-photo
+    /// savings, savings by month and skip reasons. Hidden while the history
+    /// is empty or unavailable.
+    fn history_details(&self, cx: &App) -> Option<impl IntoElement> {
+        let view = match &self.history_stats {
+            Some(Ok(view)) if view.stats.entries > 0 => view,
+            _ => return None,
+        };
+        let (stats, insights) = (&view.stats, &view.insights);
+        let theme = cx.theme();
+        let muted = theme.muted_foreground;
+        let card = |title: &str, icon: IconName| {
+            v_flex()
+                .flex_1()
+                .min_w(rems(20.))
+                .gap_3()
+                .p_5()
+                .rounded_lg()
+                .bg(theme.group_box)
+                .border_1()
+                .border_color(theme.border)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(Icon::new(icon).text_color(theme.primary))
+                        .child(self.t(title)),
+                )
+        };
+        let fact = |key: &str, value: String| {
+            h_flex()
+                .text_sm()
+                .justify_between()
+                .gap_3()
+                .child(div().text_color(muted).child(self.t(key)))
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+        };
+        let dash = || self.t("summary-none").to_string();
+
+        // Method mix and quality of re-encoded photos.
+        let methods = insights.lossless + insights.reencoded;
+        let share = |n: u64| n as f32 / methods.max(1) as f32;
+        let method_row = |key: &str, n: u64, color| {
+            v_flex()
+                .gap_2()
+                .child(
+                    h_flex()
+                        .text_sm()
+                        .justify_between()
+                        .child(div().text_color(muted).child(self.t(key)))
+                        .child(format!("{n} · {}", self.l10n.percent(f64::from(share(n))))),
+                )
+                .child(track(share(n), color, theme.muted))
+        };
+        let compression = card("statistics-compression", IconName::ChartPie)
+            .child(method_row(
+                "statistics-lossless",
+                insights.lossless,
+                theme.chart_3,
+            ))
+            .child(method_row(
+                "statistics-reencoded",
+                insights.reencoded,
+                theme.chart_2,
+            ))
+            .child(fact(
+                "statistics-average-quality",
+                insights
+                    .average_quality
+                    .map_or_else(dash, |q| self.l10n.decimal(q, 0)),
+            ))
+            .child(fact(
+                "statistics-average-score",
+                insights
+                    .average_score
+                    .map_or_else(dash, |s| self.l10n.decimal(s, 1)),
+            ));
+
+        // Per-photo savings and the period covered.
+        let average_saving = (stats.optimized > 0).then(|| {
+            format!(
+                "{} · {}",
+                self.l10n.bytes(stats.saved_bytes / stats.optimized),
+                self.l10n
+                    .percent(stats.saved_bytes as f64 / stats.original_bytes.max(1) as f64)
+            )
+        });
+        let since = stats
+            .first_recorded
+            .map(|t| iso_utc(t).get(..10).unwrap_or_default().to_owned());
+        let per_photo = card("statistics-per-photo", IconName::Inbox)
+            .child(fact(
+                "statistics-average-saving",
+                average_saving.unwrap_or_else(dash),
+            ))
+            .child(fact(
+                "statistics-largest-saving",
+                insights
+                    .largest_saving
+                    .map_or_else(dash, |n| self.l10n.bytes(n)),
+            ))
+            .child(fact("statistics-since", since.unwrap_or_else(dash)));
+
+        // Savings by calendar month (UTC), with the number of photos.
+        let bar_color = theme.chart_2;
+        let months: Vec<(SharedString, u64, u64)> = insights
+            .months
+            .iter()
+            .map(|m| (m.month.clone().into(), m.saved_bytes, m.optimized))
+            .collect();
+        let locale = self.l10n.locale();
+        let chart = card("statistics-months", IconName::Calendar).child(
+            div().h(rems(11.)).w_full().child(
+                BarChart::new(months)
+                    .id("statistics-months-chart")
+                    .accessibility_label(self.t("statistics-months"))
+                    .band(|m| m.0.clone())
+                    .value(|m| m.1 as f64)
+                    .fill(move |_, _, _, _| bar_color)
+                    .corner_radii(px(3.))
+                    .value_axis(true)
+                    .value_tick_count(3)
+                    .value_tick_format(move |v| {
+                        svelpix_i18n::format_bytes(v.max(0.) as u64, locale)
+                    })
+                    .tooltip_value(move |m, _| {
+                        format!("{} · {}", svelpix_i18n::format_bytes(m.1, locale), m.2).into()
+                    })
+                    .appear(false),
+            ),
+        );
+
+        // Why files were skipped or failed, most frequent first.
+        let top = insights.reasons.first().map_or(1, |r| r.count.max(1));
+        let reasons =
+            card("statistics-reasons", IconName::Info).children(if insights.reasons.is_empty() {
+                vec![
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(self.t("statistics-reasons-none"))
+                        .into_any_element(),
+                ]
+            } else {
+                insights
+                    .reasons
+                    .iter()
+                    .map(|r| {
+                        let label = ReasonCode::ALL
+                            .iter()
+                            .find(|c| c.code() == r.reason)
+                            .map_or_else(|| r.reason.clone().into(), |c| self.t(&c.l10n_key()));
+                        v_flex()
+                            .gap_1()
+                            .child(
+                                h_flex()
+                                    .text_sm()
+                                    .gap_3()
+                                    .child(
+                                        div()
+                                            .flex_1()
+                                            .min_w_0()
+                                            .text_color(muted)
+                                            .text_ellipsis()
+                                            .whitespace_nowrap()
+                                            .overflow_hidden()
+                                            .child(label),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(r.count.to_string()),
+                                    ),
+                            )
+                            .child(track(
+                                r.count as f32 / top as f32,
+                                theme.chart_1,
+                                theme.muted,
+                            ))
+                            .into_any_element()
+                    })
+                    .collect()
+            });
+
+        Some(
+            v_flex()
+                .gap_4()
+                .child(
+                    div()
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.t("statistics-details")),
+                )
+                .child(
+                    h_flex()
+                        .flex_wrap()
+                        .items_stretch()
+                        .gap_4()
+                        .child(compression)
+                        .child(per_photo),
+                )
+                .child(chart)
+                .child(reasons),
+        )
     }
 
     fn statistics_panel(

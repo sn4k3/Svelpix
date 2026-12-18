@@ -88,6 +88,30 @@ if ($displayName) {
     }
 }
 
+# Standalone install/uninstall scripts are fetched on their own, so they carry
+# copies of the identity; they must match the manifest.
+$repositoryUrl = Get-TomlValue $manifest 'distribution' 'repository_url'
+$expected = @{
+    Repository = if ($repositoryUrl -match '^https://github\.com/([^/]+/[^/]+?)/?$') { $Matches[1] } else { $null }
+    ApplicationName = $displayName
+    ApplicationSlug = $slug
+    WinGetPackageId = Get-TomlValue $manifest 'distribution' 'winget_id'
+}
+foreach ($script in 'install.ps1', 'uninstall.ps1', 'install.sh', 'uninstall.sh') {
+    $file = Join-Path $root "scripts/$script"
+    if (-not (Test-Path -LiteralPath $file)) { $failures.Add("scripts/${script}: missing"); continue }
+    $text = Get-Content -Raw -LiteralPath $file
+    foreach ($key in $expected.Keys) {
+        # PowerShell: $Key = 'value'; shell: KEY='value' (snake case).
+        $shellKey = ($key -creplace '(?<=[a-z])(?=[A-Z])', '_').ToUpperInvariant()
+        $pattern = "(?m)^\s*(\`$$key\s*=|$shellKey=)\s*'([^']*)'"
+        foreach ($m in [regex]::Matches($text, $pattern)) {
+            if ($m.Groups[2].Value -cne $expected[$key]) {
+                $failures.Add("scripts/${script}: $key is '$($m.Groups[2].Value)', branding.toml says '$($expected[$key])'")
+            }
+        }
+    }
+}
 if ($RequirePublicRelease) {
     if ($provisional -ne 'false') { $failures.Add('Public release blocked: identity.provisional is not false (owner must approve the final name).') }
     if ($cleared -ne 'true') { $failures.Add('Public release blocked: identity.public_name_cleared is not true (naming clearance not verified).') }

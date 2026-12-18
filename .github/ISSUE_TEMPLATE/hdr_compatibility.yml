@@ -1,19 +1,33 @@
 name: HDR / Motion Photo compatibility
-description: Report how a device's HDR, gain-map or Motion Photo files are handled.
+description: A device's HDR, gain-map or Motion Photo files are skipped, or look wrong after optimizing.
+title: "[Compatibility] "
 labels: [compatibility, hdr]
 body:
   - type: markdown
     attributes:
       value: |
-        Uploading an image is **never required**. The output of `svelpix inspect --json <file>` reports structure (markers, flags, sizes) without pixel data.
-        Review it before posting: it contains the file name.
+        Thanks for helping support more cameras. HDR gain maps and Motion Photos come in many vendor layouts, and anything that cannot be kept exactly is skipped on purpose, with a reason code. A report like this is how a new layout gets supported.
+
+        **Do not attach private photographs.** The structure is usually enough:
+        ```
+        svelpix inspect --json <file>
+        ```
+        reports markers, flags and sizes, never pixels or metadata values. It does contain the file name; review it before posting.
+        The app's **Help → Report an HDR or Motion Photo file** fills in the version and platform for you.
   - type: input
     id: device
     attributes:
       label: Device and camera app
-      placeholder: Phone model, OS version, camera app and version
+      description: Maker, model, OS version, and the camera app and its version.
+      placeholder: Google Pixel 9, Android 16, Pixel Camera 9.8
     validations:
       required: true
+  - type: input
+    id: camera-mode
+    attributes:
+      label: Camera mode and settings
+      description: The mode or settings used for the photo, if relevant.
+      placeholder: Ultra HDR on, Portrait mode, Top Shot / Motion on
   - type: dropdown
     id: format
     attributes:
@@ -25,28 +39,86 @@ body:
     id: hdr
     attributes:
       label: HDR / gain-map variant (if known)
-      options: [Unknown, Ultra HDR (JPEG_R), ISO 21496-1 gain map, Adobe gain map, Apple gain map, None]
+      options:
+        - Unknown
+        - None (SDR photo)
+        - Ultra HDR (JPEG_R, XMP)
+        - ISO 21496-1 gain map
+        - Adobe gain map
+        - Apple gain map / HDR photo
+        - Other vendor HDR
+    validations:
+      required: true
   - type: dropdown
     id: motion
     attributes:
       label: Motion Photo / Live Photo
-      options: [Unknown, Yes, No]
+      options:
+        - Unknown
+        - None
+        - Motion Photo (video inside the JPEG)
+        - MicroVideo (older Google layout)
+        - Apple Live Photo (separate video file)
+        - Other
+    validations:
+      required: true
   - type: input
     id: version
     attributes:
       label: Version
-      description: Output of `svelpix --version`.
+      description: Output of `svelpix --version`, or the version in the app's About.
     validations:
       required: true
+  - type: input
+    id: platform
+    attributes:
+      label: Platform
+      description: Operating system, version and architecture.
+      placeholder: Windows 11 Pro 24H2 (build 26100.4061) x86_64
+  - type: input
+    id: reason
+    attributes:
+      label: Reason code shown (if skipped)
+      placeholder: UNSUPPORTED_HDR_VARIANT
   - type: textarea
     id: result
     attributes:
       label: What happened
-      description: Reason code shown, metadata or HDR symptoms in other viewers.
+      description: Skipped, failed, or optimized but different. For a changed result, say what differs (HDR brightness, motion missing, metadata lost) and in which app.
     validations:
       required: true
   - type: textarea
+    id: viewers
+    attributes:
+      label: How the original behaves in other apps (optional)
+      description: For example Google Photos shows it as HDR, the gallery plays the motion, Windows Photos shows SDR only.
+  - type: textarea
     id: inspect
     attributes:
-      label: Sanitized inspection output (optional)
+      label: Inspection of the original (optional)
+      description: Output of `svelpix inspect --json <original>`. Review it before posting.
       render: json
+  - type: textarea
+    id: inspect-output
+    attributes:
+      label: Inspection of the optimized copy (optional)
+      description: Only if a copy was written and looks wrong.
+      render: json
+  - type: dropdown
+    id: sample
+    attributes:
+      label: Can you share a sample file?
+      description: A sample makes support much faster, but only share a photo you took yourself and are happy to show. Never someone else's or a private one.
+      options:
+        - "No"
+        - Yes, publicly in this issue (a photo I took and may share)
+        - Yes, privately with the maintainer only
+    validations:
+      required: true
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Before submitting
+      options:
+        - label: I removed personal paths and anything else I do not want to share from the text above.
+          required: true

@@ -46,6 +46,12 @@ pub struct Links {
     /// Publisher and copyright holder.
     #[serde(default)]
     pub publisher: Option<String>,
+    /// Author shown in About.
+    #[serde(default)]
+    pub author: Option<String>,
+    /// First year of the copyright notice.
+    #[serde(default)]
+    pub copyright_since: Option<u16>,
 }
 
 impl Links {
@@ -56,12 +62,32 @@ impl Links {
             .map(|base| format!("{}/{path}", base.trim_end_matches('/')))
     }
 
+    /// Years for the copyright notice: `since`, or `since-current` once the
+    /// current year is later. `None` without `copyright_since`.
+    pub fn copyright_years(&self, current_year: u16) -> Option<String> {
+        self.copyright_since.map(|since| {
+            if current_year > since {
+                format!("{since}-{current_year}")
+            } else {
+                since.to_string()
+            }
+        })
+    }
+
     fn validate(&self) -> Result<(), IdentityError> {
-        if let Some(p) = &self.publisher
-            && (p.trim().is_empty() || p.len() > 128 || p.chars().any(char::is_control))
+        for name in [&self.publisher, &self.author].into_iter().flatten() {
+            if name.trim().is_empty() || name.len() > 128 || name.chars().any(char::is_control) {
+                return Err(IdentityError::Invalid(
+                    "publisher and author must be 1 to 128 characters without control characters",
+                ));
+            }
+        }
+        if self
+            .copyright_since
+            .is_some_and(|year| !(1970..=9999).contains(&year))
         {
             return Err(IdentityError::Invalid(
-                "publisher must be 1 to 128 characters without control characters",
+                "copyright_since must be a year between 1970 and 9999",
             ));
         }
         for url in [&self.repository, &self.sponsor_github, &self.sponsor_paypal]
@@ -267,6 +293,18 @@ mod tests {
                 "{bad:?}"
             );
         }
+    }
+
+    #[test]
+    fn copyright_years_cover_since_to_now() {
+        let l = links();
+        assert_eq!(l.author.as_deref(), Some("Tiago Conceição"));
+        assert_eq!(l.copyright_years(2026).as_deref(), Some("2026"));
+        assert_eq!(l.copyright_years(2031).as_deref(), Some("2026-2031"));
+        // A clock set in the past never produces a reversed range.
+        assert_eq!(l.copyright_years(2001).as_deref(), Some("2026"));
+        let bad = MANIFEST.replace("copyright_since = 2026", "copyright_since = 12");
+        assert!(Identity::from_manifest_with_links(&bad).is_err());
     }
 
     #[test]

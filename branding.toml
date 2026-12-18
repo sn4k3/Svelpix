@@ -41,6 +41,10 @@ sponsor_github_url = "https://github.com/sponsors/sn4k3"
 sponsor_paypal_url = "https://www.paypal.com/donate/?hosted_button_id=UQUSF29R32L5U"
 # Publisher and copyright holder (NOTICE, installer, executable metadata, About).
 publisher = "PTRTECH"
+# Author shown in About, and the first year of the copyright notice
+# ("Copyright <since>-<current year> © <publisher>").
+author = "Tiago Conceição"
+copyright_since = 2026
 # WinGet package identifier (Publisher.Package), used by scripts/winget-manifest.ps1.
 winget_id = "PTRTECH.Svelpix"
 support_url = "https://github.com/sn4k3/Svelpix"

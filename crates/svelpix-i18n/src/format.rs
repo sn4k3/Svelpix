@@ -9,7 +9,8 @@ fn decimal_comma(locale: &str) -> bool {
     matches!(lang, "pt" | "es" | "fr" | "de" | "it" | "nl")
 }
 
-fn fmt_decimal(value: f64, decimals: usize, locale: &str) -> String {
+/// A decimal number with `decimals` places and the locale's separator.
+pub fn fmt_decimal(value: f64, decimals: usize, locale: &str) -> String {
     let s = format!("{value:.decimals$}");
     if decimal_comma(locale) {
         s.replace('.', ",")

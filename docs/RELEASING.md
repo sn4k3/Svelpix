@@ -63,6 +63,22 @@ permissions):
    (`check-branding.ps1 -RequirePublicRelease`); it passes since the name was
    cleared (2026-12-17).
 
+## Install scripts
+
+`scripts/install.ps1`, `scripts/install.sh`, `scripts/uninstall.ps1` and
+`scripts/uninstall.sh` are fetched from the `main` branch by the one-line
+commands in the README, so they only work once the repository is public and a
+release exists. They carry their own copy of the repository, display name,
+slug and WinGet id; `scripts/check-branding.ps1` fails if those differ from
+`branding.toml`. They pick assets by the file names the packaging scripts
+produce and refuse any file without a matching `.sha256`.
+
+After publishing a release, run each one once on a clean machine or VM
+(Windows: `irm … | iex`; Ubuntu or Fedora: `bash -c "$(curl …)"`) and its
+uninstall counterpart. Checked before 0.1.0 (2026-12-17): syntax,
+shellcheck, PowerShell 5.1 and 7, and the list, changelog and error paths
+against another public repository; a real install was not possible yet.
+
 ## WinGet
 
 Package identifier `PTRTECH.Svelpix` (`[distribution] winget_id` in

@@ -290,6 +290,11 @@ impl Localizer {
     pub fn percent(&self, ratio: f64) -> String {
         format_percent(ratio, self.locale)
     }
+
+    /// Decimal number with `decimals` places in this locale.
+    pub fn decimal(&self, value: f64, decimals: usize) -> String {
+        format::fmt_decimal(value, decimals, self.locale)
+    }
 }
 
 fn format_in(bundle: &Bundle, key: &str, args: &FluentArgs<'_>) -> Option<String> {

@@ -259,8 +259,12 @@ on or off, switches *privacy mode* (no file paths are stored) and sets how long
 entries are kept (30, 90 or 365 days, or forever). The **History** tab shows
 the totals and the newest entries (time in UTC, result, file name, and the
 size change or the reason a file was skipped), and deletes everything with
-**Clear history** (click twice to confirm). The **Statistics** tab charts the
-space saved from the same history. The same
+**Clear history** (click twice to confirm). The **Statistics** tab compares
+this session with the whole history (results and space saved) and, below,
+breaks the history down: lossless versus re-encoded photos with their average
+JPEG quality and SSIMULACRA2 score, the average and largest saving per photo,
+the space saved in each of the last 12 months (UTC) and the most common
+reasons files were not optimized. The same
 options are under `[history]` in `settings.toml` (`enabled`,
 `privacy_mode`, `retention_days`, default 365). From the command line, `svelpix history stats` shows totals and `svelpix
 history clear` deletes it. See [PRIVACY.md](PRIVACY.md).
@@ -280,9 +284,13 @@ The **?** button beside the gear opens the Help menu:
   updates** (see [Updates](#updates)).
 - **Report an issue**, **Ask a question**, **Suggest an improvement or new
   feature**, **Report an HDR or Motion Photo file** and **Report a security
-  vulnerability** open the matching GitHub form in your browser. Nothing is
-  sent automatically; use **Copy system information** first and paste it
-  into the report.
+  vulnerability** open the matching GitHub form in your browser. **Report an
+  issue** fills in the version, the platform and the **Copy system
+  information** report (your home folder is shown as `~`); the HDR form gets
+  the version and platform. These values travel in the link, so GitHub receives them when
+  the page opens. Review them, describe the problem and submit; nothing is
+  posted for you. **Copy system information** puts the same report on the
+  clipboard.
 - **Open settings folder** opens the folder holding settings, history and
   backups.
 
@@ -332,7 +340,7 @@ shown disabled.
 - **Updates**: **Check for updates automatically** (on by default; see
   [Updates](#updates)), **Include prerelease versions**, the result of the
   last check and **Check for updates**.
-- **About**: the version, license, system details (operating system, build
+- **About**: the version, copyright and author, a link to the license, system details (operating system, build
   target, displays, language, data folder) and the component versions
   (interface, decoder, encoder, transcoder, quality metric, result schema).
   **Copy information** puts all of it on the clipboard for a bug report;

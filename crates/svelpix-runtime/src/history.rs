@@ -11,7 +11,7 @@
 //! timeout waits for a short lock instead of failing. History is advisory:
 //! callers must keep optimizing when it is unavailable.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -86,6 +86,54 @@ pub struct HistoryStats {
     /// Unix seconds of the oldest and newest entries.
     pub first_recorded: Option<i64>,
     pub last_recorded: Option<i64>,
+}
+
+/// Breakdowns of the history for the desktop Statistics page. Not part of
+/// the `history stats` JSON contract.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct HistoryInsights {
+    /// Optimized files by method.
+    pub lossless: u64,
+    pub reencoded: u64,
+    /// Mean JPEG quality and SSIMULACRA2 score of re-encoded files.
+    pub average_quality: Option<f64>,
+    pub average_score: Option<f64>,
+    /// Largest saving of a single file, in bytes.
+    pub largest_saving: Option<u64>,
+    /// Reason codes of skipped and failed files, most frequent first.
+    pub reasons: Vec<ReasonCount>,
+    /// The last `months` calendar months (UTC), oldest first, including
+    /// months without entries.
+    pub months: Vec<MonthSavings>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ReasonCount {
+    pub reason: String,
+    pub count: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct MonthSavings {
+    /// `YYYY-MM`.
+    pub month: String,
+    pub optimized: u64,
+    pub saved_bytes: u64,
+}
+
+/// `YYYY-MM` of the `months` calendar months ending with the one holding `now`.
+fn month_labels(now: i64, months: usize) -> Vec<String> {
+    let iso = iso_utc(now);
+    let year: i64 = iso.get(..4).and_then(|y| y.parse().ok()).unwrap_or(1970);
+    let month: i64 = iso.get(5..7).and_then(|m| m.parse().ok()).unwrap_or(1);
+    let current = year * 12 + (month - 1);
+    (0..months as i64)
+        .rev()
+        .map(|back| {
+            let m = current - back;
+            format!("{:04}-{:02}", m.div_euclid(12), m.rem_euclid(12) + 1)
+        })
+        .collect()
 }
 
 /// One history row, as reported back.
@@ -358,6 +406,70 @@ impl History {
         Ok(stats)
     }
 
+    /// Method mix, quality, skip reasons and monthly savings.
+    pub fn insights(&self, now: i64, months: usize) -> Result<HistoryInsights, HistoryError> {
+        let mut insights = self.conn.query_row(
+            "SELECT COALESCE(SUM(status = 'optimized' AND method = 'lossless_transcode'), 0),
+                    COALESCE(SUM(status = 'optimized' AND method = 'reencode'), 0),
+                    AVG(CASE WHEN status = 'optimized' AND method = 'reencode' THEN quality END),
+                    AVG(CASE WHEN status = 'optimized' AND method = 'reencode' THEN score END),
+                    MAX(CASE WHEN status = 'optimized' THEN saved_bytes END)
+             FROM files",
+            [],
+            |r| {
+                Ok(HistoryInsights {
+                    lossless: to_u64(r.get(0)?),
+                    reencoded: to_u64(r.get(1)?),
+                    average_quality: r.get(2)?,
+                    average_score: r.get(3)?,
+                    largest_saving: r.get::<_, Option<i64>>(4)?.map(to_u64),
+                    ..Default::default()
+                })
+            },
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT reason, COUNT(*) FROM files
+             WHERE status IN ('skipped', 'failed') AND reason IS NOT NULL
+             GROUP BY reason ORDER BY COUNT(*) DESC, reason LIMIT 8",
+        )?;
+        insights.reasons = stmt
+            .query_map([], |r| {
+                Ok(ReasonCount {
+                    reason: r.get(0)?,
+                    count: to_u64(r.get(1)?),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let labels = month_labels(now, months);
+        let mut by_month: HashMap<String, (u64, u64)> = HashMap::new();
+        if let Some(first) = labels.first() {
+            let mut stmt = self.conn.prepare(
+                "SELECT strftime('%Y-%m', recorded_at, 'unixepoch') AS month,
+                        COALESCE(SUM(status = 'optimized'), 0),
+                        COALESCE(SUM(CASE WHEN status = 'optimized' THEN saved_bytes END), 0)
+                 FROM files WHERE month >= ?1 GROUP BY month",
+            )?;
+            for row in stmt.query_map([first], |r| {
+                Ok((r.get::<_, String>(0)?, to_u64(r.get(1)?), to_u64(r.get(2)?)))
+            })? {
+                let (month, optimized, saved) = row?;
+                by_month.insert(month, (optimized, saved));
+            }
+        }
+        insights.months = labels
+            .into_iter()
+            .map(|month| {
+                let (optimized, saved_bytes) = by_month.get(&month).copied().unwrap_or((0, 0));
+                MonthSavings {
+                    month,
+                    optimized,
+                    saved_bytes,
+                }
+            })
+            .collect();
+        Ok(insights)
+    }
+
     /// The most recent entries, newest first.
     pub fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>, HistoryError> {
         let mut stmt = self.conn.prepare(
@@ -495,6 +607,75 @@ mod tests {
             recent[0]
                 .engine
                 .contains(svelpix_core::identity::ENGINE_VERSION)
+        );
+    }
+
+    #[test]
+    fn insights_break_down_methods_reasons_and_months() {
+        let mut h = History::open_in_memory().expect("open");
+        let empty = h.insights(1_000, 3).expect("insights");
+        assert_eq!((empty.lossless, empty.reencoded), (0, 0));
+        assert_eq!(empty.average_quality, None);
+        assert_eq!(empty.largest_saving, None);
+        assert_eq!(empty.months.len(), 3);
+
+        let mut lossless = result(FileStatus::Optimized, Some("l"));
+        lossless.method = Some("lossless_transcode");
+        lossless.quality = None;
+        lossless.saved_bytes = 500;
+        let mut second = result(FileStatus::Optimized, Some("r2"));
+        second.quality = Some(80);
+        second.score = Some(90.5);
+        let mut failed = result(FileStatus::Failed, None);
+        failed.reason = Some(ReasonCode::InvalidContainer);
+        // 2026-12-17 and 2026-10-05 (UTC); November has no entries.
+        let december = 1_797_465_600;
+        let october = 1_791_158_400;
+        h.record(
+            &ctx(false),
+            &[
+                result(FileStatus::Optimized, Some("r1")),
+                second,
+                result(FileStatus::Skipped, None),
+                result(FileStatus::Skipped, None),
+                failed,
+            ],
+            december,
+        )
+        .expect("record");
+        h.record(&ctx(false), &[lossless], october).expect("record");
+
+        let i = h.insights(december, 3).expect("insights");
+        assert_eq!((i.lossless, i.reencoded), (1, 2));
+        assert_eq!(i.average_quality, Some(84.0));
+        assert_eq!(i.average_score, Some(91.0));
+        assert_eq!(i.largest_saving, Some(500));
+        assert_eq!(
+            i.reasons,
+            vec![
+                ReasonCount {
+                    reason: "INSUFFICIENT_SAVINGS".into(),
+                    count: 2
+                },
+                ReasonCount {
+                    reason: "INVALID_CONTAINER".into(),
+                    count: 1
+                },
+            ]
+        );
+        let months: Vec<_> = i
+            .months
+            .iter()
+            .map(|m| (m.month.as_str(), m.optimized, m.saved_bytes))
+            .collect();
+        assert_eq!(
+            months,
+            [("2026-10", 1, 500), ("2026-11", 0, 0), ("2026-12", 2, 600)]
+        );
+        // Month labels cross the year boundary.
+        assert_eq!(
+            month_labels(december, 13).first().map(String::as_str),
+            Some("2025-12")
         );
     }
 

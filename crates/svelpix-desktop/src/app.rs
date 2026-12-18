@@ -52,8 +52,8 @@ use svelpix_runtime::history::{HistoryEntry, iso_utc, unix_now};
 use svelpix_runtime::settings::{UI_SCALE_RANGE, is_valid_copy_suffix};
 use svelpix_runtime::{
     BackupMode, BatchControl, BatchEvent, BatchRequest, CollisionPolicy, CopyDestination,
-    FileStatus, History, HistoryStats, LanguagePref, Operation, RunContext, Settings,
-    SettingsStore, ThemePref, run_batch,
+    FileStatus, History, HistoryInsights, HistoryStats, LanguagePref, Operation, RunContext,
+    Settings, SettingsStore, ThemePref, run_batch,
 };
 
 /// Newest history entries listed in History.
@@ -63,7 +63,11 @@ const HISTORY_LIST_LIMIT: usize = 12;
 struct HistoryView {
     stats: HistoryStats,
     recent: Vec<HistoryEntry>,
+    insights: HistoryInsights,
 }
+
+/// Calendar months shown in the Statistics savings chart.
+const STATISTICS_MONTHS: usize = 12;
 
 fn set_history_error(slot: &Mutex<Option<String>>, error: String) {
     if let Ok(mut e) = slot.lock() {
@@ -469,6 +473,9 @@ impl SvelpixApp {
                     let view = HistoryView {
                         stats: h.stats().map_err(|e| e.to_string())?,
                         recent: h.recent(HISTORY_LIST_LIMIT).map_err(|e| e.to_string())?,
+                        insights: h
+                            .insights(svelpix_runtime::history::unix_now(), STATISTICS_MONTHS)
+                            .map_err(|e| e.to_string())?,
                     };
                     Ok::<_, String>((cleared, view))
                 })

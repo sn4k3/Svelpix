@@ -126,6 +126,69 @@ the original.
 
 ## Install
 
+### Download the latest version at:
+
+#### https://github.com/sn4k3/Svelpix/releases/latest
+
+### To auto-install on Windows:
+
+- **WinGet:** `winget install -e --id PTRTECH.Svelpix`
+- **PowerShell:** `irm https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/install.ps1 | iex`
+
+The script uses WinGet when the package is available, otherwise it downloads
+the installer for your processor (x64 or ARM64) from the latest release. It
+installs for your user only, with no administrator rights.
+
+### To auto-install on Linux and macOS:
+
+```bash
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/install.sh)"
+```
+
+On Linux it installs the package for your distribution (`.deb`, `.rpm` or
+Arch), or the AppImage in `~/Applications` when none fits, asking for your
+password through `sudo` when a package manager needs it. On macOS it copies the
+app to Applications.
+
+Both scripts check every download against the SHA-256 checksum published with
+the release and refuse a file that does not match.
+
+### To install a specific or older version:
+
+```powershell
+# Windows. Replace x.x.x with the version you want.
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/install.ps1))) -Version x.x.x
+```
+
+```bash
+# Linux and macOS. Replace x.x.x with the version you want.
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/install.sh)" -- x.x.x
+```
+
+Other options: `-List` / `--list` shows the published versions,
+`-ListChangelog` / `--list-changelog` the release notes, `-Portable -Path
+<folder>` (Windows) extracts the portable ZIP instead, and `--appimage`
+(Linux) installs the AppImage even when a native package fits. `-Help` /
+`--help` lists everything.
+
+### To uninstall:
+
+```powershell
+# Windows
+irm https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/uninstall.ps1 | iex
+```
+
+```bash
+# Linux and macOS
+bash -c "$(curl -fsSL https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/uninstall.sh)"
+```
+
+Uninstalling removes the app only. Your settings, history and backups stay in
+the data folder (the backups may be the only copy of photos you replaced), and
+the script tells you where it is.
+
+### Manual install
+
 Download the file for your system from the
 [latest release](https://github.com/sn4k3/Svelpix/releases/latest). Each file
 has a `.sha256` checksum next to it.

@@ -55,7 +55,11 @@
   Responses contain paths inside those folders, sizes, reason codes and
   scores, never metadata values or pixels. Whatever the agent receives is then subject to
   that agent's own privacy terms.
-- **Bug reports.** Issue forms never require uploading an image. Review JSON
+- **Bug reports.** **Help → Report an issue** opens the GitHub form with the
+  version, platform and system report (displays, language, data folder with
+  the home folder shown as `~`, component versions) filled in. They are part
+  of the link, so GitHub receives them when the page opens; the issue is only
+  created when you submit it. Issue forms never require uploading an image. Review JSON
   output before posting it: it contains file names and paths.
 
 To remove all local data, delete the data folder. **Settings → About → Open

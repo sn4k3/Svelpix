@@ -94,7 +94,7 @@ First release. Everything below is new.
 - Before/after comparison: side by side or with a slider, 1:1, fit, zoom and pan,
   upright from EXIF orientation and colour-managed for wide-gamut photos, with an
   option to maximize the window while comparing. Shortcuts 1, 0 and S.
-- Statistics and History pages, a Resize section and editor, and a custom profile
+- Statistics page (session and history results, lossless versus re-encoded with average quality and score, average and largest saving per photo, savings by month, top skip reasons) and History page, a Resize section and editor, and a custom profile
   editor.
 - Settings (gear button or Ctrl+,): appearance, output, history, accessibility
   (interface size 75–200 %, high contrast, reduced motion), processing (computer use,
@@ -103,7 +103,9 @@ First release. Everything below is new.
   copy. Ctrl pressed twice opens Quick settings.
 - Help menu: user guide (F1), changelog, check for updates, GitHub forms for issues,
   questions, ideas, HDR samples and security reports, copy system information and open
-  the settings folder.
+  the settings folder. The bug report form opens with the version, platform (for example
+  *Windows 11 Pro 24H2 (build 26100.4061)*, the Linux distribution and kernel, or the macOS
+  version and build) and system report filled in (home folder shown as `~`).
 - Keyboard: Ctrl+O, Ctrl+Shift+O, Ctrl+Enter, Ctrl+,, Esc and Ctrl+= / Ctrl+- / Ctrl+0;
   queue rows are reachable with Tab and open the comparison with Enter or Space.
   Notices appear as toasts that hide after 6 seconds.
@@ -146,6 +148,7 @@ First release. Everything below is new.
   CycloneDX SBOM and SHA-256 checksums, built by the release workflow (unsigned;
   ARM64 not yet tested on hardware). WinGet manifests (`PTRTECH.Svelpix`) are
   generated and submitted after a release when the `WINGET_TOKEN` secret is set.
+- Install and uninstall scripts: `scripts/install.ps1` (WinGet, or the MSI for x64/ARM64, or `-Portable`) and `scripts/install.sh` (deb, rpm, Arch, AppImage or the macOS app), each with a version choice (including downgrades), `list` and `list-changelog`, and a SHA-256 check of every download; `scripts/uninstall.ps1` and `scripts/uninstall.sh` remove every installation found and keep settings, history and backups.
 - Publisher and copyright holder: PTRTECH, shown in NOTICE, About, the MSI and the
   Windows file properties.
 
