@@ -129,6 +129,16 @@ fn cmd_path(p: &Path) -> Result<String, Error> {
     Ok(s)
 }
 
+/// `C:`, `\\` or `\\\\server\\share` after trailing separators are trimmed.
+fn is_drive_root(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    let drive = bytes.len() == 2 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':';
+    let share = path
+        .strip_prefix("\\\\")
+        .is_some_and(|rest| rest.split('\\').filter(|p| !p.is_empty()).count() <= 2);
+    drive || share || path.is_empty() || path == "\\"
+}
+
 const CMD_HEADER: &str = "@echo off\r\nsetlocal DisableDelayedExpansion\r\n";
 
 fn cmd_wait(pid: u32) -> String {
@@ -156,14 +166,14 @@ pub(crate) fn windows_msi_script(
     relaunch: Option<&Path>,
 ) -> Result<String, Error> {
     let msi = cmd_path(msi)?;
-    let log = cmd_path(&work.join("msiexec.log"))?;
+    let work = cmd_path(work)?;
+    let log = format!("{work}\\msiexec.log");
     Ok(format!(
         "{CMD_HEADER}{wait}\
          msiexec /i \"{msi}\" /passive /norestart /l*v \"{log}\"\r\n\
-         echo %ERRORLEVEL%> \"{result}\"\r\n\
+         echo %ERRORLEVEL%> \"{work}\\result.txt\"\r\n\
          {relaunch}exit /b 0\r\n",
         wait = cmd_wait(pid),
-        result = cmd_path(&work.join("result.txt"))?,
         relaunch = cmd_relaunch(relaunch)?,
     ))
 }
@@ -175,14 +185,17 @@ pub(crate) fn windows_portable_script(
     app: &Path,
     relaunch: Option<&Path>,
 ) -> Result<String, Error> {
-    if app.file_name().is_none() {
-        return Err(Error::Unsupported("portable copy in a drive root"));
-    }
+    // Windows paths are handled as text, so the script is the same whatever
+    // platform builds it (and the tests mean the same everywhere).
     let zip = cmd_path(zip)?;
     let app = cmd_path(app)?;
-    let new = cmd_path(&work.join("new"))?;
-    let old = cmd_path(&work.join("old"))?;
-    let result = cmd_path(&work.join("result.txt"))?;
+    if is_drive_root(&app) {
+        return Err(Error::Unsupported("portable copy in a drive root"));
+    }
+    let work = cmd_path(work)?;
+    let new = format!("{work}\\new");
+    let old = format!("{work}\\old");
+    let result = format!("{work}\\result.txt");
     let copy = "/E /R:10 /W:1 /NFL /NDL /NJH /NJS /NP >NUL";
     Ok(format!(
         "{CMD_HEADER}{wait}\
@@ -458,6 +471,24 @@ mod tests {
             assert!(
                 windows_msi_script(1, Path::new(bad), Path::new(r"C:\T"), None).is_err(),
                 "{bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn portable_copy_in_a_drive_root_is_refused() {
+        let zip = Path::new(r"C:\T\x.zip");
+        let work = Path::new(r"C:\T\w");
+        for root in [r"D:\", "D:", r"\\server\share\", r"\\server"] {
+            assert!(
+                windows_portable_script(1, zip, work, Path::new(root), None).is_err(),
+                "{root:?}"
+            );
+        }
+        for app in [r"D:\Tools", r"\\server\share\svelpix"] {
+            assert!(
+                windows_portable_script(1, zip, work, Path::new(app), None).is_ok(),
+                "{app:?}"
             );
         }
     }
