@@ -17,7 +17,8 @@ PROJECT = tomllib.loads((ROOT / "Cargo.toml").read_text())["workspace"]["package
 SLUG = BRAND["identity"]["slug"]
 NAME = BRAND["identity"]["display_name"]
 LABEL = BRAND["identity"]["product_label"]
-APP_ID = BRAND["development"]["app_id"]
+APP_ID = BRAND["distribution"]["app_id"]
+HOMEPAGE = BRAND["distribution"]["repository_url"]
 VERSION = PROJECT["version"]
 LICENSE = PROJECT["license"]
 DESKTOP = SLUG + "-desktop"
@@ -118,6 +119,7 @@ Architecture: {arch}
 Maintainer: {NAME} contributors <{SLUG}@localhost.invalid>
 Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libwayland-client0, libfontconfig1
 Recommends: xdg-desktop-portal
+Homepage: {HOMEPAGE}
 Description: {LABEL}
 """)
     run("dpkg-deb", "--build", "--root-owner-group", "-Zzstd", root, target)
@@ -135,6 +137,7 @@ Version: {VERSION}
 Release: 1
 Summary: {LABEL}
 License: {LICENSE}
+URL: {HOMEPAGE}
 Requires: vulkan-loader, libwayland-client.so.0()(64bit), fontconfig
 Recommends: xdg-desktop-portal
 
@@ -173,6 +176,7 @@ def archlinux(root, out, machine):
     write(root / ".PKGINFO", f"""pkgname = {SLUG}
 pkgver = {VERSION}-1
 pkgdesc = {LABEL}
+url = {HOMEPAGE}
 builddate = {int(time.time())}
 packager = {NAME} contributors
 size = {size}

@@ -52,7 +52,7 @@ fn main() -> std::io::Result<()> {
         gpui_kit::init(cx);
         cx.bind_keys(app::key_bindings());
         let options = WindowOptions {
-            app_id: Some(svelpix_core::identity::development_app_id().to_owned()),
+            app_id: Some(svelpix_core::identity::app_id().to_owned()),
             #[cfg(target_os = "linux")]
             icon: Some(std::sync::Arc::new(
                 image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")))

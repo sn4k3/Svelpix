@@ -46,7 +46,7 @@ $branding = Join-Path $root 'branding.toml'
 $slug = Get-TomlString $branding 'identity' 'slug'
 $displayName = Get-TomlString $branding 'identity' 'display_name'
 $label = Get-TomlString $branding 'identity' 'product_label'
-$upgradeCode = Get-TomlString $branding 'development' 'installer_upgrade_code'
+$upgradeCode = Get-TomlString $branding 'distribution' 'installer_upgrade_code'
 $cargoVersion = Get-TomlString (Join-Path $root 'Cargo.toml') 'workspace.package' 'version'
 if (-not $Version) { $Version = $cargoVersion }
 if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw "MSI needs a numeric x.y.z version, got '$Version'" }
@@ -54,6 +54,9 @@ if ($upgradeCode -notmatch '^[0-9A-Fa-f]{8}(-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}$
 # The installer publisher comes from branding.toml [distribution] publisher;
 # without one, the product name is shown instead.
 $manufacturer = try { Get-TomlString $branding 'distribution' 'publisher' } catch { $displayName }
+# Homepage and support links in Installed apps.
+$homepage = Get-TomlString $branding 'distribution' 'repository_url'
+if ($homepage -notmatch '^https://[^\s"]+$') { throw 'invalid repository_url' }
 
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
@@ -85,7 +88,7 @@ $msi = Join-Path $OutDir "$slug-$Version-windows-$Arch-unsigned.msi"
 & $Wix build $wxs -arch $Arch -culture en-US `
     -loc (Join-Path $root 'installer/windows/en-US.wxl') `
     -d "DisplayName=$displayName" -d "Manufacturer=$manufacturer" -d "ProductLabel=$label" `
-    -d "Slug=$slug" -d "Version=$Version" -d "UpgradeCode=$upgradeCode" -d "SourceDir=$StageDir" @componentGuids `
+    -d "Slug=$slug" -d "Version=$Version" -d "UpgradeCode=$upgradeCode" -d "SourceDir=$StageDir" -d "Homepage=$homepage" @componentGuids `
     -o $msi
 if ($LASTEXITCODE -ne 0) { throw "wix build failed ($LASTEXITCODE)" }
 $hash = (Get-FileHash $msi -Algorithm SHA256).Hash.ToLower()

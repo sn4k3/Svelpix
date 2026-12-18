@@ -21,6 +21,8 @@
     <MediaTemplate EmbedCab="yes" />
     <Property Id="ARPNOMODIFY" Value="1" />
     <Property Id="ARPCOMMENTS" Value="!(loc.Description)" />
+    <Property Id="ARPURLINFOABOUT" Value="$(var.Homepage)" />
+    <Property Id="ARPHELPLINK" Value="$(var.Homepage)" />
 
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">

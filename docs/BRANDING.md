@@ -11,8 +11,9 @@
 | `public_name_cleared` | `true`: accepted by the owner (2026-12-17) |
 | Repository URL | `https://github.com/sn4k3/Svelpix` (private until release clearance) |
 | Publisher / copyright holder | `PTRTECH` (`[distribution] publisher`) |
-| Support URL, public app ID | Not set |
-| Development app ID | `dev.local.svelpix` (development only, not a namespace claim) |
+| App ID | `pt.ptrtech.svelpix` (`[distribution] app_id`): Linux desktop entry, icons and window class, macOS bundle identifier |
+| MSI UpgradeCode | `6C30D598-761A-4B2A-8AA7-2599515DCD6C` (`[distribution] installer_upgrade_code`); permanent after 0.1.0, component GUIDs derive from it |
+| Homepage | The repository URL: DEB `Homepage`, RPM `URL`, Arch `url`, MSI Installed apps links, WinGet `PackageUrl` |
 
 The owner has adopted Svelpix and accepted its clearance (2026-12-17).
 
@@ -51,7 +52,7 @@ These have to be migrated by hand if the slug changes:
 | Settings storage key `svelpix` | `svelpix_runtime::settings::STORAGE_KEY` → `%APPDATA%\svelpix\` |
 | Settings folder override `SVELPIX_CONFIG_DIR` | `svelpix_runtime::settings::CONFIG_DIR_ENV` |
 | Temporary file prefix `.svelpix-tmp-` | `svelpix_runtime::writer` |
-| Development app ID `dev.local.svelpix` | `branding.toml` |
+| App ID `pt.ptrtech.svelpix` | `branding.toml` (do not change after a release) |
 
 Deliberately **not** branded: reason codes, JSON field names, schema versions,
 MCP tool names, translation keys, and the hash algorithm (BLAKE3). Storage
@@ -77,7 +78,7 @@ earlier working name is no longer read.
    hand. Document this in the release notes.
 6. OS integration (when it exists): app IDs, shell extensions, and installer
    upgrade/uninstall identity. The MSI UpgradeCode is
-   `development.installer_upgrade_code` in `branding.toml` and the per-user
+   `distribution.installer_upgrade_code` in `branding.toml` and the per-user
    install folder and `HKCU\Software\<slug>` key follow the slug. Keep the
    UpgradeCode stable across renames. Component GUIDs include the slug
    because their paths change.

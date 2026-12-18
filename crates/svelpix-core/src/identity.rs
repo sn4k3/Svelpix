@@ -26,7 +26,6 @@ pub struct Identity {
 struct Manifest {
     schema_version: u32,
     identity: Identity,
-    development: Development,
     #[serde(default)]
     distribution: Links,
 }
@@ -34,6 +33,9 @@ struct Manifest {
 /// Public links from `[distribution]`. Each is `None` until the owner sets it.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Links {
+    /// Reverse-DNS application identifier (Linux desktop entry, macOS bundle).
+    #[serde(default)]
+    pub app_id: Option<String>,
     /// Source repository (also the base for issues, discussions and releases).
     #[serde(default, rename = "repository_url")]
     pub repository: Option<String>,
@@ -75,6 +77,21 @@ impl Links {
     }
 
     fn validate(&self) -> Result<(), IdentityError> {
+        if let Some(id) = &self.app_id {
+            let parts: Vec<&str> = id.split('.').collect();
+            let valid = parts.len() >= 2
+                && parts.iter().all(|p| {
+                    !p.is_empty()
+                        && !p.starts_with(|c: char| c.is_ascii_digit())
+                        && p.bytes()
+                            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+                });
+            if !valid {
+                return Err(IdentityError::Invalid(
+                    "app_id must be reverse-DNS: lowercase segments joined by '.'",
+                ));
+            }
+        }
         for name in [&self.publisher, &self.author].into_iter().flatten() {
             if name.trim().is_empty() || name.len() > 128 || name.chars().any(char::is_control) {
                 return Err(IdentityError::Invalid(
@@ -103,11 +120,6 @@ impl Links {
         }
         Ok(())
     }
-}
-
-#[derive(Debug, Deserialize)]
-struct Development {
-    app_id: String,
 }
 
 /// Error parsing a branding manifest.
@@ -153,7 +165,12 @@ impl Identity {
             ));
         }
         m.distribution.validate()?;
-        Ok((id, m.development.app_id, m.distribution))
+        let app_id = m
+            .distribution
+            .app_id
+            .clone()
+            .ok_or(IdentityError::Invalid("app_id is required"))?;
+        Ok((id, app_id, m.distribution))
     }
 
     /// Public distribution is allowed only for an approved, cleared identity.
@@ -196,8 +213,8 @@ pub fn identity() -> &'static Identity {
     &current_pair().0
 }
 
-/// Development-only application identifier (not a public namespace).
-pub fn development_app_id() -> &'static str {
+/// Reverse-DNS application identifier (Linux desktop entry, macOS bundle).
+pub fn app_id() -> &'static str {
     &current_pair().1
 }
 
@@ -217,7 +234,7 @@ mod tests {
         assert!(!id.provisional);
         assert!(id.public_name_cleared);
         assert!(id.public_release_allowed());
-        assert!(development_app_id().starts_with("dev."));
+        assert_eq!(app_id(), "pt.ptrtech.svelpix");
     }
 
     #[test]
@@ -228,6 +245,26 @@ mod tests {
         assert_eq!(id.window_title(), "Zephyrine");
         assert!(id.version_line("1.2.3").starts_with("Zephyrine 1.2.3"));
         assert!(!id.version_line("1.2.3").contains("Svelpix"));
+    }
+
+    #[test]
+    fn app_id_is_required_reverse_dns() {
+        let line = "app_id = \"pt.ptrtech.svelpix\"";
+        assert!(MANIFEST.contains(line));
+        let missing = MANIFEST.replace(line, "");
+        assert!(Identity::from_manifest(&missing).is_err());
+        for bad in [
+            "svelpix",
+            "pt..svelpix",
+            "Pt.ptrtech.svelpix",
+            "pt.1x.svelpix",
+            "pt.ptr tech.x",
+        ] {
+            let text = MANIFEST.replace(line, &format!("app_id = \"{bad}\""));
+            assert!(Identity::from_manifest(&text).is_err(), "{bad}");
+        }
+        let ok = MANIFEST.replace(line, "app_id = \"io.github.someone.app_2\"");
+        assert!(Identity::from_manifest(&ok).is_ok());
     }
 
     #[test]
