@@ -17,7 +17,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `install.ps1` and `uninstall.ps1` ended with a non-zero exit code after a
   successful run when the WinGet package was not installed.
 
-## [0.1.0] - 2026-12-17
+## [0.1.0] - 2026-12-18
 
 First release. Everything below is new.
 
