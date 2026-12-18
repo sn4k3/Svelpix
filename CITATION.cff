@@ -1,0 +1,25 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: "Svelpix: offline JPEG optimizer for Windows, Linux and macOS"
+abstract: >-
+  Open-source desktop app, command-line tool and MCP server that makes
+  JPEG photos smaller while keeping the same picture, checked with
+  SSIMULACRA2. Originals are never modified, and input it cannot handle
+  safely, such as HDR gain maps or motion photos, is skipped.
+authors:
+  - given-names: Tiago Manuel Fragoso
+    family-names: Conceição
+    alias: sn4k3
+version: 0.1.0
+date-released: 2026-12-17
+license: Apache-2.0
+repository-code: "https://github.com/sn4k3/Svelpix"
+url: "https://github.com/sn4k3/Svelpix"
+keywords:
+  - jpeg
+  - image-optimization
+  - image-compression
+  - ssimulacra2
+  - photography
+  - mcp

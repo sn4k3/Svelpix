@@ -6,7 +6,7 @@ GitHub releases, or registry or store listings.
 
 ## Release gates (all required)
 
-- [ ] Owner authorization for this specific release.
+- [x] Owner authorization for this specific release.
 - [x] Final name approved and cleared: `provisional = false`,
       `public_name_cleared = true` (owner, 2026-12-17; see [BRANDING.md](BRANDING.md)).
 - [x] Gate C accepted by the owner for 0.1.0 (2026-12-17): the automated
@@ -24,7 +24,9 @@ GitHub releases, or registry or store listings.
       passes; the portable ZIP carries a CycloneDX SBOM (536 components).
 - [x] CHANGELOG entry moved from `Unreleased` to the version, with the date
       (0.1.0, 2026-12-17; change the date if the release day differs).
-- [ ] Repository `sn4k3/Svelpix` made public only after the gates above; the
+- [x] `CITATION.cff` `version` and `date-released` match the release
+      (0.1.0, 2026-12-17; update both with the CHANGELOG date).
+- [x] Repository `sn4k3/Svelpix` made public only after the gates above; the
       README badges (release, downloads, CI, security) stay blank while it is
       private.
 - [x] Release-day docs: the supported-versions table in SECURITY.md, the
