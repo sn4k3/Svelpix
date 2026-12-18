@@ -51,7 +51,10 @@ The same engine runs in a desktop app, a command line tool and a local
 
 <p align="center">
   <img src="media/svelpix-desktop-main.png" width="49%" alt="The empty queue with the drop zone, profiles, resize and output options">
-  <img src="media/svelpix-desktop-optimized.png" width="49%" alt="The queue after optimizing four HDR photos: before and after sizes, savings and compression badges">
+  <img src="media/svelpix-desktop-queue.png" width="49%" alt="The queue after a batch of 290 photos: session summary, before and after sizes, savings and compression badges">
+</p>
+<p align="center">
+  <img src="media/svelpix-desktop-statistics.png" alt="Statistics for the session and the local history: results, space saved, lossless versus re-encoded share and per-photo savings">
 </p>
 <p align="center">
   <img src="media/svelpix-desktop-compare1.jpg" alt="Comparing the original and the optimized copy with a slider">

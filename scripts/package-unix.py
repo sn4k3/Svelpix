@@ -132,6 +132,14 @@ def metainfo(path):
       <image>{e(raw)}svelpix-desktop-main.png</image>
     </screenshot>
     <screenshot>
+      <caption>Queue after optimizing a batch of photos</caption>
+      <image>{e(raw)}svelpix-desktop-queue.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Session and history statistics</caption>
+      <image>{e(raw)}svelpix-desktop-statistics.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Before and after comparison</caption>
       <image>{e(raw)}svelpix-desktop-compare1.jpg</image>
     </screenshot>
