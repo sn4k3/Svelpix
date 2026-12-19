@@ -3,6 +3,8 @@
 
 mod app;
 mod assets;
+#[cfg(target_os = "linux")]
+mod gpu_fallback;
 mod instance;
 mod logging;
 mod model;
@@ -17,6 +19,10 @@ use svelpix_runtime::{Settings, SettingsStore};
 
 fn main() -> std::io::Result<()> {
     logging::init();
+    // Before anything else (single instance lock, windows): may replace
+    // the process.
+    #[cfg(target_os = "linux")]
+    gpu_fallback::reexec_if_software_only();
     let initial_paths: Vec<_> = std::env::args_os()
         .skip(1)
         .map(std::path::PathBuf::from)

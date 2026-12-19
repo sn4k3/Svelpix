@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Linux: the window stayed black on machines without a GPU (virtual
+  machines, remote desktops, CI and the AppImage catalog test), where the
+  only Vulkan driver is Mesa's software lavapipe. Without a GPU device the
+  app now renders through OpenGL (llvmpipe) instead. Setting
+  `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` keeps your own Vulkan choice.
+
 ## [0.1.1] - 2026-12-18
 
 ### Added

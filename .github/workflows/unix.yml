@@ -46,11 +46,10 @@ jobs:
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
         run: cargo test --locked --workspace ${{ inputs.version != '' && '--release' || '' }}
-      # Same conditions as the AppImage catalog test: Xvfb with software
-      # Vulkan (lavapipe), no GPU. Fails if the window shows no content.
-      # TODO: remove continue-on-error once the blank window is fixed.
-      - name: Desktop draws under Xvfb (software Vulkan)
-        continue-on-error: true
+      # Same conditions as the AppImage catalog test: Xvfb, no GPU, only
+      # software drivers (the app switches to OpenGL, see gpu_fallback.rs).
+      # Fails if the window shows no content.
+      - name: Desktop draws under Xvfb (no GPU)
         env:
           PROFILE: ${{ inputs.version != '' && 'release' || 'debug' }}
         run: |
