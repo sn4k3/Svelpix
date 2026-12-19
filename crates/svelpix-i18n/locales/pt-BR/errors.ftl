@@ -23,4 +23,5 @@ reason-link-skipped = Os atalhos, ligações simbólicas e junções não são s
 reason-cancelled = Cancelado.
 reason-already-optimized = Este arquivo é uma cópia otimizada já feita pelo { $app }, por isso não é comprimido de novo.
 reason-identical-output-exists = Já existe uma cópia idêntica com o mesmo nome, por isso nenhuma duplicata foi criada.
+reason-optimized-by-other-tool = Já comprimida por outro otimizador (como o JPEGmini), por isso não é comprimida de novo.
 reason-unsupported-color-profile = O perfil de cor incorporado não pode ser usado para medir a qualidade, por isso este perfil não o pode comprimir em segurança. O perfil Sem perdas continua a funcionar.

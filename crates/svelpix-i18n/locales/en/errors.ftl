@@ -25,4 +25,5 @@ reason-link-skipped = Shortcuts, symbolic links and junctions are not followed.
 reason-cancelled = Cancelled.
 reason-already-optimized = This file is an optimized copy { $app } already made, so it is not compressed again.
 reason-identical-output-exists = An identical copy with the same name already exists, so no duplicate was made.
+reason-optimized-by-other-tool = Already compressed by another optimizer (such as JPEGmini), so it is not compressed again.
 reason-unsupported-color-profile = The embedded color profile cannot be used to measure quality, so this profile cannot compress it safely. The Lossless profile still works.

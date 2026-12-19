@@ -228,6 +228,7 @@ cli-help-export-arg-aspect = Recorta o centro numa proporção como 1:1, 4:5 ou 
 cli-help-export-arg-fixed_orientation = Aplica --aspect e a caixa de tamanho como indicados, sem girá-los com a foto.
 cli-help-common-arg-strip_metadata = Remove metadados dos arquivos gerados (EXIF, XMP, IPTC, comentários); o perfil ICC, a orientação e a estrutura do gain map HDR ou do Motion Photo são mantidos.
 cli-help-common-arg-keep_debug_data = Mantém os dados de depuração da câmera (como os registros de depuração da Qualcomm), que são removidos por padrão; ignorado com --strip-metadata.
+cli-help-common-arg-include_externally_optimized = Processa também fotos já comprimidas por outro otimizador (JPEGmini, jpeg-recompress); por padrão elas são ignoradas.
 cli-help-common-arg-discard_hdr = Grava fotos HDR com gain map apenas em SDR; o gain map e seus metadados HDR são descartados.
 
 ## update

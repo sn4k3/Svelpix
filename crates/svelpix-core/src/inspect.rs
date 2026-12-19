@@ -200,6 +200,16 @@ fn decide(
     let limits = &policy.limits;
     let file_bytes = data.len() as u64;
     use ReasonCode as R;
+    // Checked first: such a file is already compressed, whatever else it
+    // carries (another tool may also have left stale structures behind).
+    if !policy.include_externally_optimized
+        && let Some(tool) = svelpix_container::optimizers::signature(data, inv)
+    {
+        return Some((
+            R::OptimizedByOtherTool,
+            format!("already optimized by {tool}"),
+        ));
+    }
     // An Ultra HDR v1 file with a verified layout keeps its gain map
     // byte-exact after the re-encoded image (docs/adr/0016); any other
     // gain-map or multi-picture signal blocks optimization.

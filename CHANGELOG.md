@@ -21,6 +21,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   data such as Qualcomm `QTI Debug Metadata` and keeps all other metadata
   byte for byte. Turn it off in Settings, or use `--keep-debug-data`
   (`keep_debug_data` in the policy). Results report `debug_data_removed`.
+- **Skip photos optimized by other apps**, on by default: photos that
+  JPEGmini or jpeg-recompress already compressed (recognized by their
+  signature comment) are skipped with the new reason
+  `OPTIMIZED_BY_OTHER_TOOL`. Turn it off in Settings, or use
+  `--include-externally-optimized` (`include_externally_optimized` in the
+  policy).
+
+### Changed
+
+- A gain-map photo whose gain map was cut off (as JPEGmini does) is now
+  reported as "the gain map is missing" instead of an MPF index error.
+- README screenshots updated (queue and statistics added).
 
 ### Fixed
 

@@ -254,6 +254,12 @@ Skips are a safety feature, not errors. Common reasons:
 - **Already optimized**: the file is an optimized copy that Svelpix made
   earlier (recognized by its content in the local history), so it is not
   compressed again.
+- **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
+  optimizer, such as JPEGmini or jpeg-recompress, already compressed the
+  photo and left its note in the file. Compressing it again saves little
+  and can cost quality. Turn off **Skip photos optimized by other apps** in
+  Settings (`--include-externally-optimized` in the CLI) to process such
+  photos anyway; the other rules then still apply.
 
 The full list is in [COMPATIBILITY.md](COMPATIBILITY.md).
 

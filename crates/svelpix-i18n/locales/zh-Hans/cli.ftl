@@ -176,6 +176,7 @@ cli-help-export-arg-aspect = 按 1:1、4:5 或 16:9 等比例裁切中央。
 cli-help-export-arg-fixed_orientation = 按原样应用 --aspect 和尺寸框，不随照片旋转。
 cli-help-common-arg-strip_metadata = 从输出中移除元数据（EXIF、XMP、IPTC、注释）；保留 ICC 配置文件、方向以及 HDR 增益图或动态照片的结构。
 cli-help-common-arg-keep_debug_data = 保留相机调试数据（例如 Qualcomm 调试记录），默认会移除；与 --strip-metadata 同时使用时忽略。
+cli-help-common-arg-include_externally_optimized = 同时处理已由其他优化工具（JPEGmini、jpeg-recompress）压缩的照片；默认跳过。
 cli-help-common-arg-discard_hdr = 仅以 SDR 保存带增益图的 HDR 照片；舍弃增益图及其 HDR 元数据。
 
 ## update

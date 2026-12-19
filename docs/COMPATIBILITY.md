@@ -29,6 +29,7 @@ ships yet.
 | Legacy MicroVideo v1 (`MicroVideo="1"`, `MicroVideoVersion="1"`, offset equal to the bytes after the image, no Container directory) | Yes | Optimized; video and offset kept byte-for-byte. Synthetic files only | Gate C |
 | Other motion layouts (other Micro Video variants, vendor trailers, inconsistent sizes) | Yes (detected) | Skipped: `UNSUPPORTED_MOTION_PHOTO` with the specific reason | Gate C |
 | Qualcomm camera debug data (APP4 `QTI Debug Metadata` chunks right after the leading metadata, full 65,535-byte chunks except the last, total matching the length the record declares) | Yes | Optimized; removed by default (other metadata byte-for-byte), kept byte-for-byte with Remove camera debug data off / `--keep-debug-data`. Tested on one real phone photo | |
+| JPEG already optimized by another tool (a comment starting with `Optimized by JPEGmini` or `Compressed by jpeg-recompress`) | Yes | Skipped: `OPTIMIZED_BY_OTHER_TOOL`, checked before every other rule; processed normally with Skip photos optimized by other apps off / `--include-externally-optimized` | |
 | JPEG with unknown trailing bytes or unknown APPn segments (including QTI debug data that is split, incomplete or out of place) | Yes | Skipped: `UNKNOWN_AUXILIARY_DATA` | |
 | JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
 | PNG, WebP, AVIF, HEIF/HEIC, JPEG XL, TIFF, GIF | Format recognized | Skipped: `UNSUPPORTED_FORMAT` | Gate D/E |

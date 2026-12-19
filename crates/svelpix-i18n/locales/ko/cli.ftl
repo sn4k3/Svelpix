@@ -208,6 +208,7 @@ cli-help-export-arg-aspect = 1:1, 4:5, 16:9 같은 비율로 중앙을 자릅니
 cli-help-export-arg-fixed_orientation = --aspect와 크기 상자를 사진에 맞춰 회전하지 않고 지정한 그대로 적용합니다.
 cli-help-common-arg-strip_metadata = 출력에서 메타데이터(EXIF, XMP, IPTC, 주석)를 제거합니다. ICC 프로필, 방향, HDR 게인 맵 또는 Motion Photo 구조는 유지됩니다.
 cli-help-common-arg-keep_debug_data = 카메라 디버그 데이터(예: Qualcomm 디버그 기록)를 유지합니다. 기본적으로는 제거됩니다. --strip-metadata와 함께 쓰면 무시됩니다.
+cli-help-common-arg-include_externally_optimized = 다른 최적화 도구(JPEGmini, jpeg-recompress)로 이미 압축된 사진도 처리합니다. 기본적으로는 건너뜁니다.
 cli-help-common-arg-discard_hdr = 게인 맵이 있는 HDR 사진을 SDR로만 저장합니다. 게인 맵과 HDR 메타데이터는 버려집니다.
 
 ## update

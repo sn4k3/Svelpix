@@ -23,4 +23,5 @@ reason-link-skipped = ショートカット、シンボリックリンク、ジ�
 reason-cancelled = キャンセルしました。
 reason-already-optimized = { $app } で最適化済みのため再圧縮しません。
 reason-identical-output-exists = 同じ名前の同一のコピーが既にあるため、重複は作成しませんでした。
+reason-optimized-by-other-tool = 他の最適化ツール（JPEGmini など）で圧縮済みのため再圧縮しません。
 reason-unsupported-color-profile = 埋め込みカラープロファイルでは画質を評価できません。可逆圧縮を使用してください。

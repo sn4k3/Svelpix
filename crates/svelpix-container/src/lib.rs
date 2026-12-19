@@ -14,6 +14,7 @@ mod fpxr;
 pub mod gainmap;
 pub mod jpeg;
 pub mod motion;
+pub mod optimizers;
 mod qti;
 pub mod quant;
 mod vivo;

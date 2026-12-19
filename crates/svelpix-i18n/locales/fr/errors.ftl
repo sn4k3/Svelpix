@@ -23,4 +23,5 @@ reason-link-skipped = Raccourcis, liens symboliques et jonctions ignorés.
 reason-cancelled = Annulé.
 reason-already-optimized = Copie déjà optimisée par { $app }. Pas de nouvelle compression.
 reason-identical-output-exists = Une copie identique du même nom existe déjà : aucun doublon n’a été créé.
+reason-optimized-by-other-tool = Déjà compressée par un autre optimiseur (comme JPEGmini). Pas de nouvelle compression.
 reason-unsupported-color-profile = Le profil colorimétrique intégré empêche de mesurer la qualité. Utilisez le profil sans perte.

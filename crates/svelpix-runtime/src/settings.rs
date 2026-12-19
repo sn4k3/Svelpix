@@ -223,6 +223,9 @@ pub struct Settings {
     /// Remove only camera debug data (other metadata is kept). On by
     /// default.
     pub strip_debug_data: bool,
+    /// Skip photos that another optimizer already compressed (recognized by
+    /// its signature comment). On by default.
+    pub skip_externally_optimized: bool,
     /// Write HDR gain-map photos as SDR only. Off by default.
     pub discard_hdr: bool,
     pub recursive: bool,
@@ -275,6 +278,7 @@ impl Default for Settings {
             unsigned_in_place: false,
             strip_metadata: false,
             strip_debug_data: true,
+            skip_externally_optimized: true,
             discard_hdr: false,
             recursive: true,
             onboarding_complete: false,

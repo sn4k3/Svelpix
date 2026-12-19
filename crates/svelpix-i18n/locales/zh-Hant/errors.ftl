@@ -25,4 +25,5 @@ reason-link-skipped = 不會跟隨捷徑、符號連結與連接點。
 reason-cancelled = 已取消。
 reason-already-optimized = 此檔案是 { $app } 已建立的最佳化副本，因此不會再次壓縮。
 reason-identical-output-exists = 已存在同名的相同副本，因此未建立重複檔案。
+reason-optimized-by-other-tool = 已由其他最佳化工具（例如 JPEGmini）壓縮，因此不會再次壓縮。
 reason-unsupported-color-profile = 內嵌的色彩描述檔無法用來評估品質，因此此設定檔無法安全地壓縮它。「無損」設定檔仍可使用。

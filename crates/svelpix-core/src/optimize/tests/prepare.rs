@@ -167,6 +167,51 @@ fn qualcomm_debug_data_is_removed_by_default_and_kept_on_request() {
     );
 }
 
+/// Another optimizer's signature comment is a skip by default, even ahead
+/// of structural problems it may have left behind.
+#[test]
+fn photos_optimized_by_other_tools_are_skipped_unless_included() {
+    let base = source_jpeg(100);
+    let exif_end = JpegInventory::parse(&base).expect("JPEG").segments[0]
+        .range
+        .end;
+    let marked = [
+        &base[..exif_end],
+        &app(0xFE, b"Optimized by JPEGmini 3.18.32.25"),
+        &base[exif_end..],
+    ]
+    .concat();
+    let found = inspect(&marked, &Default::default()).capability;
+    assert_eq!(found.reason, Some(ReasonCode::OptimizedByOtherTool));
+    assert_eq!(
+        found.detail.as_deref(),
+        Some("already optimized by JPEGmini")
+    );
+    let include = OptimizationPolicy {
+        include_externally_optimized: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        inspect_for_optimization(&marked, &include)
+            .capability
+            .reason,
+        None
+    );
+    // Same skip when the other tool also left unknown data behind.
+    let mut damaged = marked.clone();
+    damaged.extend_from_slice(b"tail");
+    assert_eq!(
+        inspect(&damaged, &Default::default()).capability.reason,
+        Some(ReasonCode::OptimizedByOtherTool)
+    );
+    assert_eq!(
+        inspect_for_optimization(&damaged, &include)
+            .capability
+            .reason,
+        Some(ReasonCode::UnknownAuxiliaryData)
+    );
+}
+
 fn ultra_hdr() -> Vec<u8> {
     let base = source_jpeg(100);
     fixture::ultra_hdr(

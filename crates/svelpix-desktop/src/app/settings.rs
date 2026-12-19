@@ -53,7 +53,7 @@ impl SvelpixApp {
     /// button beside the label instead of taking space below it.
     /// The on/off options of the General section; also shown by the quick
     /// toggles popup (Ctrl twice on the queue).
-    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 5] {
+    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 6] {
         let listen = |set: fn(&mut Settings, bool)| {
             cx.listener(move |this: &mut Self, checked: &bool, _, cx| {
                 set(&mut this.settings, *checked);
@@ -68,6 +68,12 @@ impl SvelpixApp {
                 Switch::new("recursive")
                     .checked(s.recursive)
                     .on_change(listen(|s, v| s.recursive = v)),
+            ),
+            self.info_switch_row(
+                "settings-skip-externally-optimized",
+                Switch::new("skip-externally-optimized")
+                    .checked(s.skip_externally_optimized)
+                    .on_change(listen(|s, v| s.skip_externally_optimized = v)),
             ),
             // Copies and replaced originals have separate opt-ins.
             if s.replace_originals {

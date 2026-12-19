@@ -23,4 +23,5 @@ reason-link-skipped = 不跟随快捷方式、符号链接和目录联接。
 reason-cancelled = 已取消。
 reason-already-optimized = 此副本已由 { $app } 优化，不再压缩。
 reason-identical-output-exists = 已存在同名的相同副本，因此未创建重复文件。
+reason-optimized-by-other-tool = 已由其他优化工具（例如 JPEGmini）压缩，不再压缩。
 reason-unsupported-color-profile = 嵌入的色彩配置无法用于评估画质。请使用无损配置。

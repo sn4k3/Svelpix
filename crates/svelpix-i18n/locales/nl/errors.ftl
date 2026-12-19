@@ -25,4 +25,5 @@ reason-link-skipped = Snelkoppelingen, symbolische koppelingen en junctions word
 reason-cancelled = Geannuleerd.
 reason-already-optimized = Dit bestand is al een geoptimaliseerde kopie die { $app } heeft gemaakt en wordt daarom niet opnieuw gecomprimeerd.
 reason-identical-output-exists = Er bestaat al een identieke kopie met dezelfde naam, dus er is geen duplicaat gemaakt.
+reason-optimized-by-other-tool = Al gecomprimeerd door een andere optimizer (zoals JPEGmini) en wordt daarom niet opnieuw gecomprimeerd.
 reason-unsupported-color-profile = Het ingesloten kleurprofiel kan niet worden gebruikt om de kwaliteit te meten, waardoor dit profiel het niet veilig kan comprimeren. Het profiel Verliesvrij werkt nog wel.

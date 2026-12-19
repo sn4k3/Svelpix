@@ -154,6 +154,12 @@ pub enum GainMapError {
     Metadata(&'static str),
     #[error("unsupported MPF index: {0}")]
     Mpf(&'static str),
+    /// The metadata announces a gain map but nothing follows the primary
+    /// image, as after a tool that kept the metadata and dropped the map.
+    #[error(
+        "the gain map is missing: nothing follows the primary image (probably removed by another tool)"
+    )]
+    Missing,
 }
 
 impl From<XmpError> for GainMapError {
@@ -197,6 +203,9 @@ pub fn parse(data: &[u8], inv: &JpegInventory) -> Result<UltraHdr, GainMapError>
     }
     let trailing = inv.trailing.clone();
     let (mpf, mpf_segment) = mpf_index(data, inv)?;
+    if trailing.is_empty() {
+        return Err(GainMapError::Missing);
+    }
     let read = |at: usize| read_u32(data, at, mpf.little_endian).ok_or(GainMapError::Mpf("entry"));
     let (e0_size, e0_offset) = (read(mpf.entries + 4)?, read(mpf.entries + 8)?);
     let (e1_size, e1_offset) = (read(mpf.entries + 20)?, read(mpf.entries + 24)?);
@@ -1172,6 +1181,9 @@ mod tests {
             0,
         );
         assert!(check(&d).is_err());
+        // Metadata kept but the gain map cut off after the primary image.
+        let primary_end = JpegInventory::parse(&good).expect("parse").eoi_end;
+        assert_eq!(check(&good[..primary_end]), Err(GainMapError::Missing));
         // Declared length differs from the bytes after EOI.
         let mut extra = good.clone();
         extra.push(0);

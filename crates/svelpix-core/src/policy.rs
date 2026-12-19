@@ -233,6 +233,11 @@ pub struct OptimizationPolicy {
     /// always kept.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub keep_debug_data: bool,
+    /// Also process photos that another optimizer (JPEGmini,
+    /// jpeg-recompress) marked with its signature comment. By default they
+    /// are skipped with `OPTIMIZED_BY_OTHER_TOOL`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_externally_optimized: bool,
     /// Write HDR gain-map photos as SDR only: the gain map, its index and
     /// the HDR XMP packet are dropped. Motion Photos with a gain map are
     /// skipped.

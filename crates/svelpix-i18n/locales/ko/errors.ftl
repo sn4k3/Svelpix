@@ -25,4 +25,5 @@ reason-link-skipped = 바로 가기, 심볼릭 링크, 정션은 따라가지 �
 reason-cancelled = 취소되었습니다.
 reason-already-optimized = 이미 { $app }에서 만든 최적화 사본이므로 다시 압축하지 않습니다.
 reason-identical-output-exists = 이름이 같은 동일한 사본이 이미 있으므로 중복 사본을 만들지 않았습니다.
+reason-optimized-by-other-tool = 다른 최적화 도구(예: JPEGmini)로 이미 압축되었으므로 다시 압축하지 않습니다.
 reason-unsupported-color-profile = 내장된 색상 프로필로는 품질을 측정할 수 없어 이 프로필로 안전하게 압축할 수 없습니다. 무손실 프로필은 계속 사용할 수 있습니다.
