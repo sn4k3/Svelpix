@@ -49,10 +49,11 @@ pub enum ReasonCode {
     /// includes such files.
     OptimizedByOtherTool,
     FormatDisabled,
+    CodecUnavailable,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 28] = [
+    pub const ALL: [Self; 29] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -81,6 +82,7 @@ impl ReasonCode {
         Self::IdenticalOutputExists,
         Self::OptimizedByOtherTool,
         Self::FormatDisabled,
+        Self::CodecUnavailable,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -114,6 +116,7 @@ impl ReasonCode {
             Self::IdenticalOutputExists => "IDENTICAL_OUTPUT_EXISTS",
             Self::OptimizedByOtherTool => "OPTIMIZED_BY_OTHER_TOOL",
             Self::FormatDisabled => "FORMAT_DISABLED",
+            Self::CodecUnavailable => "CODEC_UNAVAILABLE",
         }
     }
 

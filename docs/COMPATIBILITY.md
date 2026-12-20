@@ -44,13 +44,25 @@ ships yet.
 | Other AVIF layouts | Detected | Skipped | Alpha items, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
 | Static JPEG XL | Yes | Exact modular or scored VarDCT, in bare or boxed form | Keeps ICC, EXIF and XMP by default. Stripping removes XMP and keeps only non-default EXIF orientation. JUMBF requires an unsigned-copy opt-in. |
 | Other JPEG XL layouts | Detected | Skipped | JPEG reconstruction, animation, HDR, preview frames, patches, layered frames, unsupported extra channels, floating-point samples, and codestream orientation or intrinsic size are refused. Unknown boxes are skipped. |
-| HEIF/HEIC | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
+| HEIF/HEIC | Yes | Scored, Windows only with Microsoft HEIF Image Extensions and HEVC Video Extensions | Supported 8-bit 4:2:0 HEVC stills and equal-sized tile grids. Preserves EXIF, XMP, ICC, image transforms, thumbnails and grid references. Strip keeps only non-default EXIF orientation. C2PA requires the unsigned-copy opt-in. |
+| Other HEIF layouts | Detected | Skipped | Sequences, depth and other auxiliary images, PQ/HLG, unsupported HEVC sample or colour signalling, and unknown metadata. Supported Apple HDR gain maps and their linked HDR metadata can be discarded to score the SDR base. |
 | Any disabled format, including JPEG | Format recognized | Skipped with `FORMAT_DISABLED` | Format switches default to on and take precedence over container and codec checks. |
 | Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
 
 JPEG XL files are processed one at a time. Each briefly uses every processor,
 even in Quiet mode. Other formats can continue processing during a JPEG XL job.
-JPEG XL output is written as a copy.
+JPEG XL and HEIC output are written as copies.
+
+Some iPhone HEIC photos use a grid of HEVC tiles. The engine scores the composed
+image and preserves the grid and its tile references. Photos whose HEVC or
+colour signalling WIC cannot reproduce are skipped. This layout has been tested
+with generated WIC tiles. Real iPhone files and desktop previews have not been
+verified by hand.
+
+For every replaced HEIC tile, WIC’s output must declare the same YCbCr matrix
+and range as the source. The item’s `nclx` takes precedence over HEVC VUI.
+An unspecified value matches only an unspecified value. This check also applies
+when an RGB ICC profile is present. A mismatch reports `UNSUPPORTED_COLOR_PROFILE`.
 
 ## Tested devices
 
@@ -121,7 +133,7 @@ The EXIF orientation is not changed, because pixels are not rotated.
 
 | Code | Kind |
 | --- | --- |
-| `FORMAT_DISABLED`, `OPTIMIZED_BY_OTHER_TOOL` | Skip |
+| `FORMAT_DISABLED`, `CODEC_UNAVAILABLE`, `OPTIMIZED_BY_OTHER_TOOL` | Skip |
 | `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
 | `DECODE_FAILED`, `ENCODE_FAILED`, `READ_FAILED`, `WRITE_FAILED`, `METADATA_INTEGRITY_FAILED`, `SOURCE_CHANGED`, plus `OUTPUT_COLLISION` and `PATH_NOT_ALLOWED` when the writer refuses a destination | Failure (status `failed`, CLI exit code 1) |
 | `CANCELLED` | Cancelled by the user |

@@ -93,7 +93,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. HEIF support is set by the runtime Windows WIC encode/decode probe. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -122,7 +122,7 @@ reports `FORMAT_DISABLED` before container validation or codec availability is c
 empty array leaves all formats enabled. PNG, GIF, TIFF and VP8L WebP produce
 same-format lossless copies. VP8 WebP uses the selected profile's JPEG score
 threshold and candidate budget. Supported AVIF also uses scored profiles. The
-lossless profile skips VP8, AVIF and lossy JPEG XL. Export and in-place replacement are
+lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported Windows HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires Microsoft's HEIF and HEVC Store extensions and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement are
 JPEG operations.
 
 ```json
@@ -173,7 +173,7 @@ Set `strip_metadata` to `true` when the copy was optimized with metadata
 stripping. Validation checks the expected removals and retained colour profile
 and display orientation. PNG, GIF, TIFF and VP8L use exact lossless validation.
 VP8 validation checks quality and exact alpha. AVIF checks quality, sample
-format, colour signalling and retained items and properties. JPEG XL checks
+format, colour signalling and retained items and properties. HEIC checks the same container invariants and measures SSIMULACRA2 on the composed image. Strip keeps ICC and non-default EXIF orientation. JPEG XL checks
 retained boxes, ICC, and full-depth samples or scored quality and exact alpha.
 
 ```json

@@ -257,7 +257,10 @@ Skips are a safety feature, not errors. Common reasons:
 - **Format disabled** (`FORMAT_DISABLED`). The switches in **Settings → Formats**
   start on, including JPEG. Turn a format off to skip those source files before
   checking whether they can be processed.
-- **Content credentials** (`CONTENT_CREDENTIALS`). JPEG XL files with JUMBF
+- **System codec unavailable** (`CODEC_UNAVAILABLE`). On Windows, HEIC needs
+  Microsoft’s HEIF Image Extensions and HEVC Video Extensions, available in the
+  Microsoft Store. HEIC optimization is unavailable on macOS and Linux.
+- **Content credentials** (`CONTENT_CREDENTIALS`). JPEG XL or HEIC files with JUMBF
   are skipped unless you allow unsigned copies.
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
   optimizer, such as JPEGmini or jpeg-recompress, already compressed the
@@ -268,6 +271,11 @@ Skips are a safety feature, not errors. Common reasons:
 
 JPEG XL files are processed one at a time. Each briefly uses every processor,
 even in Quiet mode. Other formats can continue processing during a JPEG XL job.
+
+HEIC uses the quality profile for supported Windows stills and tile grids.
+Depth and other unsupported auxiliary images are skipped. **Compress as SDR
+(discard HDR)** allows HEIC files with supported Apple HDR gain maps to be
+optimized as SDR copies, with the gain map and its linked metadata removed.
 
 The full list is in [COMPATIBILITY.md](COMPATIBILITY.md).
 
@@ -332,7 +340,7 @@ shown disabled.
     photos can then also be resized. HDR Motion Photos are skipped.
   - **Remove metadata** removes private metadata such as EXIF location,
     camera and date details, XMP, IPTC and comments where supported. The colour
-    profile and display orientation are kept. JPEG, PNG, WebP, AVIF and JPEG XL store
+    profile and display orientation are kept. JPEG, PNG, WebP, AVIF, JPEG XL and HEIC store
     non-default orientation in a one-tag EXIF. TIFF keeps its Orientation tag
     and removes EXIF and GPS directories and XMP, IPTC and Photoshop tags.
     JPEG also removes FlashPix data and keeps what an HDR gain map or Motion

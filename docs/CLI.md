@@ -63,7 +63,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `-q, --quiet` | Print only the summary. |
 | `--memory-budget-mib <MIB>` | Working memory all workers may reserve at once (default 8192). Large photos run with fewer files in parallel; a photo needing more than the whole budget is skipped with `RESOURCE_LIMIT`. See [BENCHMARKS.md](BENCHMARKS.md). |
 | `--exclude <PATTERN>` | Skip discovered files matching the pattern (repeatable, at most 256 characters each). `*` matches within a name, `**` across folders, `?` one character; matching is case-insensitive. A pattern without `/` matches the file name; with `/` it matches the path below the added folder (for example `Raw/**`). Files named explicitly are never excluded. |
-| `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG, WebP, AVIF and JPEG XL keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
+| `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG, WebP, AVIF, JPEG XL and HEIC keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
 | `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, or `gif`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--include-externally-optimized` | Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--keep-debug-data` | Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
@@ -101,10 +101,13 @@ uses the same threshold and budget with rav1e speed 8. AVIF uses one codec
 thread per job for decoding and encoding, with the selected resource mode
 controlling concurrent jobs. JPEG XL uses exact modular encoding or scored
 VarDCT distance search with exact alpha. Lossless skips VP8, AVIF and lossy
-JPEG XL. JPEG XL JUMBF requires `--unsigned-copies` to remove it. HEIF is
-recognized and skipped. In-place replacement and
-resizing are JPEG operations. Disabled formats report `FORMAT_DISABLED`.
-Enabled formats without a codec report `UNSUPPORTED_FORMAT`.
+JPEG XL or HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
+On Windows, HEIC uses WIC with Microsoft's HEIF and HEVC Store extensions.
+It scores supported stills and tile grids as composed images. Use `--discard-hdr`
+to allow dropping a supported Apple gain map. The original SDR base is scored.
+In-place replacement and resizing are JPEG operations. Disabled formats report
+`FORMAT_DISABLED`. Enabled HEIC reports `CODEC_UNAVAILABLE` when the required
+Windows codecs are unavailable or the platform is macOS or Linux.
 
 ### Result fields (`schema_version` "1.0")
 

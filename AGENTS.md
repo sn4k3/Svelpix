@@ -24,7 +24,8 @@ Native builds need CMake and NASM on `PATH`. Windows builds also need LLVM `clan
 | Crate | Role | May depend on |
 | --- | --- | --- |
 | `svelpix-container` | JPEG marker inventory, HDR/motion signals, metadata splice | — |
-| `svelpix-codecs` | Decode (libjpeg-turbo), encode (jpeg-encoder), SSIMULACRA2 | — |
+| `svelpix-codecs` | Image decoding, encoding and SSIMULACRA2 | syscodec |
+| `svelpix-syscodec` | Safe, in-memory access to operating-system codecs | — |
 | `svelpix-core` | Identity, policy, inspection, adaptive search, reason codes | container, codecs |
 | `svelpix-runtime` | Discovery, batch, writer, settings | core, codecs |
 | `svelpix-i18n` | Fluent catalogs, negotiation, formatting | — (product name passed in) |
@@ -38,7 +39,7 @@ Core crates never depend on GUI, CLI or MCP crates. All interfaces call the same
 - Never modify, move or delete an original. Every write goes through `svelpix_runtime::writer::write_output` (temporary file in the destination, verify, no-clobber commit).
 - Unsupported or unsafe input (HDR gain map, motion photo, unknown trailing data, unusual metadata layout, unsupported JPEG variant) is skipped with a `ReasonCode`. Never add a silent fallback that weakens this.
 - Changes to container parsing, metadata or skip rules need regression tests.
-- No panics on untrusted input; `unsafe` is denied workspace-wide.
+- No panics on untrusted input; `unsafe` is denied outside the Windows WIC module in `svelpix-syscodec`. Every unsafe block there needs a safety comment ([ADR 0017](docs/adr/0017-system-codecs-unsafe-exception.md)).
 
 ## Contracts (stable, independent of branding and language)
 

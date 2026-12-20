@@ -3,6 +3,7 @@
 pub mod avif;
 mod bmff;
 pub mod gif;
+pub mod heif;
 pub mod jxl;
 pub mod png;
 pub mod tiff;

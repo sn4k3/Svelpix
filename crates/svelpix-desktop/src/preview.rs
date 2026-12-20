@@ -55,7 +55,11 @@ impl PreviewImage {
     }
 }
 
-fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
+fn load_one(
+    path: &Path,
+    heif_layout: &str,
+    codec_unavailable: &str,
+) -> Result<Arc<PreviewImage>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let limits = ResourceLimits::default();
     let info = inspect(&data, &limits);
@@ -120,6 +124,42 @@ fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
             image.apply_orientation(orientation);
         }
         return Ok(Arc::new(prepare_rgba(image.into_rgba8())));
+    }
+    if info.format == ImageFormat::Heif {
+        if info.capability.reason == Some(svelpix_core::ReasonCode::CodecUnavailable) {
+            return Err(codec_unavailable.into());
+        }
+        if let Some(detail) = info.capability.detail {
+            return Err(detail);
+        }
+        let source = svelpix_codecs::lossless::heif::Heif::parse(&data, false)
+            .map_err(|error| error.to_string())?;
+        if source.transformed {
+            return Err(heif_layout.into());
+        }
+        let decoded = source.decode(|| false).map_err(|error| error.to_string())?;
+        let (Ok(width), Ok(height)) = (
+            u16::try_from(decoded.image.width),
+            u16::try_from(decoded.image.height),
+        ) else {
+            return Err(heif_layout.into());
+        };
+        let image = DecodedImage {
+            width,
+            height,
+            layout: PixelLayout::Rgb,
+            pixels: decoded.image.pixels,
+        };
+        let color = source
+            .icc
+            .map(ColorProfile::from_icc)
+            .transpose()
+            .map_err(|error| error.to_string())?;
+        let orientation = source
+            .exif_tiff()
+            .and_then(svelpix_container::exif::orientation)
+            .unwrap_or(1);
+        return prepare(&image, orientation, color.as_ref()).map(Arc::new);
     }
     if info.format == ImageFormat::Avif {
         if let Some(detail) = info.capability.detail {
@@ -208,8 +248,13 @@ fn color_manage(frame: &mut PreviewFrame, profile: &ColorProfile, gray: bool) {
 pub fn load_pair(
     source: &Path,
     output: &Path,
+    heif_layout: &str,
+    codec_unavailable: &str,
 ) -> Result<(Arc<PreviewImage>, Arc<PreviewImage>), String> {
-    Ok((load_one(source)?, load_one(output)?))
+    Ok((
+        load_one(source, heif_layout, codec_unavailable)?,
+        load_one(output, heif_layout, codec_unavailable)?,
+    ))
 }
 
 fn prepare(

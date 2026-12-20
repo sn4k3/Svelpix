@@ -18,10 +18,10 @@ fn failure(e: Error) -> Failure {
     (reason(&e), e.to_string())
 }
 
-struct Reference {
+pub(super) struct Reference {
     global: MetricReference,
     regions: Vec<(Rect, MetricReference)>,
-    threshold: f64,
+    pub(super) threshold: f64,
 }
 
 impl Reference {
@@ -44,19 +44,28 @@ impl Reference {
                 "AVIF ICC channel mismatch".into(),
             ));
         }
+        Self::for_image(&image, color.as_ref(), threshold, "AVIF")
+    }
+
+    pub(super) fn for_image(
+        image: &svelpix_codecs::DecodedImage,
+        color: Option<&ColorProfile>,
+        threshold: f64,
+        format: &str,
+    ) -> Result<Self, Failure> {
         let metric = |image| {
-            MetricReference::with_profile(image, color.as_ref())
+            MetricReference::with_profile(image, color)
                 .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))
         };
-        let global = metric(&image)?;
+        let global = metric(image)?;
         let mut regions = Vec::new();
-        for rect in select_regions(&image) {
+        for rect in select_regions(image) {
             let tile = image
                 .crop(rect)
-                .ok_or((ReasonCode::DecodeFailed, "AVIF metric region".into()))?;
+                .ok_or((ReasonCode::DecodeFailed, format!("{format} metric region")))?;
             regions.push((
                 rect,
-                MetricReference::with_profile(&tile, color.as_ref())
+                MetricReference::with_profile(&tile, color)
                     .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?,
             ));
         }
@@ -67,20 +76,23 @@ impl Reference {
         })
     }
 
-    fn measure(&self, candidate: &Raster) -> Result<(f64, Option<f64>, bool), Failure> {
-        let image = candidate.rgb();
+    pub(super) fn measure(
+        &self,
+        image: &svelpix_codecs::DecodedImage,
+        format: &str,
+    ) -> Result<(f64, Option<f64>, bool), Failure> {
         let metric = |reference: &MetricReference, image| {
             reference
                 .ssimulacra2(image)
                 .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))
         };
-        let score = metric(&self.global, &image)?;
+        let score = metric(&self.global, image)?;
         let mut worst: Option<f64> = None;
         if score >= self.threshold {
             for (rect, reference) in &self.regions {
                 let tile = image
                     .crop(*rect)
-                    .ok_or((ReasonCode::DecodeFailed, "AVIF metric region".into()))?;
+                    .ok_or((ReasonCode::DecodeFailed, format!("{format} metric region")))?;
                 let local = reference
                     .ssimulacra2(&tile)
                     .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?;
@@ -142,7 +154,7 @@ pub(super) fn optimize(
                     "AVIF encoder changed the sample format or colour signalling".into(),
                 ));
             }
-            let (score, worst, passed) = reference.measure(&candidate)?;
+            let (score, worst, passed) = reference.measure(&candidate.rgb(), "AVIF")?;
             let summary = CandidateSummary {
                 candidate: Candidate::AvifReencode { quality },
                 bytes: bytes.len() as u64,
@@ -256,7 +268,7 @@ pub(super) fn checks(
             return Ok(());
         }
         let reference = Reference::new(&a, &raster, policy.profile)?;
-        let (score, worst, passed) = reference.measure(&other)?;
+        let (score, worst, passed) = reference.measure(&other.rgb(), "AVIF")?;
         out.threshold = Some(reference.threshold);
         out.score = Some(score);
         out.worst_region_score = worst;

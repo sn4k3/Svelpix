@@ -120,6 +120,7 @@ pub(crate) fn validate_with_cancel(
             | crate::ImageFormat::Webp
             | crate::ImageFormat::Tiff
             | crate::ImageFormat::Avif
+            | crate::ImageFormat::Heif
             | crate::ImageFormat::Jxl
     );
     let threshold = if lossless_format {

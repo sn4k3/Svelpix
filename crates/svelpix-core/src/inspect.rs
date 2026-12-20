@@ -61,6 +61,9 @@ impl ImageFormat {
     }
 
     pub fn supports_optimization(self) -> bool {
+        if self == Self::Heif {
+            return svelpix_codecs::lossless::heif::availability().is_ok();
+        }
         matches!(
             self,
             Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff | Self::Avif | Self::Jxl
@@ -94,7 +97,13 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Webp
     } else if at(4, b"ftypavif") || at(4, b"ftypavis") || has_avif_brand(data) {
         ImageFormat::Avif
-    } else if at(4, b"ftypheic") || at(4, b"ftypheix") || at(4, b"ftypmif1") || at(4, b"ftyphevc") {
+    } else if at(4, b"ftypheic")
+        || at(4, b"ftypheix")
+        || at(4, b"ftypmif1")
+        || at(4, b"ftyphevc")
+        || at(4, b"ftypmsf1")
+        || at(4, b"ftyphevx")
+    {
         ImageFormat::Heif
     } else if at(0, &[0xFF, 0x0A]) || at(0, b"\0\0\0\x0cJXL \r\n\x87\n") {
         ImageFormat::Jxl
@@ -191,6 +200,10 @@ impl Inspection {
                 .saturating_add(32 << 20)
                 .saturating_add(pixels.saturating_mul(160))
                 .saturating_add(bytes.saturating_mul(4)),
+            ImageFormat::Heif => base
+                .saturating_add(32 << 20)
+                .saturating_add(pixels.saturating_mul(176))
+                .saturating_add(bytes.saturating_mul(4)),
             ImageFormat::Jxl => base
                 .saturating_add(32 << 20)
                 .saturating_add(pixels.saturating_mul(176))
@@ -211,7 +224,7 @@ impl Inspection {
             hdr_detected: false,
             motion_detected: false,
             capability: Capability {
-                inspect: format.supports_optimization(),
+                inspect: format == ImageFormat::Heif || format.supports_optimization(),
                 optimize_same_format: false,
                 reason: Some(reason),
                 detail: Some(detail),
@@ -250,6 +263,7 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
         | ImageFormat::Webp
         | ImageFormat::Tiff
         | ImageFormat::Avif
+        | ImageFormat::Heif
         | ImageFormat::Jxl => crate::optimize::lossless::inspect(format, data, policy),
         _ => Inspection::unsupported(
             format,
@@ -488,10 +502,15 @@ mod tests {
     }
 
     #[test]
-    fn recognized_format_without_a_codec_is_unsupported() {
-        let i = inspect(b"\0\0\0\0ftypheic", &ResourceLimits::default());
+    fn truncated_heif_is_rejected() {
+        let i = inspect(b"\0\0\0\x20ftypheic", &ResourceLimits::default());
         assert_eq!(i.format, ImageFormat::Heif);
-        assert_eq!(i.capability.reason, Some(ReasonCode::UnsupportedFormat));
+        let reason = if cfg!(windows) {
+            ReasonCode::InvalidContainer
+        } else {
+            ReasonCode::CodecUnavailable
+        };
+        assert_eq!(i.capability.reason, Some(reason));
         assert!(!i.capability.optimize_same_format);
     }
 

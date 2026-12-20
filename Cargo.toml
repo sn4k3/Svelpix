@@ -5,6 +5,7 @@ exclude = ["fuzz"]
 members = [
     "crates/svelpix-container",
     "crates/svelpix-codecs",
+    "crates/svelpix-syscodec",
     "crates/svelpix-core",
     "crates/svelpix-runtime",
     "crates/svelpix-i18n",
@@ -16,6 +17,7 @@ members = [
 default-members = [
     "crates/svelpix-container",
     "crates/svelpix-codecs",
+    "crates/svelpix-syscodec",
     "crates/svelpix-core",
     "crates/svelpix-runtime",
     "crates/svelpix-i18n",
@@ -35,6 +37,7 @@ publish = false
 [workspace.dependencies]
 svelpix-container = { path = "crates/svelpix-container" }
 svelpix-codecs = { path = "crates/svelpix-codecs" }
+svelpix-syscodec = { path = "crates/svelpix-syscodec" }
 svelpix-core = { path = "crates/svelpix-core" }
 svelpix-runtime = { path = "crates/svelpix-runtime" }
 svelpix-i18n = { path = "crates/svelpix-i18n" }

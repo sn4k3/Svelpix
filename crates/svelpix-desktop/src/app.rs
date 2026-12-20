@@ -1432,10 +1432,14 @@ impl SvelpixApp {
             restore || (self.settings.preview_maximize && title_bar::maximize_window(window));
         window.focus(&self.preview_focus, cx);
         let source = row.path.clone();
+        let heif_layout = self.l10n.t("reason-unsupported-operation");
+        let codec_unavailable = self.l10n.t("reason-codec-unavailable");
         let task = cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_executor()
-                .spawn(async move { preview::load_pair(&source, &output) })
+                .spawn(async move {
+                    preview::load_pair(&source, &output, &heif_layout, &codec_unavailable)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.preview.as_mut().filter(|p| p.key == key) {

@@ -792,7 +792,7 @@ impl SvelpixServer {
                     FormatCapability {
                         format: format.id().into(),
                         can_disable: true,
-                        inspect: supported,
+                        inspect: supported || format == ImageFormat::Heif,
                         optimize_same_format: supported,
                         hdr_gain_map: if jpeg { "ultra_hdr_v1" } else { "unsupported" }.into(),
                         motion_photo: if jpeg {
@@ -801,7 +801,8 @@ impl SvelpixServer {
                             "unsupported"
                         }
                         .into(),
-                        lossless: supported && format != ImageFormat::Avif,
+                        lossless: supported
+                            && !matches!(format, ImageFormat::Avif | ImageFormat::Heif),
                     }
                 })
                 .collect(),
@@ -1661,13 +1662,17 @@ mod tests {
                 assert!(format.inspect);
                 assert!(format.lossless);
             }
-            assert_eq!(
-                format.optimize_same_format,
+            let expected = if format.format == "heif" {
+                assert!(format.inspect);
+                assert!(!format.lossless);
+                svelpix_codecs::lossless::heif::availability().is_ok()
+            } else {
                 matches!(
                     format.format.as_str(),
                     "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif" | "jxl"
                 )
-            );
+            };
+            assert_eq!(format.optimize_same_format, expected);
         }
     }
 

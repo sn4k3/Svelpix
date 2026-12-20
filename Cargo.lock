@@ -7561,6 +7561,7 @@ dependencies = [
  "rayon",
  "serde",
  "ssimulacra2",
+ "svelpix-syscodec",
  "thiserror 2.0.21",
  "tiff",
  "turbojpeg",
@@ -7592,6 +7593,7 @@ dependencies = [
  "serde_json",
  "svelpix-codecs",
  "svelpix-container",
+ "svelpix-syscodec",
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
  "webp",
@@ -7672,6 +7674,13 @@ dependencies = [
  "tracing",
  "walkdir 3.1.1",
  "winapi-util",
+]
+
+[[package]]
+name = "svelpix-syscodec"
+version = "0.1.1"
+dependencies = [
+ "windows 0.62.2",
 ]
 
 [[package]]

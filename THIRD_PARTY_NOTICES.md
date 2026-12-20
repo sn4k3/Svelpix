@@ -67,6 +67,12 @@ ship unaltered with any distribution that includes libjpeg-turbo source.
   derived from the Independent JPEG Group's software (see `LICENSE-IJG` in the
   crate). The IJG attribution statement above satisfies its clause 2.
 
+### Windows Imaging Component bindings
+
+- `windows` 0.62.2 (MIT OR Apache-2.0) provides Microsoft’s WIC and COM bindings.
+- The Windows HEIF and HEVC codecs are installed separately through the
+  Microsoft Store. No HEVC codec is bundled with the application.
+
 ### AVIF codecs
 
 - `av1oxide` 0.6.2 (BSD-2-Clause) decodes AV1 in Rust. It incorporates work

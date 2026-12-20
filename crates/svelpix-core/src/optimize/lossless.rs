@@ -1,12 +1,14 @@
 //! Shared inspection and validation for raster codecs.
 mod avif;
+mod heif;
 mod jxl;
 mod webp;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use svelpix_codecs::lossless::{
-    Error, ExifRewrite, avif::Avif, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
+    Error, ExifRewrite, avif::Avif, gif::Gif, heif::Heif, jxl::Jxl, png::Png, tiff::Tiff,
+    webp::Webp,
 };
 
 use svelpix_container::exif;
@@ -36,10 +38,11 @@ enum Raster<'a> {
     Avif(Box<Avif<'a>>),
     Tiff(Tiff<'a>),
     Jxl(Box<Jxl<'a>>),
+    Heif(Box<Heif<'a>>),
 }
 
 impl<'a> Raster<'a> {
-    fn parse(format: ImageFormat, data: &'a [u8]) -> Result<Self, Error> {
+    fn parse(format: ImageFormat, data: &'a [u8], discard_hdr: bool) -> Result<Self, Error> {
         match format {
             ImageFormat::Png => Png::parse(data).map(Self::Png),
             ImageFormat::Gif => Gif::parse(data).map(Self::Gif),
@@ -47,6 +50,7 @@ impl<'a> Raster<'a> {
             ImageFormat::Webp => Webp::parse(data).map(Self::Webp),
             ImageFormat::Avif => Avif::parse(data).map(Box::new).map(Self::Avif),
             ImageFormat::Jxl => Jxl::parse(data).map(Box::new).map(Self::Jxl),
+            ImageFormat::Heif => Heif::parse(data, discard_hdr).map(Box::new).map(Self::Heif),
             _ => Err(Error::Unsupported("same-format lossless codec unavailable")),
         }
     }
@@ -58,6 +62,7 @@ impl<'a> Raster<'a> {
             Self::Webp(w) => w.dimensions,
             Self::Avif(avif) => avif.dimensions,
             Self::Jxl(jxl) => jxl.dimensions,
+            Self::Heif(heif) => heif.dimensions,
             Self::Gif(g) => (u32::from(g.width), u32::from(g.height)),
         }
     }
@@ -78,29 +83,64 @@ fn reason(error: &Error) -> ReasonCode {
 }
 
 pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPolicy) -> Inspection {
+    inspect_with_probe(format, data, policy, || {
+        svelpix_codecs::lossless::heif::availability().map_err(|e| e.to_string())
+    })
+}
+
+fn inspect_with_probe(
+    format: ImageFormat,
+    data: &[u8],
+    policy: &OptimizationPolicy,
+    probe: impl FnOnce() -> Result<(), String>,
+) -> Inspection {
     let limits = &policy.limits;
     let len = data.len() as u64;
     let mut dimensions = None;
-    let blocked = if len > limits.max_file_bytes {
+    let mut hdr_detected = false;
+    let blocked = if !cfg!(windows) && format == ImageFormat::Heif {
+        probe()
+            .err()
+            .map(|detail| (ReasonCode::CodecUnavailable, detail))
+    } else if len > limits.max_file_bytes {
         Some((ReasonCode::ResourceLimit, "file too large".into()))
     } else {
-        match Raster::parse(format, data) {
+        match Raster::parse(format, data, policy.discard_hdr) {
             Err(error) => Some((reason(&error), error.to_string())),
             Ok(raster) => {
                 let (w, h) = raster.dimensions();
                 dimensions = Some((w, h));
-                if u64::from(w) * u64::from(h) > limits.max_pixels {
+                hdr_detected = matches!(&raster, Raster::Heif(heif) if heif.hdr_discarded);
+                let pixels = u64::from(w) * u64::from(h);
+                if pixels > limits.max_pixels {
                     Some((
                         ReasonCode::ResourceLimit,
                         "pixel count exceeds limit".into(),
                     ))
                 } else if Inspection::raster_memory(format, w, h, len) > limits.memory_budget_bytes
                     || matches!(&raster, Raster::Tiff(t) if t.scratch > limits.memory_budget_bytes / 2)
+                    || matches!(&raster, Raster::Heif(h) if h.working_pixels.saturating_sub(pixels) > limits.max_pixels || h.working_pixels.saturating_mul(88) > limits.memory_budget_bytes)
                 {
                     Some((
                         ReasonCode::ResourceLimit,
                         "image exceeds working memory budget".into(),
                     ))
+                } else if let Raster::Heif(heif) = &raster {
+                    if heif.credentials && !policy.unsigned_copies {
+                        Some((
+                            ReasonCode::ContentCredentials,
+                            "recompression invalidates the HEIF credential".into(),
+                        ))
+                    } else if let Err(detail) = probe() {
+                        Some((ReasonCode::CodecUnavailable, detail))
+                    } else if policy.profile == Profile::Lossless {
+                        Some((
+                            ReasonCode::UnsupportedOperation,
+                            "HEVC re-encoding requires a scored profile".into(),
+                        ))
+                    } else {
+                        None
+                    }
                 } else if matches!(&raster, Raster::Jxl(jxl) if jxl.credentials && !policy.unsigned_copies)
                 {
                     Some((
@@ -135,9 +175,10 @@ pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPol
         file_bytes: len,
         jpeg: None,
         dimensions,
-        hdr_detected: blocked
-            .as_ref()
-            .is_some_and(|(reason, _)| *reason == ReasonCode::UnsupportedHdrVariant),
+        hdr_detected: hdr_detected
+            || blocked
+                .as_ref()
+                .is_some_and(|(reason, _)| *reason == ReasonCode::UnsupportedHdrVariant),
         motion_detected: false,
         capability: Capability {
             inspect: true,
@@ -166,7 +207,7 @@ pub(super) fn optimize(
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
-    let raster = match Raster::parse(inspection.format, original) {
+    let raster = match Raster::parse(inspection.format, original, policy.discard_hdr) {
         Ok(source) => source,
         Err(error) => return skip(reason(&error), error.to_string(), Vec::new()),
     };
@@ -177,6 +218,9 @@ pub(super) fn optimize(
     }
     if let Raster::Avif(source) = &raster {
         return avif::optimize(original, source, policy, cancel);
+    }
+    if let Raster::Heif(source) = &raster {
+        return heif::optimize(original, source, policy, cancel);
     }
     if let Raster::Jxl(source) = &raster {
         return jxl::optimize(original, source, policy, cancel);
@@ -193,7 +237,7 @@ pub(super) fn optimize(
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
             }
-            Raster::Avif(_) | Raster::Jxl(_) => {
+            Raster::Avif(_) | Raster::Jxl(_) | Raster::Heif(_) => {
                 Err(Error::Unsupported("lossless encoder unavailable"))
             }
         }
@@ -274,6 +318,11 @@ pub(crate) fn checks(
 
     let format = out.original.format;
     let budget = policy.limits.memory_budget_bytes;
+    if format == ImageFormat::Heif {
+        heif::checks(original, candidate, policy, out, &mut checks, cancel);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
     if format == ImageFormat::Jxl {
         jxl::checks(original, candidate, policy, out, &mut checks, cancel);
         push_savings(policy, out, &mut checks);
@@ -290,8 +339,8 @@ pub(crate) fn checks(
         return checks;
     }
     let compare = || match (
-        Raster::parse(format, original)?,
-        Raster::parse(format, candidate)?,
+        Raster::parse(format, original, policy.discard_hdr)?,
+        Raster::parse(format, candidate, policy.discard_hdr)?,
     ) {
         (Raster::Png(a), Raster::Png(b)) => {
             let (ai, ap) = a.decode(budget)?;
@@ -361,4 +410,48 @@ pub(crate) fn checks(
         )),
     }
     checks
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn heic_wic_unavailable_probe_and_resource_gate() {
+        if let Err(error) = svelpix_syscodec::availability() {
+            assert!(
+                std::env::var_os("SVELPIX_REQUIRE_HEIC").is_none(),
+                "{error}"
+            );
+            eprintln!("HEIC fixture skipped: {error}");
+            return;
+        }
+        let data = svelpix_syscodec::encode_heic(
+            &svelpix_syscodec::RgbImage {
+                width: 64,
+                height: 64,
+                pixels: vec![128; 64 * 64 * 3],
+            },
+            0.9,
+        )
+        .expect("WIC fixture");
+        let mut policy = OptimizationPolicy::default();
+        let unavailable = inspect_with_probe(ImageFormat::Heif, &data, &policy, || {
+            Err("Microsoft HEVC Video Extensions".into())
+        });
+        assert_eq!(
+            unavailable.capability.reason,
+            Some(ReasonCode::CodecUnavailable)
+        );
+        assert_eq!(
+            unavailable.capability.detail.as_deref(),
+            Some("Microsoft HEVC Video Extensions")
+        );
+
+        policy.limits.max_pixels = 1024;
+        let limited = inspect_with_probe(ImageFormat::Heif, &data, &policy, || {
+            panic!("probe after resource check")
+        });
+        assert_eq!(limited.capability.reason, Some(ReasonCode::ResourceLimit));
+    }
 }

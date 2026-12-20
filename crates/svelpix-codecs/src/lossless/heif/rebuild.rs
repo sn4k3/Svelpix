@@ -1,0 +1,534 @@
+use super::{
+    BTreeMap, BoxRef, Error, ExifRewrite, Heif, INVALID, Item, Kind, LAYOUT, RgbImage, exif_tiff,
+    push, signal,
+};
+
+#[derive(Debug)]
+pub struct Decoded {
+    pub image: RgbImage,
+    tiles: Vec<RgbImage>,
+}
+
+#[derive(Clone, Copy)]
+struct Replacement<'a> {
+    payload: &'a [u8],
+    configuration: &'a [u8],
+}
+
+pub(super) fn info(out: &mut Vec<u8>, entries: &[&[u8]]) -> Result<(), Error> {
+    let count = u16::try_from(entries.len()).map_err(|_| LAYOUT)?;
+    let mut body = vec![0; 4];
+    body.extend_from_slice(&count.to_be_bytes());
+    for bytes in entries {
+        body.extend_from_slice(bytes);
+    }
+    push(out, b"iinf", &body)
+}
+
+pub(super) fn location_box(list: &[(u32, u16, u64, u64)]) -> Result<Vec<u8>, Error> {
+    let mut body = vec![2, 0, 0, 0, 0x88, 0];
+    body.extend_from_slice(&(list.len() as u32).to_be_bytes());
+    for &(id, method, start, length) in list {
+        body.extend_from_slice(&id.to_be_bytes());
+        body.extend_from_slice(&method.to_be_bytes());
+        body.extend_from_slice(&[0, 0, 0, 1]);
+        body.extend_from_slice(&start.to_be_bytes());
+        body.extend_from_slice(&length.to_be_bytes());
+    }
+    let mut out = Vec::new();
+    push(&mut out, b"iloc", &body)?;
+    Ok(out)
+}
+
+pub(super) fn property_box<'a>(
+    associations: impl IntoIterator<Item = (u32, Vec<u16>)>,
+    properties: impl IntoIterator<Item = (BoxRef<'a>, Option<&'a [u8]>)>,
+) -> Result<Vec<u8>, Error> {
+    let mut ipco = Vec::new();
+    for (property, value) in properties {
+        if let Some(value) = value {
+            push(&mut ipco, &property.kind, value)?;
+        } else {
+            ipco.extend_from_slice(property.raw);
+        }
+    }
+    let mut ipma = vec![1, 0, 0, 1, 0, 0, 0, 0];
+    let mut count = 0u32;
+    for (id, indices) in associations {
+        if indices.is_empty() {
+            continue;
+        }
+        count += 1;
+        ipma.extend_from_slice(&id.to_be_bytes());
+        ipma.push(u8::try_from(indices.len()).map_err(|_| LAYOUT)?);
+        for index in indices {
+            ipma.extend_from_slice(&index.to_be_bytes());
+        }
+    }
+    ipma[4..8].copy_from_slice(&count.to_be_bytes());
+    let mut out = Vec::new();
+    push(&mut out, b"ipco", &ipco)?;
+    push(&mut out, b"ipma", &ipma)?;
+    Ok(out)
+}
+
+fn property_indices(
+    list: &[BoxRef<'_>],
+    item: &Item<'_>,
+    keep: impl Fn(&[u8; 4]) -> bool,
+) -> Vec<usize> {
+    item.indices()
+        .filter(|&index| keep(&list[index].kind))
+        .collect()
+}
+
+fn rgb_size(width: u32, height: u32) -> Result<usize, Error> {
+    usize::try_from(
+        u64::from(width)
+            .checked_mul(u64::from(height))
+            .and_then(|n| n.checked_mul(3))
+            .ok_or(INVALID)?,
+    )
+    .map_err(|_| INVALID)
+}
+
+pub(super) fn tile_file(
+    properties: &[BoxRef<'_>],
+    item: &Item<'_>,
+    color: Option<BoxRef<'_>>,
+) -> Result<Vec<u8>, Error> {
+    let selected = property_indices(properties, item, |kind| {
+        matches!(kind, b"ispe" | b"hvcC" | b"pixi")
+    });
+    let indices = selected
+        .iter()
+        .map(|&index| properties[index])
+        .chain(color)
+        .collect::<Vec<_>>();
+    let iprp = property_box(
+        [(1, (1..=indices.len() as u16).collect())],
+        indices.into_iter().map(|property| (property, None)),
+    )?;
+    let mut meta = vec![0; 4];
+    push(
+        &mut meta,
+        b"hdlr",
+        b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0",
+    )?;
+    push(&mut meta, b"pitm", &[0, 0, 0, 0, 0, 1])?;
+    let mut entry = Vec::new();
+    push(&mut entry, b"infe", b"\x02\0\0\0\0\x01\0\0hvc1\0")?;
+    info(&mut meta, &[&entry])?;
+    push(&mut meta, b"iprp", &iprp)?;
+    let mut out = Vec::new();
+    push(&mut out, b"ftyp", b"heic\0\0\0\0mif1heic")?;
+    let size = item.bytes.len() as u64;
+    let offset = out.len() + 16 + meta.len() + location_box(&[(1, 0, 0, size)])?.len();
+    meta.extend_from_slice(&location_box(&[(1, 0, offset as u64, size)])?);
+    push(&mut out, b"meta", &meta)?;
+    push(&mut out, b"mdat", item.bytes)?;
+    Ok(out)
+}
+
+fn compose(dimensions: (u32, u32), columns: u32, tiles: &[RgbImage]) -> Result<RgbImage, Error> {
+    let (width, height) = dimensions;
+    let length = rgb_size(width, height)?;
+    let mut pixels = Vec::new();
+    pixels
+        .try_reserve_exact(length)
+        .map_err(|e| Error::Decode(e.to_string()))?;
+    pixels.resize(length, 0);
+    for (i, tile) in tiles.iter().enumerate() {
+        let x = (i as u32 % columns) * tile.width;
+        let y = (i as u32 / columns) * tile.height;
+        let copy_width = (width - x).min(tile.width) as usize * 3;
+        let rows = (height - y).min(tile.height) as usize;
+        let stride = tile.width as usize * 3;
+        for row in 0..rows {
+            let from = row * stride;
+            let to = ((y as usize + row) * width as usize + x as usize) * 3;
+            pixels[to..to + copy_width].copy_from_slice(&tile.pixels[from..from + copy_width]);
+        }
+    }
+    Ok(RgbImage {
+        width,
+        height,
+        pixels,
+    })
+}
+
+impl Heif<'_> {
+    pub fn decode(&self, cancelled: impl Fn() -> bool) -> Result<Decoded, Error> {
+        let mut tiles = Vec::new();
+        let main_color = self.items[&self.primary].property(&self.properties, b"colr")?;
+        for id in &self.tiles {
+            if cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let item = &self.items[id];
+            let dimensions = item.dimensions.ok_or(INVALID)?;
+            let config = self.properties[item.configuration.ok_or(INVALID)?].body;
+            let signal = signal::read(config, dimensions)?;
+            signal::payload(item.bytes, signal.nal_width)?;
+            let tile_color = item.property(&self.properties, b"colr")?;
+            if self.tiles.len() > 1
+                && tile_color
+                    .is_some_and(|tile| main_color.is_none_or(|main| tile.body != main.body))
+            {
+                return Err(Error::Color(
+                    "HEIF grid tile colour differs from the primary colour",
+                ));
+            }
+            let color = tile_color.or(main_color);
+            if self.icc.is_none()
+                && (!signal.metric_supported()
+                    || !signal.effective_colour(color).metric_supported())
+            {
+                return Err(Error::Color(
+                    "unsupported HEIF colour signalling for scoring",
+                ));
+            }
+            let file = tile_file(&self.properties, item, color)?;
+            let raster = svelpix_syscodec::decode_heic(
+                &file,
+                u64::from(dimensions.0) * u64::from(dimensions.1),
+            )
+            .map_err(|e| Error::Decode(e.to_string()))?;
+            if (raster.width, raster.height) != dimensions
+                || raster.pixels.len() != rgb_size(raster.width, raster.height)?
+            {
+                return Err(INVALID);
+            }
+            tiles.push(raster);
+        }
+        let image = compose(self.dimensions, self.columns, &tiles)?;
+        Ok(Decoded { image, tiles })
+    }
+
+    pub fn encode(
+        &self,
+        source: &Decoded,
+        quality: u8,
+        rewrite: Option<ExifRewrite>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        let encoded = source
+            .tiles
+            .iter()
+            .map(|tile| {
+                if cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                svelpix_syscodec::encode_heic(tile, f32::from(quality) / 100.0)
+                    .map_err(|e| Error::Encode(e.to_string()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        let parsed = encoded
+            .iter()
+            .map(|file| Heif::parse(file, false))
+            .collect::<Result<Vec<_>, _>>()?;
+        let main_color = self.items[&self.primary].property(&self.properties, b"colr")?;
+        let replacements = self
+            .tiles
+            .iter()
+            .copied()
+            .zip(&parsed)
+            .map(|(id, output)| {
+                if output.tiles != [output.primary] || output.credentials {
+                    return Err(LAYOUT);
+                }
+                let original = &self.items[&id];
+                let candidate = &output.items[&output.primary];
+                let size = original.dimensions.ok_or(INVALID)?;
+                if candidate.dimensions != Some(size) {
+                    return Err(LAYOUT);
+                }
+                let configuration = output.properties[candidate.configuration.ok_or(INVALID)?].body;
+                let old = self.properties[original.configuration.ok_or(INVALID)?].body;
+                let source_signal = signal::read(old, size)?;
+                let encoded_signal = signal::read(configuration, size)?;
+                let source_color = original.property(&self.properties, b"colr")?.or(main_color);
+                let encoded_color = candidate.property(&output.properties, b"colr")?;
+                let source_color = source_signal.effective_colour(source_color);
+                let encoded_color = encoded_signal.effective_colour(encoded_color);
+                // Compare WIC's declarations before rebuilding with the source colr.
+                if source_color.matrix != encoded_color.matrix
+                    || source_color.full_range != encoded_color.full_range
+                {
+                    return Err(Error::Color(
+                        "WIC encoder colour matrix differs from the source",
+                    ));
+                }
+                if source_signal != encoded_signal {
+                    return Err(Error::Unsupported(
+                        "WIC changed HEVC bit depth, chroma or colour signalling",
+                    ));
+                }
+                Ok((
+                    id,
+                    Replacement {
+                        payload: candidate.bytes,
+                        configuration,
+                    },
+                ))
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+        self.rebuild(&replacements, rewrite)
+    }
+
+    pub fn metadata_equal(&self, candidate: &Self, rewrite: Option<ExifRewrite>) -> bool {
+        if self.tiles != candidate.tiles || self.dimensions != candidate.dimensions {
+            return false;
+        }
+        let replacements = self
+            .tiles
+            .iter()
+            .map(|&id| {
+                let original = &self.items[&id];
+                let item = candidate.items.get(&id)?;
+                let size = original.dimensions?;
+                let old = self.properties[original.configuration?].body;
+                let new = candidate.properties[item.configuration?].body;
+                if item.dimensions != Some(size)
+                    || signal::read(old, size).ok()? != signal::read(new, size).ok()?
+                {
+                    return None;
+                }
+                Some((
+                    id,
+                    Replacement {
+                        payload: item.bytes,
+                        configuration: new,
+                    },
+                ))
+            })
+            .collect::<Option<BTreeMap<_, _>>>();
+        replacements.is_some_and(|replacements| {
+            self.rebuild(&replacements, rewrite)
+                .is_ok_and(|bytes| bytes == candidate.data)
+        })
+    }
+
+    fn rebuild(
+        &self,
+        replacements: &BTreeMap<u32, Replacement<'_>>,
+        rewrite: Option<ExifRewrite>,
+    ) -> Result<Vec<u8>, Error> {
+        let mut entries = Vec::new();
+        let mut data = [Vec::new(), Vec::new()];
+        let mut locations = Vec::new();
+        let mut kept = BTreeMap::new();
+        let mut property_kept = vec![true; self.properties.len()];
+        for item in self.items.values() {
+            if item.gain_map {
+                for index in item.indices() {
+                    property_kept[index] = false;
+                }
+            }
+        }
+        let mut ordered = self.items.iter().collect::<Vec<_>>();
+        ordered.sort_by_key(|(_, item)| (item.storage, item.offset));
+        let storage = [
+            super::one(&self.top, b"mdat")?,
+            super::one(&self.meta, b"idat")?,
+        ];
+        let mut previous_end = [0; 2];
+        for (&id, item) in ordered {
+            let body = storage[item.storage].ok_or(INVALID)?.body;
+            data[item.storage].extend_from_slice(&body[previous_end[item.storage]..item.offset]);
+            previous_end[item.storage] = item.offset + item.bytes.len();
+            if item.hdr_metadata {
+                continue;
+            }
+            let replacement;
+            let bytes = match item.kind {
+                Kind::Image if item.gain_map => continue,
+                Kind::Credentials => continue,
+                Kind::Xmp if rewrite.is_some() => continue,
+                Kind::Exif if rewrite.is_some() => {
+                    let Some(tiff) =
+                        exif_tiff(item.bytes).and_then(|b| rewrite.and_then(|rewrite| rewrite(b)))
+                    else {
+                        continue;
+                    };
+                    replacement = [&[0; 4], tiff.as_slice()].concat();
+                    &replacement
+                }
+                _ => replacements
+                    .get(&id)
+                    .map_or(item.bytes, |replacement| replacement.payload),
+            };
+            for index in item.indices() {
+                property_kept[index] = true;
+            }
+            entries.push(item.entry);
+            let store = &mut data[item.storage];
+            locations.push((
+                id,
+                item.storage as u16,
+                store.len() as u64,
+                bytes.len() as u64,
+            ));
+            store.extend_from_slice(bytes);
+            kept.insert(id, item);
+        }
+        for (i, body) in storage.into_iter().enumerate() {
+            if let Some(body) = body {
+                data[i].extend_from_slice(&body.body[previous_end[i]..]);
+            }
+        }
+        let mut remap = vec![0; self.properties.len()];
+        let mut next = 1u16;
+        let mut properties = self
+            .properties
+            .iter()
+            .copied()
+            .enumerate()
+            .filter_map(|(index, property)| {
+                if !property_kept[index] {
+                    return None;
+                }
+                remap[index] = next;
+                next += 1;
+                Some((property, None))
+            })
+            .collect::<Vec<_>>();
+
+        // A shared hvcC may need separate entries once WIC has encoded each tile
+        // independently. Keep the original value at its slot for unmodified images.
+        let mut configurations: BTreeMap<usize, Vec<(&[u8], u16)>> = BTreeMap::new();
+        for (&id, item) in &kept {
+            if !replacements.contains_key(&id)
+                && let Some(index) = item.configuration
+            {
+                configurations
+                    .entry(index)
+                    .or_insert_with(|| vec![(self.properties[index].body, remap[index])]);
+            }
+        }
+        let mut overrides = BTreeMap::new();
+        for (&id, replacement) in replacements {
+            let index = kept
+                .get(&id)
+                .and_then(|item| item.configuration)
+                .ok_or(INVALID)?;
+            let variants = configurations.entry(index).or_default();
+            if let Some((_, position)) = variants
+                .iter()
+                .find(|(body, _)| *body == replacement.configuration)
+            {
+                overrides.insert(id, *position);
+            } else {
+                let position = if variants.is_empty() {
+                    let position = remap[index];
+                    properties[usize::from(position) - 1].1 = Some(replacement.configuration);
+                    position
+                } else {
+                    properties.push((self.properties[index], Some(replacement.configuration)));
+                    u16::try_from(properties.len()).map_err(|_| LAYOUT)?
+                };
+                variants.push((replacement.configuration, position));
+                overrides.insert(id, position);
+            }
+        }
+        let changed_associations = kept.len() != self.items.len()
+            || overrides.iter().any(|(id, &new)| {
+                kept[id]
+                    .configuration
+                    .is_some_and(|index| remap[index] != new)
+            });
+        let mut iprp = property_box(
+            kept.iter().map(|(&id, item)| {
+                (
+                    id,
+                    item.associations
+                        .iter()
+                        .zip(item.indices())
+                        .map(|(&old, index)| {
+                            let position = if item.configuration == Some(index) {
+                                overrides.get(&id).copied().unwrap_or(remap[index])
+                            } else {
+                                remap[index]
+                            };
+                            (old & 0x8000) | position
+                        })
+                        .collect(),
+                )
+            }),
+            properties,
+        )?;
+        let original_iprp = super::one(&self.meta, b"iprp")?.ok_or(INVALID)?;
+        let mut iprp_children = super::boxes(&iprp)?;
+        let ipco = super::one(&iprp_children, b"ipco")?.ok_or(INVALID)?;
+        let rebuilt_ipma = super::one(&iprp_children, b"ipma")?.ok_or(INVALID)?;
+        iprp_children = super::boxes(original_iprp.body)?;
+        let mut properties = Vec::new();
+        for child in iprp_children {
+            let bytes = match &child.kind {
+                b"ipco" => ipco.raw,
+                b"ipma" if !changed_associations => child.raw,
+                b"ipma" => rebuilt_ipma.raw,
+                _ => return Err(INVALID),
+            };
+            properties.extend_from_slice(bytes);
+        }
+        iprp = properties;
+        let mut iinf = Vec::new();
+        info(&mut iinf, &entries)?;
+        let mut refs = match super::one(&self.meta, b"iref")? {
+            Some(original) => original.body.get(..4).ok_or(INVALID)?.to_vec(),
+            None => Vec::new(),
+        };
+        for r in &self.references {
+            if kept.contains_key(&r.from) && r.to.iter().all(|id| kept.contains_key(id)) {
+                refs.extend_from_slice(r.raw);
+            }
+        }
+        let make_meta = |locations: &[(u32, u16, u64, u64)]| -> Result<Vec<u8>, Error> {
+            let mut meta = vec![0; 4];
+            for original in &self.meta {
+                match &original.kind {
+                    b"iloc" => meta.extend_from_slice(&location_box(locations)?),
+                    b"iinf" if kept.len() != self.items.len() => meta.extend_from_slice(&iinf),
+                    b"iprp" => push(&mut meta, b"iprp", &iprp)?,
+                    b"iref" if refs.len() == 4 => {}
+                    b"iref" => push(&mut meta, b"iref", &refs)?,
+                    b"idat" if original.body != data[1] => push(&mut meta, b"idat", &data[1])?,
+                    _ => meta.extend_from_slice(original.raw),
+                }
+            }
+            Ok(meta)
+        };
+        let meta = make_meta(&locations)?;
+        let before_mdat: usize = self
+            .top
+            .iter()
+            .take_while(|b| b.kind != *b"mdat")
+            .filter(|b| b.kind != *b"jumb")
+            .map(|b| {
+                if b.kind == *b"meta" {
+                    meta.len() + 8
+                } else {
+                    b.raw.len()
+                }
+            })
+            .sum();
+        let base = (before_mdat + 8) as u64;
+        for (_, method, start, _) in &mut locations {
+            if *method == 0 {
+                *start += base;
+            }
+        }
+        let meta = make_meta(&locations)?;
+        let mut out = Vec::new();
+        for original in &self.top {
+            match &original.kind {
+                b"meta" => push(&mut out, b"meta", &meta)?,
+                b"mdat" => push(&mut out, b"mdat", &data[0])?,
+                b"jumb" => {}
+                _ => out.extend_from_slice(original.raw),
+            }
+        }
+        Ok(out)
+    }
+}

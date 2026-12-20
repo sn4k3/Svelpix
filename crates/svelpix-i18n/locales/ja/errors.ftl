@@ -1,5 +1,6 @@
 reason-unsupported-format = 未対応のファイル形式です。
 reason-format-disabled = このファイル形式は無効です。
+reason-codec-unavailable = この形式のシステムコーデックを利用できません。
 reason-invalid-container = 破損しているか、有効な JPEG ではありません。
 reason-unsupported-jpeg-variant = 未対応の JPEG 形式です（CMYK、12 ビット、算術符号化など）。
 reason-unsupported-hdr-variant = HDR ゲインマップの構造を安全に保持できないため変更しませんでした。

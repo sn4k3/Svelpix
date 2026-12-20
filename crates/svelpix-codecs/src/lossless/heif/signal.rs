@@ -1,0 +1,324 @@
+//! The SPS bounds and VUI fields must agree before pixels are decoded or replaced.
+use super::{BoxRef, Error, INVALID, read as word};
+
+const UNSUPPORTED: Error = Error::Unsupported("HEIF coded sample format or parameter sets");
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Signal {
+    chroma: u8,
+    depth: u8,
+    colour: ColourSignal,
+    chroma_location: [u32; 2],
+    pub(super) nal_width: usize,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct ColourSignal {
+    pub primaries: u16,
+    pub transfer: u16,
+    pub matrix: u16,
+    pub full_range: Option<bool>,
+}
+
+impl ColourSignal {
+    // Code 2 is unspecified. A video signal can declare its range independently.
+    const UNSPECIFIED: Self = Self {
+        primaries: 2,
+        transfer: 2,
+        matrix: 2,
+        full_range: None,
+    };
+
+    pub(super) fn metric_supported(self) -> bool {
+        matches!(self.primaries, 1 | 2)
+            && matches!(self.transfer, 1 | 2 | 6 | 13)
+            && matches!(self.matrix, 1 | 2 | 5 | 6)
+    }
+}
+
+struct Bits {
+    rbsp: Vec<u8>,
+    pos: usize,
+}
+
+impl Bits {
+    fn new(nal: &[u8]) -> Result<Self, Error> {
+        if nal.len() > 16_384 {
+            return Err(UNSUPPORTED);
+        }
+        let mut rbsp = Vec::with_capacity(nal.len());
+        let mut zeros = 0;
+        for &byte in nal {
+            if zeros == 2 && byte == 3 {
+                zeros = 0;
+                continue;
+            }
+            rbsp.push(byte);
+            zeros = if byte == 0 { zeros + 1 } else { 0 };
+        }
+        Ok(Self { rbsp, pos: 0 })
+    }
+
+    fn bits(&mut self, n: usize) -> Result<u32, Error> {
+        let mut value = 0;
+        for _ in 0..n {
+            let byte = *self.rbsp.get(self.pos / 8).ok_or(INVALID)?;
+            value = (value << 1) | u32::from((byte >> (7 - self.pos % 8)) & 1);
+            self.pos += 1;
+        }
+        Ok(value)
+    }
+
+    fn flag(&mut self) -> Result<bool, Error> {
+        Ok(self.bits(1)? != 0)
+    }
+
+    fn ue(&mut self) -> Result<u32, Error> {
+        let mut zeros = 0;
+        while !self.flag()? {
+            zeros += 1;
+            if zeros > 30 {
+                return Err(INVALID);
+            }
+        }
+        Ok((1 << zeros) - 1 + self.bits(zeros)?)
+    }
+
+    fn skip_ue(&mut self, n: usize) -> Result<(), Error> {
+        for _ in 0..n {
+            self.ue()?;
+        }
+        Ok(())
+    }
+
+    fn skip(&mut self, n: usize) -> Result<(), Error> {
+        self.pos += n;
+        if self.pos > self.rbsp.len() * 8 {
+            return Err(INVALID);
+        }
+        Ok(())
+    }
+
+    fn scaling_list(&mut self) -> Result<(), Error> {
+        for size in 0..4 {
+            for _ in 0..if size == 3 { 2 } else { 6 } {
+                if self.flag()? {
+                    self.skip_ue(if size > 1 { 65 } else { 1 << (4 + 2 * size) })?;
+                } else {
+                    self.ue()?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn reference_sets(&mut self) -> Result<(), Error> {
+        let count = self.ue()?;
+        if count > 64 {
+            return Err(UNSUPPORTED);
+        }
+        let mut previous = 0;
+        for i in 0..count {
+            if i != 0 && self.flag()? {
+                self.skip(1)?;
+                self.ue()?;
+                let mut retained = 0;
+                for _ in 0..=previous {
+                    if self.flag()? || self.flag()? {
+                        retained += 1;
+                    }
+                }
+                previous = retained;
+            } else {
+                let negative = self.ue()?;
+                let positive = self.ue()?;
+                previous = negative.checked_add(positive).ok_or(INVALID)?;
+                if previous > 64 {
+                    return Err(UNSUPPORTED);
+                }
+                for _ in 0..previous {
+                    self.ue()?;
+                    self.skip(1)?;
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+impl Signal {
+    pub(super) fn metric_supported(&self) -> bool {
+        self.colour.metric_supported()
+    }
+
+    pub(super) fn effective_colour(&self, property: Option<BoxRef<'_>>) -> ColourSignal {
+        if let Some([a, b, c, d, e, f, range]) =
+            property.and_then(|property| property.body.strip_prefix(b"nclx"))
+        {
+            return ColourSignal {
+                primaries: u16::from_be_bytes([*a, *b]),
+                transfer: u16::from_be_bytes([*c, *d]),
+                matrix: u16::from_be_bytes([*e, *f]),
+                full_range: Some(range & 128 != 0),
+            };
+        }
+        // ICC describes the resulting RGB. The YCbCr conversion still follows VUI.
+        self.colour
+    }
+}
+
+fn sps(nal: &[u8], dimensions: (u32, u32), chroma: u8, depth: u8) -> Result<Signal, Error> {
+    let mut bits = Bits::new(nal)?;
+    bits.skip(4)?;
+    let sublayers = bits.bits(3)? as usize;
+    bits.skip(97)?;
+    let mut layers = Vec::new();
+    for _ in 0..sublayers {
+        layers.push((bits.flag()?, bits.flag()?));
+    }
+    if sublayers != 0 {
+        bits.skip((8 - sublayers) * 2)?;
+    }
+    for (profile, level) in layers {
+        bits.skip(88 * usize::from(profile) + 8 * usize::from(level))?;
+    }
+    bits.ue()?;
+    if bits.ue()? != u32::from(chroma) {
+        return Err(UNSUPPORTED);
+    }
+    let (width, height) = (bits.ue()?, bits.ue()?);
+    let (visible_width, visible_height) = if bits.flag()? {
+        let horizontal = bits.ue()?.checked_add(bits.ue()?).ok_or(INVALID)?;
+        let vertical = bits.ue()?.checked_add(bits.ue()?).ok_or(INVALID)?;
+        let sub_width = if matches!(chroma, 1 | 2) { 2 } else { 1 };
+        let sub_height = if chroma == 1 { 2 } else { 1 };
+        (
+            width.checked_sub(horizontal * sub_width).ok_or(INVALID)?,
+            height.checked_sub(vertical * sub_height).ok_or(INVALID)?,
+        )
+    } else {
+        (width, height)
+    };
+    if (visible_width, visible_height) != dimensions
+        || width > visible_width.saturating_add(63)
+        || height > visible_height.saturating_add(63)
+        || bits.ue()? + 8 != u32::from(depth)
+        || bits.ue()? + 8 != u32::from(depth)
+    {
+        return Err(UNSUPPORTED);
+    }
+    let poc_bits = bits.ue()? as usize + 4;
+    if poc_bits > 16 {
+        return Err(INVALID);
+    }
+    let first = if bits.flag()? { 0 } else { sublayers };
+    bits.skip_ue(3 * (sublayers + 1 - first) + 6)?;
+    if bits.flag()? && bits.flag()? {
+        bits.scaling_list()?;
+    }
+    bits.skip(2)?;
+    if bits.flag()? {
+        bits.skip(8)?;
+        bits.skip_ue(2)?;
+        bits.skip(1)?;
+    }
+    bits.reference_sets()?;
+    if bits.flag()? {
+        let count = bits.ue()? as usize;
+        if count > 32 {
+            return Err(UNSUPPORTED);
+        }
+        bits.skip(count * (poc_bits + 1))?;
+    }
+    bits.skip(2)?;
+    let mut signal = Signal {
+        chroma,
+        depth,
+        colour: ColourSignal::UNSPECIFIED,
+        chroma_location: [0; 2],
+        nal_width: 0,
+    };
+    if bits.flag()? {
+        if bits.flag()? && bits.bits(8)? == 255 {
+            bits.skip(32)?;
+        }
+        if bits.flag()? {
+            bits.skip(1)?;
+        }
+        if bits.flag()? {
+            bits.skip(3)?;
+            signal.colour.full_range = Some(bits.flag()?);
+            if bits.flag()? {
+                signal.colour.primaries = bits.bits(8)? as u16;
+                signal.colour.transfer = bits.bits(8)? as u16;
+                signal.colour.matrix = bits.bits(8)? as u16;
+            }
+        }
+        if bits.flag()? {
+            signal.chroma_location = [bits.ue()?, bits.ue()?];
+        }
+    }
+    if matches!(signal.colour.transfer, 16 | 18) {
+        return Err(Error::Hdr("HEVC HDR transfer function"));
+    }
+    Ok(signal)
+}
+
+pub(super) fn read(configuration: &[u8], dimensions: (u32, u32)) -> Result<Signal, Error> {
+    let (head, mut tail) = configuration.split_first_chunk::<23>().ok_or(INVALID)?;
+    let chroma = head[16] & 3;
+    let depth = 8 + (head[17] & 7);
+    if head[0] != 1 || chroma == 3 || head[17] & 7 != head[18] & 7 {
+        return Err(UNSUPPORTED);
+    }
+    let mut result = None;
+    for _ in 0..head[22] {
+        let kind = word(&mut tail, 1)? as u8 & 63;
+        let count = word(&mut tail, 2)?;
+        if count != 1 || !matches!(kind, 32..=34) {
+            return Err(UNSUPPORTED);
+        }
+        let size = word(&mut tail, 2)? as usize;
+        let (nal, remaining) = tail.split_at_checked(size).ok_or(INVALID)?;
+        tail = remaining;
+        let (header, bytes) = nal.split_first_chunk::<2>().ok_or(INVALID)?;
+        if header[0] != kind << 1 || header[1] != 1 {
+            return Err(UNSUPPORTED);
+        }
+        if kind == 33
+            && result
+                .replace(sps(bytes, dimensions, chroma, depth)?)
+                .is_some()
+        {
+            return Err(UNSUPPORTED);
+        }
+    }
+    if !tail.is_empty() || depth != 8 || chroma != 1 {
+        return Err(UNSUPPORTED);
+    }
+    let mut result = result.ok_or(INVALID)?;
+    result.nal_width = usize::from(head[21] & 3) + 1;
+    Ok(result)
+}
+
+pub(super) fn payload(mut bytes: &[u8], width: usize) -> Result<(), Error> {
+    let mut slices = 0;
+    while !bytes.is_empty() {
+        let size = word(&mut bytes, width)? as usize;
+        let (nal, tail) = bytes.split_at_checked(size).ok_or(INVALID)?;
+        let [first, second] = *nal.first_chunk::<2>().ok_or(INVALID)?;
+        if first & 0x81 != 0 || second != 1 {
+            return Err(UNSUPPORTED);
+        }
+        match first >> 1 {
+            16..=21 => slices += 1,
+            35 | 38 => {}
+            _ => return Err(UNSUPPORTED),
+        }
+        bytes = tail;
+    }
+    if slices == 0 {
+        return Err(INVALID);
+    }
+    Ok(())
+}

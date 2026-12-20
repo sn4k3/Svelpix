@@ -225,8 +225,15 @@ uses a machine-sized pool inside that guard, including in Quiet mode.
 Automated tests use encoder-generated fixtures. The GUI has yet to be checked
 by hand and real camera samples have yet to be tested.
 
-Future work includes shell integration, other platforms and hardening. HEIF
-optimization remains disabled by design.
+### Phase 4b — Windows HEIC
+
+The Windows backend uses WIC and relies on Microsoft's Store extensions for
+HEIF and HEVC. It supports scored copies of compatible still images and grids.
+Automated coverage uses WIC-generated fixtures. The GUI has not been checked by
+hand, and no real iPhone camera samples were used.
+
+Future work includes shell integration, other platforms and hardening. HEIC
+optimization remains unavailable on macOS and Linux.
 
 ## Owner-side items
 

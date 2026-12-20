@@ -109,7 +109,7 @@ first rule is to do no harm:
 | Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
-| HEIF/HEIC | Recognized by signature and skipped |
+| HEIF/HEIC | Scored optimization of supported HEVC stills and grids on Windows with Microsoft's HEIF and HEVC Store extensions |
 
 Settings, CLI and MCP can disable individual formats, including JPEG. PNG, GIF, WebP, TIFF, AVIF and JPEG XL
 use the source extension and the same minimum-savings policy as JPEG.

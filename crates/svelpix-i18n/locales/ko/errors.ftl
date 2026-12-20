@@ -2,6 +2,7 @@
 
 reason-unsupported-format = 아직 지원하지 않는 파일 형식입니다.
 reason-format-disabled = 이 파일 형식은 비활성화되어 있습니다.
+reason-codec-unavailable = 이 형식의 시스템 코덱을 사용할 수 없습니다.
 reason-invalid-container = 파일이 손상되었거나 올바른 JPEG가 아닙니다.
 reason-unsupported-jpeg-variant = 아직 지원하지 않는 JPEG 변형입니다(예: CMYK, 12비트, 산술 부호화).
 reason-unsupported-hdr-variant = 게인 맵의 구조를 안전하게 보존할 수 없는 HDR 사진이므로 변경하지 않았습니다.
