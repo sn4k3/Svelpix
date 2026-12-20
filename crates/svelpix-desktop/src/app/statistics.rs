@@ -1,5 +1,6 @@
 //! Observed outcomes for the running session and retained local history.
 use super::*;
+use gpui_kit::Div;
 use gpui_kit::component::chart::BarChart;
 
 impl SvelpixApp {
@@ -26,6 +27,25 @@ impl SvelpixApp {
             )),
             None => Err(self.t("settings-history-loading")),
         };
+        // The Convert worklist only runs live format conversions.
+        let conversions = &self.conversions.summary;
+        let current_panel = self.statistics_panel(
+            "session-title",
+            IconName::ChartPie,
+            Ok(&current),
+            conversions.exported == 0,
+            cx,
+        );
+        let current_panel = current_panel.when(conversions.exported > 0, |panel| {
+            panel
+                .child(div().h(px(1.)).bg(cx.theme().border))
+                .child(self.conversion_totals(
+                    conversions.exported,
+                    conversions.exported_original_bytes,
+                    conversions.exported_output_bytes,
+                    cx,
+                ))
+        });
         v_flex()
             .flex_shrink_0()
             .gap_4()
@@ -40,18 +60,15 @@ impl SvelpixApp {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .items_stretch()
                     .gap_4()
-                    .child(self.statistics_panel(
-                        "session-title",
-                        IconName::ChartPie,
-                        Ok(&current),
-                        cx,
-                    ))
+                    .child(current_panel)
                     .child(self.statistics_panel(
                         "statistics-history",
                         IconName::Calendar,
                         history,
+                        true,
                         cx,
                     )),
             )
@@ -59,11 +76,10 @@ impl SvelpixApp {
     }
 
     /// Breakdowns of the local history: method mix, quality, per-photo
-    /// savings, savings by month and skip reasons. Hidden while the history
-    /// is empty or unavailable.
+    /// savings, format conversions, savings by month and skip reasons.
     fn history_details(&self, cx: &App) -> Option<impl IntoElement> {
         let view = match &self.history_stats {
-            Some(Ok(view)) if view.stats.entries > 0 => view,
+            Some(Ok(view)) => view,
             _ => return None,
         };
         let (stats, insights) = (&view.stats, &view.insights);
@@ -71,29 +87,20 @@ impl SvelpixApp {
         let muted = theme.muted_foreground;
         let card = |title: &str, icon: IconName| {
             v_flex()
-                .flex_1()
-                .min_w(rems(20.))
+                .min_w_0()
                 .gap_3()
                 .p_5()
                 .rounded_lg()
                 .bg(theme.group_box)
                 .border_1()
                 .border_color(theme.border)
-                .child(
-                    h_flex()
-                        .gap_2()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(Icon::new(icon).text_color(theme.primary))
-                        .child(self.t(title)),
-                )
+                .child(statistics_heading(self.t(title), icon, theme.primary))
         };
         let fact = |key: &str, value: String| {
-            h_flex()
-                .text_sm()
-                .justify_between()
-                .gap_3()
-                .child(div().text_color(muted).child(self.t(key)))
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(value))
+            statistics_row(
+                div().text_color(muted).child(self.t(key)),
+                div().font_weight(FontWeight::SEMIBOLD).child(value),
+            )
         };
         let dash = || self.t("summary-none").to_string();
 
@@ -103,13 +110,10 @@ impl SvelpixApp {
         let method_row = |key: &str, n: u64, color| {
             v_flex()
                 .gap_2()
-                .child(
-                    h_flex()
-                        .text_sm()
-                        .justify_between()
-                        .child(div().text_color(muted).child(self.t(key)))
-                        .child(format!("{n} · {}", self.l10n.percent(f64::from(share(n))))),
-                )
+                .child(statistics_row(
+                    div().text_color(muted).child(self.t(key)),
+                    format!("{n} · {}", self.l10n.percent(f64::from(share(n)))),
+                ))
                 .child(track(share(n), color, theme.muted))
         };
         let compression = card("statistics-compression", IconName::ChartPie)
@@ -177,13 +181,7 @@ impl SvelpixApp {
             .formats
             .iter()
             .zip(palette.into_iter().cycle())
-            .map(|(f, color)| {
-                let name = svelpix_core::ImageFormat::SWITCHABLE
-                    .iter()
-                    .find(|format| format.id() == f.format)
-                    .map_or_else(|| f.format.to_uppercase(), |format| format.name().into());
-                (name.into(), f.optimized, color)
-            })
+            .map(|(f, color)| (format_name(&f.format).into(), f.optimized, color))
             .collect();
         let slices = if formats.is_empty() {
             vec![(1., theme.muted)]
@@ -212,24 +210,19 @@ impl SvelpixApp {
                         div()
                             .text_xl()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(formats.len().to_string()),
+                            .child(stats.optimized.to_string()),
                     ),
             );
-        let legend = v_flex()
-            .gap_2()
-            .flex_1()
-            .min_w_0()
-            .children(formats.iter().map(|(name, n, color)| {
-                h_flex()
-                    .gap_2()
-                    .text_sm()
-                    .child(div().size_2().rounded_full().bg(*color))
-                    .child(div().flex_1().child(name.clone()))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                        "{n} · {}",
-                        self.l10n.percent(*n as f64 / total.max(1) as f64)
-                    )))
-            }));
+        let legend = statistics_legend().children(formats.iter().map(|(name, n, color)| {
+            legend_row(
+                name.clone(),
+                format!(
+                    "{n} · {}",
+                    self.l10n.percent(*n as f64 / total.max(1) as f64)
+                ),
+                *color,
+            )
+        }));
         let by_format = card("statistics-formats", IconName::File).child(if formats.is_empty() {
             div()
                 .text_sm()
@@ -238,11 +231,45 @@ impl SvelpixApp {
                 .into_any_element()
         } else {
             h_flex()
+                .flex_wrap()
                 .gap_5()
                 .child(ring)
                 .child(legend)
                 .into_any_element()
         });
+        let conversions = &insights.conversions;
+        let conversion_card = card("statistics-conversions", IconName::File)
+            .when(conversions.converted == 0, |card| {
+                card.child(
+                    div()
+                        .text_sm()
+                        .text_color(muted)
+                        .child(self.t("statistics-conversions-none")),
+                )
+            })
+            .when(conversions.converted > 0, |card| {
+                card.child(self.conversion_totals(
+                    conversions.converted,
+                    conversions.input_bytes,
+                    conversions.output_bytes,
+                    cx,
+                ))
+                .children(conversions.pairs.iter().take(5).map(|pair| {
+                    let (_, percent, color) =
+                        self.conversion_change(pair.input_bytes, pair.output_bytes, cx);
+                    statistics_row(
+                        format!(
+                            "{} → {}",
+                            format_name(&pair.source),
+                            format_name(&pair.target)
+                        ),
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(color)
+                            .child(format!("{} · {percent}", pair.count)),
+                    )
+                }))
+            });
 
         // Savings by calendar month (UTC), with the number of photos.
         let bar_color = theme.chart_2;
@@ -295,26 +322,12 @@ impl SvelpixApp {
                             .map_or_else(|| r.reason.clone().into(), |c| self.t(&c.l10n_key()));
                         v_flex()
                             .gap_1()
-                            .child(
-                                h_flex()
-                                    .text_sm()
-                                    .gap_3()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .text_color(muted)
-                                            .text_ellipsis()
-                                            .whitespace_nowrap()
-                                            .overflow_hidden()
-                                            .child(label),
-                                    )
-                                    .child(
-                                        div()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(r.count.to_string()),
-                                    ),
-                            )
+                            .child(statistics_row(
+                                div().text_color(muted).child(label),
+                                div()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(r.count.to_string()),
+                            ))
                             .child(track(
                                 r.count as f32 / top as f32,
                                 theme.chart_1,
@@ -339,12 +352,16 @@ impl SvelpixApp {
                         .flex_wrap()
                         .items_stretch()
                         .gap_4()
-                        .child(compression)
-                        .child(per_photo)
-                        .child(by_format),
+                        .when(stats.entries > 0, |row| {
+                            row.child(card_in_row(compression))
+                                .child(card_in_row(per_photo))
+                                .child(card_in_row(by_format))
+                        })
+                        .child(card_in_row(conversion_card)),
                 )
-                .child(chart)
-                .child(reasons),
+                .when(stats.entries > 0, |details| {
+                    details.child(chart).child(reasons)
+                }),
         )
     }
 
@@ -353,25 +370,18 @@ impl SvelpixApp {
         title: &str,
         icon: IconName,
         result: Result<&HistoryStats, SharedString>,
+        show_empty: bool,
         cx: &App,
     ) -> gpui_kit::Div {
         let theme = cx.theme();
-        let panel = v_flex()
-            .flex_1()
-            .min_w_0()
+        let panel = card_in_row(v_flex())
             .gap_4()
             .p_5()
             .rounded_lg()
             .bg(theme.group_box)
             .border_1()
             .border_color(theme.border)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(Icon::new(icon).text_color(theme.primary))
-                    .child(self.t(title)),
-            );
+            .child(statistics_heading(self.t(title), icon, theme.primary));
         let stats = match result {
             Ok(stats) => stats,
             Err(message) => {
@@ -393,7 +403,7 @@ impl SvelpixApp {
             ),
             ("history-status-failed", stats.failed, theme.danger),
         ];
-        let slices = if stats.entries == 0 {
+        let slices = if outcomes.iter().all(|(_, n, _)| *n == 0) {
             vec![(1., theme.muted)]
         } else {
             outcomes
@@ -427,38 +437,30 @@ impl SvelpixApp {
                             .child(stats.entries.to_string()),
                     ),
             );
-        let legend = v_flex()
-            .gap_2()
-            .flex_1()
-            .min_w_0()
-            .children(outcomes.into_iter().map(|(key, n, color)| {
-                h_flex()
-                    .gap_2()
-                    .text_sm()
-                    .child(div().size_2().rounded_full().bg(color))
-                    .child(div().flex_1().child(self.t(key)))
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(n.to_string()))
-            }));
-        let panel = panel.child(h_flex().gap_5().child(chart).child(legend));
+        let legend = statistics_legend().children(
+            outcomes
+                .into_iter()
+                .map(|(key, n, color)| legend_row(self.t(key), n.to_string(), color)),
+        );
+        let panel = panel.child(h_flex().flex_wrap().gap_5().child(chart).child(legend));
         if stats.entries == 0 {
-            return panel.child(
-                div()
-                    .text_sm()
-                    .text_color(theme.muted_foreground)
-                    .child(self.t("statistics-empty")),
-            );
+            return panel.when(show_empty, |panel| {
+                panel.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(self.t("statistics-empty")),
+                )
+            });
         }
         let fraction = |n: u64| n as f64 / stats.original_bytes.max(1) as f64;
         let size_row = |key, n, color| {
             v_flex()
                 .gap_2()
-                .child(
-                    h_flex()
-                        .text_sm()
-                        .justify_between()
-                        .child(div().text_color(theme.muted_foreground).child(self.t(key)))
-                        .child(self.l10n.bytes(n)),
-                )
+                .child(statistics_row(
+                    div().text_color(theme.muted_foreground).child(self.t(key)),
+                    self.l10n.bytes(n),
+                ))
                 .child(track(fraction(n) as f32, color, theme.muted))
         };
         panel
@@ -471,6 +473,7 @@ impl SvelpixApp {
             )
             .child(
                 h_flex()
+                    .flex_wrap()
                     .gap_3()
                     .text_xl()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -492,4 +495,112 @@ impl SvelpixApp {
                 theme.chart_2,
             ))
     }
+
+    fn conversion_totals(&self, count: u64, input: u64, output: u64, cx: &App) -> Div {
+        let (bytes, percent, color) = self.conversion_change(input, output, cx);
+        v_flex()
+            .gap_2()
+            .child(statistics_row(
+                self.t("statistics-converted-files"),
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(count.to_string()),
+            ))
+            .child(statistics_row(
+                self.t("statistics-conversions-size"),
+                h_flex()
+                    .gap_1()
+                    .child(self.l10n.bytes(input))
+                    .child("→")
+                    .child(self.l10n.bytes(output)),
+            ))
+            .child(statistics_row(
+                self.t("statistics-conversions-change"),
+                div()
+                    .text_color(color)
+                    .child(format!("{bytes} · {percent}")),
+            ))
+    }
+
+    fn conversion_change(&self, input: u64, output: u64, cx: &App) -> (String, String, Hsla) {
+        let theme = cx.theme();
+        let (sign, color) = match output.cmp(&input) {
+            std::cmp::Ordering::Less => ("−", theme.success),
+            std::cmp::Ordering::Greater => ("+", theme.warning),
+            std::cmp::Ordering::Equal => ("", theme.foreground),
+        };
+        let delta = input.abs_diff(output);
+        let bytes = format!("{sign}{}", self.l10n.bytes(delta));
+        let percent = if input == 0 && output != 0 {
+            self.t("summary-none").to_string()
+        } else {
+            format!(
+                "{sign}{}",
+                self.l10n.percent(delta as f64 / input.max(1) as f64)
+            )
+        };
+        (bytes, percent, color)
+    }
+}
+
+fn card_in_row(card: Div) -> Div {
+    // The basis sets the wrap threshold. A lone card can shrink below it.
+    card.flex_1().flex_basis(rems(20.)).min_w_0().max_w_full()
+}
+
+fn statistics_heading(title: SharedString, icon: IconName, color: Hsla) -> Div {
+    h_flex()
+        .gap_2()
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(Icon::new(icon).flex_shrink_0().text_color(color))
+        .child(div().flex_1().min_w_0().child(title))
+}
+
+fn statistics_row(label: impl IntoElement, value: impl IntoElement) -> Div {
+    h_flex()
+        .flex_wrap()
+        .gap_x_3()
+        .text_sm()
+        .child(
+            div()
+                .flex_1()
+                .flex_basis(rems(4.))
+                .min_w_0()
+                .whitespace_normal()
+                .child(label),
+        )
+        .child(
+            div()
+                .ml_auto()
+                .flex_shrink_0()
+                .text_right()
+                .whitespace_nowrap()
+                .child(value),
+        )
+}
+
+fn statistics_legend() -> Div {
+    v_flex()
+        .gap_2()
+        .flex_1()
+        .flex_basis(rems(10.))
+        .min_w_0()
+        .max_w_full()
+}
+
+fn legend_row(name: SharedString, value: String, color: Hsla) -> Div {
+    statistics_row(
+        h_flex()
+            .gap_2()
+            .child(div().size_2().flex_shrink_0().rounded_full().bg(color))
+            .child(div().flex_1().min_w_0().child(name)),
+        div().font_weight(FontWeight::SEMIBOLD).child(value),
+    )
+}
+
+fn format_name(id: &str) -> String {
+    svelpix_core::ImageFormat::SWITCHABLE
+        .iter()
+        .find(|format| format.id() == id)
+        .map_or_else(|| id.to_uppercase(), |format| format.name().into())
 }

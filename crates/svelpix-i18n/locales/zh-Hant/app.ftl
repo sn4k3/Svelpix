@@ -309,3 +309,9 @@ settings-format-heic = HEIC
 convert-target-format = 目標格式
 convert-png-lossless = PNG 一律使用無失真壓縮。
 convert-alpha-hint = 含透明區域的影像將略過。
+
+statistics-conversions = 格式轉換
+statistics-conversions-none = 尚未轉換任何檔案格式。
+statistics-converted-files = 已轉換的檔案數
+statistics-conversions-size = 轉換前 → 轉換後大小
+statistics-conversions-change = 大小變化

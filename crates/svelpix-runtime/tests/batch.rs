@@ -2,7 +2,9 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use svelpix_codecs::{ChromaSampling, JpegEncodeParams, QuantTables, encode_jpeg, synthetic};
-use svelpix_core::{ExportFormat, ExportOptions, ExportPreset, OptimizationPolicy, ReasonCode};
+use svelpix_core::{
+    ExportFormat, ExportOptions, ExportPreset, ImageFormat, OptimizationPolicy, ReasonCode,
+};
 use svelpix_runtime::{
     BatchControl, BatchEvent, BatchRequest, CollisionPolicy, DiscoveryFilter, FileStatus, History,
     Operation, RunContext, run_batch,
@@ -50,8 +52,22 @@ fn converts_folder_with_target_extensions_and_preserves_originals() {
     }
     let mut req = request(vec![src.clone()], &out, false);
     req.operation = Operation::Export(ExportOptions::conversion(ExportFormat::Png));
-    let summary = run_batch(&req, &BatchControl::default(), &|_| {});
+    let results = Mutex::new(Vec::new());
+    let summary = run_batch(&req, &BatchControl::default(), &|event| {
+        if let BatchEvent::Finished(result) = event {
+            results.lock().expect("results").push(*result);
+        }
+    });
     assert_eq!(summary.exported, 2, "{summary:?}");
+    let results = results.into_inner().expect("results");
+    for result in &results {
+        assert_eq!(result.format, ImageFormat::Jpeg);
+        assert_eq!(result.output_format, Some(ImageFormat::Png));
+        assert_eq!(
+            serde_json::to_value(result).expect("JSON")["output_format"],
+            "png"
+        );
+    }
     for path in ["in/a.png", "in/nested/b.png"] {
         let output = std::fs::read(out.join(path)).expect("read converted PNG");
         assert!(output.starts_with(b"\x89PNG\r\n\x1a\n"));

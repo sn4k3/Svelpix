@@ -74,6 +74,9 @@ pub struct FileResult {
     /// Pixel size of an exported output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub export_size: Option<(u16, u16)>,
+    /// Format of a written or dry-run export.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub output_format: Option<ImageFormat>,
     /// Why resize rules were not applied to a file that was optimized
     /// instead (see `ExportOptions::optimize_fallback`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -144,6 +147,7 @@ impl FileResult {
             replaced_original: false,
             backup_path: None,
             export_size: None,
+            output_format: None,
             not_resized: None,
         }
     }
@@ -979,6 +983,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     r.export_size = Some((e.width, e.height));
     if j.req.dry_run {
         r.status = FileStatus::WouldExport;
+        r.output_format = Some(output_format);
         return r;
     }
     let precommit = || source_unchanged(path, j.before, j.cancel);
@@ -1040,6 +1045,9 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     match written {
         Ok(w) => r.set_written(w, FileStatus::Exported),
         Err(e) => r.set_write_failure(e),
+    }
+    if r.status == FileStatus::Exported {
+        r.output_format = Some(output_format);
     }
     r
 }

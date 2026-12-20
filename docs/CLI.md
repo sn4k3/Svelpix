@@ -129,7 +129,9 @@ Per file: `job_id`, `source_path`, `output_path`, `status`
 `output_hash` (BLAKE3, hex; the output hash is present for optimized and
 would-optimize files). With `--replace`: `replaced_original` (`true`;
 `output_path` is then the source path) and `backup_path` (when a backup was
-kept); both are omitted otherwise. Exports add `export_size` (`[width, height]`).
+kept); both are omitted otherwise. Successful and dry-run exports add
+`output_format` (for example, `"webp"`) alongside `export_size` (`[width, height]`).
+`format` remains the source format. `output_format` is omitted when unavailable.
 A batch that falls back from resizing to optimization (desktop resize rules)
 adds `not_resized` with the export's reason code.
 

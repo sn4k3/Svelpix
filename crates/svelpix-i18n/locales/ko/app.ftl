@@ -320,3 +320,9 @@ settings-format-heic = HEIC
 convert-target-format = 대상 형식
 convert-png-lossless = PNG는 항상 무손실입니다.
 convert-alpha-hint = 투명 영역이 있는 이미지는 건너뜁니다.
+
+statistics-conversions = 형식 변환
+statistics-conversions-none = 아직 형식을 변환한 파일이 없습니다.
+statistics-converted-files = 변환된 파일 수
+statistics-conversions-size = 변환 전 → 변환 후 크기
+statistics-conversions-change = 크기 변화

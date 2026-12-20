@@ -328,3 +328,9 @@ settings-format-heic = HEIC
 convert-target-format = Formato de destino
 convert-png-lossless = O PNG é sempre sem perdas.
 convert-alpha-hint = As imagens com transparência serão ignoradas.
+
+statistics-conversions = Conversões
+statistics-conversions-none = Ainda não há conversões de formato.
+statistics-converted-files = Ficheiros convertidos
+statistics-conversions-size = Tamanho de entrada → saída
+statistics-conversions-change = Variação de tamanho

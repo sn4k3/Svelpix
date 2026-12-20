@@ -362,6 +362,7 @@ mod tests {
             candidates_evaluated: 0,
             validation: None,
             export_size: None,
+            output_format: None,
             not_resized: None,
             duration_ms: 0,
         }

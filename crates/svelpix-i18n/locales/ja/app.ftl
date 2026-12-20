@@ -297,3 +297,9 @@ settings-format-heic = HEIC
 convert-target-format = 変換先の形式
 convert-png-lossless = PNG は常に可逆圧縮です。
 convert-alpha-hint = 透過部分のある画像はスキップされます。
+
+statistics-conversions = 形式変換
+statistics-conversions-none = 形式を変換したファイルはまだありません。
+statistics-converted-files = 変換済みファイル数
+statistics-conversions-size = 変換前 → 変換後のサイズ
+statistics-conversions-change = サイズの増減

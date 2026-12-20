@@ -143,6 +143,23 @@ struct RunningBatch {
 }
 
 /// Resolve the language intent to a shipped locale tag.
+/// How much larger a written copy is than its source (0.12 = 12% larger),
+/// or `None` when it is not larger or nothing was written.
+fn row_growth(row: &QueueRow) -> Option<f64> {
+    let written = matches!(
+        row.state,
+        RowState::Done(
+            FileStatus::Optimized
+                | FileStatus::Exported
+                | FileStatus::WouldOptimize
+                | FileStatus::WouldExport
+        )
+    );
+    let output = row.output_bytes?;
+    (written && row.original_bytes > 0 && output > row.original_bytes)
+        .then(|| (output - row.original_bytes) as f64 / row.original_bytes as f64)
+}
+
 pub fn resolve_language(pref: &LanguagePref) -> &'static str {
     let shipped: Vec<&'static str> = SHIPPED_LOCALES.iter().map(|l| l.tag).collect();
     match pref {
@@ -1525,6 +1542,16 @@ impl SvelpixApp {
     fn row_status(&self, row: &QueueRow, list: Worklist, cx: &App) -> (SharedString, Hsla) {
         let theme = cx.theme();
         let pct = || Arg::from(self.l10n.percent(row.savings_ratio()));
+        // Exports and conversions may be larger than their source.
+        if let Some(growth) = row_growth(row) {
+            let key = if list == Worklist::Convert {
+                "convert-status-larger"
+            } else {
+                "status-larger"
+            };
+            let pct = Arg::from(self.l10n.percent(growth));
+            return (self.t_args(key, &[("percent", pct)]), theme.danger);
+        }
         match row.state {
             RowState::Waiting => (self.t("status-discovered"), theme.muted_foreground),
             RowState::Optimizing if list == Worklist::Convert => {
@@ -1914,7 +1941,15 @@ impl SvelpixApp {
                                 .text_color(theme.muted_foreground)
                                 .child(self.l10n.bytes(r.original_bytes)),
                         )
-                        .when_some(r.output_bytes, |sizes, n| sizes.child(self.l10n.bytes(n)))
+                        .when_some(r.output_bytes, |sizes, n| {
+                            sizes.child(
+                                div()
+                                    .when(row_growth(r).is_some(), |size| {
+                                        size.text_color(theme.danger)
+                                    })
+                                    .child(self.l10n.bytes(n)),
+                            )
+                        })
                 },
             ))
             .child(

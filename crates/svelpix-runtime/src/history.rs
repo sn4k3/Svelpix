@@ -107,6 +107,30 @@ pub struct HistoryInsights {
     pub months: Vec<MonthSavings>,
     /// Optimized files by source format (`ImageFormat::id`), most first.
     pub formats: Vec<FormatCount>,
+    pub conversions: ConversionInsights,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct ConversionInsights {
+    pub converted: u64,
+    /// Skips and failures identifiable by a CONVERSION_* reason code.
+    pub skipped: u64,
+    pub failed: u64,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
+    /// Source and target format pairs, most frequent first.
+    pub pairs: Vec<ConversionPair>,
+    /// Counts by target format ID, most frequent first.
+    pub targets: Vec<(String, u64)>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ConversionPair {
+    pub source: String,
+    pub target: String,
+    pub count: u64,
+    pub input_bytes: u64,
+    pub output_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -286,7 +310,42 @@ impl History {
             )?;
         }
         Self::add_format_column(&conn)?;
+        Self::add_output_format_column(&conn)?;
         Ok(Self { conn })
+    }
+
+    /// Keep schema version 1 readable by older versions, which omit this column.
+    fn add_output_format_column(conn: &Connection) -> Result<(), HistoryError> {
+        let present = || {
+            conn.prepare("SELECT 1 FROM pragma_table_info('files') WHERE name = 'output_format'")?
+                .exists([])
+        };
+        if !present()? {
+            let tx = rusqlite::Transaction::new_unchecked(
+                conn,
+                rusqlite::TransactionBehavior::Immediate,
+            )?;
+            if !present()? {
+                // A resize can preserve a misleading source extension. If both paths
+                // have that same suffix, it cannot establish a different format.
+                tx.execute_batch(
+                    "ALTER TABLE files ADD COLUMN output_format TEXT;
+                     WITH extensions(suffix, id) AS (
+                         VALUES ('.jpg', 'jpeg'), ('.jpeg', 'jpeg'), ('.png', 'png'),
+                                ('.gif', 'gif'), ('.webp', 'webp'), ('.tif', 'tiff'),
+                                ('.tiff', 'tiff'), ('.avif', 'avif'), ('.jxl', 'jxl'),
+                                ('.heic', 'heif'), ('.heif', 'heif')
+                     )
+                     UPDATE files SET output_format = (
+                         SELECT id FROM extensions
+                         WHERE lower(output_path) LIKE '%' || suffix
+                           AND (id = format OR lower(source_path) NOT LIKE '%' || suffix)
+                     ) WHERE status = 'exported';",
+                )?;
+            }
+            tx.commit()?;
+        }
+        Ok(())
     }
 
     /// The source format column, added in place so older versions can still
@@ -338,9 +397,9 @@ impl History {
                 "INSERT INTO files (recorded_at, interface, profile, engine, source_path,
                      output_path, source_hash, output_hash, status, reason, detail, method,
                      quality, score, original_bytes, output_bytes, saved_bytes, validation,
-                     format)
+                     format, output_format)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                     ?16, ?17, ?18, ?19)",
+                     ?16, ?17, ?18, ?19, ?20)",
             )?;
             for r in results.iter().filter(|r| {
                 !matches!(
@@ -387,6 +446,7 @@ impl History {
                     }),
                     validation,
                     (r.format != ImageFormat::Unknown).then(|| r.format.id()),
+                    r.output_format.map(ImageFormat::id),
                 ])?;
                 added += 1;
             }
@@ -525,7 +585,54 @@ impl History {
                 }
             })
             .collect();
+        insights.conversions = self.conversion_insights()?;
         Ok(insights)
+    }
+
+    fn conversion_insights(&self) -> Result<ConversionInsights, HistoryError> {
+        let mut conversions = self.conn.query_row(
+            "SELECT COUNT(CASE WHEN status = 'skipped' THEN 1 END),
+                    COUNT(CASE WHEN status = 'failed' THEN 1 END)
+             FROM files WHERE reason GLOB 'CONVERSION_*'",
+            [],
+            |r| {
+                Ok(ConversionInsights {
+                    skipped: to_u64(r.get(0)?),
+                    failed: to_u64(r.get(1)?),
+                    ..Default::default()
+                })
+            },
+        )?;
+        let mut stmt = self.conn.prepare(
+            "SELECT format, output_format, COUNT(*), SUM(original_bytes),
+                    COALESCE(SUM(output_bytes), 0)
+             FROM files
+             WHERE status = 'exported' AND output_format IS NOT NULL AND output_format <> format
+             GROUP BY format, output_format ORDER BY COUNT(*) DESC, format, output_format",
+        )?;
+        conversions.pairs = stmt
+            .query_map([], |r| {
+                Ok(ConversionPair {
+                    source: r.get(0)?,
+                    target: r.get(1)?,
+                    count: to_u64(r.get(2)?),
+                    input_bytes: to_u64(r.get(3)?),
+                    output_bytes: to_u64(r.get(4)?),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut targets = HashMap::new();
+        for pair in &conversions.pairs {
+            conversions.converted += pair.count;
+            conversions.input_bytes = conversions.input_bytes.saturating_add(pair.input_bytes);
+            conversions.output_bytes = conversions.output_bytes.saturating_add(pair.output_bytes);
+            *targets.entry(pair.target.clone()).or_default() += pair.count;
+        }
+        conversions.targets = targets.into_iter().collect();
+        conversions
+            .targets
+            .sort_unstable_by(|(a, x), (b, y)| y.cmp(x).then_with(|| a.cmp(b)));
+        Ok(conversions)
     }
 
     /// The most recent entries, newest first.
@@ -623,6 +730,7 @@ mod tests {
             replaced_original: false,
             backup_path: None,
             export_size: None,
+            output_format: None,
             not_resized: None,
         }
     }
@@ -823,6 +931,119 @@ mod tests {
                     saved_bytes: 300
                 },
             ]
+        );
+    }
+
+    fn export_result(source: ImageFormat, target: ImageFormat, output_bytes: u64) -> FileResult {
+        FileResult {
+            format: source,
+            output_format: Some(target),
+            output_bytes: Some(output_bytes),
+            method: Some("export"),
+            ..result(FileStatus::Exported, Some("export"))
+        }
+    }
+
+    #[test]
+    fn legacy_exports_backfill_recognized_output_extensions() {
+        let mut h = History::open_in_memory().expect("open");
+        let legacy_export = |path: Option<&str>| FileResult {
+            output_path: path.map(PathBuf::from),
+            output_format: None,
+            ..export_result(ImageFormat::Jpeg, ImageFormat::Webp, 700)
+        };
+        h.record(
+            &ctx(false),
+            &[
+                legacy_export(Some("D:/out/a.WEBP")),
+                legacy_export(Some("D:/out/a.bin")),
+                legacy_export(None),
+                FileResult {
+                    source_path: PathBuf::from("C:/photos/mislabeled.png"),
+                    ..legacy_export(Some("D:/out/mislabeled-resized.png"))
+                },
+                legacy_export(Some("D:/out/resized.JPG")),
+                result(FileStatus::Optimized, Some("optimized")),
+            ],
+            1_000,
+        )
+        .expect("record");
+        h.conn
+            .execute_batch("ALTER TABLE files DROP COLUMN output_format")
+            .expect("old schema");
+        let h = History::init(h.conn).expect("reopen");
+        let mut stmt = h
+            .conn
+            .prepare("SELECT output_format FROM files ORDER BY id")
+            .expect("query");
+        let formats: Vec<Option<String>> = stmt
+            .query_map([], |r| r.get(0))
+            .expect("formats")
+            .collect::<Result<_, _>>()
+            .expect("rows");
+        assert_eq!(
+            formats,
+            [
+                Some("webp".into()),
+                None,
+                None,
+                None,
+                Some("jpeg".into()),
+                None
+            ]
+        );
+        assert_eq!(
+            h.conn
+                .pragma_query_value(None, "user_version", |r| r.get::<_, i64>(0))
+                .expect("version"),
+            HISTORY_SCHEMA_VERSION
+        );
+    }
+
+    #[test]
+    fn conversion_insights_include_growing_outputs_and_skips() {
+        let mut h = History::open_in_memory().expect("open");
+        let rows = [
+            export_result(ImageFormat::Jpeg, ImageFormat::Webp, 1_800),
+            export_result(ImageFormat::Jpeg, ImageFormat::Webp, 900),
+            export_result(ImageFormat::Webp, ImageFormat::Png, 1_500),
+            export_result(ImageFormat::Png, ImageFormat::Webp, 500),
+            FileResult {
+                reason: Some(ReasonCode::ConversionAlphaUnsupported),
+                ..result(FileStatus::Skipped, None)
+            },
+            result(FileStatus::Skipped, None),
+        ];
+        h.record(&ctx(true), &rows, 1_000).expect("record");
+        let c = h.insights(1_000, 1).expect("insights").conversions;
+        assert_eq!((c.converted, c.skipped, c.failed), (4, 1, 0));
+        assert_eq!((c.input_bytes, c.output_bytes), (4_000, 4_700));
+        assert_eq!(
+            c.pairs[0],
+            ConversionPair {
+                source: "jpeg".into(),
+                target: "webp".into(),
+                count: 2,
+                input_bytes: 2_000,
+                output_bytes: 2_700,
+            }
+        );
+        assert_eq!(c.pairs.len(), 3);
+        assert_eq!(c.targets, [("webp".into(), 3), ("png".into(), 1)]);
+    }
+
+    #[test]
+    fn resize_only_exports_are_not_conversions() {
+        let mut h = History::open_in_memory().expect("open");
+        h.record(
+            &ctx(false),
+            &[export_result(ImageFormat::Jpeg, ImageFormat::Jpeg, 700)],
+            1_000,
+        )
+        .expect("record");
+        assert_eq!(
+            h.insights(1_000, 1).expect("insights").conversions,
+            ConversionInsights::default()
         );
     }
 

@@ -349,7 +349,12 @@ this session with the whole history (results and space saved) and, below,
 breaks the history down: lossless versus re-encoded photos with their average
 JPEG encoder quality, the average SSIMULACRA2 score across scored formats, the average and largest saving per image,
 the space saved in each of the last 12 months (UTC) and the most common
-reasons files were not optimized. The same
+reasons files were not optimized. The format chart shows the total number of
+optimized files in its centre. The **Conversions** card counts exports that
+changed format and shows the combined input and output sizes, the signed size
+change and the most frequent source-to-target pairs. Same-format resized exports
+are excluded. The current session panel also shows totals from the **Convert**
+tab, including runs made while history was disabled. The same
 options are under `[history]` in `settings.toml` (`enabled`,
 `privacy_mode`, `retention_days`, default 365). From the command line, `svelpix history stats` shows totals and `svelpix
 history clear` deletes it. See [PRIVACY.md](PRIVACY.md).

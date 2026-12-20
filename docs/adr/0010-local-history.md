@@ -20,6 +20,11 @@ not be required for optimization to work.
 - One table, `files`, one row per processed file. Schema version in
   `PRAGMA user_version` (currently 1). A database with a newer version is
   refused, not modified.
+- The nullable `format` and `output_format` columns store source and export
+  target format IDs. They are added in place under schema version 1 so older
+  clients can still open the database. Existing exports get an output format
+  where the output filename suffix identifies it unambiguously. Rows without
+  sufficient path information retain a null output format.
 - Concurrency: SQLite's own locking, WAL journal mode when available and a
   5 s busy timeout. Each batch writes its rows in one transaction after the
   batch ends.
