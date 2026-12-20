@@ -8,7 +8,10 @@ use gpui_kit::component::radio::{Radio, RadioGroup};
 use svelpix_core::ExportFormat;
 use svelpix_runtime::settings::ConvertSettings;
 
-const COPY_SUFFIX: &str = "-converted";
+fn invalid_suffix(settings: &ConvertSettings) -> bool {
+    settings.copy_destination == ConvertDestination::SameFolderSuffix
+        && !is_valid_copy_suffix(&settings.copy_suffix)
+}
 
 fn lossless(settings: &ConvertSettings) -> bool {
     settings.format == ExportFormat::Png
@@ -24,14 +27,42 @@ fn quality_profile(profile: Profile) -> Profile {
 }
 
 impl SvelpixApp {
+    pub(super) fn convert_suffix_input(
+        settings: &ConvertSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let suffix = settings.copy_suffix.clone();
+        let state = cx.new(|cx| InputState::new(window, cx).default_value(suffix));
+        let events = cx.subscribe(&state, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let value = state.read(cx).value().to_string();
+                if value != this.settings.convert.copy_suffix {
+                    this.settings.convert.copy_suffix = value;
+                    this.notice = None;
+                    this.save();
+                    cx.notify();
+                }
+            }
+        });
+        (state, events)
+    }
+
     pub(super) fn start_conversion(&mut self, cx: &mut Context<Self>) {
         if self.running.is_some() || self.pending_conversions.is_empty() {
             return;
         }
         let settings = &self.settings.convert;
         let output_dir = self.output_folder(Worklist::Convert).cloned();
-        let same_folder = settings.copy_destination == CopyDestination::SameFolder;
-        if !same_folder && output_dir.is_none() {
+        if invalid_suffix(settings) || !settings.format.supported() {
+            return;
+        }
+        let copy_suffix = match settings.copy_destination {
+            ConvertDestination::SameFolder => Some(String::new()),
+            ConvertDestination::SameFolderSuffix => Some(settings.copy_suffix.clone()),
+            ConvertDestination::Folder => None,
+        };
+        if copy_suffix.is_none() && output_dir.is_none() {
             self.notice = Some(self.t("convert-output-required"));
             cx.notify();
             return;
@@ -45,7 +76,7 @@ impl SvelpixApp {
             .unwrap_or_default();
         let req = BatchRequest {
             output_dir,
-            copy_suffix: same_folder.then(|| COPY_SUFFIX.into()),
+            copy_suffix,
             policy: OptimizationPolicy {
                 codecs: self.settings.codecs,
                 profile: if options.lossless {
@@ -63,8 +94,39 @@ impl SvelpixApp {
         self.run_request(Worklist::Convert, req, None, cx);
     }
 
-    fn copy_from_queue(&mut self, cx: &mut Context<Self>) {
+    fn copy_queue_files(&mut self, cx: &mut Context<Self>) {
+        if self.running.is_some() {
+            return;
+        }
+        let mut seen: HashSet<_> = self
+            .pending_conversions
+            .iter()
+            .chain(self.conversions.rows().iter().map(|row| &row.path))
+            .collect();
+        let paths = self
+            .pending
+            .iter()
+            .chain(self.queue.rows().iter().map(|row| &row.path))
+            .filter(|path| seen.insert(*path))
+            .cloned()
+            .collect();
+        self.add_to_list(Worklist::Convert, paths, cx);
+    }
+
+    fn copy_queue_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let profile = self.settings.selected_profile();
+        let copy_destination = if self.same_folder_copies() {
+            ConvertDestination::SameFolderSuffix
+        } else if self.settings.copy_destination == CopyDestination::Folder {
+            ConvertDestination::Folder
+        } else {
+            ConvertDestination::SameFolder
+        };
+        let copy_suffix = if copy_destination == ConvertDestination::SameFolderSuffix {
+            self.settings.copy_suffix.clone()
+        } else {
+            self.settings.convert.copy_suffix.clone()
+        };
         self.settings.convert = ConvertSettings {
             format: self.settings.convert.format,
             profile: quality_profile(profile),
@@ -72,9 +134,12 @@ impl SvelpixApp {
             active_resize: self.settings.active_resize.clone(),
             strip_metadata: self.settings.strip_metadata,
             optimization_comment: self.settings.optimization_comment,
-            copy_destination: self.settings.copy_destination,
+            copy_destination,
+            copy_suffix: copy_suffix.clone(),
             output_dir: self.settings.output_dir.clone(),
         };
+        self.convert_suffix
+            .update(cx, |state, cx| state.set_value(copy_suffix, window, cx));
         self.notice = None;
         self.save();
         cx.notify();
@@ -84,15 +149,15 @@ impl SvelpixApp {
         &self,
         key: &'static str,
         selected: T,
-        options: Vec<(T, SharedString)>,
+        options: Vec<(T, SharedString, bool)>,
         update: fn(&mut ConvertSettings, T),
         cx: &Context<Self>,
     ) -> impl IntoElement + use<T> {
         let label = self.t(key);
         let choice = options
             .iter()
-            .find(|(value, _)| *value == selected)
-            .map(|(_, name)| name.clone())
+            .find(|(value, _, _)| *value == selected)
+            .map(|(_, name, _)| name.clone())
             .unwrap_or_default();
         let app = cx.entity().downgrade();
         v_flex()
@@ -116,12 +181,13 @@ impl SvelpixApp {
                             .child(Icon::new(IconName::ChevronDown).small()),
                     )
                     .dropdown_menu(move |mut menu, _, _| {
-                        for (value, name) in &options {
+                        for (value, name, enabled) in &options {
                             let app = app.clone();
                             let value = *value;
                             menu = menu.item(
                                 PopupMenuItem::new(name.clone())
                                     .checked(value == selected)
+                                    .disabled(!*enabled)
                                     .on_click(move |_, _, cx| {
                                         _ = app.update(cx, |this, cx| {
                                             update(&mut this.settings.convert, value);
@@ -152,7 +218,7 @@ impl SvelpixApp {
                 let score = self
                     .l10n
                     .decimal(profile.min_ssimulacra2().unwrap_or(95.), 0);
-                (profile, format!("{} · {score}", self.t(name)).into())
+                (profile, format!("{} · {score}", self.t(name)).into(), true)
             })
             .collect();
         self.convert_picker(
@@ -166,8 +232,12 @@ impl SvelpixApp {
 
     fn conversion_destination(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let options = [
-            (CopyDestination::SameFolder, "copy-destination-same-folder"),
-            (CopyDestination::Folder, "copy-destination-folder"),
+            (ConvertDestination::SameFolder, "convert-same-folder"),
+            (
+                ConvertDestination::SameFolderSuffix,
+                "convert-same-folder-suffix",
+            ),
+            (ConvertDestination::Folder, "convert-another-folder"),
         ];
         RadioGroup::vertical("convert-destination")
             .disabled(self.running.is_some())
@@ -207,13 +277,27 @@ impl SvelpixApp {
                 .child(label)
         };
         let divider = || div().h(px(1.)).bg(theme.border).flex_shrink_0();
-        let needs_folder =
-            settings.copy_destination == CopyDestination::Folder && settings.output_dir.is_none();
+        let needs_folder = settings.copy_destination == ConvertDestination::Folder
+            && settings.output_dir.is_none();
+        let use_suffix = settings.copy_destination == ConvertDestination::SameFolderSuffix;
+        let invalid = invalid_suffix(settings);
+        let heic_available = ExportFormat::Heic.supported();
         let formats = ExportFormat::ALL
             .into_iter()
-            .map(|format| (format, self.t(&format!("settings-format-{}", format.id()))))
+            .map(|format| {
+                (
+                    format,
+                    self.t(&format!("settings-format-{}", format.id())),
+                    format != ExportFormat::Heic || heic_available,
+                )
+            })
             .collect();
-        let output_example = format!("IMG_0001{COPY_SUFFIX}.{}", settings.format.extension());
+        let suffix = if use_suffix {
+            &settings.copy_suffix
+        } else {
+            ""
+        };
+        let output_example = format!("IMG_0001{suffix}.{}", settings.format.extension());
 
         v_flex()
             .w(rems(20.))
@@ -228,11 +312,24 @@ impl SvelpixApp {
                     .p_4()
                     .gap_3()
                     .child(
-                        Button::new("copy-from-queue")
+                        Button::new("copy-queue-files")
                             .outline()
                             .w_full()
-                            .label(self.t("convert-copy-from-queue"))
-                            .on_click(cx.listener(|this, _, _, cx| this.copy_from_queue(cx))),
+                            .label(self.t("convert-copy-queue-files"))
+                            .disabled(
+                                self.running.is_some()
+                                    || (self.queue.is_empty() && self.pending.is_empty()),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| this.copy_queue_files(cx))),
+                    )
+                    .child(
+                        Button::new("copy-queue-settings")
+                            .outline()
+                            .w_full()
+                            .label(self.t("convert-copy-queue-settings"))
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                this.copy_queue_settings(window, cx);
+                            })),
                     )
                     .child(self.convert_picker(
                         "convert-target-format",
@@ -241,6 +338,9 @@ impl SvelpixApp {
                         |settings, value| settings.format = value,
                         cx,
                     ))
+                    .when(!heic_available, |panel| {
+                        panel.child(hint(self.t("convert-heic-unavailable")))
+                    })
                     .when(settings.format == ExportFormat::Png, |panel| {
                         panel.child(hint(self.t("convert-png-lossless")))
                     })
@@ -292,15 +392,33 @@ impl SvelpixApp {
                     .child(divider())
                     .child(section("label-output"))
                     .child(self.conversion_destination(cx))
-                    .when(
-                        settings.copy_destination == CopyDestination::SameFolder,
-                        |panel| {
-                            panel.child(hint(self.t_args(
-                                "copy-suffix-example",
-                                &[("name", Arg::from(output_example))],
-                            )))
-                        },
-                    )
+                    .when(use_suffix, |panel| {
+                        panel.child(
+                            h_flex()
+                                .gap_2()
+                                .text_sm()
+                                .child(self.t("copy-suffix"))
+                                .child(
+                                    div().flex_1().min_w_0().child(
+                                        Input::new(&self.convert_suffix)
+                                            .small()
+                                            .disabled(self.running.is_some())
+                                            .aria_label(self.t("copy-suffix")),
+                                    ),
+                                ),
+                        )
+                    })
+                    .child(if invalid {
+                        div()
+                            .text_sm()
+                            .text_color(theme.danger)
+                            .child(self.t("copy-suffix-invalid"))
+                    } else {
+                        hint(self.t_args(
+                            "copy-suffix-example",
+                            &[("name", Arg::from(output_example))],
+                        ))
+                    })
                     .children(
                         self.output_folder_controls(Worklist::Convert, cx)
                             .into_iter()
@@ -335,7 +453,12 @@ impl SvelpixApp {
                                 &Optimize,
                                 Some(KEY_CONTEXT),
                             )
-                            .disabled(self.running.is_some() || self.pending_conversions.is_empty())
+                            .disabled(
+                                self.running.is_some()
+                                    || self.pending_conversions.is_empty()
+                                    || invalid
+                                    || (settings.format == ExportFormat::Heic && !heic_available),
+                            )
                             .on_click(cx.listener(|this, _, _, cx| this.start_conversion(cx)))
                     }),
             )

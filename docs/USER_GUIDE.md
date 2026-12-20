@@ -207,20 +207,27 @@ target or enable lossless conversion where available. Copies keep their
 original size by default. Choose a resize preset to change their dimensions
 and use the metadata and optimization comment switches as needed.
 
-Choose a destination folder or save copies next to the sources with a
-`-converted` suffix. **Copy from Queue** brings across the current quality,
-resize, metadata, comment and destination settings. Click **Convert** to start.
+**Same folder** is the default and changes only the extension. **Same folder
+with suffix** lets you edit the suffix, which starts as `-converted`.
+**Another folder** keeps the source folder structure in a destination you
+choose. Existing names get a numbered copy. **Copy files from queue** adds the
+Queue's files and folders once to the Convert list. **Copy settings from
+queue** brings across the quality, resize, metadata, comment and destination
+settings, including the suffix for same-folder copies. Click **Convert** to
+start.
 The list shows progress and explains any skips. The Queue and Convert lists
 can both hold files, and the app runs one batch at a time.
 
 The [CLI export command](CLI.md#svelpix-export-paths--o-dir-options) and
-[MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF or
-JPEG XL copies. For example, `svelpix export Trip -o Trip-png --format png`
+[MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF,
+JPEG XL or HEIC copies. For example, `svelpix export Trip -o Trip-png --format png`
 creates PNG copies at the original dimensions. Add resize rules to crop or
 shrink the copies in the same operation. The original files stay unchanged.
 
 PNG is always lossless. WebP and JPEG XL offer both lossless and quality-scored
-output. JPEG and AVIF use the selected SSIMULACRA2 threshold. Transparency
+output. JPEG, AVIF and HEIC use the selected SSIMULACRA2 threshold. HEIC
+requires a working system codec, writes 8-bit RGB and skips sources carrying
+alpha. Transparency
 can be preserved in PNG, WebP and JPEG XL. Sources already in the target
 format, animated images, HDR gain maps and Motion Photos are skipped.
 

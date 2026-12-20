@@ -131,6 +131,9 @@ impl SvelpixApp {
         let suffix = self.settings.copy_suffix.clone();
         self.copy_suffix
             .update(cx, |s, cx| s.set_value(suffix, window, cx));
+        let convert_suffix = self.settings.convert.copy_suffix.clone();
+        self.convert_suffix
+            .update(cx, |s, cx| s.set_value(convert_suffix, window, cx));
         let exclude = self.settings.exclude.join(", ");
         self.exclude_input
             .update(cx, |s, cx| s.set_value(exclude, window, cx));

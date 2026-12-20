@@ -167,7 +167,7 @@ conversion defaults to the original dimensions.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif` or `jxl`. Copies use the target extension. |
+| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl` or `heic`. Copies use the target extension. HEIC requires a working system encoder and decoder. |
 | `--lossless` | Require exact decoded pixels with PNG, WebP or JPEG XL. PNG always uses lossless coding. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
 

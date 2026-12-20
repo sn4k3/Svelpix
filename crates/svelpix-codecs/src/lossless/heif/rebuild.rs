@@ -11,6 +11,8 @@ pub struct Decoded {
 
 use std::borrow::Cow;
 
+use crate::lossless::Metadata;
+
 use signal::{ColourSignal, Signal};
 
 struct Replacement<'a> {
@@ -195,8 +197,8 @@ fn compose(dimensions: (u32, u32), columns: u32, tiles: &[RgbImage]) -> Result<R
 }
 
 /// Attach portable metadata to a fresh system-encoded HEIC still.
-pub fn attach_metadata(file: Vec<u8>, metadata: &super::Metadata) -> Result<Vec<u8>, Error> {
-    if *metadata == super::Metadata::default() {
+pub fn attach_metadata(file: Vec<u8>, metadata: &Metadata) -> Result<Vec<u8>, Error> {
+    if *metadata == Metadata::default() {
         return Ok(file);
     }
 
@@ -268,7 +270,9 @@ pub fn attach_metadata(file: Vec<u8>, metadata: &super::Metadata) -> Result<Vec<
         (id, list)
     });
     let iprp = property_box(associations, properties)?;
-    image.pack(&entries, &payloads, &links, &iprp)
+    let packed = image.pack(image.primary, &entries, &payloads, &links, &iprp)?;
+    Heif::parse(&packed, false)?;
+    Ok(packed)
 }
 
 impl Heif<'_> {
@@ -610,11 +614,12 @@ impl Heif<'_> {
         }
 
         let iprp = property_box(associations, properties)?;
-        output.pack(&entries, &payloads, &links, &iprp)
+        self.pack(output.primary, &entries, &payloads, &links, &iprp)
     }
 
     fn pack(
         &self,
+        primary: u32,
         entries: &[Vec<u8>],
         payloads: &[(u32, Vec<u8>)],
         links: &[([u8; 4], u32, Vec<u32>)],
@@ -649,7 +654,7 @@ impl Heif<'_> {
             let mut meta = vec![0; 4];
             meta.extend_from_slice(hdlr.raw);
             let mut pitm = vec![1, 0, 0, 0];
-            pitm.extend_from_slice(&self.primary.to_be_bytes());
+            pitm.extend_from_slice(&primary.to_be_bytes());
             push(&mut meta, b"pitm", &pitm)?;
             info(&mut meta, &entry_slices)?;
             if refs.len() > 4 {

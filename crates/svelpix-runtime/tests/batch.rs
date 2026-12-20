@@ -75,6 +75,43 @@ fn converts_folder_with_target_extensions_and_preserves_originals() {
 }
 
 #[test]
+fn converts_next_to_original_without_suffix_and_renames_collisions() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let photo = jpeg(95);
+    let source = dir.path().join("photo.JPG");
+    let second = dir.path().join("other.jpg");
+    let misleading = dir.path().join("misleading.PNG");
+    for path in [&source, &second, &misleading] {
+        std::fs::write(path, &photo).expect("write fixture");
+    }
+    let collision = dir.path().join("photo.png");
+    std::fs::write(&collision, b"existing").expect("write collision");
+
+    let mut req = request(
+        vec![source.clone(), second.clone(), misleading.clone()],
+        dir.path(),
+        false,
+    );
+    req.operation = Operation::Export(ExportOptions::conversion(ExportFormat::Png));
+    req.output_dir = None;
+    req.copy_suffix = Some(String::new());
+    let summary = run_batch(&req, &BatchControl::default(), &|_| {});
+    assert_eq!(summary.exported, 2, "{summary:?}");
+    for name in ["photo (1).png", "other.png"] {
+        let bytes = std::fs::read(dir.path().join(name)).expect("read output");
+        assert!(bytes.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+    for path in [source, second, misleading] {
+        assert_eq!(std::fs::read(path).expect("read original"), photo);
+    }
+    assert!(!dir.path().join("misleading (1).png").exists());
+    assert_eq!(
+        std::fs::read(collision).expect("read collision"),
+        b"existing"
+    );
+}
+
+#[test]
 fn optimizes_tree_into_separate_output_and_leaves_sources_untouched() {
     let dir = tempfile::tempdir().expect("tmp");
     let src = dir.path().join("Fotos de férias");

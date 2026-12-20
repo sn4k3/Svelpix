@@ -42,7 +42,10 @@ fn all_conversion_targets_round_trip() {
     let photo = photo_samples();
     let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
         .expect("fixture");
-    for format in ExportFormat::ALL {
+    for format in ExportFormat::ALL
+        .into_iter()
+        .filter(|&f| f != ExportFormat::Heic)
+    {
         let mut options = conversion_options(format);
         options.lossless = format.supports_lossless();
         let source = if format == ExportFormat::Png {
@@ -237,6 +240,88 @@ fn conversion_resizes_in_display_orientation_and_carries_portable_metadata() {
         .expect("read stripped metadata");
     assert!(carried.icc.is_some() && carried.exif.is_none() && carried.xmp.is_none());
     assert!(output.last_comment().is_none());
+}
+
+#[test]
+fn heic_conversion_scores_decoded_rgb_and_preserves_metadata() {
+    let available = svelpix_syscodec::availability();
+    assert_eq!(ExportFormat::Heic.supported(), available.is_ok());
+    if let Err(error) = available {
+        assert!(
+            std::env::var_os("SVELPIX_REQUIRE_HEIC").is_none(),
+            "{error}"
+        );
+        eprintln!("HEIC conversion skipped: {error}");
+        return;
+    }
+    let cancel = AtomicBool::new(false);
+    let photo = svelpix_codecs::Samples {
+        width: 96,
+        height: 64,
+        channels: 3,
+        alpha: false,
+        data: (0..64)
+            .flat_map(|y| {
+                (0..96).flat_map(move |x| {
+                    let v = 4096 + x * 250 + y * 300;
+                    [v, v + 4800, v + 9000]
+                })
+            })
+            .collect(),
+    };
+    let bare = svelpix_codecs::lossless::jxl::encode(
+        &photo,
+        16,
+        None,
+        &Metadata::default(),
+        &cancel,
+        Some(1),
+    )
+    .expect("untagged JPEG XL fixture");
+    let metadata = Metadata {
+        icc: Some(
+            Jxl::parse(&bare)
+                .expect("parse fixture")
+                .decode(64 << 20, &cancel, true, true)
+                .expect("render fixture")
+                .rendered_icc,
+        ),
+        exif: Some(EXIF.to_vec()),
+        xmp: Some(b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>".to_vec()),
+    };
+    let png = svelpix_codecs::lossless::png::encode(&photo, 16, 0, &metadata, None)
+        .expect("16-bit PNG fixture");
+    let options = conversion_options(ExportFormat::Heic);
+    let mut normalized = EXIF.to_vec();
+    normalized[19] = 1;
+    for strip_metadata in [false, true] {
+        let policy = OptimizationPolicy {
+            strip_metadata,
+            ..Default::default()
+        };
+        let result = run(&png, &options, &policy).expect("convert to HEIC");
+        assert!(result.score >= options.min_score);
+        assert!(result.validation.all_required_passed());
+        let heif =
+            svelpix_codecs::lossless::heif::Heif::parse(&result.bytes, false).expect("parse HEIC");
+        assert_eq!(heif.dimensions, (64, 96));
+        assert_eq!(heif.icc, metadata.icc.as_deref());
+        assert_eq!(
+            heif.exif_tiff(),
+            (!strip_metadata).then_some(normalized.as_slice())
+        );
+        assert_eq!(
+            heif.xmp(),
+            metadata.xmp.as_deref().filter(|_| !strip_metadata)
+        );
+        let decoded =
+            svelpix_syscodec::decode_heic(&result.bytes, 64 * 96).expect("decode exported HEIC");
+        assert_eq!((decoded.width, decoded.height), heif.dimensions);
+    }
+    let rgba = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
+    let skipped =
+        run(&rgba, &options, &OptimizationPolicy::default()).expect_err("skip transparency");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
 }
 
 #[test]

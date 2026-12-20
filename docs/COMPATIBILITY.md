@@ -101,6 +101,11 @@ See the detailed rows above for variant handling, metadata guarantees and
 skip reasons. Format settings affect the encoder only. Preservation, quality
 and minimum-savings checks still apply.
 
+HEIC format conversion requires a working system encoder and decoder. It
+writes scored 8-bit RGB and skips sources carrying alpha. RGB ICC, EXIF and
+XMP are carried in the HEIF container. If requested metadata cannot be
+preserved, conversion skips the file and reports the affected fields.
+
 ## Resizing
 
 Resized copies keep the source format. Crops and size limits are applied in

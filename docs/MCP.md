@@ -231,12 +231,14 @@ check that could not run is never reported as passed). Nothing is written.
 them with each photo). An unknown `resize` id or a malformed `aspect` is an
 invalid-params error. Images are never upscaled.
 
-`format` accepts `jpeg`, `png`, `webp`, `avif` and `jxl`. The legacy
+`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl` and `heic`. Check
+`get_capabilities` for HEIC availability. The legacy
 default `jpeg` retains source-format export unless `convert: true` is set.
 Choosing another format enables conversion directly. With no preset or resize
 rules, a conversion keeps the original dimensions. `lossless: true` requires
 exact decoded pixels and is supported for PNG, WebP and JPEG XL. PNG always
 uses lossless coding. JPEG and the bundled AVIF encoder require opaque pixels.
+HEIC uses scored 8-bit RGB output and skips sources carrying alpha.
 Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
 transparency the selected encoder cannot carry with
 `CONVERSION_ALPHA_UNSUPPORTED`. Still conversion refuses animated input.

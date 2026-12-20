@@ -104,8 +104,7 @@ fn convert(
         ));
     }
     if target == ExportFormat::Heic {
-        svelpix_syscodec::availability()
-            .map_err(|error| (R::UnsupportedOperation, error.to_string()))?;
+        heif::availability().map_err(|error| (R::UnsupportedOperation, error.to_string()))?;
     }
     if options.lossless && !target.supports_lossless() {
         return Err((
@@ -151,7 +150,9 @@ fn convert(
             "source dimensions disagree with its header".into(),
         ));
     }
-    if !target.supports_alpha() && source.alpha().any(|a| a != u16::MAX) {
+    if !target.supports_alpha()
+        && ((target == ExportFormat::Heic && source.alpha) || source.alpha().any(|a| a != u16::MAX))
+    {
         return Err((R::ConversionAlphaUnsupported, target.id().into()));
     }
     let geometry = plan_geometry(width, height, orientation, options);
@@ -202,11 +203,14 @@ fn convert(
     });
     let heic_rgb = if target == ExportFormat::Heic {
         let rgb = resized.metric_image().map_err(metric)?;
-        Some(svelpix_syscodec::RgbImage {
+        Some(heif::RgbImage {
             width: resized.width,
             height: resized.height,
             pixels: if rgb.layout == PixelLayout::Gray {
-                rgb.pixels.into_iter().flat_map(|sample| [sample; 3]).collect()
+                rgb.pixels
+                    .into_iter()
+                    .flat_map(|sample| [sample; 3])
+                    .collect()
             } else {
                 rgb.pixels
             },
@@ -216,7 +220,7 @@ fn convert(
     };
     let encode = |quality| -> Result<Vec<u8>, Failure> {
         if let Some(rgb) = &heic_rgb {
-            let bytes = svelpix_syscodec::encode_heic(rgb, f32::from(quality) / 100., None)
+            let bytes = heif::encode_heic(rgb, f32::from(quality) / 100., None)
                 .map_err(|error| (R::EncodeFailed, error.to_string()))?;
             return heif::attach_metadata(bytes, &metadata).map_err(|error| {
                 let fields = [
@@ -276,14 +280,28 @@ fn convert(
         }
     };
     let decode = |bytes: &[u8]| -> Result<Samples, Failure> {
-        let (samples, _, actual, _) =
-            decode_source(target.image_format(), bytes, false, budget, cancel)?;
+        let (samples, actual) = if target == ExportFormat::Heic {
+            let container = Heif::parse(bytes, false).map_err(failure)?;
+            let actual =
+                self::metadata(container.icc, container.exif_tiff(), container.xmp(), false);
+            let image = heif::decode_heic(bytes, u64::from(out_w) * u64::from(out_h))
+                .map_err(|error| (R::DecodeFailed, error.to_string()))?;
+            (heic_samples(image), actual)
+        } else {
+            let (samples, _, actual, _) =
+                decode_source(target.image_format(), bytes, false, budget, cancel)?;
+            (samples, actual)
+        };
         let changed = [
-            ("ICC", actual.icc != metadata.icc),
+            (
+                "ICC",
+                actual.icc != metadata.icc
+                    && (target != ExportFormat::Heic || metadata.icc.is_some()),
+            ),
             ("EXIF", actual.exif != metadata.exif),
             ("XMP", actual.xmp != metadata.xmp),
         ];
-        if actual != metadata {
+        if changed.iter().any(|&(_, changed)| changed) {
             let fields = changed
                 .into_iter()
                 .filter_map(|(name, changed)| changed.then_some(name))
@@ -375,6 +393,20 @@ fn alpha_equal(a: &Samples, b: &Samples) -> bool {
         (true, false) => a.alpha().all(|v| v == u16::MAX),
         (false, true) => b.alpha().all(|v| v == u16::MAX),
         (false, false) => true,
+    }
+}
+
+fn heic_samples(image: heif::RgbImage) -> Samples {
+    Samples {
+        width: image.width,
+        height: image.height,
+        channels: 3,
+        alpha: false,
+        data: image
+            .pixels
+            .into_iter()
+            .map(svelpix_codecs::resize::from8)
+            .collect(),
     }
 }
 
@@ -490,17 +522,7 @@ fn decode_source(
                 .map_err(failure)?
                 .image;
             (
-                Samples {
-                    width: image.width,
-                    height: image.height,
-                    channels: 3,
-                    alpha: false,
-                    data: image
-                        .pixels
-                        .into_iter()
-                        .map(svelpix_codecs::resize::from8)
-                        .collect(),
-                },
+                heic_samples(image),
                 8,
                 metadata(heif.icc, heif.exif_tiff(), heif.xmp(), strip),
                 None,

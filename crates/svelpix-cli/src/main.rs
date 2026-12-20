@@ -1095,12 +1095,12 @@ enum PresetArg {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum FormatArg {
-    Heic,
     Jpeg,
     Png,
     Avif,
     Jxl,
     Webp,
+    Heic,
 }
 
 #[derive(Args, Debug)]

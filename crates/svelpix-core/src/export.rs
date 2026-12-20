@@ -69,7 +69,7 @@ impl ExportFormat {
 
     /// Whether this build can write the format.
     pub fn supported(self) -> bool {
-        self != Self::Heic || svelpix_syscodec::availability().is_ok()
+        self != Self::Heic || svelpix_codecs::lossless::heif::availability().is_ok()
     }
 
     pub fn supports_lossless(self) -> bool {

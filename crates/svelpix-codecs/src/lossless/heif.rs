@@ -11,8 +11,7 @@ use super::{
     bmff::{self, BoxRef},
 };
 pub use rebuild::{Decoded, attach_metadata};
-pub use svelpix_syscodec::RgbImage;
-pub use svelpix_syscodec::availability;
+pub use svelpix_syscodec::{RgbImage, availability, decode_heic, encode_heic};
 
 const INVALID: Error = Error::Invalid("HEIF");
 const LAYOUT: Error = Error::Unsupported("HEIF item layout");

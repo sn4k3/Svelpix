@@ -457,13 +457,13 @@ pub enum ExportPresetId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormatId {
-    Heic,
     #[default]
     Jpeg,
     Png,
     Avif,
     Jxl,
     Webp,
+    Heic,
 }
 
 /// `export_images` input for resized or converted copies in a write root.
@@ -1120,7 +1120,7 @@ impl SvelpixServer {
     /// Explicit resized or converted copies into a write root.
     #[tool(
         name = "export_images",
-        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif and jxl. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP and JPEG XL. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. HDR gain maps and Motion Photos are refused for conversion. Returns a job.",
+        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif, jxl and heic when the system codec is available. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP and JPEG XL. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. HDR gain maps and Motion Photos are refused for conversion. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
