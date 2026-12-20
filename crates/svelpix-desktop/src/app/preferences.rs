@@ -282,8 +282,7 @@ impl SvelpixApp {
                     .on_click(cx.listener(move |this, _, _, cx| this.set_scale(s, cx)))
             }));
         let accessibility = section("settings-section-accessibility", IconName::ALargeSmall)
-            .child(row("settings-ui-scale").child(scale))
-            .child(note(self.t("settings-ui-scale-hint")))
+            .child(info_row("settings-ui-scale").child(scale))
             .child(
                 row("settings-high-contrast").child(self.accessibility_choices(
                     "high-contrast",
