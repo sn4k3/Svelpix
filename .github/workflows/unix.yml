@@ -119,6 +119,15 @@ jobs:
       - name: Test
         if: matrix.arch == 'arm64'
         run: cargo test --locked --workspace --target ${{ matrix.target }} ${{ inputs.version != '' && '--release' || '' }}
+      # The tests above skip HEIC when ImageIO cannot encode it. This step
+      # requires it, to show whether the ImageIO backend works on this runner.
+      # It does not block: hosted VMs may lack an HEVC encoder.
+      - name: HEIC through ImageIO (informational)
+        if: matrix.arch == 'arm64' && inputs.version == ''
+        continue-on-error: true
+        env:
+          SVELPIX_REQUIRE_HEIC: '1'
+        run: cargo test --locked --target ${{ matrix.target }} -p svelpix-syscodec -p svelpix-codecs -p svelpix-core heic
       - name: Build and verify application bundle and DMG
         if: inputs.version != ''
         env:
