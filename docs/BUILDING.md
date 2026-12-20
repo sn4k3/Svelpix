@@ -9,7 +9,7 @@ Prerequisites:
 | rustup | The toolchain is pinned in `rust-toolchain.toml` and installed on first use | Rust 1.100.1 |
 | Visual Studio 2022 Build Tools | "Desktop development with C++" workload (MSVC + Windows SDK). Found automatically; `cl` does not need to be on `PATH` | — |
 | CMake ≥ 3.16 | Builds libjpeg-turbo and libjxl from source | CMake 4.4.4 |
-| LLVM and Ninja | Bundled libjxl uses `clang-cl` with Ninja on MSVC. Rust bindings use `libclang` | LLVM 23.1.7 |
+| LLVM and Ninja | Bundled libjxl uses `clang-cl` with Ninja on MSVC. Rust bindings use `libclang`. The MSVC STL sets a minimum Clang version (Clang 22 or newer for MSVC 14.52) | LLVM 23.1.7 |
 | NASM | Required: SIMD is mandatory (`require-simd`) | NASM 2.16.01 |
 
 Use a Visual Studio Developer PowerShell so the MSVC linker precedes any GNU

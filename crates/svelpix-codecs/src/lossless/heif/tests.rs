@@ -450,6 +450,38 @@ fn heic_auxiliary_sequence_hdr_unknown_and_corrupt_skip() {
     }
 }
 
+/// macOS ImageIO writes light level and mastering display boxes for SDR
+/// output. With an SDR transfer they are hints, not HDR; malformed ones stay unknown.
+#[test]
+fn heic_sdr_light_level_hints_are_accepted_and_malformed_ones_skipped() {
+    let Some(encoded) = fixture() else { return };
+    let native = Heif::parse(&encoded, false).expect("system codec source");
+    let tile = &native.items[&native.primary];
+    // Three primaries and the white point, then maximum and minimum luminance.
+    let mastering = [1u16.to_be_bytes(); 8].concat().into_iter();
+    let mastering = mastering
+        .chain(1000u32.to_be_bytes())
+        .chain(50u32.to_be_bytes());
+    let cases = [
+        (boxed(b"clli", &[0, 100, 0, 50]), true),
+        (boxed(b"mdcv", &mastering.collect::<Vec<_>>()), true),
+        (boxed(b"clli", &[0, 100, 0]), false),
+        (boxed(b"mdcv", &[0; 23]), false),
+    ];
+    for (hint, accepted) in cases {
+        let file = tile_file(&native.properties, tile, bmff::take(&mut hint.as_slice()))
+            .expect("fixture with hint");
+        let parsed = Heif::parse(&file, false);
+        if accepted {
+            let source = parsed.expect("SDR hint accepted");
+            assert!(!source.hdr_discarded);
+            source.decode(|| false).expect("decode with hint");
+        } else {
+            assert!(matches!(parsed, Err(Error::Auxiliary(_))), "{hint:?}");
+        }
+    }
+}
+
 /// A Samsung SEF trailer: entry records, the SEFH directory, its length and
 /// the SEFT marker.
 fn sef(entries: &[(&[u8], u16, &[u8])]) -> Vec<u8> {

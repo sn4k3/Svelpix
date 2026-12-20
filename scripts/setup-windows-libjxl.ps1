@@ -12,6 +12,23 @@ foreach ($path in @((Join-Path $llvm 'clang-cl.exe'), (Join-Path $llvm 'libclang
     if (!(Test-Path -LiteralPath $path -PathType Leaf)) { throw "Required native tool missing at $path" }
 }
 Get-Command ninja -ErrorAction Stop | Out-Null
+
+# The MSVC STL rejects older Clang releases (MSVC 14.52 requires Clang 22 or
+# newer, STL1000), which libjxl's CMake reports as missing atomics. Replace an
+# older image LLVM with a pinned release.
+$minimumClang = 22
+$pinnedLlvm = '23.1.3'
+function Get-ClangMajor {
+    $banner = & (Join-Path $llvm 'clang-cl.exe') --version | Select-Object -First 1
+    if ($banner -notmatch 'clang version (\d+)\.') { throw "Unrecognized clang-cl version: $banner" }
+    [int]$Matches[1]
+}
+if ((Get-ClangMajor) -lt $minimumClang) {
+    choco upgrade llvm --version $pinnedLlvm --allow-downgrade --yes --no-progress
+    if ($LASTEXITCODE -ne 0) { throw "Installing LLVM $pinnedLlvm failed with exit code $LASTEXITCODE" }
+    $major = Get-ClangMajor
+    if ($major -lt $minimumClang) { throw "clang-cl $major is still older than $minimumClang after installing LLVM $pinnedLlvm" }
+}
 $linker | Out-File -LiteralPath $env:GITHUB_PATH -Append -Encoding utf8
 $llvm | Out-File -LiteralPath $env:GITHUB_PATH -Append -Encoding utf8
 if ($Arch -eq 'arm64') {

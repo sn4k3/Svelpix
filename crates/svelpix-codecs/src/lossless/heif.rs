@@ -585,7 +585,11 @@ impl<'a> Heif<'a> {
                 b"irot" | b"imir" if property.body.len() == 1 => {}
                 b"clap" if property.body.len() == 32 => {}
                 b"pasp" if property.body.len() == 8 => {}
-                b"clli" | b"mdcv" => return Err(Error::Hdr("HEIF HDR properties")),
+                // Light level and mastering display hints. macOS ImageIO writes
+                // them for SDR output too; HDR is decided by the PQ or HLG
+                // transfer (nclx and every tile's VUI) and by gain maps.
+                b"clli" if property.body.len() == 4 => {}
+                b"mdcv" if property.body.len() == 24 => {}
                 _ => return Err(UNKNOWN),
             }
         }

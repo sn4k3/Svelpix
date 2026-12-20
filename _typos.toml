@@ -11,3 +11,6 @@ extend-exclude = [
 [default.extend-words]
 # JPEG marker names such as APPn.
 Pn = "Pn"
+# PNG (hIST) and WebP (ALPH) chunk names.
+IST = "IST"
+ALPH = "ALPH"
