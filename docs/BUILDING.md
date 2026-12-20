@@ -53,10 +53,11 @@ Run the script again after moving the checkout to get the new path.
 
 ### Notes
 
-`.cargo/config.toml` sets `CMAKE_PROGRAM_PATH` to `C:\Program Files\LLVM\bin`,
-so CMake finds `clang-cl` even when an IDE started before LLVM was added to
-`PATH`. If LLVM is installed elsewhere, set `CMAKE_PROGRAM_PATH` yourself; an
-existing variable takes precedence.
+After installing LLVM or changing `PATH`, restart RustRover or VS Code and
+fully quit and restart JetBrains Toolbox if it launched the IDE. Running
+processes retain their old environment. If the build reports `failed to run
+custom build command for jxl-codec-sys` and CMake cannot resolve
+`CMAKE_C_COMPILER clang-cl`, restart the IDE and rerun the build.
 
 A configure step that failed once can leave a stale CMake cache in the shared
 build directory. CMake then resets its options on the next run and fails with
