@@ -111,6 +111,52 @@ fn dry_run_writes_nothing() {
 }
 
 #[test]
+fn png_batch_preserves_extension_original_and_history_identity() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let source = dir.path().join("photo.PNG");
+    let out = dir.path().join("output");
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 80, 80);
+    encoder.set_compression(png::Compression::NoCompression);
+    let mut writer = encoder.write_header().expect("header");
+    writer.write_image_data(&[42; 80 * 80]).expect("pixels");
+    writer.finish().expect("end");
+    std::fs::write(&source, &bytes).expect("source");
+
+    let batch = request(vec![source.clone()], &out, false);
+    let run = |batch: &BatchRequest| {
+        let result = Mutex::new(Vec::new());
+        run_batch(batch, &BatchControl::default(), &|event| {
+            if let BatchEvent::Finished(file) = event {
+                result.lock().expect("lock").push(*file);
+            }
+        });
+        result.into_inner().expect("results")
+    };
+    let results = run(&batch);
+    let written = results.first().expect("result");
+    assert_eq!(written.status, FileStatus::Optimized, "{written:?}");
+    let path = written.output_path.as_ref().expect("output");
+    assert_eq!(path.extension(), source.extension());
+    assert_eq!(std::fs::read(&source).expect("original"), bytes);
+    assert_eq!(
+        run(&batch)[0].reason,
+        Some(ReasonCode::IdenticalOutputExists)
+    );
+
+    let mut history = History::open(&dir.path().join("history.sqlite3")).expect("history");
+    let context = RunContext {
+        interface: "test",
+        profile: batch.policy.profile,
+        privacy_mode: true,
+    };
+    history.record(&context, &results, 1).expect("record");
+    let mut again = request(vec![path.clone()], &dir.path().join("again"), false);
+    again.known_outputs = Arc::new(history.known_outputs().expect("known"));
+    assert_eq!(run(&again)[0].reason, Some(ReasonCode::AlreadyOptimized));
+}
+
+#[test]
 fn cancelled_batch_writes_nothing() {
     let dir = tempfile::tempdir().expect("tmp");
     std::fs::write(dir.path().join("a.jpg"), jpeg(100)).expect("w");

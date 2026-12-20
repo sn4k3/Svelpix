@@ -14,7 +14,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use rmcp::schemars::{self, JsonSchema};
 use serde::Serialize;
-use svelpix_core::{CheckStatus, OptimizationPolicy, Profile, ReasonCode};
+use svelpix_core::{CheckStatus, FormatSet, OptimizationPolicy, Profile, ReasonCode};
 use svelpix_runtime::history::unix_now;
 use svelpix_runtime::paths::simplify;
 use svelpix_runtime::{
@@ -56,6 +56,7 @@ pub struct JobSpec {
     pub recursive: bool,
     pub output_dir: Option<PathBuf>,
     pub profile: Profile,
+    pub formats: FormatSet,
     pub dry_run: bool,
     /// Optimize (default) or an explicit export.
     pub operation: Operation,
@@ -296,6 +297,7 @@ impl JobManager {
             copy_suffix: None,
             policy: OptimizationPolicy {
                 profile: spec.profile,
+                formats: spec.formats,
                 ..Default::default()
             },
             dry_run: spec.dry_run,

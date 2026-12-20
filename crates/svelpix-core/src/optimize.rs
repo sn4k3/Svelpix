@@ -86,9 +86,15 @@ impl ValidationReport {
 #[serde(tag = "method", rename_all = "snake_case")]
 pub enum Candidate {
     /// Entropy-coding rebuild; coefficients and quantization unchanged.
-    LosslessTranscode { progressive: bool },
+    LosslessTranscode {
+        progressive: bool,
+    },
     /// Decode and re-encode with new quantization.
     Reencode(JpegEncodeParams),
+    LosslessReencode,
+    WebpReencode {
+        quality: u8,
+    },
 }
 
 impl Candidate {
@@ -96,6 +102,8 @@ impl Candidate {
         match self {
             Self::LosslessTranscode { .. } => None,
             Self::Reencode(p) => Some(p.quality),
+            Self::WebpReencode { quality } => Some(*quality),
+            Self::LosslessReencode => None,
         }
     }
 
@@ -103,6 +111,7 @@ impl Candidate {
         match self {
             Self::LosslessTranscode { progressive } => *progressive,
             Self::Reencode(p) => p.progressive,
+            Self::LosslessReencode | Self::WebpReencode { .. } => false,
         }
     }
 
@@ -111,11 +120,16 @@ impl Candidate {
         match self {
             Self::LosslessTranscode { .. } => "lossless_transcode",
             Self::Reencode(_) => "reencode",
+            Self::LosslessReencode => "lossless_reencode",
+            Self::WebpReencode { .. } => "webp_reencode",
         }
     }
 
     pub fn is_lossless(&self) -> bool {
-        matches!(self, Self::LosslessTranscode { .. })
+        matches!(
+            self,
+            Self::LosslessTranscode { .. } | Self::LosslessReencode
+        )
     }
 }
 
@@ -516,15 +530,44 @@ fn ladder_search(
     Ok(Some(hi))
 }
 
-/// Optimize one in-memory JPEG under `policy`.
+/// Optimize one in-memory image under `policy`.
 ///
 /// `cancel` is checked between candidate evaluations; a cancelled search
 /// never returns an output.
 pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -> OptimizeResult {
     let inspection = inspect_for_optimization(data, policy);
-    let outcome = match prepare::prepare(data, &inspection, policy) {
+    let outcome = match inspection.format {
+        crate::ImageFormat::Jpeg => optimize_jpeg(data, policy, cancel, &inspection),
+        crate::ImageFormat::Png
+        | crate::ImageFormat::Gif
+        | crate::ImageFormat::Webp
+        | crate::ImageFormat::Tiff => lossless::optimize(data, policy, cancel, &inspection),
+        _ => skip(
+            inspection
+                .capability
+                .reason
+                .unwrap_or(ReasonCode::UnsupportedFormat),
+            inspection.capability.detail.clone().unwrap_or_default(),
+            Vec::new(),
+        ),
+    };
+    OptimizeResult {
+        inspection,
+        outcome,
+    }
+}
+
+pub(crate) mod lossless;
+
+fn optimize_jpeg(
+    data: &[u8],
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+    inspection: &Inspection,
+) -> OptimizeOutcome {
+    match prepare::prepare(data, inspection, policy) {
         Err((reason, detail)) => skip(reason, detail, Vec::new()),
-        Ok(p) if !p.changed() => run(data, policy, cancel, &inspection, data.len()),
+        Ok(p) if !p.changed() => run(data, policy, cancel, inspection, data.len()),
         Ok(p) => {
             // The prepared source passes the same gates as any other file.
             let inner = inspect_for_optimization(&p.data, policy);
@@ -534,10 +577,6 @@ pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -
             }
             outcome
         }
-    };
-    OptimizeResult {
-        inspection,
-        outcome,
     }
 }
 

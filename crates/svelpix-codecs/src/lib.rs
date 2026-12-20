@@ -13,6 +13,7 @@ use thiserror::Error;
 
 pub mod color;
 mod hdr;
+pub mod lossless;
 mod metric;
 pub mod resize;
 

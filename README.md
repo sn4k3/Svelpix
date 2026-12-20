@@ -102,7 +102,15 @@ first rule is to do no harm:
 | [Custom profiles](docs/USER_GUIDE.md#saving-a-custom-profile) | One checked encode with adjustable quality, minimum score, subsampling, quantization tables and progressive mode |
 | Other HDR gain-map JPEGs | Detected and **skipped** |
 | CMYK, 12-bit, arithmetic-coded, lossless or hierarchical JPEG | Detected and skipped |
-| PNG, WebP, AVIF, HEIF, JPEG XL, TIFF, GIF | Recognized by signature and skipped (planned) |
+| Static PNG | Lossless copies in every profile, with full-depth pixel verification and retained chunks copied byte-for-byte |
+| Animated PNG (APNG) | Detected and skipped |
+| GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays and looping preserved. Unrecognized or unsupported extensions are skipped. |
+| Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are skipped. |
+| Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
+| AVIF, HEIF, JPEG XL | Recognized by signature and skipped |
+
+Settings, CLI and MCP can disable individual non-JPEG formats. PNG, GIF, WebP and TIFF
+use the source extension and the same minimum-savings policy as JPEG.
 | Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, statistics, history, replacement with backups, About with copyable system details |
 | CLI | `inspect`, `optimize` (text, JSON, JSON Lines), `history`, `journal` |
 | Local history | SQLite, local only: recognizes earlier outputs, totals, retention, privacy mode, purge |

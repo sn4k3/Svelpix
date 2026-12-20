@@ -679,6 +679,7 @@ impl SvelpixApp {
                 .same_folder_copies()
                 .then(|| self.settings.copy_suffix.clone()),
             policy: OptimizationPolicy {
+                formats: self.settings.formats,
                 unsigned_copies: if self.settings.replace_originals {
                     self.settings.unsigned_in_place
                 } else {

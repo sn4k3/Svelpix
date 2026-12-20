@@ -26,6 +26,7 @@ walkdir.workspace = true
 winapi-util.workspace = true
 
 [dev-dependencies]
+png.workspace = true
 svelpix-codecs.workspace = true
 svelpix-container.workspace = true
 

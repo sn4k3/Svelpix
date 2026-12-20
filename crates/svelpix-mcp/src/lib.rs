@@ -36,8 +36,8 @@ use rmcp::{
 };
 use serde::{Deserialize, Serialize};
 use svelpix_core::{
-    ExportFormat, ExportOptions, ExportPreset, OptimizationPolicy, Profile, ReasonCode,
-    ResourceLimits, identity, inspect,
+    ExportFormat, ExportOptions, ExportPreset, FormatSet, ImageFormat, OptimizationPolicy, Profile,
+    ReasonCode, ResourceLimits, identity, inspect,
 };
 use svelpix_runtime::Operation;
 
@@ -128,11 +128,44 @@ fn default_wait() -> u32 {
     DEFAULT_WAIT_SECONDS
 }
 
+/// Formats that a request can disable. JPEG is always enabled.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum OptionalFormat {
+    Png,
+    Webp,
+    Avif,
+    Heif,
+    Jxl,
+    Tiff,
+    Gif,
+}
+
+fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
+    let mut formats = FormatSet::default();
+    for format in disabled {
+        let format = match format {
+            OptionalFormat::Png => ImageFormat::Png,
+            OptionalFormat::Webp => ImageFormat::Webp,
+            OptionalFormat::Avif => ImageFormat::Avif,
+            OptionalFormat::Heif => ImageFormat::Heif,
+            OptionalFormat::Jxl => ImageFormat::Jxl,
+            OptionalFormat::Tiff => ImageFormat::Tiff,
+            OptionalFormat::Gif => ImageFormat::Gif,
+        };
+        formats.set(format, false);
+    }
+    formats
+}
+
 /// `plan_optimization` input: a dry run that measures real candidates
 /// in memory and writes nothing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PlanRequest {
+    /// Skip sources in these formats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_formats: Vec<OptionalFormat>,
     /// Files or folders inside allowed read roots (1 to 64). Relative paths
     /// resolve against the first read root.
     pub paths: Vec<String>,
@@ -150,6 +183,9 @@ pub struct PlanRequest {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct OptimizeRequest {
+    /// Skip sources in these formats.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_formats: Vec<OptionalFormat>,
     /// Files or folders inside allowed read roots (1 to 64). Relative paths
     /// resolve against the first read root.
     pub paths: Vec<String>,
@@ -226,8 +262,8 @@ pub struct InspectResponse {
     pub schema_version: String,
     pub format: String,
     pub file_bytes: u64,
-    pub width: Option<u16>,
-    pub height: Option<u16>,
+    pub width: Option<u32>,
+    pub height: Option<u32>,
     pub components: Option<u8>,
     pub coding: Option<String>,
     /// Best-fit IJG quality (1–100) of the source luma quantization table.
@@ -299,6 +335,12 @@ pub struct CapabilitiesResponse {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ValidateRequest {
+    /// Skip sources in these formats.
+    #[serde(default)]
+    pub disabled_formats: Vec<OptionalFormat>,
+    /// Apply the metadata stripping policy when validating the copy.
+    #[serde(default)]
+    pub strip_metadata: bool,
     /// Original image inside an allowed read root.
     pub original: String,
     /// Candidate (e.g. an optimized copy) inside an allowed read root.
@@ -372,6 +414,9 @@ pub enum ExportFormatId {
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportRequest {
+    /// Skip sources in these formats before checking export eligibility.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub disabled_formats: Vec<OptionalFormat>,
     /// Files or folders inside allowed read roots (1 to 64).
     pub paths: Vec<String>,
     /// Destination folder inside an allowed write root (required).
@@ -670,17 +715,16 @@ fn inspect_file(path: &Path, limits: ResourceLimits) -> Result<InspectResponse, 
     let data =
         std::fs::read(path).map_err(|e| tool_error(ReasonCode::ReadFailed, e.to_string()))?;
     let i = inspect(&data, &limits);
-    let format = serde_json::to_value(i.format)
-        .ok()
-        .and_then(|v| v.as_str().map(str::to_owned))
-        .unwrap_or_else(|| "unknown".into());
     let jpeg = i.jpeg.as_ref();
+    let dimensions = i
+        .dimensions
+        .or_else(|| jpeg.map(|d| (u32::from(d.width), u32::from(d.height))));
     Ok(InspectResponse {
         schema_version: svelpix_core::RESULT_SCHEMA_VERSION.into(),
-        format,
+        format: i.format.id().into(),
         file_bytes: i.file_bytes,
-        width: jpeg.map(|d| d.width),
-        height: jpeg.map(|d| d.height),
+        width: dimensions.map(|(w, _)| w),
+        height: dimensions.map(|(_, h)| h),
         components: jpeg.map(|d| d.components),
         coding: jpeg.map(|d| format!("{:?}", d.coding).to_ascii_lowercase()),
         estimated_quality: jpeg.and_then(|d| d.estimated_quality).map(|e| e.quality),
@@ -736,14 +780,26 @@ impl SvelpixServer {
             decoder: engine.decoder.into(),
             metric: engine.metric.into(),
             metric_version: engine.metric_version.into(),
-            formats: vec![FormatCapability {
-                format: "jpeg".into(),
-                inspect: true,
-                optimize_same_format: true,
-                hdr_gain_map: "ultra_hdr_v1".into(),
-                motion_photo: "motion_photo_v1".into(),
-                lossless: true,
-            }],
+            formats: std::iter::once(ImageFormat::Jpeg)
+                .chain(ImageFormat::OPTIONAL)
+                .map(|format| {
+                    let supported = format.supports_optimization();
+                    let jpeg = format == ImageFormat::Jpeg;
+                    FormatCapability {
+                        format: format.id().into(),
+                        inspect: supported,
+                        optimize_same_format: supported,
+                        hdr_gain_map: if jpeg { "ultra_hdr_v1" } else { "unsupported" }.into(),
+                        motion_photo: if jpeg {
+                            "motion_photo_v1"
+                        } else {
+                            "unsupported"
+                        }
+                        .into(),
+                        lossless: supported,
+                    }
+                })
+                .collect(),
             exports: ExportFormat::ALL
                 .iter()
                 .map(|f| ExportCapability {
@@ -835,6 +891,7 @@ impl SvelpixServer {
         let spec = JobSpec {
             replacement_store: None,
             roots,
+            formats: enabled_formats(&req.disabled_formats),
             recursive: req.recursive,
             output_dir: None,
             profile: req.profile.into(),
@@ -909,6 +966,7 @@ impl SvelpixServer {
         let spec = JobSpec {
             replacement_store,
             roots,
+            formats: enabled_formats(&req.disabled_formats),
             recursive: req.recursive,
             output_dir,
             profile: req.profile.into(),
@@ -937,6 +995,8 @@ impl SvelpixServer {
         let original = self.authorize_read(&req.original)?;
         let candidate = self.authorize_read(&req.candidate)?;
         let policy = OptimizationPolicy {
+            formats: enabled_formats(&req.disabled_formats),
+            strip_metadata: req.strip_metadata,
             profile: req.profile.into(),
             limits: self.limits,
             ..Default::default()
@@ -1076,6 +1136,7 @@ impl SvelpixServer {
         let spec = JobSpec {
             replacement_store: None,
             roots,
+            formats: enabled_formats(&req.disabled_formats),
             recursive: req.recursive,
             output_dir: Some(output_dir),
             profile: Profile::Balanced,
@@ -1320,6 +1381,7 @@ mod tests {
 
     fn optimize_req(paths: &[&str], output_dir: &str) -> OptimizeRequest {
         OptimizeRequest {
+            disabled_formats: Vec::new(),
             paths: paths.iter().map(|p| (*p).to_owned()).collect(),
             output_dir: output_dir.into(),
             replace_originals: false,
@@ -1541,6 +1603,7 @@ mod tests {
 
         let Json(plan) = s
             .plan_t(Parameters(PlanRequest {
+                disabled_formats: Vec::new(),
                 paths: vec!["a.jpg".into()],
                 recursive: true,
                 profile: ProfileId::Lossless,
@@ -1579,9 +1642,49 @@ mod tests {
         assert!(!text.contains(&dir.path().display().to_string()));
         assert!(!c.write_tools_enabled);
         assert_eq!(c.allowed_read_roots, 1);
+        for format in c.formats {
+            assert_eq!(
+                format.optimize_same_format,
+                matches!(
+                    format.format.as_str(),
+                    "jpeg" | "png" | "gif" | "webp" | "tiff"
+                )
+            );
+        }
     }
+
+    #[tokio::test]
+    async fn plan_accepts_typed_format_disables() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(dir.path().join("a.gif"), b"GIF89a").expect("GIF signature");
+        let server = server_with_root(dir.path());
+        let request = serde_json::from_value(serde_json::json!({
+            "paths": ["a.gif"],
+            "disabled_formats": ["gif"]
+        }))
+        .expect("typed request");
+        let Json(plan) = server.plan_t(Parameters(request)).await.expect("plan");
+        let results = server
+            .job(&plan.job_id)
+            .expect("job")
+            .results_page(None, 1)
+            .expect("results page");
+        assert_eq!(
+            results.results[0].reason.as_deref(),
+            Some("FORMAT_DISABLED")
+        );
+        assert!(
+            serde_json::from_value::<PlanRequest>(serde_json::json!({
+                "paths": ["a.gif"],
+                "disabled_formats": ["jpeg"]
+            }))
+            .is_err()
+        );
+    }
+
     fn export_req(paths: &[&str], output_dir: &str) -> ExportRequest {
         ExportRequest {
+            disabled_formats: Vec::new(),
             paths: paths.iter().map(|p| (*p).to_owned()).collect(),
             output_dir: output_dir.into(),
             confirm_transform: true,
@@ -1684,6 +1787,8 @@ mod tests {
         let s = server_with_root(&input);
         let req = |original: &str, candidate: &str| {
             Parameters(ValidateRequest {
+                disabled_formats: Vec::new(),
+                strip_metadata: false,
                 original: original.into(),
                 candidate: candidate.into(),
                 profile: ProfileId::Balanced,

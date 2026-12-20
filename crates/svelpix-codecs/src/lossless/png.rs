@@ -1,0 +1,183 @@
+//! PNG recompresses the IDAT run and applies the requested metadata policy.
+
+use std::{borrow::Cow, io::Cursor};
+
+use super::{Error, ExifRewrite};
+
+const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
+const INVALID: Error = Error::Invalid("PNG");
+
+#[derive(Debug, Clone, Copy)]
+struct Chunk<'a> {
+    kind: [u8; 4],
+    raw: &'a [u8],
+}
+
+impl<'a> Chunk<'a> {
+    fn retained(self, rewrite: Option<ExifRewrite>) -> Option<Cow<'a, [u8]>> {
+        if let Some(rewrite) = rewrite {
+            match &self.kind {
+                b"tEXt" | b"zTXt" | b"iTXt" | b"tIME" => return None,
+                b"eXIf" => {
+                    let tiff = rewrite(&self.raw[8..self.raw.len() - 4])?;
+                    let len = u32::try_from(tiff.len()).ok()?;
+                    let mut raw = len.to_be_bytes().to_vec();
+                    raw.extend_from_slice(b"eXIf");
+                    raw.extend_from_slice(&tiff);
+                    raw.extend_from_slice(&crc32fast::hash(&raw[4..]).to_be_bytes());
+                    return Some(Cow::Owned(raw));
+                }
+                _ => {}
+            }
+        }
+        Some(Cow::Borrowed(self.raw))
+    }
+}
+
+fn next_chunk<'a>(rest: &mut &'a [u8]) -> Result<Chunk<'a>, Error> {
+    let (length, _) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
+    let len = u32::from_be_bytes(length[..4].try_into().map_err(|_| INVALID)?);
+    if len > i32::MAX as u32 {
+        return Err(INVALID);
+    }
+    let size = len as usize + 12;
+    let (raw, tail) = rest.split_at_checked(size).ok_or(INVALID)?;
+    *rest = tail;
+    let kind = length[4..].try_into().map_err(|_| INVALID)?;
+    let crc = u32::from_be_bytes(raw[size - 4..].try_into().map_err(|_| INVALID)?);
+    if crc32fast::hash(&raw[4..size - 4]) != crc {
+        return Err(INVALID);
+    }
+    Ok(Chunk { kind, raw })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Png<'a> {
+    data: &'a [u8],
+    idat: &'a [u8],
+    pub width: u32,
+    pub height: u32,
+}
+
+impl<'a> Png<'a> {
+    pub fn parse(data: &'a [u8]) -> Result<Self, Error> {
+        let mut rest = data.strip_prefix(SIGNATURE).ok_or(INVALID)?;
+        let header = next_chunk(&mut rest)?;
+        if header.kind != *b"IHDR" || header.raw.len() != 25 {
+            return Err(INVALID);
+        }
+        let width = u32::from_be_bytes(header.raw[8..12].try_into().map_err(|_| INVALID)?);
+        let height = u32::from_be_bytes(header.raw[12..16].try_into().map_err(|_| INVALID)?);
+        if width == 0 || height == 0 || width > i32::MAX as u32 || height > i32::MAX as u32 {
+            return Err(INVALID);
+        }
+        let mut idat_start = None;
+        let mut idat_end = 0;
+        let mut animated = false;
+        loop {
+            let start = data.len() - rest.len();
+            let chunk = next_chunk(&mut rest)?;
+            match &chunk.kind {
+                b"IHDR" => return Err(INVALID),
+                b"acTL" => animated = true,
+                b"IDAT" => {
+                    if idat_start.is_some() && start != idat_end {
+                        return Err(INVALID);
+                    }
+                    idat_start.get_or_insert(start);
+                    idat_end = data.len() - rest.len();
+                }
+                b"IEND" if chunk.raw.len() == 12 && rest.is_empty() => break,
+                b"IEND" => return Err(INVALID),
+                _ => {}
+            }
+        }
+        if animated {
+            return Err(Error::Unsupported("animated PNG"));
+        }
+        let idat = &data[idat_start.ok_or(INVALID)?..idat_end];
+        Ok(Self {
+            data,
+            idat,
+            width,
+            height,
+        })
+    }
+
+    fn chunks(self) -> impl Iterator<Item = Chunk<'a>> {
+        let mut rest = &self.data[SIGNATURE.len()..];
+        std::iter::from_fn(move || next_chunk(&mut rest).ok())
+    }
+
+    pub fn retained_chunks_equal(self, candidate: Png<'_>, rewrite: Option<ExifRewrite>) -> bool {
+        self.chunks()
+            .filter(|chunk| chunk.kind != *b"IDAT")
+            .filter_map(|chunk| chunk.retained(rewrite))
+            .eq(candidate
+                .chunks()
+                .filter(|chunk| chunk.kind != *b"IDAT")
+                .map(|chunk| Cow::Borrowed(chunk.raw)))
+    }
+
+    pub fn decode(self, budget: u64) -> Result<(png::OutputInfo, Vec<u8>), Error> {
+        let limits = png::Limits {
+            bytes: usize::try_from(budget).unwrap_or(usize::MAX),
+        };
+        let mut decoder = png::Decoder::new_with_limits(Cursor::new(self.data), limits);
+        decoder.set_ignore_text_chunk(true);
+        decoder.set_ignore_iccp_chunk(true);
+        decoder.set_transformations(png::Transformations::EXPAND);
+        let decode_err = |e: png::DecodingError| Error::Decode(e.to_string());
+        let mut reader = decoder.read_info().map_err(decode_err)?;
+        let len = reader.output_buffer_size().ok_or(INVALID)?;
+        let mut pixels = vec![0; len];
+        let info = reader.next_frame(&mut pixels).map_err(decode_err)?;
+        pixels.truncate(info.buffer_size());
+        reader.finish().map_err(decode_err)?;
+        Ok((info, pixels))
+    }
+
+    pub fn optimize(self, rewrite: Option<ExifRewrite>) -> Result<Vec<u8>, Error> {
+        // Only feed the image coding chunks to the compressor. Metadata never
+        // passes through its parser or serializer and keeps its original order.
+        let mut coding = SIGNATURE.to_vec();
+        for chunk in self
+            .chunks()
+            .filter(|c| matches!(&c.kind, b"IHDR" | b"PLTE" | b"tRNS" | b"IDAT" | b"IEND"))
+        {
+            coding.extend_from_slice(chunk.raw);
+        }
+        let options = oxipng::Options {
+            bit_depth_reduction: false,
+            color_type_reduction: false,
+            palette_reduction: false,
+            grayscale_reduction: false,
+            optimize_alpha: false,
+            ..oxipng::Options::default()
+        };
+        let recompressed = oxipng::optimize_from_memory(&coding, &options)
+            .map_err(|error| Error::Encode(error.to_string()))?;
+        let recompressed = Png::parse(&recompressed)?;
+        let original = Png::parse(&coding)?;
+        let idat = if recompressed.idat.len() < self.idat.len()
+            && original.retained_chunks_equal(recompressed, None)
+        {
+            recompressed.idat
+        } else {
+            self.idat
+        };
+        let mut output = SIGNATURE.to_vec();
+        let mut wrote_idat = false;
+        for chunk in self.chunks() {
+            if chunk.kind == *b"IDAT" {
+                if !wrote_idat {
+                    output.extend_from_slice(idat);
+                    wrote_idat = true;
+                }
+            } else if let Some(raw) = chunk.retained(rewrite) {
+                output.extend_from_slice(&raw);
+            }
+        }
+        Ok(output)
+    }
+}

@@ -62,6 +62,44 @@ fn inspect_json_is_clean_and_versioned() {
 }
 
 #[test]
+fn disable_format_is_repeatable_and_beats_unsupported() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let png = dir.path().join("a.png");
+    let heif = dir.path().join("b.heic");
+    std::fs::write(&png, b"\x89PNG\r\n\x1a\n").expect("PNG signature");
+    std::fs::write(&heif, b"\0\0\0\0ftypheic").expect("HEIF signature");
+    let out = run(
+        &dir.path().join("cfg"),
+        &[
+            "optimize",
+            "--dry-run",
+            "--json",
+            "--no-history",
+            "--disable-format",
+            "png",
+            "--disable-format",
+            "heif",
+            png.to_str().expect("path"),
+            heif.to_str().expect("path"),
+        ],
+    );
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let value: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
+    let results = value["results"].as_array().expect("results");
+    assert_eq!(results.len(), 2);
+    assert!(
+        results
+            .iter()
+            .all(|result| result["reason"] == "FORMAT_DISABLED"),
+        "{value}"
+    );
+}
+
+#[test]
 fn optimize_requires_output_unless_dry_run() {
     let dir = tempfile::tempdir().expect("tmp");
     let out = run(

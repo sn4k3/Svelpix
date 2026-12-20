@@ -1,0 +1,28 @@
+//! Codecs for same-format optimizations that preserve all decoded samples.
+
+pub mod gif;
+pub mod png;
+pub mod tiff;
+pub mod webp;
+
+/// Maps source EXIF to an optional orientation-only TIFF payload.
+/// Callers supply the metadata policy independently of the codec.
+pub type ExifRewrite = fn(&[u8]) -> Option<Vec<u8>>;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("invalid {0} container")]
+    Invalid(&'static str),
+    #[error("{0}")]
+    Unsupported(&'static str),
+    #[error("{0}")]
+    Auxiliary(&'static str),
+    #[error("{0}")]
+    Decode(String),
+    #[error("{0}")]
+    Encode(String),
+    #[error("{0}")]
+    Layout(&'static str),
+    #[error("cancelled")]
+    Cancelled,
+}

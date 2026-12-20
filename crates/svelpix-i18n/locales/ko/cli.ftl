@@ -137,6 +137,8 @@ journal-state-restored = 복원됨
 ## 진단, 내보내기, 검증, 벤치마크, 감시 폴더.
 cli-help-arg-verbose = stderr에 진단 메시지를 출력합니다(경로나 이미지 메타데이터는 포함하지 않음).
 cli-help-common-arg-workers = 최대 작업자 스레드 수(0 = --resource-mode에 따라 결정).
+cli-help-common-arg-disable_format = 이 형식의 원본 파일을 건너뜁니다. 여러 번 지정할 수 있습니다.
+cli-help-validate-arg-strip_metadata = 제거 대상 메타데이터가 삭제되고 표시 방향과 색상 프로필이 유지되었는지 확인합니다.
 cli-help-common-arg-resource_mode = 작업자 스케줄링: quiet(작업자 적게), balanced 또는 maximum(모든 프로세서).
 cli-help-common-arg-memory_budget_mib = 모든 작업자가 한꺼번에 사용할 수 있는 작업 메모리(MiB, 기본값 8192).
 cli-help-common-arg-exclude = 패턴과 일치하는 파일을 건너뜁니다(반복 지정 가능). *, **, ?를 사용할 수 있으며, /가 포함된 패턴은 추가한 폴더 아래의 경로와 일치합니다.

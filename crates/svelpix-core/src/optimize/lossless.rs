@@ -1,0 +1,313 @@
+//! Shared inspection and validation for raster codecs.
+mod webp;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use svelpix_codecs::lossless::{Error, ExifRewrite, gif::Gif, png::Png, tiff::Tiff, webp::Webp};
+
+use svelpix_container::exif;
+
+use crate::inspect::{Capability, ImageFormat, Inspection};
+use crate::policy::{OptimizationPolicy, Profile};
+use crate::validate::{Checks, ValidationOutcome, push_savings, validate};
+
+use super::{
+    Candidate, CandidateSummary, CheckStatus, OptimizeOutcome, Optimized, ReasonCode, check, skip,
+};
+
+fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
+    strip.then_some(|bytes| {
+        let tiff = bytes.strip_prefix(b"Exif\0\0").unwrap_or(bytes);
+        let orientation = exif::orientation(tiff).filter(|value| (2..=8).contains(value))?;
+        let mut payload = exif::orientation_only(orientation);
+        Some(payload.split_off(b"Exif\0\0".len()))
+    })
+}
+
+#[derive(Debug)]
+enum Raster<'a> {
+    Png(Png<'a>),
+    Gif(Gif<'a>),
+    Webp(Webp<'a>),
+    Tiff(Tiff<'a>),
+}
+
+impl<'a> Raster<'a> {
+    fn parse(format: ImageFormat, data: &'a [u8]) -> Result<Self, Error> {
+        match format {
+            ImageFormat::Png => Png::parse(data).map(Self::Png),
+            ImageFormat::Gif => Gif::parse(data).map(Self::Gif),
+            ImageFormat::Tiff => Tiff::parse(data).map(Self::Tiff),
+            ImageFormat::Webp => Webp::parse(data).map(Self::Webp),
+            _ => Err(Error::Unsupported("same-format lossless codec unavailable")),
+        }
+    }
+
+    fn dimensions(&self) -> (u32, u32) {
+        match self {
+            Self::Png(p) => (p.width, p.height),
+            Self::Tiff(t) => t.dimensions,
+            Self::Webp(w) => w.dimensions,
+            Self::Gif(g) => (u32::from(g.width), u32::from(g.height)),
+        }
+    }
+}
+
+fn reason(error: &Error) -> ReasonCode {
+    match error {
+        Error::Invalid(_) => ReasonCode::InvalidContainer,
+        Error::Layout(_) => ReasonCode::UnsupportedMetadataLayout,
+        Error::Unsupported(_) => ReasonCode::UnsupportedOperation,
+        Error::Auxiliary(_) => ReasonCode::UnknownAuxiliaryData,
+        Error::Decode(_) => ReasonCode::DecodeFailed,
+        Error::Encode(_) => ReasonCode::EncodeFailed,
+        Error::Cancelled => ReasonCode::Cancelled,
+    }
+}
+
+pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPolicy) -> Inspection {
+    let limits = &policy.limits;
+    let len = data.len() as u64;
+    let mut dimensions = None;
+    let blocked = if len > limits.max_file_bytes {
+        Some((ReasonCode::ResourceLimit, "file too large".into()))
+    } else {
+        match Raster::parse(format, data) {
+            Err(error) => Some((reason(&error), error.to_string())),
+            Ok(raster) => {
+                let (w, h) = raster.dimensions();
+                dimensions = Some((w, h));
+                if u64::from(w) * u64::from(h) > limits.max_pixels {
+                    Some((
+                        ReasonCode::ResourceLimit,
+                        "pixel count exceeds limit".into(),
+                    ))
+                } else if Inspection::raster_memory(format, w, h, len) > limits.memory_budget_bytes
+                    || matches!(&raster, Raster::Tiff(t) if t.scratch > limits.memory_budget_bytes / 2)
+                {
+                    Some((
+                        ReasonCode::ResourceLimit,
+                        "image exceeds working memory budget".into(),
+                    ))
+                } else if matches!(&raster, Raster::Webp(webp) if !webp.lossless && policy.profile == Profile::Lossless)
+                {
+                    Some((
+                        ReasonCode::UnsupportedOperation,
+                        "lossy WebP requires re-encoding with a scored profile".into(),
+                    ))
+                } else {
+                    None
+                }
+            }
+        }
+    };
+    Inspection {
+        format,
+        file_bytes: len,
+        jpeg: None,
+        dimensions,
+        hdr_detected: false,
+        motion_detected: false,
+        capability: Capability {
+            inspect: true,
+            optimize_same_format: blocked.is_none(),
+            reason: blocked.as_ref().map(|(reason, _)| *reason),
+            detail: blocked.map(|(_, detail)| detail),
+        },
+    }
+}
+
+pub(super) fn optimize(
+    original: &[u8],
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+    inspection: &Inspection,
+) -> OptimizeOutcome {
+    if let Some(reason) = inspection.capability.reason {
+        return skip(
+            reason,
+            inspection.capability.detail.clone().unwrap_or_default(),
+            Vec::new(),
+        );
+    }
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let budget = policy.limits.memory_budget_bytes;
+    if cancelled() {
+        return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
+    }
+    let raster = match Raster::parse(inspection.format, original) {
+        Ok(source) => source,
+        Err(error) => return skip(reason(&error), error.to_string(), Vec::new()),
+    };
+    if let Raster::Webp(source) = &raster
+        && !source.lossless
+    {
+        return webp::optimize(original, source, policy, cancel);
+    }
+    let encode = || {
+        match raster {
+            Raster::Png(png) => {
+                // Classify corrupt image data before the optimizer processes it.
+                png.decode(budget)?;
+                png.optimize(exif_rewrite(policy.strip_metadata))
+            }
+            Raster::Gif(gif) => gif.optimize(budget, cancelled),
+            Raster::Tiff(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),
+            Raster::Webp(webp) => {
+                webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
+            }
+        }
+    };
+    let bytes = match encode() {
+        Ok(bytes) => bytes,
+        Err(error) => return skip(reason(&error), error.to_string(), Vec::new()),
+    };
+    if cancelled() {
+        return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
+    }
+    let validation = validate(original, &bytes, policy);
+    if cancelled() {
+        return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
+    }
+    let summary = CandidateSummary {
+        candidate: Candidate::LosslessReencode,
+        bytes: bytes.len() as u64,
+        score: None,
+        worst_region_score: None,
+        hdr_score: None,
+        pixel_exact: validation.pixel_exact == Some(true),
+        passed: validation.passed,
+    };
+    if let Some(reason) = validation.reason {
+        let detail = validation
+            .report
+            .checks
+            .iter()
+            .find(|c| c.status == CheckStatus::Failed)
+            .and_then(|c| c.detail.clone())
+            .unwrap_or_default();
+        return skip(reason, detail, vec![summary]);
+    }
+    OptimizeOutcome::Optimized(Optimized {
+        bytes,
+        original_bytes: validation.original_bytes,
+        output_bytes: validation.candidate_bytes,
+        threshold: None,
+        selected: summary.clone(),
+        evaluated: vec![summary],
+        validation: validation.report,
+    })
+}
+
+pub(crate) fn checks(
+    original: &[u8],
+    candidate: &[u8],
+    policy: &OptimizationPolicy,
+    out: &mut ValidationOutcome,
+) -> Checks {
+    let mut checks = Vec::new();
+    for (id, inspection) in [
+        ("original_supported", &out.original),
+        ("container_reparse", &out.candidate),
+    ] {
+        let mut reason = inspection.capability.reason;
+        if inspection.format != out.original.format {
+            reason = Some(ReasonCode::InvalidContainer);
+        }
+        checks.push((
+            check(
+                id,
+                if reason.is_none() {
+                    CheckStatus::Passed
+                } else {
+                    CheckStatus::Failed
+                },
+                reason.and(inspection.capability.detail.clone()),
+            ),
+            reason.unwrap_or(ReasonCode::InvalidContainer),
+        ));
+        if reason.is_some() {
+            return checks;
+        }
+    }
+
+    let format = out.original.format;
+    let budget = policy.limits.memory_budget_bytes;
+    if format == ImageFormat::Webp {
+        webp::validate(original, candidate, policy, out, &mut checks);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
+    let compare = || match (
+        Raster::parse(format, original)?,
+        Raster::parse(format, candidate)?,
+    ) {
+        (Raster::Png(a), Raster::Png(b)) => {
+            let (ai, ap) = a.decode(budget)?;
+            let (bi, bp) = b.decode(budget)?;
+            let exact = ai.width == bi.width
+                && ai.height == bi.height
+                && ai.bit_depth == bi.bit_depth
+                && ai.color_type == bi.color_type
+                && ap == bp;
+            Ok((
+                exact,
+                a.retained_chunks_equal(b, exif_rewrite(policy.strip_metadata)),
+            ))
+        }
+        (Raster::Tiff(a), Raster::Tiff(b)) => Ok((
+            a.dimensions == b.dimensions && a.decode(budget)? == b.decode(budget)?,
+            a.metadata_equal(&b, policy.strip_metadata),
+        )),
+        (Raster::Gif(a), Raster::Gif(b)) => Ok((a.frames_equal(b, budget)?, true)),
+        _ => Err(Error::Invalid("candidate")),
+    };
+    match compare() {
+        Ok((exact, metadata)) => {
+            let check_id = if format == ImageFormat::Gif {
+                "composited_frames_and_timing_exact"
+            } else {
+                "decoded_pixels_exact"
+            };
+            // A GIF control mismatch prevents proving equality of its display
+            // frames, even if an individual frame's samples were unchanged.
+            out.pixel_exact = (exact || format != ImageFormat::Gif).then_some(exact);
+            checks.push((
+                check(
+                    check_id,
+                    if exact {
+                        CheckStatus::Passed
+                    } else {
+                        CheckStatus::Failed
+                    },
+                    None,
+                ),
+                ReasonCode::QualityThresholdNotMet,
+            ));
+            if matches!(format, ImageFormat::Png | ImageFormat::Tiff) {
+                checks.push((
+                    check(
+                        if format == ImageFormat::Tiff {
+                            "retained_tags_equal"
+                        } else {
+                            "retained_chunks_byte_exact"
+                        },
+                        if metadata {
+                            CheckStatus::Passed
+                        } else {
+                            CheckStatus::Failed
+                        },
+                        None,
+                    ),
+                    ReasonCode::MetadataIntegrityFailed,
+                ));
+            }
+            push_savings(policy, out, &mut checks);
+        }
+        Err(error) => checks.push((
+            check("decode", CheckStatus::Failed, Some(error.to_string())),
+            reason(&error),
+        )),
+    }
+    checks
+}

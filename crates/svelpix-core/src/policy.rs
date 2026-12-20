@@ -213,9 +213,76 @@ pub fn estimate_job_memory(
         .saturating_add(JOB_BASE_BYTES)
 }
 
+/// Same-format processing switches. Missing settings inherit the enabled default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatSet {
+    pub png: bool,
+    pub webp: bool,
+    pub avif: bool,
+    pub heif: bool,
+    pub jxl: bool,
+    pub tiff: bool,
+    pub gif: bool,
+}
+
+impl Default for FormatSet {
+    fn default() -> Self {
+        Self {
+            png: true,
+            webp: true,
+            avif: true,
+            heif: true,
+            jxl: true,
+            tiff: true,
+            gif: true,
+        }
+    }
+}
+
+impl FormatSet {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    fn switch(&self, format: crate::ImageFormat) -> Option<&bool> {
+        use crate::ImageFormat as F;
+        match format {
+            F::Png => Some(&self.png),
+            F::Webp => Some(&self.webp),
+            F::Avif => Some(&self.avif),
+            F::Heif => Some(&self.heif),
+            F::Jxl => Some(&self.jxl),
+            F::Tiff => Some(&self.tiff),
+            F::Gif => Some(&self.gif),
+            F::Jpeg | F::Unknown => None,
+        }
+    }
+
+    pub fn enabled(&self, format: crate::ImageFormat) -> bool {
+        self.switch(format).copied().unwrap_or(true)
+    }
+
+    pub fn set(&mut self, format: crate::ImageFormat, enabled: bool) {
+        use crate::ImageFormat as F;
+        match format {
+            F::Png => self.png = enabled,
+            F::Webp => self.webp = enabled,
+            F::Avif => self.avif = enabled,
+            F::Heif => self.heif = enabled,
+            F::Jxl => self.jxl = enabled,
+            F::Tiff => self.tiff = enabled,
+            F::Gif => self.gif = enabled,
+            F::Jpeg | F::Unknown => {}
+        }
+    }
+}
+
 /// Complete optimization policy for one job.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct OptimizationPolicy {
+    #[serde(default, skip_serializing_if = "FormatSet::is_default")]
+    pub formats: FormatSet,
     /// Omit a recognized camera C2PA manifest from the output. Batches apply it
     /// to copies, and to replaced originals only with a separate opt-in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

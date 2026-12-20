@@ -4267,6 +4267,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
 
 [[package]]
+name = "libdeflate-sys"
+version = "1.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1be553e65dd566bc924b53a099b6ada959e724965b3599d4414f8e472ef393a0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "libdeflater"
+version = "1.27.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5820a4ffd7233da18345b0e2e3566baaf126e05ca6a373036dd21299427ef6c9"
+dependencies = [
+ "libdeflate-sys",
+]
+
+[[package]]
 name = "libfuzzer-sys"
 version = "0.4.13"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4311,6 +4329,16 @@ dependencies = [
  "pkg-config",
  "sqlite-wasm-rs",
  "vcpkg",
+]
+
+[[package]]
+name = "libwebp-sys"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "54cd30df7c7165ce74a456e4ca9732c603e8dc5e60784558c1c6dc047f876733"
+dependencies = [
+ "cc",
+ "glob",
 ]
 
 [[package]]
@@ -5320,6 +5348,19 @@ checksum = "9aa2b01e1d916879f73a53d01d1d6cee68adbb31d6d9177a8cfce093cced1d50"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "oxipng"
+version = "10.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "52a88e3e5c2ad82e691b219e2b45a90eb5a51d26a434c7e191563e957a48e07a"
+dependencies = [
+ "indexmap",
+ "libdeflater",
+ "log",
+ "rgb",
+ "rustc-hash 2.1.5",
 ]
 
 [[package]]
@@ -7187,12 +7228,19 @@ name = "svelpix-codecs"
 version = "0.1.1"
 dependencies = [
  "butteraugli",
+ "crc32fast",
+ "flate2",
+ "gif",
  "jpeg-encoder",
+ "oxipng",
+ "png",
  "rayon",
  "serde",
  "ssimulacra2",
  "thiserror 2.0.21",
+ "tiff",
  "turbojpeg",
+ "webp",
 ]
 
 [[package]]
@@ -7209,13 +7257,17 @@ name = "svelpix-core"
 version = "0.1.1"
 dependencies = [
  "blake3",
+ "crc32fast",
  "criterion",
+ "gif",
+ "png",
  "serde",
  "serde_json",
  "svelpix-codecs",
  "svelpix-container",
  "thiserror 2.0.21",
  "toml 1.2.3+spec-1.1.0",
+ "webp",
 ]
 
 [[package]]
@@ -7280,6 +7332,7 @@ dependencies = [
  "blake3",
  "directories",
  "notify",
+ "png",
  "rusqlite",
  "serde",
  "serde_json",
@@ -8517,6 +8570,15 @@ checksum = "5a6580f308b1fad9207618087a65c04e7a10bc77e02c8e84e9b00dd4b12fa0bb"
 dependencies = [
  "js-sys",
  "wasm-bindgen",
+]
+
+[[package]]
+name = "webp"
+version = "0.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c071456adef4aca59bf6a583c46b90ff5eb0b4f758fc347cea81290288f37ce1"
+dependencies = [
+ "libwebp-sys",
 ]
 
 [[package]]

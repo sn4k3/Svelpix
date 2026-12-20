@@ -144,6 +144,8 @@ journal-state-restored = teruggezet
 ## Diagnostics, export, validation, benchmark and watch folders.
 cli-help-arg-verbose = Diagnostische berichten op stderr (geen paden of afbeeldingsmetadata).
 cli-help-common-arg-workers = Maximaal aantal werkthreads (0 = bepaald door --resource-mode).
+cli-help-common-arg-disable_format = Sla bronbestanden in dit formaat over. Kan worden herhaald.
+cli-help-validate-arg-strip_metadata = Controleer of verwijderbare metadata zijn gewist en de weergaveoriëntatie en het kleurprofiel behouden zijn.
 cli-help-common-arg-resource_mode = Werkverdeling: quiet (minder werkers), balanced of maximum (alle processors).
 cli-help-common-arg-memory_budget_mib = Werkgeheugen dat alle werkers tegelijk mogen gebruiken, in MiB (standaard 8192).
 cli-help-common-arg-exclude = Bestanden overslaan die overeenkomen met een patroon (herhaalbaar). Gebruik *, ** en ?; een patroon met / komt overeen met het pad onder de toegevoegde map.

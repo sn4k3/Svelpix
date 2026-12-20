@@ -1,6 +1,7 @@
 # One message per stable reason code: reason-<code in kebab case>.
 
 reason-unsupported-format = Dit bestandsformaat wordt nog niet ondersteund.
+reason-format-disabled = Dit bestandsformaat is uitgeschakeld.
 reason-invalid-container = Het bestand is beschadigd of geen geldige JPEG.
 reason-unsupported-jpeg-variant = Deze JPEG-variant (bijvoorbeeld CMYK, 12-bits of rekenkundig gecodeerd) wordt nog niet ondersteund.
 reason-unsupported-hdr-variant = HDR-foto met gain map in een indeling die niet veilig behouden kan worden: ongewijzigd gelaten.

@@ -254,6 +254,8 @@ Skips are a safety feature, not errors. Common reasons:
 - **Already optimized**: the file is an optimized copy that Svelpix made
   earlier (recognized by its content in the local history), so it is not
   compressed again.
+- **Format disabled** (`FORMAT_DISABLED`). Enable the format in the Formats
+  section in Settings to let the app process it when its codec is available.
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
   optimizer, such as JPEGmini or jpeg-recompress, already compressed the
   photo and left its note in the file. Compressing it again saves little
@@ -322,12 +324,14 @@ shown disabled.
     the gain map, its MPF index, the HDR XMP packet and anything stored after
     the gain map (such as the vivo portrait blur album) are dropped. Such
     photos can then also be resized. HDR Motion Photos are skipped.
-  - **Remove metadata** drops EXIF (location, camera and date details), XMP,
-    IPTC, comments and FlashPix data. The colour profile is kept, the
-    orientation is rewritten as a one-tag EXIF, and whatever an HDR gain map
-    or Motion Photo needs (MPF index, gain-map XMP, camera records of a
-    verified layout) is kept so they stay valid. A camera C2PA credential
-    still needs the unsigned option, otherwise the photo is skipped.
+  - **Remove metadata** removes private metadata such as EXIF location,
+    camera and date details, XMP, IPTC and comments where supported. The colour
+    profile and display orientation are kept. JPEG, PNG and WebP store
+    non-default orientation in a one-tag EXIF. TIFF keeps its Orientation tag
+    and removes EXIF and GPS directories and XMP, IPTC and Photoshop tags.
+    JPEG also removes FlashPix data and keeps what an HDR gain map or Motion
+    Photo needs to stay valid. Photos with camera C2PA credentials are skipped
+    unless the unsigned option is enabled.
   The output is always checked like any other: the prepared file must pass
   the same inspection before it is encoded.
 - **History**: see [History](#history).

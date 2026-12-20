@@ -16,7 +16,11 @@ thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+crc32fast.workspace = true
 criterion.workspace = true
+gif.workspace = true
+webp.workspace = true
+png.workspace = true
 serde_json.workspace = true
 
 [[bench]]

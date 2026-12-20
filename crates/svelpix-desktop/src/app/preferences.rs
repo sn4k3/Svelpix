@@ -404,6 +404,26 @@ impl SvelpixApp {
                     })),
             ));
 
+        let formats = self
+            .section(
+                self.info_label("settings-section-formats"),
+                Icon::new(IconName::File),
+                compact,
+                cx,
+            )
+            .children(svelpix_core::ImageFormat::OPTIONAL.map(|format| {
+                switch_row(
+                    format.name().into(),
+                    Switch::new(ElementId::from(format!("format-{}", format.id())))
+                        .checked(self.settings.formats.enabled(format))
+                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
+                            this.settings.formats.set(format, *checked);
+                            this.save();
+                            cx.notify();
+                        })),
+                )
+            }));
+
         let config = mcp_config();
         let integrations = section("settings-section-integrations", IconName::SquareTerminal)
             .child(
@@ -486,7 +506,13 @@ impl SvelpixApp {
             )
             .child(note(self.t("settings-import-hint")));
 
-        vec![accessibility, processing, integrations, maintenance]
+        vec![
+            accessibility,
+            processing,
+            formats,
+            integrations,
+            maintenance,
+        ]
     }
 }
 

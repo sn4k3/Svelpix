@@ -14,8 +14,9 @@ use std::sync::{Arc, Mutex};
 use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 use svelpix_core::{
-    ExportFormat, ExportOptions, ExportPreset, MinSavings, OptimizationPolicy, Profile,
-    RESULT_SCHEMA_VERSION, ResourceLimits, identity, inspect,
+    ExportFormat, ExportOptions, ExportPreset, FormatSet, ImageFormat, MinSavings,
+    OptimizationPolicy, Profile, RESULT_SCHEMA_VERSION, ResourceLimits, identity,
+    inspect::inspect_for_optimization,
 };
 use svelpix_i18n::{
     Arg, Localizer, SHIPPED_LOCALES, negotiate, resolve_explicit, system_preferences,
@@ -99,6 +100,27 @@ struct InspectArgs {
     /// Print versioned JSON.
     #[arg(long)]
     json: bool,
+    #[command(flatten)]
+    formats: FormatOpts,
+}
+
+#[derive(Args, Debug)]
+pub(crate) struct FormatOpts {
+    /// Skip sources in this format. May be repeated.
+    #[arg(long, value_name = "FORMAT", value_parser = clap::builder::PossibleValuesParser::new(ImageFormat::OPTIONAL.map(ImageFormat::id)))]
+    disable_format: Vec<String>,
+}
+
+impl FormatOpts {
+    fn enabled(&self) -> FormatSet {
+        let mut formats = FormatSet::default();
+        for format in ImageFormat::OPTIONAL {
+            if self.disable_format.iter().any(|id| id == format.id()) {
+                formats.set(format, false);
+            }
+        }
+        formats
+    }
 }
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
@@ -632,12 +654,15 @@ struct InspectEntry {
 }
 
 fn cmd_inspect(args: &InspectArgs, l10n: &Localizer) -> ExitCode {
-    let limits = ResourceLimits::default();
+    let policy = OptimizationPolicy {
+        formats: args.formats.enabled(),
+        ..Default::default()
+    };
     let mut entries = Vec::new();
     let mut failed = false;
     for path in &args.paths {
         let entry = match std::fs::metadata(path) {
-            Ok(m) if m.len() > limits.max_file_bytes => InspectEntry {
+            Ok(m) if m.len() > policy.limits.max_file_bytes => InspectEntry {
                 path: path.clone(),
                 error: Some(svelpix_core::ReasonCode::ResourceLimit.code().into()),
                 inspection: None,
@@ -646,7 +671,7 @@ fn cmd_inspect(args: &InspectArgs, l10n: &Localizer) -> ExitCode {
                 Ok(data) => InspectEntry {
                     path: path.clone(),
                     error: None,
-                    inspection: Some(inspect(&data, &limits)),
+                    inspection: Some(inspect_for_optimization(&data, &policy)),
                 },
                 Err(e) => InspectEntry {
                     path: path.clone(),
@@ -715,6 +740,9 @@ fn cmd_inspect(args: &InspectArgs, l10n: &Localizer) -> ExitCode {
                         l10n.t_args(key, &[("quality", Arg::Num(f64::from(e.quality)))])
                     );
                 }
+            }
+            if let Some((width, height)) = i.dimensions {
+                println!("  {}: {width} × {height}", l10n.t("cli-inspect-dimensions"));
             }
             println!(
                 "  {}: {}",
@@ -837,6 +865,8 @@ pub(crate) fn human_line(r: &FileResult, l10n: &Localizer) -> String {
 /// Options shared by the batch commands (optimize, export, benchmark, watch).
 #[derive(Args, Debug)]
 pub(crate) struct BatchOpts {
+    #[command(flatten)]
+    formats: FormatOpts,
     /// Maximum worker threads (0 = set by --resource-mode).
     #[arg(long, default_value_t = 0)]
     workers: usize,
@@ -925,6 +955,7 @@ impl BatchOpts {
     pub(crate) fn policy(&self, profile: Profile, unsigned_copies: bool) -> OptimizationPolicy {
         let defaults = MinSavings::default();
         OptimizationPolicy {
+            formats: self.formats.enabled(),
             unsigned_copies,
             strip_metadata: self.strip_metadata,
             keep_debug_data: self.keep_debug_data,

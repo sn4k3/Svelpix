@@ -1,6 +1,7 @@
 # 每個穩定的原因代碼對應一則訊息：reason-<code in kebab case>。
 
 reason-unsupported-format = 尚不支援此檔案格式。
+reason-format-disabled = 此檔案格式已停用。
 reason-invalid-container = 檔案已損毀，或不是有效的 JPEG。
 reason-unsupported-jpeg-variant = 尚不支援此 JPEG 變體（例如 CMYK、12 位元或算術編碼）。
 reason-unsupported-hdr-variant = 此 HDR 相片的增益圖配置無法安全保留，已維持原狀。

@@ -63,7 +63,8 @@ including the marker inventory summary and `capability`) or `error`.
 | `-q, --quiet` | Print only the summary. |
 | `--memory-budget-mib <MIB>` | Working memory all workers may reserve at once (default 8192). Large photos run with fewer files in parallel; a photo needing more than the whole budget is skipped with `RESOURCE_LIMIT`. See [BENCHMARKS.md](BENCHMARKS.md). |
 | `--exclude <PATTERN>` | Skip discovered files matching the pattern (repeatable, at most 256 characters each). `*` matches within a name, `**` across folders, `?` one character; matching is case-insensitive. A pattern without `/` matches the file name; with `/` it matches the path below the added folder (for example `Raw/**`). Files named explicitly are never excluded. |
-| `--strip-metadata` | Remove EXIF, XMP, IPTC, comments and FlashPix data from outputs. The ICC profile and the orientation (as a one-tag EXIF) are kept, and so is the structure an HDR gain map or Motion Photo needs. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. Results add the `metadata_removed` check. |
+| `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG and WebP keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
+| `--disable-format <FORMAT>` | Skip sources with the specified format before checking codec support. Repeat with any of `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, or `gif`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--include-externally-optimized` | Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--keep-debug-data` | Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
 | `--discard-hdr` | Write HDR gain-map photos as SDR only: the gain map, MPF index, HDR XMP and data after the gain map are dropped (so `export` can resize them). HDR Motion Photos are skipped with `UNSUPPORTED_OPERATION`. Results add the `hdr_discarded` check. |
@@ -92,10 +93,12 @@ Saved 33.0 KiB of 68.2 KiB (48.4%).
 ```
 
 Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
-`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`). Non-JPEG
-files are reported as skipped with `UNSUPPORTED_FORMAT`, so you can see what
-was left out. The format is detected from the file content, never from the
-extension.
+`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`).
+The file content determines the format. Static PNG, supported GIF, TIFF and VP8L WebP
+produce lossless copies with the source extension. VP8 WebP uses the profile's
+JPEG score threshold and search budget with exact alpha. Lossless skips VP8. In-place replacement and
+resizing are JPEG operations. Disabled formats report `FORMAT_DISABLED`.
+Enabled formats without a codec report `UNSUPPORTED_FORMAT`.
 
 ### Result fields (`schema_version` "1.0")
 
@@ -104,7 +107,8 @@ Per file: `job_id`, `source_path`, `output_path`, `status`
 `failed` | `cancelled`),
 `reason` (stable code, see [COMPATIBILITY.md](COMPATIBILITY.md)), `detail`,
 `format`, `original_bytes`, `output_bytes`, `saved_bytes`, `hdr_detected`,
-`motion_detected`, `method` (`lossless_transcode` or `reencode`), `score`
+`motion_detected`, `method` (`lossless_transcode`, `reencode`, or
+`lossless_reencode` or `webp_reencode`), `score`
 (SSIMULACRA2; `null` for lossless), `quality` (re-encodes only), `progressive`,
 `candidates_evaluated`, `validation`, `duration_ms`, `source_hash` and
 `output_hash` (BLAKE3, hex; the output hash is present for optimized and
@@ -173,6 +177,13 @@ rendition, Motion Photo video and minimum savings. Each check is `passed`,
 `failed`, `not_applicable` or `not_evaluated` (could not run; never counted
 as passed). Butteraugli is reported as an informational secondary metric and
 never decides the result. Exit code 3 when validation fails.
+
+Pass `--strip-metadata` when validating a copy optimized with metadata stripping.
+Validation checks the expected removals and retained orientation and colour data.
+PNG validation also checks full-depth samples.
+TIFF validation compares decoded samples and retained tags. WebP checks RGBA
+for VP8L and quality scores plus exact alpha for VP8.
+GIF validation checks the inputs to each composited frame, frame timing and looping.
 
 ## `svelpix benchmark <PATHS>... -o <DIR> [--profile P]`
 

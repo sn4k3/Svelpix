@@ -114,6 +114,8 @@ journal-state-restored = 復元済み
 ## 診断、書き出し、検証、ベンチマーク、監視フォルダー。
 cli-help-arg-verbose = 診断メッセージを stderr に出力します（パスや画像のメタデータは含みません）。
 cli-help-common-arg-workers = ワーカースレッドの最大数（0 = --resource-mode で決定）。
+cli-help-common-arg-disable_format = この形式の入力ファイルをスキップします。複数回指定できます。
+cli-help-validate-arg-strip_metadata = 削除対象のメタデータが除去され、表示の向きとカラープロファイルが保持されていることを確認します。
 cli-help-common-arg-resource_mode = 処理の割り当て: quiet（少ないスレッド）、balanced、maximum（すべてのプロセッサー）。
 cli-help-common-arg-memory_budget_mib = すべてのワーカーが同時に使える作業メモリ（MiB、既定 8192）。
 cli-help-common-arg-exclude = パターンに一致するファイルをスキップします（複数指定可）。*、**、? を使用できます。/ を含むパターンは追加したフォルダー以下のパスに一致します。

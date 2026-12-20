@@ -499,6 +499,23 @@ pub fn export(
         ..*policy
     };
     let inspection = inspect_for_optimization(data, &policy);
+    if inspection.format != ImageFormat::Jpeg {
+        let outcome = skip(
+            inspection
+                .capability
+                .reason
+                .unwrap_or(ReasonCode::UnsupportedFormat),
+            inspection
+                .capability
+                .detail
+                .clone()
+                .unwrap_or_else(|| inspection.format.name().into()),
+        );
+        return ExportResult {
+            inspection,
+            outcome,
+        };
+    }
     let outcome = match crate::prepare::prepare(data, &inspection, &policy) {
         Err((reason, detail)) => skip(reason, detail),
         Ok(p) if !p.changed() => run(data, options, &inspection, cancel),

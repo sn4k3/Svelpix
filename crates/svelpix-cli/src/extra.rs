@@ -18,12 +18,17 @@ use svelpix_runtime::{
 };
 
 use crate::{
-    BatchOpts, EXIT_FAILURE, EXIT_USAGE, EXIT_VALIDATION, ProfileArg, display_path, human_line,
-    open_history, print_json, warn_history,
+    BatchOpts, EXIT_FAILURE, EXIT_USAGE, EXIT_VALIDATION, FormatOpts, ProfileArg, display_path,
+    human_line, open_history, print_json, warn_history,
 };
 
 #[derive(Args, Debug)]
 pub struct ValidateArgs {
+    #[command(flatten)]
+    formats: FormatOpts,
+    /// Validate PNG output with removable metadata stripped.
+    #[arg(long)]
+    strip_metadata: bool,
     /// Original file.
     pub original: PathBuf,
     /// Candidate to compare with the original.
@@ -57,6 +62,8 @@ fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, String> {
 
 pub fn cmd_validate(args: &ValidateArgs, l10n: &Localizer) -> ExitCode {
     let policy = OptimizationPolicy {
+        formats: args.formats.enabled(),
+        strip_metadata: args.strip_metadata,
         profile: Profile::from(args.profile),
         unsigned_copies: args.unsigned_copies,
         ..Default::default()

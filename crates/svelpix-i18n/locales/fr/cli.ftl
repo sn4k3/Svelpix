@@ -114,6 +114,8 @@ journal-state-restored = restauré
 ## Diagnostic, exportation, validation, benchmark et dossiers surveillés.
 cli-help-arg-verbose = Messages de diagnostic sur stderr (sans chemins ni métadonnées d’image).
 cli-help-common-arg-workers = Nombre maximal de threads de travail (0 = fixé par --resource-mode).
+cli-help-common-arg-disable_format = Ignore les fichiers source de ce format. Cette option peut être répétée.
+cli-help-validate-arg-strip_metadata = Vérifier que les métadonnées supprimables ont été retirées et que l’orientation d’affichage et le profil colorimétrique ont été conservés.
 cli-help-common-arg-resource_mode = Répartition du travail : quiet (moins de threads), balanced ou maximum (tous les processeurs).
 cli-help-common-arg-memory_budget_mib = Mémoire de travail utilisable simultanément par tous les threads, en Mio (8192 par défaut).
 cli-help-common-arg-exclude = Ignorer les fichiers correspondant à un motif (répétable). Utilisez *, ** et ? ; un motif contenant / s’applique au chemin sous le dossier ajouté.

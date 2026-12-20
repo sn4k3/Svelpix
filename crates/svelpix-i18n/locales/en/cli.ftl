@@ -144,6 +144,8 @@ journal-state-restored = restored
 ## Diagnostics, export, validation, benchmark and watch folders.
 cli-help-arg-verbose = Diagnostic messages on stderr (no paths or image metadata).
 cli-help-common-arg-workers = Maximum worker threads (0 = set by --resource-mode).
+cli-help-common-arg-disable_format = Skip sources in this format. May be repeated.
+cli-help-validate-arg-strip_metadata = Verify that removable metadata was stripped and display orientation and the colour profile were preserved.
 cli-help-common-arg-resource_mode = Worker scheduling: quiet (fewer workers), balanced or maximum (all processors).
 cli-help-common-arg-memory_budget_mib = Working memory all workers may use at once, in MiB (default 8192).
 cli-help-common-arg-exclude = Skip files matching a pattern (repeatable). Use *, ** and ?; a pattern containing / matches the path below the added folder.
@@ -216,7 +218,7 @@ cli-help-export-arg-long_edge = Maximum length of the longest side in pixels. Ne
 cli-help-export-arg-max_megapixels = Maximum pixel count in megapixels, such as 12. Never upscales.
 cli-help-export-arg-aspect = Centre-crop to an aspect ratio such as 1:1, 4:5 or 16:9.
 cli-help-export-arg-fixed_orientation = Apply --aspect and the size box as given instead of turning them with the photo.
-cli-help-common-arg-strip_metadata = Remove metadata from outputs (EXIF, XMP, IPTC, comments); the ICC profile, orientation and HDR gain-map or Motion Photo structure are kept.
+cli-help-common-arg-strip_metadata = Remove metadata from outputs (EXIF, XMP, IPTC, comments). The ICC profile, orientation and HDR gain-map or Motion Photo structure are kept.
 cli-help-common-arg-keep_debug_data = Keep camera debug data (such as Qualcomm debug records), which is removed by default; ignored with --strip-metadata.
 cli-help-common-arg-include_externally_optimized = Also process photos that another optimizer (JPEGmini, jpeg-recompress) already compressed; they are skipped by default.
 cli-help-common-arg-discard_hdr = Write HDR gain-map photos as SDR only; the gain map and its HDR metadata are dropped.

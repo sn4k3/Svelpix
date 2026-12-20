@@ -32,7 +32,16 @@ ships yet.
 | JPEG already optimized by another tool (a comment starting with `Optimized by JPEGmini` or `Compressed by jpeg-recompress`) | Yes | Skipped: `OPTIMIZED_BY_OTHER_TOOL`, checked before every other rule; processed normally with Skip photos optimized by other apps off / `--include-externally-optimized` | |
 | JPEG with unknown trailing bytes or unknown APPn segments (including QTI debug data that is split, incomplete or out of place) | Yes | Skipped: `UNKNOWN_AUXILIARY_DATA` | |
 | JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
-| PNG, WebP, AVIF, HEIF/HEIC, JPEG XL, TIFF, GIF | Format recognized | Skipped: `UNSUPPORTED_FORMAT` | Gate D/E |
+| Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. |
+| Animated PNG (APNG) | Yes | Skipped with `UNSUPPORTED_OPERATION` | Detail is `animated PNG`. |
+| GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing and looping are preserved. Comments, plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
+| Static WebP (VP8L) | Yes | Exact RGBA in every profile | Includes RGB under transparent pixels. ICCP is always retained. For both VP8L and VP8, stripping drops XMP and reduces EXIF to a single orientation tag for values 2–8. Otherwise it removes EXIF. |
+| Static WebP (VP8) | Yes | Scored profiles only | JPEG score thresholds and candidate budgets, exact alpha. Lossless skips with `UNSUPPORTED_OPERATION`. |
+| Animated or extended WebP | Detected | Animation is skipped with `UNSUPPORTED_OPERATION` | Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
+| Classic TIFF | Yes | Single-image 8/16-bit unsigned grayscale, RGB, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
+| Other TIFF layouts | Detected | Multi-page, BigTIFF and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
+| AVIF, HEIF/HEIC, JPEG XL | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
+| Any disabled non-JPEG format | Format recognized | Skipped with `FORMAT_DISABLED` | The format switch takes precedence over codec availability. |
 | Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
 
 ## Tested devices
@@ -104,6 +113,7 @@ The EXIF orientation is not changed, because pixels are not rotated.
 
 | Code | Kind |
 | --- | --- |
+| `FORMAT_DISABLED`, `OPTIMIZED_BY_OTHER_TOOL` | Skip |
 | `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
 | `DECODE_FAILED`, `ENCODE_FAILED`, `READ_FAILED`, `WRITE_FAILED`, `METADATA_INTEGRITY_FAILED`, `SOURCE_CHANGED`, plus `OUTPUT_COLLISION` and `PATH_NOT_ALLOWED` when the writer refuses a destination | Failure (status `failed`, CLI exit code 1) |
 | `CANCELLED` | Cancelled by the user |

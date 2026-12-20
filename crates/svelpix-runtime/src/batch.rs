@@ -12,6 +12,7 @@ use serde::Serialize;
 use svelpix_core::{
     ExportOptions, ExportOutcome, ImageFormat, OptimizationPolicy, OptimizeOutcome, ReasonCode,
     ValidationReport, estimate_job_memory, export, inspect::inspect_for_optimization, optimize,
+    sniff_format,
 };
 
 use crate::discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
@@ -50,7 +51,7 @@ pub struct FileResult {
     pub saved_bytes: u64,
     pub hdr_detected: bool,
     pub motion_detected: bool,
-    /// `lossless_transcode` or `reencode` for optimized files.
+    /// Optimization method identifier for optimized files.
     pub method: Option<&'static str>,
     /// SSIMULACRA2 score; absent for lossless transcodes (pixel-exact).
     pub score: Option<f64>,
@@ -686,6 +687,17 @@ fn process_inner(
         Ok(s) => s,
         Err(e) => return fail(FileStatus::Failed, ReasonCode::ReadFailed, e.to_string()),
     };
+    let format = sniff_format(&data);
+    if !req.policy.formats.enabled(format) {
+        let mut r = fail(
+            FileStatus::Skipped,
+            ReasonCode::FormatDisabled,
+            format.name().into(),
+        );
+        r.format = format;
+        r.original_bytes = data.len() as u64;
+        return r;
+    }
     let source_hash = before.hash.to_hex().to_string();
     if req.known_outputs.contains(&source_hash) {
         let mut r = fail(
@@ -704,14 +716,42 @@ fn process_inner(
     let (width, height) = header
         .jpeg
         .as_ref()
-        .map_or((0, 0), |j| (u32::from(j.width), u32::from(j.height)));
-    let need = estimate_job_memory(
-        width,
-        height,
-        data.len() as u64,
-        req.policy.profile,
-        header.hdr_detected && header.capability.optimize_same_format,
-    );
+        .map(|j| (u32::from(j.width), u32::from(j.height)))
+        .or(header.dimensions)
+        .unwrap_or_default();
+    if req.in_place.is_some()
+        && matches!(
+            header.format,
+            ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff
+        )
+    {
+        let mut r = fail(
+            FileStatus::Skipped,
+            header
+                .capability
+                .reason
+                .unwrap_or(ReasonCode::UnsupportedOperation),
+            header
+                .capability
+                .detail
+                .unwrap_or_else(|| header.format.name().into()),
+        );
+        r.format = header.format;
+        r.original_bytes = data.len() as u64;
+        r.source_hash = Some(source_hash);
+        return r;
+    }
+    let need = if header.dimensions.is_some() {
+        svelpix_core::Inspection::raster_memory(header.format, width, height, data.len() as u64)
+    } else {
+        estimate_job_memory(
+            width,
+            height,
+            data.len() as u64,
+            req.policy.profile,
+            header.hdr_detected && header.capability.optimize_same_format,
+        )
+    };
     let total = req.policy.limits.memory_budget_bytes;
     if need > total {
         let mut r = fail(
@@ -800,7 +840,8 @@ fn process_inner(
             r.method = Some(o.selected.candidate.method_id());
             r.score = o.selected.score;
             r.quality = o.selected.candidate.quality();
-            r.progressive = Some(o.selected.candidate.progressive());
+            r.progressive =
+                (r.format == ImageFormat::Jpeg).then(|| o.selected.candidate.progressive());
             r.candidates_evaluated = o.evaluated.len();
             r.validation = Some(o.validation);
             r.output_hash = Some(blake3::hash(&o.bytes).to_hex().to_string());

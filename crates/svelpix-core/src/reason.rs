@@ -48,10 +48,11 @@ pub enum ReasonCode {
     /// so the photo is already compressed. Skipped unless the policy
     /// includes such files.
     OptimizedByOtherTool,
+    FormatDisabled,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 28] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -79,6 +80,7 @@ impl ReasonCode {
         Self::UnsupportedColorProfile,
         Self::IdenticalOutputExists,
         Self::OptimizedByOtherTool,
+        Self::FormatDisabled,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -111,6 +113,7 @@ impl ReasonCode {
             Self::UnsupportedColorProfile => "UNSUPPORTED_COLOR_PROFILE",
             Self::IdenticalOutputExists => "IDENTICAL_OUTPUT_EXISTS",
             Self::OptimizedByOtherTool => "OPTIMIZED_BY_OTHER_TOOL",
+            Self::FormatDisabled => "FORMAT_DISABLED",
         }
     }
 

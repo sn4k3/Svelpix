@@ -15,7 +15,7 @@ use gpui_kit::RenderImage;
 use image::{Frame, ImageBuffer, Rgba};
 use svelpix_codecs::{ColorProfile, DecodedImage, PixelLayout, decode_jpeg};
 use svelpix_container::jpeg::JpegInventory;
-use svelpix_core::{ResourceLimits, inspect};
+use svelpix_core::{ImageFormat, ResourceLimits, inspect};
 
 /// Bounds the GPU texture and temporary ICC conversion buffers, not image size.
 const TILE: u32 = 1024;
@@ -58,6 +58,21 @@ impl PreviewImage {
 fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let info = inspect(&data, &ResourceLimits::default());
+    if matches!(
+        info.format,
+        ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff
+    ) {
+        info.dimensions
+            .ok_or_else(|| info.capability.detail.clone().unwrap_or_default())?;
+        if let Some(detail) = info.capability.detail {
+            return Err(detail);
+        }
+        let format = image::guess_format(&data).map_err(|error| error.to_string())?;
+        let rgba = image::load_from_memory_with_format(&data, format)
+            .map_err(|error| error.to_string())?
+            .into_rgba8();
+        return Ok(Arc::new(prepare_rgba(rgba)));
+    }
     let jpeg = info
         .jpeg
         .as_ref()
@@ -150,20 +165,7 @@ fn prepare(
             }
             let buffer: ImageBuffer<Rgba<u8>, Vec<u8>> =
                 ImageBuffer::from_raw(tw, th, frame.bgra).ok_or("invalid preview buffer")?;
-            // At overview scales avoid uploading both entire originals.
-            let small = (width.max(height) > TILE).then(|| {
-                let reduced = image::imageops::thumbnail(&buffer, tw.div_ceil(4), th.div_ceil(4));
-                Arc::new(RenderImage::new(vec![Frame::new(reduced)]))
-            });
-            let full = Arc::new(RenderImage::new(vec![Frame::new(buffer)]));
-            tiles.push(Tile {
-                x,
-                y,
-                width: tw,
-                height: th,
-                full,
-                small,
-            });
+            tiles.push(render_tile(x, y, buffer, width.max(height) > TILE));
         }
     }
     Ok(PreviewImage {
@@ -171,6 +173,45 @@ fn prepare(
         height,
         tiles,
     })
+}
+
+fn prepare_rgba(rgba: image::RgbaImage) -> PreviewImage {
+    let (width, height) = rgba.dimensions();
+    let mut tiles = Vec::new();
+    for y in (0..height).step_by(TILE as usize) {
+        for x in (0..width).step_by(TILE as usize) {
+            let tw = (width - x).min(TILE);
+            let th = (height - y).min(TILE);
+            let mut bgra = image::imageops::crop_imm(&rgba, x, y, tw, th).to_image();
+            for pixel in bgra.pixels_mut() {
+                pixel.0.swap(0, 2);
+            }
+            tiles.push(render_tile(x, y, bgra, width.max(height) > TILE));
+        }
+    }
+    PreviewImage {
+        width,
+        height,
+        tiles,
+    }
+}
+
+fn render_tile(x: u32, y: u32, buffer: image::RgbaImage, overview: bool) -> Tile {
+    let (width, height) = buffer.dimensions();
+    // At overview scales avoid uploading both entire originals.
+    let small = overview.then(|| {
+        let reduced = image::imageops::thumbnail(&buffer, width.div_ceil(4), height.div_ceil(4));
+        Arc::new(RenderImage::new(vec![Frame::new(reduced)]))
+    });
+    let full = Arc::new(RenderImage::new(vec![Frame::new(buffer)]));
+    Tile {
+        x,
+        y,
+        width,
+        height,
+        full,
+        small,
+    }
 }
 
 fn upright_tile(

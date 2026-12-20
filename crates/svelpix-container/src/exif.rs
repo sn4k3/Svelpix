@@ -56,18 +56,29 @@ pub fn orientation(tiff: &[u8]) -> Option<u16> {
     }
     let ifd = usize::try_from(endian.u32(tiff, 4)?).ok()?;
     let count = usize::from(endian.u16(tiff, ifd)?);
-    if count > MAX_IFD_ENTRIES {
+    if ifd < 8 || count > MAX_IFD_ENTRIES {
         return None;
     }
-    (0..count).find_map(|i| {
-        let entry = ifd.checked_add(2)?.checked_add(i.checked_mul(12)?)?;
-        if endian.u16(tiff, entry)? != TAG_ORIENTATION || endian.u16(tiff, entry + 2)? != TYPE_SHORT
+    let start = ifd.checked_add(2)?;
+    let table = tiff.get(start..start.checked_add(count * 12)?)?;
+    let mut orientation = None;
+    for entry in table.as_chunks::<12>().0 {
+        if endian.u16(entry, 0)? != TAG_ORIENTATION {
+            continue;
+        }
+        if orientation.is_some()
+            || endian.u16(entry, 2)? != TYPE_SHORT
+            || endian.u32(entry, 4)? != 1
         {
             return None;
         }
-        let value = endian.u16(tiff, entry + 8)?;
-        (1..=8).contains(&value).then_some(value)
-    })
+        let value = endian.u16(entry, 8)?;
+        if !(1..=8).contains(&value) {
+            return None;
+        }
+        orientation = Some(value);
+    }
+    orientation
 }
 
 #[cfg(test)]
@@ -87,6 +98,11 @@ mod tests {
         assert_eq!(orientation(b""), None);
         assert_eq!(orientation(b"II*\0\xff\xff\xff\xff"), None);
         assert_eq!(orientation(b"II*\0\x08\0\0\0\xff\xff"), None);
+        // Orientation must be one inline SHORT.
+        assert_eq!(
+            orientation(b"MM\0*\0\0\0\x08\0\x01\x01\x12\0\x03\0\0\0\x02\0\x06\0\0"),
+            None
+        );
         // invalid orientation value
         assert_eq!(
             orientation(b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x09\0\0\0"),

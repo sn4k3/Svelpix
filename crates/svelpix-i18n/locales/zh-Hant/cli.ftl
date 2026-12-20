@@ -119,6 +119,8 @@ journal-state-restored = 已還原
 ## 診斷、匯出、驗證、基準測試與監看資料夾。
 cli-help-arg-verbose = 在 stderr 輸出診斷訊息（不含路徑或圖片中繼資料）。
 cli-help-common-arg-workers = 工作執行緒數上限（0 = 由 --resource-mode 決定）。
+cli-help-common-arg-disable_format = 略過此格式的來源檔案。可重複指定。
+cli-help-validate-arg-strip_metadata = 驗證可移除的中繼資料是否已刪除，並確認保留了顯示方向和色彩描述檔。
 cli-help-common-arg-resource_mode = 工作排程：quiet（較少工作執行緒）、balanced 或 maximum（所有處理器）。
 cli-help-common-arg-memory_budget_mib = 所有工作執行緒可同時使用的工作記憶體，單位為 MiB（預設 8192）。
 cli-help-common-arg-exclude = 略過符合模式的檔案（可重複指定）。可使用 *、** 與 ?；含有 / 的模式會比對所加入資料夾底下的路徑。

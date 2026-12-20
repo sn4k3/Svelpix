@@ -1,4 +1,5 @@
 reason-unsupported-format = Dateiformat noch nicht unterstützt.
+reason-format-disabled = Dieses Dateiformat ist deaktiviert.
 reason-invalid-container = Datei beschädigt oder kein gültiges JPEG.
 reason-unsupported-jpeg-variant = JPEG-Variante nicht unterstützt (z. B. CMYK, 12 Bit oder arithmetisch kodiert).
 reason-unsupported-hdr-variant = Unverändert. HDR-Gain-Map lässt sich nicht sicher erhalten.

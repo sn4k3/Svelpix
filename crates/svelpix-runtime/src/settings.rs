@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use svelpix_core::{CustomProfile, MinSavings, Profile, ResizeRules, resize_preset};
+use svelpix_core::{CustomProfile, FormatSet, MinSavings, Profile, ResizeRules, resize_preset};
 
 use crate::batch::ResourceMode;
 
@@ -188,6 +188,8 @@ pub struct Settings {
     pub language: LanguagePref,
     pub theme: ThemePref,
     pub profile: Profile,
+    #[serde(default)]
+    pub formats: FormatSet,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub custom_profiles: BTreeMap<String, CustomProfile>,
     pub active_custom: Option<String>,
@@ -261,6 +263,7 @@ impl Default for Settings {
             language: LanguagePref::System,
             theme: ThemePref::System,
             profile: Profile::Balanced,
+            formats: FormatSet::default(),
             custom_profiles: BTreeMap::new(),
             active_custom: None,
             resize_profiles: BTreeMap::new(),
@@ -707,6 +710,32 @@ mod tests {
         assert_eq!(s.language, LanguagePref::System);
         assert_eq!(s.theme, ThemePref::System);
         assert!(w.is_none());
+    }
+
+    #[test]
+    fn legacy_settings_and_partial_format_tables_default_to_enabled() {
+        let (legacy, warning) = parse("schema_version = 1\nrecursive = false");
+        assert!(warning.is_none());
+        assert!(!legacy.recursive);
+        assert_eq!(legacy.formats, FormatSet::default());
+        let (mut settings, warning) = parse("schema_version = 2\n[formats]\ngif = false");
+        assert!(warning.is_none());
+        assert_eq!(
+            settings.formats,
+            FormatSet {
+                gif: false,
+                ..Default::default()
+            }
+        );
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("export.toml");
+        export_settings(&settings, &path).expect("export");
+        assert_eq!(
+            import_settings(&path).expect("import").formats,
+            settings.formats
+        );
+        settings.reset_all();
+        assert_eq!(settings.formats, FormatSet::default());
     }
 
     #[test]

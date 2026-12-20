@@ -114,6 +114,8 @@ journal-state-restored = 已还原
 ## 诊断、导出、验证、基准测试和监视文件夹。
 cli-help-arg-verbose = 在 stderr 输出诊断信息（不含路径或图像元数据）。
 cli-help-common-arg-workers = 最大工作线程数（0 = 由 --resource-mode 决定）。
+cli-help-common-arg-disable_format = 跳过此格式的源文件。可重复指定。
+cli-help-validate-arg-strip_metadata = 验证可移除的元数据是否已删除，并确认保留了显示方向和颜色配置文件。
 cli-help-common-arg-resource_mode = 工作调度：quiet（较少线程）、balanced 或 maximum（全部处理器）。
 cli-help-common-arg-memory_budget_mib = 所有工作线程可同时使用的工作内存，单位 MiB（默认 8192）。
 cli-help-common-arg-exclude = 跳过与模式匹配的文件（可重复）。可使用 *、** 和 ?；包含 / 的模式匹配所添加文件夹下的路径。

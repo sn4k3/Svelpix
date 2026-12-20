@@ -1,0 +1,263 @@
+//! Validate the RIFF envelope independently of the libwebp bitstream decoder.
+use super::{Error, ExifRewrite};
+use crate::{DecodedImage, PixelLayout};
+use webp::{Decoder, Encoder, WebPConfig};
+
+const INVALID: Error = Error::Invalid("WebP");
+const ANIMATION: Error = Error::Unsupported("animated WebP");
+
+#[derive(Debug)]
+pub struct Webp<'a> {
+    data: &'a [u8],
+    chunks: Vec<&'a [u8]>,
+    pub dimensions: (u32, u32),
+    pub lossless: bool,
+    pub icc: Option<&'a [u8]>,
+}
+
+fn le24(bytes: &[u8]) -> u32 {
+    u32::from_le_bytes([bytes[0], bytes[1], bytes[2], 0])
+}
+
+fn le32(bytes: &[u8]) -> Result<u32, Error> {
+    Ok(u32::from_le_bytes(bytes.try_into().map_err(|_| INVALID)?))
+}
+
+impl<'a> Webp<'a> {
+    pub fn parse(data: &'a [u8]) -> Result<Self, Error> {
+        let (header, mut rest) = data.split_first_chunk::<12>().ok_or(INVALID)?;
+        if &header[..4] != b"RIFF"
+            || &header[8..] != b"WEBP"
+            || le32(&header[4..8])? as usize != data.len() - 8
+        {
+            return Err(INVALID);
+        }
+        let mut chunks = Vec::new();
+        let mut flags = None;
+        let mut canvas = None;
+        let mut dimensions = None;
+        let mut icc = None;
+        let mut metadata = 0;
+        let mut alpha = false;
+        let mut lossless = false;
+        while !rest.is_empty() {
+            let (head, _) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
+            let len = le32(&head[4..])? as usize;
+            let size = len.checked_add(8 + len % 2).ok_or(INVALID)?;
+            let (raw, tail) = rest.split_at_checked(size).ok_or(INVALID)?;
+            rest = tail;
+            let body = &raw[8..8 + len];
+            match &head[..4] {
+                b"ANIM" | b"ANMF" => return Err(ANIMATION),
+                b"VP8X" => {
+                    if !chunks.is_empty()
+                        || len != 10
+                        || body[0] & 0xc1 != 0
+                        || body[1..4] != [0; 3]
+                    {
+                        return Err(INVALID);
+                    }
+                    if body[0] & 2 != 0 {
+                        return Err(ANIMATION);
+                    }
+                    flags = Some(body[0]);
+                    canvas = Some((1 + le24(&body[4..7]), 1 + le24(&body[7..10])));
+                }
+                b"ICCP" => {
+                    if icc.is_some() || dimensions.is_some() || alpha {
+                        return Err(INVALID);
+                    }
+                    icc = Some(body);
+                    metadata |= 32;
+                }
+                b"EXIF" | b"XMP " => {
+                    let flag = if &head[..4] == b"EXIF" { 8 } else { 4 };
+                    if dimensions.is_none() || metadata & flag != 0 {
+                        return Err(INVALID);
+                    }
+                    metadata |= flag;
+                }
+                b"ALPH" => {
+                    if dimensions.is_some() || alpha || len < 2 {
+                        return Err(INVALID);
+                    }
+                    alpha = true;
+                }
+                b"VP8 " => {
+                    if dimensions.is_some()
+                        || len < 10
+                        || body[0] & 1 != 0
+                        || body[3..6] != [0x9d, 1, 0x2a]
+                    {
+                        return Err(INVALID);
+                    }
+                    let size = |a, b| u32::from(u16::from_le_bytes([a, b]) & 0x3fff);
+                    dimensions = Some((size(body[6], body[7]), size(body[8], body[9])));
+                }
+                b"VP8L" => {
+                    if dimensions.is_some()
+                        || alpha
+                        || len < 5
+                        || body[0] != 0x2f
+                        || body[4] & 0xe0 != 0
+                    {
+                        return Err(INVALID);
+                    }
+                    let bits = le32(&body[1..5])?;
+                    dimensions = Some((1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff)));
+                    lossless = true;
+                    alpha = bits & (1 << 28) != 0;
+                }
+                _ => return Err(Error::Auxiliary("unknown WebP chunk")),
+            }
+            chunks.push(raw);
+        }
+        let dimensions = dimensions.ok_or(INVALID)?;
+        if dimensions.0 == 0
+            || dimensions.1 == 0
+            || canvas.is_some_and(|c| c != dimensions)
+            || flags.unwrap_or(0) & 0x2c != metadata
+            || flags.is_some_and(|f| (f & 16 != 0) != alpha)
+            || (alpha && !lossless && flags.is_none())
+        {
+            return Err(INVALID);
+        }
+        Ok(Self {
+            data,
+            chunks,
+            dimensions,
+            lossless,
+            icc,
+        })
+    }
+
+    pub fn decode(&self) -> Result<Vec<u8>, Error> {
+        let decoded = Decoder::new(self.data)
+            .decode()
+            .ok_or_else(|| Error::Decode("WebP".into()))?;
+        if (decoded.width(), decoded.height()) != self.dimensions {
+            return Err(INVALID);
+        }
+        Ok(if decoded.is_alpha() {
+            decoded.to_vec()
+        } else {
+            decoded
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2], 255])
+                .collect()
+        })
+    }
+
+    pub fn rgb(&self, rgba: &[u8]) -> DecodedImage {
+        DecodedImage {
+            width: self.dimensions.0 as u16,
+            height: self.dimensions.1 as u16,
+            layout: PixelLayout::Rgb,
+            pixels: rgba
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect(),
+        }
+    }
+
+    fn image_chunks(&self) -> impl Iterator<Item = &'a [u8]> + '_ {
+        self.chunks
+            .iter()
+            .copied()
+            .filter(|c| matches!(&c[..4], b"VP8 " | b"VP8L" | b"ALPH"))
+    }
+
+    // Only the metadata flags can change. Keep the original VP8X canvas,
+    // ancillary data, ordering and padding even if the encoder omits them.
+    fn rebuild(&self, encoded: &Webp<'_>, rewrite: Option<ExifRewrite>) -> Result<Vec<u8>, Error> {
+        if self.lossless != encoded.lossless || self.dimensions != encoded.dimensions {
+            return Err(INVALID);
+        }
+        let exif = if let Some(rewrite) = rewrite
+            && let Some(chunk) = self.chunks.iter().find(|c| &c[..4] == b"EXIF")
+        {
+            let len = le32(&chunk[4..8])? as usize;
+            rewrite(&chunk[8..8 + len])
+        } else {
+            None
+        };
+        let mut result = self.data[..12].to_vec();
+        for chunk in &self.chunks {
+            match &chunk[..4] {
+                b"VP8X" if rewrite.is_some() => {
+                    let offset = result.len();
+                    result.extend_from_slice(chunk);
+                    result[offset + 8] =
+                        (result[offset + 8] & !12) | if exif.is_some() { 8 } else { 0 };
+                }
+                b"EXIF" if rewrite.is_some() => {
+                    if let Some(tiff) = &exif {
+                        let len = u32::try_from(tiff.len()).map_err(|_| INVALID)?;
+                        result.extend_from_slice(b"EXIF");
+                        result.extend_from_slice(&len.to_le_bytes());
+                        result.extend_from_slice(tiff);
+                        if !len.is_multiple_of(2) {
+                            result.push(0);
+                        }
+                    }
+                }
+                b"XMP " if rewrite.is_some() => {}
+                // libwebp can omit an all-opaque alpha plane. In that case
+                // retain the source ALPH so the original VP8X stays valid.
+                b"ALPH" if !encoded.image_chunks().any(|c| &c[..4] == b"ALPH") => {
+                    result.extend_from_slice(chunk)
+                }
+                b"ALPH" => {}
+                b"VP8 " | b"VP8L" => {
+                    for image in encoded.image_chunks() {
+                        result.extend_from_slice(image)
+                    }
+                }
+                _ => result.extend_from_slice(chunk),
+            }
+        }
+        let size = u32::try_from(result.len() - 8).map_err(|_| INVALID)?;
+        result[4..8].copy_from_slice(&size.to_le_bytes());
+        Ok(result)
+    }
+
+    pub fn metadata_equal(&self, other: &Webp<'_>, rewrite: Option<ExifRewrite>) -> bool {
+        self.rebuild(other, rewrite)
+            .is_ok_and(|bytes| bytes == other.data)
+    }
+
+    pub fn encode(
+        &self,
+        rgba: &[u8],
+        quality: u8,
+        rewrite: Option<ExifRewrite>,
+    ) -> Result<Vec<u8>, Error> {
+        let (width, height) = self.dimensions;
+        if rgba.len() != (width * height * 4) as usize {
+            return Err(INVALID);
+        }
+        if width > 16383 || height > 16383 {
+            return Err(Error::Unsupported("libwebp dimension limit"));
+        }
+        let mut config =
+            WebPConfig::new().map_err(|_| Error::Encode("WebP configuration".into()))?;
+        config.lossless = i32::from(self.lossless);
+        config.method = 6;
+        config.exact = 1;
+        config.alpha_quality = 100;
+        config.quality = if self.lossless {
+            100.0
+        } else {
+            f32::from(quality)
+        };
+        let bytes = Encoder::from_rgba(rgba, width, height)
+            .encode_advanced(&config)
+            .map_err(|e| Error::Encode(format!("{e:?}")))?;
+        let encoded = Webp::parse(&bytes)?;
+        self.rebuild(&encoded, rewrite)
+    }
+}

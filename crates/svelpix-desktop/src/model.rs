@@ -51,7 +51,7 @@ pub enum Compression {
 
 impl Compression {
     fn of(r: &FileResult) -> Option<Self> {
-        if r.method == Some("lossless_transcode") {
+        if matches!(r.method, Some("lossless_transcode" | "lossless_reencode")) {
             return Some(Self::Lossless);
         }
         r.quality.map(|quality| Self::Quality {

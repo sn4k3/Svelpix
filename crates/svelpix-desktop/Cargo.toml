@@ -21,7 +21,7 @@ trash.workspace = true
 gpui-kit.workspace = true
 log.workspace = true
 rfd.workspace = true
-image = { workspace = true, features = ["png"] }
+image = { workspace = true, features = ["gif", "png", "webp", "tiff"] }
 svelpix-codecs.workspace = true
 svelpix-container.workspace = true
 svelpix-core.workspace = true

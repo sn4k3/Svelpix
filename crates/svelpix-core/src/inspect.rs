@@ -24,6 +24,37 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
+    pub const OPTIONAL: [Self; 7] = [
+        Self::Png,
+        Self::Webp,
+        Self::Avif,
+        Self::Heif,
+        Self::Jxl,
+        Self::Tiff,
+        Self::Gif,
+    ];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpeg",
+            Self::Png => "png",
+            Self::Webp => "webp",
+            Self::Avif => "avif",
+            Self::Heif => "heif",
+            Self::Jxl => "jxl",
+            Self::Tiff => "tiff",
+            Self::Gif => "gif",
+            Self::Unknown => "unknown",
+        }
+    }
+
+    pub fn supports_optimization(self) -> bool {
+        matches!(
+            self,
+            Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff
+        )
+    }
+
     /// Conventional format name (identical in every language).
     pub fn name(self) -> &'static str {
         match self {
@@ -55,7 +86,7 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Heif
     } else if at(0, &[0xFF, 0x0A]) || at(0, b"\0\0\0\x0cJXL \r\n\x87\n") {
         ImageFormat::Jxl
-    } else if at(0, b"II*\0") || at(0, b"MM\0*") {
+    } else if at(0, b"II*\0") || at(0, b"MM\0*") || at(0, b"II+\0") || at(0, b"MM\0+") {
         ImageFormat::Tiff
     } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
         ImageFormat::Gif
@@ -97,21 +128,40 @@ pub struct Inspection {
     pub format: ImageFormat,
     pub file_bytes: u64,
     pub jpeg: Option<JpegDescriptor>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dimensions: Option<(u32, u32)>,
     pub hdr_detected: bool,
     pub motion_detected: bool,
     pub capability: Capability,
 }
 
 impl Inspection {
+    /// Reserve the same working set in the batch scheduler and the codec gates.
+    pub fn raster_memory(format: ImageFormat, width: u32, height: u32, bytes: u64) -> u64 {
+        use crate::policy::{Profile, estimate_job_memory};
+        let pixels = u64::from(width) * u64::from(height);
+        let base = estimate_job_memory(width, height, bytes, Profile::Lossless, false);
+        match format {
+            ImageFormat::Webp => base
+                .saturating_add(pixels.saturating_mul(72))
+                .saturating_add(bytes.saturating_mul(2)),
+            ImageFormat::Tiff => base
+                .saturating_add(pixels.saturating_mul(16))
+                .saturating_add(bytes.saturating_mul(2)),
+            _ => base,
+        }
+    }
+
     fn unsupported(format: ImageFormat, len: usize, reason: ReasonCode, detail: String) -> Self {
         Self {
             format,
             file_bytes: len as u64,
             jpeg: None,
+            dimensions: None,
             hdr_detected: false,
             motion_detected: false,
             capability: Capability {
-                inspect: format == ImageFormat::Jpeg,
+                inspect: format.supports_optimization(),
                 optimize_same_format: false,
                 reason: Some(reason),
                 detail: Some(detail),
@@ -135,14 +185,30 @@ pub fn inspect(data: &[u8], limits: &ResourceLimits) -> Inspection {
 /// Check the same eligibility gates using this batch's copy policy.
 pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
     let format = sniff_format(data);
-    if format != ImageFormat::Jpeg {
+    if !policy.formats.enabled(format) {
         return Inspection::unsupported(
+            format,
+            data.len(),
+            ReasonCode::FormatDisabled,
+            format.name().into(),
+        );
+    }
+    match format {
+        ImageFormat::Jpeg => inspect_jpeg(data, policy),
+        ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff => {
+            crate::optimize::lossless::inspect(format, data, policy)
+        }
+        _ => Inspection::unsupported(
             format,
             data.len(),
             ReasonCode::UnsupportedFormat,
             format!("{format:?} is not supported in this release"),
-        );
+        ),
     }
+}
+
+fn inspect_jpeg(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
+    let format = ImageFormat::Jpeg;
     let inv = match JpegInventory::parse(data) {
         Ok(inv) => inv,
         Err(e) => {
@@ -179,6 +245,7 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
         format,
         file_bytes: data.len() as u64,
         jpeg: Some(descriptor),
+        dimensions: None,
         hdr_detected: hdr,
         motion_detected: motion,
         capability: Capability {
@@ -368,8 +435,9 @@ mod tests {
     }
 
     #[test]
-    fn non_jpeg_is_unsupported() {
-        let i = inspect(b"\x89PNG\r\n\x1a\n0000", &ResourceLimits::default());
+    fn recognized_format_without_a_codec_is_unsupported() {
+        let i = inspect(b"\0\0\0\0ftypheic", &ResourceLimits::default());
+        assert_eq!(i.format, ImageFormat::Heif);
         assert_eq!(i.capability.reason, Some(ReasonCode::UnsupportedFormat));
         assert!(!i.capability.optimize_same_format);
     }

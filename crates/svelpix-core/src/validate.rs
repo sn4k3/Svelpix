@@ -102,7 +102,18 @@ pub fn validate(
             ..*policy
         },
     );
-    let threshold = policy.profile.min_ssimulacra2();
+    let lossless_format = matches!(
+        orig_insp.format,
+        crate::ImageFormat::Png
+            | crate::ImageFormat::Gif
+            | crate::ImageFormat::Webp
+            | crate::ImageFormat::Tiff
+    );
+    let threshold = if lossless_format {
+        None
+    } else {
+        policy.profile.min_ssimulacra2()
+    };
     let mut out = ValidationOutcome {
         passed: false,
         reason: None,
@@ -120,7 +131,11 @@ pub fn validate(
         candidate: cand_insp,
         report: ValidationReport { checks: Vec::new() },
     };
-    let checks = run_checks(original, candidate, policy, &mut out);
+    let checks = if lossless_format {
+        crate::optimize::lossless::checks(original, candidate, policy, &mut out)
+    } else {
+        run_checks(original, candidate, policy, &mut out)
+    };
     out.reason = checks
         .iter()
         .find(|(c, _)| matches!(c.status, CheckStatus::Failed | CheckStatus::NotEvaluated))
@@ -130,7 +145,7 @@ pub fn validate(
     out
 }
 
-type Checks = Vec<(ValidationCheck, ReasonCode)>;
+pub(crate) type Checks = Vec<(ValidationCheck, ReasonCode)>;
 
 fn not_evaluated(checks: &mut Checks, ids: &[(&'static str, ReasonCode)], why: &str) {
     for (id, reason) in ids {
@@ -493,7 +508,11 @@ fn push_motion(
     ));
 }
 
-fn push_savings(policy: &OptimizationPolicy, out: &ValidationOutcome, checks: &mut Checks) {
+pub(crate) fn push_savings(
+    policy: &OptimizationPolicy,
+    out: &ValidationOutcome,
+    checks: &mut Checks,
+) {
     let ok = policy
         .min_savings
         .is_met(out.original_bytes, out.candidate_bytes);

@@ -23,7 +23,7 @@ pub use optimize::{
     Optimized, Skipped, ValidationCheck, ValidationReport, optimize,
 };
 pub use policy::{
-    CustomProfile, MinSavings, OptimizationPolicy, Profile, ResourceLimits, Sampling,
+    CustomProfile, FormatSet, MinSavings, OptimizationPolicy, Profile, ResourceLimits, Sampling,
     estimate_job_memory,
 };
 pub use reason::ReasonCode;

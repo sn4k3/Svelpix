@@ -9,7 +9,14 @@ publish.workspace = true
 
 [dependencies]
 butteraugli.workspace = true
+crc32fast.workspace = true
+gif.workspace = true
+flate2.workspace = true
+tiff.workspace = true
+webp.workspace = true
 jpeg-encoder.workspace = true
+oxipng.workspace = true
+png.workspace = true
 rayon.workspace = true
 serde.workspace = true
 ssimulacra2.workspace = true

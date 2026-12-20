@@ -1,4 +1,5 @@
 reason-unsupported-format = Format non pris en charge.
+reason-format-disabled = Ce format de fichier est désactivé.
 reason-invalid-container = Fichier endommagé ou JPEG invalide.
 reason-unsupported-jpeg-variant = Variante JPEG non prise en charge (CMJN, 12 bits ou codage arithmétique, par exemple).
 reason-unsupported-hdr-variant = Photo inchangée. Impossible de préserver la carte de gain HDR en toute sécurité.

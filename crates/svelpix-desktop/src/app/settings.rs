@@ -242,7 +242,7 @@ impl SvelpixApp {
     /// A titled settings card; the title is a localized key or a ready label.
     pub(super) fn section(
         &self,
-        title: SharedString,
+        title: impl IntoElement,
         icon: Icon,
         compact: bool,
         cx: &App,

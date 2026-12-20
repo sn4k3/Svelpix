@@ -193,8 +193,22 @@ unless stated.
 
 ## Gates D and E
 
-Shell integration, more input formats (PNG, AVIF, JPEG XL, WebP, HEIC), other
-platforms, and hardening. See the specification.
+### Multi-format support, phase 1
+
+Implemented with automated regression tests for format selection, settings
+compatibility, PNG and GIF preservation, and CLI and MCP integration. The
+desktop queue and comparison use a still preview for PNG and the first GIF
+frame. This phase has yet to be checked by hand in the GUI.
+
+### Phase 2 — static WebP and single-image TIFF
+
+Implemented with automated fixtures for exact VP8L, scored VP8, TIFF strips
+and tiles, metadata relocation and refusal cases. Desktop previews have not
+been checked by hand. Animated WebP, multi-page TIFF, BigTIFF and RAW remain
+outside this phase.
+
+Future work includes AVIF, JPEG XL, HEIF, shell integration, other platforms
+and hardening.
 
 ## Owner-side items
 
