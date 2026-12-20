@@ -19,6 +19,81 @@ const LAYOUT: Error = Error::Unsupported("HEIF item layout");
 const UNKNOWN: Error = Error::Auxiliary("unknown HEIF box, item or property");
 const MAX_ITEMS: usize = 256;
 const MAX_TILES: usize = 128;
+/// `dinf` holding one `dref` with a single self-contained `url ` entry
+/// (flag 1, no location), as cameras write it.
+const SELF_CONTAINED: &[u8] = b"\0\0\0\x1cdref\0\0\0\0\0\0\0\x01\0\0\0\x0curl \0\0\0\x01";
+/// Samsung trailer entries that only describe the capture. Others (motion
+/// photo, re-edit data, depth) keep the file skipped.
+const SAMSUNG_CAPTURE_INFO: [&[u8]; 3] =
+    [b"Image_UTC_Data", b"MCC_Data", b"Camera_Capture_Mode_Info"];
+
+/// Whether a `meta` child is understood. `dinf` is accepted only as the
+/// self-contained reference, so every item stays in this file.
+fn known_meta_child(child: &BoxRef<'_>) -> bool {
+    match &child.kind {
+        b"hdlr" | b"pitm" | b"iinf" | b"iloc" | b"iprp" | b"iref" | b"idat" | b"free" => true,
+        b"dinf" => child.body == SELF_CONTAINED,
+        _ => false,
+    }
+}
+
+/// Whether a Samsung `sefd` box is a well-formed SEF trailer holding only
+/// capture information, with every byte accounted for.
+fn samsung_capture_info(body: &[u8]) -> bool {
+    fn le32(bytes: &[u8], at: usize) -> Option<usize> {
+        let word = bytes.get(at..at.checked_add(4)?)?;
+        usize::try_from(u32::from_le_bytes(word.try_into().ok()?)).ok()
+    }
+    fn le16(bytes: &[u8], at: usize) -> Option<u16> {
+        let word = bytes.get(at..at.checked_add(2)?)?;
+        Some(u16::from_le_bytes(word.try_into().ok()?))
+    }
+    let check = || -> Option<bool> {
+        let tail = body.len().checked_sub(8)?;
+        if body.get(tail + 4..)? != b"SEFT" {
+            return Some(false);
+        }
+        let directory = le32(body, tail)?;
+        let header = tail.checked_sub(directory)?;
+        let count = le32(body, header + 8)?;
+        if body.get(header..header + 4)? != b"SEFH"
+            || count == 0
+            || count > SAMSUNG_CAPTURE_INFO.len()
+            || directory != 12 + 12 * count
+        {
+            return Some(false);
+        }
+        let mut ranges = Vec::with_capacity(count);
+        for i in 0..count {
+            let at = header + 12 + 12 * i;
+            let (pad, kind) = (le16(body, at)?, le16(body, at + 2)?);
+            let start = header.checked_sub(le32(body, at + 4)?)?;
+            let end = start.checked_add(le32(body, at + 8)?)?;
+            let name_length = le32(body, start + 4)?;
+            let name = body.get(start + 8..(start + 8).checked_add(name_length)?)?;
+            if pad != 0
+                || end > header
+                || start + 8 + name_length > end
+                || le16(body, start)? != 0
+                || le16(body, start + 2)? != kind
+                || !SAMSUNG_CAPTURE_INFO.contains(&name)
+            {
+                return Some(false);
+            }
+            ranges.push((start, end));
+        }
+        ranges.sort_unstable();
+        let mut next = 0;
+        for (start, end) in ranges {
+            if start != next {
+                return Some(false);
+            }
+            next = end;
+        }
+        Some(next == header)
+    };
+    check().unwrap_or(false)
+}
 
 fn read(rest: &mut &[u8], width: usize) -> Result<u64, Error> {
     let (word, tail) = rest.split_at_checked(width).ok_or(INVALID)?;
@@ -436,11 +511,10 @@ impl<'a> Heif<'a> {
         {
             return Err(Error::Unsupported("HEIF image sequence"));
         }
-        if top.iter().any(|b| {
-            !matches!(
-                &b.kind,
-                b"ftyp" | b"meta" | b"mdat" | b"free" | b"skip" | b"jumb"
-            )
+        if top.iter().any(|b| match &b.kind {
+            b"ftyp" | b"meta" | b"mdat" | b"free" | b"skip" | b"jumb" => false,
+            b"sefd" => !samsung_capture_info(b.body),
+            _ => true,
         }) {
             return Err(UNKNOWN);
         }
@@ -451,12 +525,7 @@ impl<'a> Heif<'a> {
                 .strip_prefix(&[0; 4])
                 .ok_or(INVALID)?,
         )?;
-        if meta.iter().any(|b| {
-            !matches!(
-                &b.kind,
-                b"hdlr" | b"pitm" | b"iinf" | b"iloc" | b"iprp" | b"iref" | b"idat" | b"free"
-            )
-        }) {
+        if !meta.iter().all(known_meta_child) {
             return Err(UNKNOWN);
         }
         if one(&meta, b"hdlr")?.ok_or(INVALID)?.body.get(..12) != Some(b"\0\0\0\0\0\0\0\0pict") {

@@ -741,12 +741,15 @@ impl Heif<'_> {
             }
             Ok(meta)
         };
+        // Credentials never survive a re-encode; Samsung capture info is metadata.
+        let dropped =
+            |b: &BoxRef<'_>| b.kind == *b"jumb" || (b.kind == *b"sefd" && rewrite.is_some());
         let meta = make_meta(&locations)?;
         let before_mdat: usize = self
             .top
             .iter()
             .take_while(|b| b.kind != *b"mdat")
-            .filter(|b| b.kind != *b"jumb")
+            .filter(|b| !dropped(b))
             .map(|b| {
                 if b.kind == *b"meta" {
                     meta.len() + 8
@@ -767,7 +770,7 @@ impl Heif<'_> {
             match &original.kind {
                 b"meta" => push(&mut out, b"meta", &meta)?,
                 b"mdat" => push(&mut out, b"mdat", &data[0])?,
-                b"jumb" => {}
+                _ if dropped(original) => {}
                 _ => out.extend_from_slice(original.raw),
             }
         }

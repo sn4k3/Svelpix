@@ -339,3 +339,108 @@ fn heic_auxiliary_sequence_hdr_unknown_and_corrupt_skip() {
         assert!(Heif::parse(&encoded[..length], false).is_err());
     }
 }
+
+/// A Samsung SEF trailer: entry records, the SEFH directory, its length and
+/// the SEFT marker.
+fn sef(entries: &[(&[u8], u16, &[u8])]) -> Vec<u8> {
+    let mut data = Vec::new();
+    let mut directory = Vec::new();
+    let mut records = Vec::new();
+    for &(name, kind, value) in entries {
+        let start = data.len();
+        data.extend_from_slice(&[0, 0]);
+        data.extend_from_slice(&kind.to_le_bytes());
+        data.extend_from_slice(&(name.len() as u32).to_le_bytes());
+        data.extend_from_slice(name);
+        data.extend_from_slice(value);
+        records.push((kind, start, data.len() - start));
+    }
+    directory.extend_from_slice(b"SEFH");
+    directory.extend_from_slice(&106u32.to_le_bytes());
+    directory.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+    for (kind, start, length) in records {
+        directory.extend_from_slice(&[0, 0]);
+        directory.extend_from_slice(&kind.to_le_bytes());
+        directory.extend_from_slice(&((data.len() - start) as u32).to_le_bytes());
+        directory.extend_from_slice(&(length as u32).to_le_bytes());
+    }
+    let length = directory.len() as u32;
+    data.extend_from_slice(&directory);
+    data.extend_from_slice(&length.to_le_bytes());
+    data.extend_from_slice(b"SEFT");
+    data
+}
+
+const CAPTURE: [(&[u8], u16, &[u8]); 3] = [
+    (b"Image_UTC_Data", 0x0a01, b"1700000000000"),
+    (b"MCC_Data", 0x0aa1, b"001"),
+    (b"Camera_Capture_Mode_Info", 0x0c61, b"1"),
+];
+
+#[test]
+fn samsung_trailer_accepts_only_capture_info() {
+    let capture = sef(&CAPTURE);
+    assert!(super::samsung_capture_info(&capture));
+    assert!(super::samsung_capture_info(&sef(&CAPTURE[..1])));
+    // Motion photos, re-edit data and other entries keep the file skipped.
+    let motion = sef(&[CAPTURE[0], (b"MotionPhoto_Data", 0x0a30, b"video")]);
+    assert!(!super::samsung_capture_info(&motion));
+    // An entry whose own header disagrees with the directory.
+    let mut mismatched = capture.clone();
+    mismatched[2] ^= 1;
+    assert!(!super::samsung_capture_info(&mismatched));
+    // Bytes no entry accounts for.
+    let mut gap = vec![0];
+    gap.extend_from_slice(&capture);
+    assert!(!super::samsung_capture_info(&gap));
+    for length in 0..capture.len() {
+        assert!(!super::samsung_capture_info(&capture[..length]));
+    }
+    assert!(!super::samsung_capture_info(&sef(&[])));
+}
+
+#[test]
+fn data_reference_must_be_self_contained() {
+    let dinf = boxed(b"dinf", super::SELF_CONTAINED);
+    let child = bmff::take(&mut dinf.as_slice()).expect("dinf");
+    assert!(super::known_meta_child(&child));
+    // A url entry without the self-contained flag points to another file.
+    let mut external = super::SELF_CONTAINED.to_vec();
+    *external.last_mut().expect("flags") = 0;
+    let external = boxed(b"dinf", &external);
+    let child = bmff::take(&mut external.as_slice()).expect("dinf");
+    assert!(!super::known_meta_child(&child));
+    let unknown = boxed(b"wxyz", b"");
+    assert!(!super::known_meta_child(
+        &bmff::take(&mut unknown.as_slice()).expect("box")
+    ));
+}
+
+#[test]
+fn heic_samsung_trailer_is_kept_or_stripped() {
+    let Some(encoded) = fixture() else { return };
+    let trailer = boxed(b"sefd", &sef(&CAPTURE));
+    let mut data = encoded.clone();
+    data.extend_from_slice(&trailer);
+    let source = Heif::parse(&data, false).expect("Samsung capture info");
+    let decoded = source.decode(|| false).expect("decode");
+    let strip = Some((|_: &[u8]| None) as super::ExifRewrite);
+    for rewrite in [None, strip] {
+        let output = source
+            .encode(&decoded, 95, rewrite, || false)
+            .expect("encode");
+        let candidate = Heif::parse(&output, false).expect("rebuilt");
+        assert!(source.metadata_equal(&candidate, rewrite));
+        let kept = output.windows(trailer.len()).any(|w| w == trailer);
+        assert_eq!(kept, rewrite.is_none());
+    }
+    let mut motion = encoded;
+    motion.extend_from_slice(&boxed(
+        b"sefd",
+        &sef(&[(b"MotionPhoto_Data", 0x0a30, b"video")]),
+    ));
+    assert!(matches!(
+        Heif::parse(&motion, false),
+        Err(Error::Auxiliary(_))
+    ));
+}
