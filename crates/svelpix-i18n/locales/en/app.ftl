@@ -2,7 +2,7 @@
 # placeholder (from branding.toml); never write it literally.
 
 app-tagline = Less size. Same brilliance.
-jpeg-filter = JPEG images
+image-filter = Images
 replace-originals = Replace originals
 copy-destination-same-folder = Same folder, with a suffix
 copy-destination-folder = A folder of your choice
@@ -22,7 +22,7 @@ replace-store-required = Replacement requires a local settings folder for backup
 app-provisional-name = Provisional working name
 
 drop-title = Drop photos or folders here
-drop-hint = Optimize JPEG files while keeping your originals intact.
+drop-hint = Optimize images while keeping your originals intact.
 drop-quick-toggles = Quick settings: SDR, metadata and more
 notice-dismiss = Dismiss
 drop-active = Release to add
@@ -81,7 +81,7 @@ profile-coding-help = Progressive JPEG shows a rough preview that sharpens as th
 profile-help = This profile encodes once with your settings, or searches adaptively when enabled. Photos are skipped if quality or savings fall short. Supported HDR gain maps are preserved.
 profile-invalid-name = Choose a name between 1 and 48 characters.
 profile-duplicate = A profile with this name already exists. Choose another name.
-profile-quality = JPEG quality
+profile-quality = quality
 profile-score = Minimum SSIMULACRA2
 profile-sampling = Chroma subsampling
 profile-source = Source
@@ -106,7 +106,7 @@ profile-tip-adaptive = Adaptive JPEG quality · { $low }–{ $high }
 profile-tip-lossless = Identical pixels · No requantization
     Original subsampling and tables
     2 trials · Sequential and progressive JPEG
-profile-tip-custom = Fixed JPEG quality · { $quality }
+profile-tip-custom = Fixed quality · { $quality }
     Subsampling · { $sampling }
     Tables · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regions ≥ { $region }
@@ -134,7 +134,7 @@ about-provisional = “{ $app }” is a provisional working name.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Author: { $author }
 about-license = Licensed under the Apache License 2.0.
-about-description = { $app } shrinks JPEG photos without visible quality loss, keeps their metadata and leaves your originals untouched unless you choose to replace them.
+about-description = { $app } optimizes images locally and saves copies by default.
 about-section-system = System
 about-section-components = Components
 about-version-label = Version
@@ -222,12 +222,12 @@ help-donate-github = GitHub Sponsors
 help-donate-paypal = PayPal
 
 profile-mode = Compression
-profile-mode-help = Adaptive compression searches for the lowest JPEG quality, up to your maximum, that still meets the minimum SSIMULACRA2 score. When off, the photo is encoded once at the chosen quality.
+profile-mode-help = Adaptive compression searches for the lowest quality, up to your maximum, that still meets the minimum SSIMULACRA2 score. When off, the photo is encoded once at the chosen quality.
 profile-adaptive = Adaptive compression
-profile-quality-range = JPEG quality range
+profile-quality-range = quality range
 profile-quality-range-help = The search starts at the top and goes lower while the photo still meets the minimum score, never below the bottom. A higher bottom guarantees more detail.
 profile-summary-adaptive = Adaptive · Quality { $min }–{ $quality } · Minimum SSIMULACRA2 { $score }
-profile-tip-custom-adaptive = Adaptive JPEG quality · { $min }–{ $quality }
+profile-tip-custom-adaptive = Adaptive quality · { $min }–{ $quality }
     Subsampling · { $sampling }
     Tables · { $tables } · { $coding }
 label-resize = Resize
@@ -303,3 +303,4 @@ update-error-checksum = The download could not be verified, so it was not instal
 update-error-not-writable = Cannot write to { $path }. Move { $app } to a folder you can write to, or update from the release page.
 update-error-elevation = Administrator rights are needed and no password prompt is available. Install the package from the release page.
 update-error-install = The installation failed ({ $detail }). The current version is unchanged.
+profile-formats = Quality and adaptive search apply to JPEG, lossy WebP and JPEG XL, AVIF, and HEIC. PNG, GIF, TIFF and lossless WebP and JPEG XL remain lossless.

@@ -184,6 +184,7 @@ pub(super) fn encode(
     raster: &Raster,
     distance: Option<f32>,
     cancelled: &AtomicBool,
+    effort: Option<u8>,
 ) -> Result<Vec<u8>, Error> {
     let _guard = enter(cancelled)?;
     let color = match raster.encoding {
@@ -200,7 +201,9 @@ pub(super) fn encode(
         color,
     };
     let options = EncodeOptions {
-        effort: if distance.is_none() { 9 } else { 7 },
+        effort: effort.map_or(if distance.is_none() { 9 } else { 7 }, |value| {
+            u32::from(value.clamp(1, 10))
+        }),
         quality: distance.map_or(Quality::Lossless, Quality::Distance),
         ..Default::default()
     };

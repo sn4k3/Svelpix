@@ -112,9 +112,21 @@ impl SvelpixApp {
         ]
     }
 
+    pub(super) fn jpeg_only_label(&self, key: &str) -> SharedString {
+        self.t_args(
+            "settings-jpeg-only-label",
+            &[("label", Arg::from(self.l10n.t(key)))],
+        )
+    }
+
     /// A label with an (i) button beside it that opens `{key}-hint`.
     pub(super) fn info_label(&self, key: &str) -> gpui_kit::Div {
-        let label = self.t(key);
+        let label = match key {
+            "settings-skip-externally-optimized"
+            | "settings-strip-debug-data"
+            | "settings-unsigned-in-place" => self.jpeg_only_label(key),
+            _ => self.t(key),
+        };
         let hint = self.t(&format!("{key}-hint"));
         let (title, body) = (label.clone(), hint.clone());
         let info = HoverCard::new(ElementId::from(format!("{key}-info")))

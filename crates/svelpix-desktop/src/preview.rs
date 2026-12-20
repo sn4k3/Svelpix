@@ -185,7 +185,7 @@ fn load_one(
     let jpeg = info
         .jpeg
         .as_ref()
-        .ok_or_else(|| "not a JPEG file".to_owned())?;
+        .ok_or_else(|| info.format.name().to_owned())?;
     // Refuse what the engine itself would refuse before decoding.
     if u64::from(jpeg.width) * u64::from(jpeg.height) > ResourceLimits::default().max_pixels {
         return Err("image too large to preview".into());

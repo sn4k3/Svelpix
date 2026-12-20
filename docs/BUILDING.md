@@ -53,6 +53,15 @@ Run the script again after moving the checkout to get the new path.
 
 ### Notes
 
+After installing LLVM or changing `PATH`, restart RustRover or VS Code and
+fully quit and restart JetBrains Toolbox if it launched the IDE. Running
+processes retain their old environment. If the build reports `failed to run
+custom build command for jxl-codec-sys` and CMake cannot resolve
+`CMAKE_C_COMPILER clang-cl`, restart the IDE and rerun the build.
+
+The same build includes the codecs listed in [Compatibility](COMPATIBILITY.md#format-capabilities).
+Windows HEIC support uses the installed Microsoft Store codecs at runtime.
+
 - `.cargo/config.toml` links the C runtime statically on MSVC
   ([ADR 0004](adr/0004-static-msvc-crt.md)). libjxl also uses the static CRT.
 - Dependencies are optimized (`opt-level = 2`) even in debug builds, so
@@ -93,7 +102,7 @@ graphics, font and display services. Use `--appimage-extract-and-run` if
 FUSE is unavailable. The AppImage build fetches a pinned Type 2 runtime
 and its license and verifies their SHA-256 digests before assembly.
 Native packages install both executables in `/usr/bin` and register the
-desktop as a JPEG viewer option.
+desktop as an image viewer option.
 
 ## macOS x64 and ARM64
 
@@ -125,7 +134,7 @@ python3 scripts/package-unix.py --arch x86_64 --bin-dir target/x86_64-apple-darw
 ```
 
 Mount the DMG and drag the app to Applications. The CLI is inside the
-bundle at `Contents/MacOS/svelpix`. Finder can send JPEG files to the
+bundle at `Contents/MacOS/svelpix`. Finder can send images matching the registered document types to the
 running app. These internal builds use ad hoc signatures and have no
 Developer ID or Apple notarization. Gatekeeper may block downloaded builds.
 

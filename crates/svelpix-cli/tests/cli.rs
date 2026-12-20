@@ -105,6 +105,45 @@ fn disable_format_is_repeatable_and_beats_unsupported() {
 }
 
 #[test]
+fn encoder_flags_are_bounded_and_available_for_optimization() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let png = dir.path().join("a.png");
+    std::fs::write(&png, b"\x89PNG\r\n\x1a\n").expect("PNG signature");
+    let path = png.to_str().expect("path");
+    let accepted = run(
+        &cfg,
+        &[
+            "optimize",
+            "--dry-run",
+            "--no-history",
+            "--disable-format",
+            "png",
+            "--png-level",
+            "6",
+            "--avif-speed",
+            "0",
+            "--jxl-effort",
+            "10",
+            path,
+        ],
+    );
+    assert!(
+        accepted.status.success(),
+        "{}",
+        String::from_utf8_lossy(&accepted.stderr)
+    );
+    for (flag, invalid) in [
+        ("--png-level", "7"),
+        ("--avif-speed", "11"),
+        ("--jxl-effort", "0"),
+    ] {
+        let rejected = run(&cfg, &["optimize", "--dry-run", flag, invalid, path]);
+        assert_eq!(rejected.status.code(), Some(2));
+    }
+}
+
+#[test]
 fn optimize_requires_output_unless_dry_run() {
     let dir = tempfile::tempdir().expect("tmp");
     let out = run(

@@ -282,11 +282,45 @@ impl FormatSet {
     }
 }
 
+/// Encoder presets for same-format optimization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CodecOptions {
+    pub png_level: u8,
+    pub avif_speed: u8,
+    /// None selects the codec default for the source mode.
+    pub jxl_effort: Option<u8>,
+}
+
+impl Default for CodecOptions {
+    fn default() -> Self {
+        Self {
+            png_level: svelpix_codecs::lossless::png::DEFAULT_LEVEL,
+            avif_speed: svelpix_codecs::lossless::avif::DEFAULT_SPEED,
+            jxl_effort: None,
+        }
+    }
+}
+
+impl CodecOptions {
+    pub fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn sanitize(&mut self) {
+        self.png_level = self.png_level.min(6);
+        self.avif_speed = self.avif_speed.min(10);
+        self.jxl_effort = self.jxl_effort.map(|effort| effort.clamp(1, 10));
+    }
+}
+
 /// Complete optimization policy for one job.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
 pub struct OptimizationPolicy {
     #[serde(default, skip_serializing_if = "FormatSet::is_default")]
     pub formats: FormatSet,
+    #[serde(default, skip_serializing_if = "CodecOptions::is_default")]
+    pub codecs: CodecOptions,
     /// Omit a recognized camera C2PA manifest from the output. Batches apply it
     /// to copies, and to replaced originals only with a separate opt-in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

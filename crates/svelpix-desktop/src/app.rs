@@ -568,23 +568,23 @@ impl SvelpixApp {
 
     fn prompt_add(&mut self, directories: bool, cx: &mut Context<Self>) {
         if !directories {
-            let label = self.l10n.t("jpeg-filter");
-            const JPEG_EXTENSIONS: &[&str] = &["jpg", "jpeg", "jpe", "jfif"];
-            let picker = rfd::AsyncFileDialog::new()
-                .add_filter(label, JPEG_EXTENSIONS)
-                .pick_files();
+            use svelpix_runtime::discover::{IMAGE_EXTENSION_GROUPS, has_image_extension};
+            let extensions = IMAGE_EXTENSION_GROUPS
+                .iter()
+                .flat_map(|(_, extensions)| extensions.iter().copied())
+                .collect::<Vec<_>>();
+            let mut dialog =
+                rfd::AsyncFileDialog::new().add_filter(self.l10n.t("image-filter"), &extensions);
+            for (format, extensions) in IMAGE_EXTENSION_GROUPS {
+                dialog = dialog.add_filter(format.name(), extensions);
+            }
+            let picker = dialog.pick_files();
             cx.spawn(async move |this, cx| {
                 if let Some(files) = picker.await {
                     let paths = files
                         .into_iter()
                         .map(|file| file.path().to_path_buf())
-                        .filter(|path| {
-                            path.extension()
-                                .and_then(|e| e.to_str())
-                                .is_some_and(|ext| {
-                                    JPEG_EXTENSIONS.iter().any(|e| ext.eq_ignore_ascii_case(e))
-                                })
-                        })
+                        .filter(|path| has_image_extension(path))
                         .collect();
                     let _ = this.update(cx, |this, cx| this.add_paths(paths, cx));
                 }
@@ -680,6 +680,7 @@ impl SvelpixApp {
                 .then(|| self.settings.copy_suffix.clone()),
             policy: OptimizationPolicy {
                 formats: self.settings.formats,
+                codecs: self.settings.codecs,
                 unsigned_copies: if self.settings.replace_originals {
                     self.settings.unsigned_in_place
                 } else {
@@ -1027,7 +1028,15 @@ impl SvelpixApp {
                 style.border_color(cx.theme().primary).bg(cx.theme().accent)
             })
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
-                this.add_paths(paths.paths().to_vec(), cx);
+                let paths = paths
+                    .paths()
+                    .iter()
+                    .filter(|path| {
+                        svelpix_runtime::discover::has_image_extension(path) || path.is_dir()
+                    })
+                    .cloned()
+                    .collect();
+                this.add_paths(paths, cx);
             }))
     }
 
@@ -1129,7 +1138,7 @@ impl SvelpixApp {
                     .child(divider())
                     .child(section("settings-output"))
                     .child(switch_row(
-                        self.t("replace-originals"),
+                        self.jpeg_only_label("replace-originals"),
                         Switch::new("replace-originals")
                             .checked(self.settings.replace_originals)
                             .disabled(self.running.is_some())

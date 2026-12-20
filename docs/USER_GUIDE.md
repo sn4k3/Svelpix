@@ -1,8 +1,9 @@
 # User guide
 
-Svelpix makes JPEG photos smaller without visible
-quality loss and preserves originals by default. This guide covers the desktop
-app. For the command line, see [CLI.md](CLI.md).
+Svelpix optimizes JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL and supported HEIC
+images on Windows. The desktop app saves same-format copies by default.
+See [format capabilities](COMPATIBILITY.md#format-capabilities) for the formats
+and variants it can process. For the command line, see [CLI.md](CLI.md).
 
 ## First run
 
@@ -24,7 +25,8 @@ app. For the command line, see [CLI.md](CLI.md).
 ## Optimizing
 
 - **Drop** photos or folders onto the window, or use **Add files** /
-  **Add folder**.
+  **Add folder**. The file picker offers **Images** and individual format
+  filters. A disabled format can still be added and appears as skipped.
 - With **Auto-optimize** on (default), processing starts immediately.
   Otherwise, press **Optimize**.
 - Folders are scanned recursively unless you turn this off in Settings.
@@ -70,9 +72,9 @@ On macOS, use Cmd instead of Ctrl (Ctrl, Ctrl stays Ctrl). Press Ctrl twice
 within about half a second, without another key in between. Button tooltips
 show their shortcut.
 
-Each optimized row shows how it was compressed: **Q93** is the JPEG quality
+Each optimized row shows how it was compressed: **Q93** is the encoder quality
 of the kept copy (the tooltip adds its SSIMULACRA2 score), and **Lossless**
-marks a pixel-exact transcode. An HDR photo written as SDR (with **Compress
+marks a pixel-exact result. Quality numbers use each encoder’s own scale. An HDR photo written as SDR (with **Compress
 as SDR** on) shows **HDR → SDR** instead of **HDR**.
 
 Right-click a row (or press Shift+F10) for **Open with default app**,
@@ -112,7 +114,7 @@ while you compare.
 
 | Profile | What it does |
 | --- | --- |
-| Lossless | Rewrites the JPEG's compression without changing a single pixel. Typical savings are a few percent; more on files from cameras or apps that use standard Huffman tables. |
+| Lossless | Optimizes eligible JPEG, PNG, GIF, TIFF, lossless WebP and lossless JPEG XL without changing pixels. It skips AVIF, HEIC, lossy WebP and lossy JPEG XL. |
 | Maximum Quality | Keeps only results that are visually indistinguishable in normal viewing (SSIMULACRA2 ≥ 95). |
 | Balanced | High fidelity with practical savings (≥ 90). Recommended. |
 | Maximum Compression | Smaller files with a more aggressive trade-off (≥ 80). |
@@ -126,35 +128,44 @@ Use **Edit** beside a saved profile to change its settings, rename it or
 delete it. An active batch keeps its original settings.
 
 - **Adaptive compression** (off by default) searches, like the built-in
-  profiles, for the lowest JPEG quality that still meets your minimum
-  SSIMULACRA2 score. The quality slider becomes a two-handle **JPEG quality
-  range**: the search starts at the top handle, never goes above it, and
+  profiles, for a lower encoder quality that still meets your minimum
+  SSIMULACRA2 score. The quality slider becomes a two-handle **Quality range**: the search starts at the top handle, never goes above it, and
   never goes below the bottom handle, even when a lower quality would still
   meet the score. The bottom starts at 40 (the lowest the search tries), so
   existing profiles behave as before. Sampling, tables and progressive
   coding stay as you set them.
-- **JPEG quality** (1–100) sets the encoder quality. Try 90 first. Lower
-  values often produce smaller files with more visible artifacts.
+- **Quality** (1–100) applies to JPEG, lossy WebP and JPEG XL, AVIF and
+  HEIC. Each encoder uses its own quality scale. Lower values often produce
+  smaller files with more visible artifacts.
 - **Minimum SSIMULACRA2** (50–100) sets the acceptance threshold for the
   whole image and, where applicable, the reconstructed HDR image. The
-  regional quality check also runs. Increase JPEG quality if too many files
+  regional quality check also runs. Increase encoder quality if too many files
   miss your threshold. A low threshold may allow visible quality loss.
-- **Chroma subsampling** defaults to **Source**. Choose 4:4:4 for full color
+- **Chroma subsampling** (JPEG only) defaults to **Source**. Choose 4:4:4 for full color
   resolution, 4:2:2 to halve horizontal color resolution, or 4:2:0 to halve
   it on both axes. Grayscale images stay grayscale.
-- **Quantization tables** determine how detail is weighted. Robidoux is the
+- **Quantization tables** (JPEG only) determine how detail is weighted. Robidoux is the
   default. Annex K and MS-SSIM are also available.
-- **Progressive JPEG** encodes the image in multiple scans. Leave it off
+- **Progressive encoding** (JPEG only) encodes the image in multiple scans. Leave it off
   for sequential encoding.
 
 Without adaptive compression, a custom profile tests a single encode. In
-both modes the output must still save at least 1% and 4 KiB, and pass the
-same metadata checks.
+both modes the output must pass the same-format validation and minimum savings
+(default 1% and 4 KiB). The savings thresholds apply to every supported format.
+
+### Format settings
+
+In **Settings → Formats**, PNG offers optimization levels 0, 2 and 6.
+AVIF offers speeds 10, 8 and 6. JPEG XL offers effort 5, the automatic
+default (9 lossless, 7 lossy), and 10. Higher PNG levels and JPEG XL
+effort or lower AVIF speeds can take longer. These settings are disabled
+when you switch their format off. CLI and MCP accept values throughout the
+supported ranges.
 
 ## Resizing copies
 
-**Resize**, below the profiles, applies size and aspect-ratio rules to the
-copies you write. It is unavailable while **Replace originals** is on:
+**Resize** (JPEG only), below the profiles, applies size and aspect-ratio rules
+to copies. Other supported formats are optimized at their original dimensions. It is unavailable while **Replace originals** is on:
 originals are never resized. Choose **No resizing** or one of the built-in
 rules:
 
@@ -291,7 +302,7 @@ size change or the reason a file was skipped), and deletes everything with
 **Clear history** (click twice to confirm). The **Statistics** tab compares
 this session with the whole history (results and space saved) and, below,
 breaks the history down: lossless versus re-encoded photos with their average
-JPEG quality and SSIMULACRA2 score, the average and largest saving per photo,
+JPEG encoder quality, the average SSIMULACRA2 score across scored formats, the average and largest saving per image,
 the space saved in each of the last 12 months (UTC) and the most common
 reasons files were not optimized. The same
 options are under `[history]` in `settings.toml` (`enabled`,
@@ -334,8 +345,9 @@ shown disabled.
   [unsigned copies](#camera-content-credentials) and two opt-in output
   options, both off by default and applied to copies and replaced originals
   alike:
-  - **Compress as SDR (discard HDR)** writes gain-map photos as plain JPEGs:
-    the gain map, its MPF index, the HDR XMP packet and anything stored after
+  - **Compress as SDR (discard HDR)** removes supported gain maps from Ultra
+    HDR JPEG and Apple HEIC copies. For JPEG, the gain map, its MPF index,
+    the HDR XMP packet and anything stored after
     the gain map (such as the vivo portrait blur album) are dropped. Such
     photos can then also be resized. HDR Motion Photos are skipped.
   - **Remove metadata** removes private metadata such as EXIF location,

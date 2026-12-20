@@ -173,6 +173,8 @@ struct OptimizeArgs {
     jsonl: bool,
     #[command(flatten)]
     batch: BatchOpts,
+    #[command(flatten)]
+    codecs: CodecOpts,
     /// Do not read or write the local history for this run.
     #[arg(long)]
     no_history: bool,
@@ -862,6 +864,30 @@ pub(crate) fn human_line(r: &FileResult, l10n: &Localizer) -> String {
     format!("{}: {status}", display_path(&r.source_path))
 }
 
+#[derive(Args, Debug)]
+pub(crate) struct CodecOpts {
+    /// PNG optimization level (0 to 6, default 2).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=6))]
+    png_level: Option<u8>,
+    /// AVIF encoder speed (0 to 10, default 8).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(0..=10))]
+    avif_speed: Option<u8>,
+    /// JPEG XL encoder effort (1 to 10, default 9 lossless or 7 lossy).
+    #[arg(long, value_parser = clap::value_parser!(u8).range(1..=10))]
+    jxl_effort: Option<u8>,
+}
+
+impl CodecOpts {
+    fn options(&self) -> svelpix_core::CodecOptions {
+        let defaults = svelpix_core::CodecOptions::default();
+        svelpix_core::CodecOptions {
+            png_level: self.png_level.unwrap_or(defaults.png_level),
+            avif_speed: self.avif_speed.unwrap_or(defaults.avif_speed),
+            jxl_effort: self.jxl_effort,
+        }
+    }
+}
+
 /// Options shared by the batch commands (optimize, export, benchmark, watch).
 #[derive(Args, Debug)]
 pub(crate) struct BatchOpts {
@@ -955,6 +981,7 @@ impl BatchOpts {
     pub(crate) fn policy(&self, profile: Profile, unsigned_copies: bool) -> OptimizationPolicy {
         let defaults = MinSavings::default();
         OptimizationPolicy {
+            codecs: Default::default(),
             formats: self.formats.enabled(),
             unsigned_copies,
             strip_metadata: self.strip_metadata,
@@ -1015,9 +1042,12 @@ fn cmd_optimize(args: &OptimizeArgs, l10n: &Localizer) -> ExitCode {
         roots: args.paths.clone(),
         recursive: !args.no_recursive,
         output_dir: args.output.clone(),
-        policy: args
-            .batch
-            .policy(profile, args.unsigned_copies || args.unsigned_in_place),
+        policy: OptimizationPolicy {
+            codecs: args.codecs.options(),
+            ..args
+                .batch
+                .policy(profile, args.unsigned_copies || args.unsigned_in_place)
+        },
         dry_run: args.dry_run,
         collision: if args.no_clobber_fail {
             CollisionPolicy::Fail

@@ -230,7 +230,10 @@ pub(super) fn optimize(
             Raster::Png(png) => {
                 // Classify corrupt image data before the optimizer processes it.
                 png.decode(budget)?;
-                png.optimize(exif_rewrite(policy.strip_metadata))
+                png.optimize_with_level(
+                    exif_rewrite(policy.strip_metadata),
+                    policy.codecs.png_level,
+                )
             }
             Raster::Gif(gif) => gif.optimize(budget, cancelled),
             Raster::Tiff(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),

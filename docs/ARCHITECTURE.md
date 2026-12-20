@@ -17,6 +17,7 @@ flowchart TD
   update --> core
   core[svelpix-core] --> container[svelpix-container]
   core --> codecs[svelpix-codecs]
+  codecs --> syscodec[svelpix-syscodec]
 ```
 
 ## Crates
@@ -24,7 +25,8 @@ flowchart TD
 | Crate | Responsibility |
 | --- | --- |
 | `svelpix-container` | Bounds-checked JPEG marker inventory (segments, frame, scans, entropy data, trailing bytes). Detects HDR, motion and unknown auxiliary data. Verifies the Motion Photo 1.0 layout. Splices new codestreams after the original metadata prefix (keeping a verified motion video after EOI) and verifies the splice. No codecs, no I/O. |
-| `svelpix-codecs` | `decode_jpeg` (libjpeg-turbo), `encode_jpeg` (jpeg-encoder), the SSIMULACRA2 `MetricReference`, and synthetic test images. |
+| `svelpix-codecs` | Format-specific decoding and encoding, SSIMULACRA2 references and synthetic test images. |
+| `svelpix-syscodec` | Safe in-memory access to Windows WIC for HEIC. |
 | `svelpix-core` | Identity from `branding.toml`, `Profile` and `OptimizationPolicy`, `inspect` (format sniffing, capability decision with a `ReasonCode`) and `optimize` (adaptive search). Pure functions over byte slices. |
 | `svelpix-runtime` | `discover` (no link following, depth limit, output-folder exclusion), `run_batch` (bounded workers, events, pause/cancel, shared working-memory budget reserved per file before decoding), `write_output` (the only writer), settings storage, local history (SQLite, `history`; fingerprints and results, used to skip earlier outputs). |
 | `svelpix-i18n` | Fluent catalogs, `Localizer`, language negotiation, byte/percent formatting. |
@@ -33,7 +35,15 @@ flowchart TD
 | `svelpix-mcp` | rmcp stdio server: deny-by-default read, write and replace grants, inspection and dry-run planning, and optimization jobs (status, paged results, cancel). |
 | `svelpix-desktop` | GPUI app: window, queue model, before/after preview, statistics, history, settings and About. The batch runs on a dedicated thread, and the UI drains events every 120 ms. |
 
-## Optimization pipeline (per file)
+## Format dispatch
+
+The shared engine sniffs the source and checks format switches and resource
+limits. It dispatches to the same-format optimizer, validates the candidate,
+and applies the common minimum savings rule. The runtime verifies and writes
+accepted outputs through `write_output`. See [Compatibility](COMPATIBILITY.md#format-capabilities)
+for the available paths.
+
+## JPEG optimization pipeline
 
 1. Read the file and sniff the format from its signature.
 2. Inspect the container: parse markers, classify segments, and look for HDR or

@@ -24,6 +24,17 @@
 </p>
 
 <p align="center">
+  <a href="docs/COMPATIBILITY.md#format-jpeg"><img alt="JPEG: lossless + quality" src="https://img.shields.io/badge/JPEG-lossless%20%2B%20quality-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-png"><img alt="PNG: lossless" src="https://img.shields.io/badge/PNG-lossless-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-gif"><img alt="GIF: lossless" src="https://img.shields.io/badge/GIF-lossless-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-webp"><img alt="WebP: lossless + quality" src="https://img.shields.io/badge/WebP-lossless%20%2B%20quality-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-tiff"><img alt="TIFF: lossless" src="https://img.shields.io/badge/TIFF-lossless-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-avif"><img alt="AVIF: quality" src="https://img.shields.io/badge/AVIF-quality-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-jpeg-xl"><img alt="JPEG XL: lossless + quality" src="https://img.shields.io/badge/JPEG%20XL-lossless%20%2B%20quality-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-heic"><img alt="HEIC: Windows only" src="https://img.shields.io/badge/HEIC-Windows%20only-dfb317"></a>
+</p>
+
+<p align="center">
   <a href="#install">Install</a> ·
   <a href="docs/USER_GUIDE.md">User guide</a> ·
   <a href="docs/CLI.md">CLI</a> ·
@@ -32,11 +43,11 @@
 </p>
 
 Svelpix is an open-source, offline image optimizer for Windows 11, Linux and
-macOS. Drop photos or folders onto it. For each JPEG it first tries lossless
-rewrites (same pixels, better compression), then re-encodings measured with a
-perceptual quality metric, and keeps the smallest one that passes the profile
-you chose. If no candidate is good enough, or the saving is too small, it
-leaves the file alone and tells you why.
+macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF, WebP, TIFF,
+AVIF, JPEG XL and, on Windows with the system codecs, HEIC. Supported lossless
+paths preserve pixels. Scored paths measure perceptual quality before accepting
+a smaller file. Copies retain their source format. If the file cannot be
+processed safely or the savings fall short, the app explains why it skipped it.
 
 The same engine runs in a desktop app, a command line tool and a local
 [MCP](https://modelcontextprotocol.io) server for AI agents.
@@ -71,10 +82,10 @@ first rule is to do no harm:
 
 - **Originals are never modified by default.** Copies are saved next to each
   photo with a suffix, or in a folder you choose. Explicit replacement
-  (desktop switch, CLI `--replace --yes` or authorized MCP request) defaults
+  for JPEG (desktop switch, CLI `--replace --yes` or authorized MCP request) defaults
   to a verified backup and a recovery journal
   ([ADR 0012](docs/adr/0012-in-place-replacement.md)).
-- **HDR is never silently downgraded.** Ultra HDR photos are optimized with
+- **HDR is never silently downgraded.** Supported Ultra HDR JPEGs are optimized with
   the gain map kept byte-for-byte and the HDR result checked as well as the
   SDR image ([ADR 0016](docs/adr/0016-ultra-hdr-gain-maps.md)); this includes
   files from Google's reference encoder (ISO 21496-1 metadata). Other
@@ -82,13 +93,11 @@ first rule is to do no harm:
   skipped. Motion photos are optimized only in the standard Motion Photo 1.0
   layout, with the video kept byte-for-byte; other motion layouts are
   skipped. They are never re-encoded as plain SDR JPEGs.
-- **Camera metadata is preserved.** EXIF, ICC profiles and XMP are copied
-  unchanged. The app updates the HDR image index and skips unknown layouts.
-  Camera debug data that only the maker uses (Qualcomm `QTI Debug Metadata`)
-  is removed by default; a setting keeps it.
-  The tested vivo X200 Ultra layout with C2PA is skipped by default;
-  [unsigned copies](docs/USER_GUIDE.md#camera-content-credentials) are
-  optional.
+- **Metadata follows format-specific preservation rules.** Colour profiles and
+  orientation are kept on supported paths. JPEG camera debug data such as
+  Qualcomm `QTI Debug Metadata` is removed by default. Recognized C2PA
+  credentials on JPEG, JPEG XL and HEIC require an explicit
+  [unsigned-copy opt-in](docs/USER_GUIDE.md#camera-content-credentials).
 - **It works offline.** No account and no telemetry. The only network
   request is an update check you can turn off.
 
@@ -99,7 +108,7 @@ first rule is to do no harm:
 | JPEG (baseline and progressive, 8-bit, gray or YCbCr) | Lossless transcoding (pixel-exact) and adaptive lossy recompression with SSIMULACRA2 validation |
 | Ultra HDR JPEG (gray or RGB gain map) | Optimized, gain map kept byte-for-byte, HDR result checked (RGB tested on synthetic files and vivo X200 Ultra photos) |
 | Motion Photo 1.0 (JPEG + MP4) | Optimized, video kept byte-for-byte (tested on synthetic files only) |
-| [Custom profiles](docs/USER_GUIDE.md#saving-a-custom-profile) | One checked encode with adjustable quality, minimum score, subsampling, quantization tables and progressive mode |
+| [Custom profiles](docs/USER_GUIDE.md#saving-a-custom-profile) | Adjustable quality and minimum score for scored formats. Subsampling, quantization tables and progressive mode are JPEG only. |
 | Other HDR gain-map JPEGs | Detected and **skipped** |
 | CMYK, 12-bit, arithmetic-coded, lossless or hierarchical JPEG | Detected and skipped |
 | Static PNG | Lossless copies in every profile, with full-depth pixel verification and retained chunks copied byte-for-byte |
@@ -111,8 +120,8 @@ first rule is to do no harm:
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
 | HEIF/HEIC | Scored optimization of supported HEVC stills and grids on Windows with Microsoft's HEIF and HEVC Store extensions |
 
-Settings, CLI and MCP can disable individual formats, including JPEG. PNG, GIF, WebP, TIFF, AVIF and JPEG XL
-use the source extension and the same minimum-savings policy as JPEG.
+Settings, CLI and MCP can disable individual formats, including JPEG. Every same-format copy uses the source extension and the same minimum-savings policy.
+See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits and encoder defaults.
 | Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, statistics, history, replacement with backups, About with copyable system details |
 | CLI | `inspect`, `optimize` (text, JSON, JSON Lines), `history`, `journal` |
 | Local history | SQLite, local only: recognizes earlier outputs, totals, retention, privacy mode, purge |

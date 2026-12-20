@@ -160,6 +160,28 @@ fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
     formats
 }
 
+fn codec_options(
+    png_level: Option<u8>,
+    avif_speed: Option<u8>,
+    jxl_effort: Option<u8>,
+) -> Result<svelpix_core::CodecOptions, ErrorData> {
+    let defaults = svelpix_core::CodecOptions::default();
+    let options = svelpix_core::CodecOptions {
+        png_level: png_level.unwrap_or(defaults.png_level),
+        avif_speed: avif_speed.unwrap_or(defaults.avif_speed),
+        jxl_effort,
+    };
+    let mut bounded = options;
+    bounded.sanitize();
+    if options != bounded {
+        return Err(ErrorData::invalid_params(
+            "png_level must be 0 to 6, avif_speed 0 to 10, and jxl_effort 1 to 10",
+            None,
+        ));
+    }
+    Ok(options)
+}
+
 /// `plan_optimization` input: a dry run that measures real candidates
 /// in memory and writes nothing.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -168,6 +190,18 @@ pub struct PlanRequest {
     /// Skip sources in these formats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_formats: Vec<OptionalFormat>,
+    /// PNG optimization level, 0 to 6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 6))]
+    pub png_level: Option<u8>,
+    /// AVIF encoder speed, 0 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 10))]
+    pub avif_speed: Option<u8>,
+    /// JPEG XL encoder effort, 1 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 10))]
+    pub jxl_effort: Option<u8>,
     /// Files or folders inside allowed read roots (1 to 64). Relative paths
     /// resolve against the first read root.
     pub paths: Vec<String>,
@@ -188,6 +222,18 @@ pub struct OptimizeRequest {
     /// Skip sources in these formats.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disabled_formats: Vec<OptionalFormat>,
+    /// PNG optimization level, 0 to 6.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 6))]
+    pub png_level: Option<u8>,
+    /// AVIF encoder speed, 0 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 0, max = 10))]
+    pub avif_speed: Option<u8>,
+    /// JPEG XL encoder effort, 1 to 10.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1, max = 10))]
+    pub jxl_effort: Option<u8>,
     /// Files or folders inside allowed read roots (1 to 64). Relative paths
     /// resolve against the first read root.
     pub paths: Vec<String>,
@@ -898,6 +944,7 @@ impl SvelpixServer {
             replacement_store: None,
             roots,
             formats: enabled_formats(&req.disabled_formats),
+            codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
             output_dir: None,
             profile: req.profile.into(),
@@ -910,7 +957,7 @@ impl SvelpixServer {
     /// Optimize copies or explicitly request authorized replacement.
     #[tool(
         name = "optimize_images",
-        description = "Optimize authorized JPEG files or folders. Supply output_dir within a write root for separate copies. Only when get_capabilities allows replacement and the user explicitly requests it, set replace_originals=true and omit output_dir to replace originals with verified backups. Returns a job.",
+        description = "Optimize authorized images or folders. Supply output_dir within a write root for separate copies. Only when get_capabilities allows replacement and the user explicitly requests it, set replace_originals=true and omit output_dir to replace eligible JPEG originals with verified backups. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -973,6 +1020,7 @@ impl SvelpixServer {
             replacement_store,
             roots,
             formats: enabled_formats(&req.disabled_formats),
+            codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
             output_dir,
             profile: req.profile.into(),
@@ -1143,6 +1191,7 @@ impl SvelpixServer {
             replacement_store: None,
             roots,
             formats: enabled_formats(&req.disabled_formats),
+            codecs: Default::default(),
             recursive: req.recursive,
             output_dir: Some(output_dir),
             profile: Profile::Balanced,
@@ -1388,6 +1437,9 @@ mod tests {
     fn optimize_req(paths: &[&str], output_dir: &str) -> OptimizeRequest {
         OptimizeRequest {
             disabled_formats: Vec::new(),
+            png_level: None,
+            avif_speed: None,
+            jxl_effort: None,
             paths: paths.iter().map(|p| (*p).to_owned()).collect(),
             output_dir: output_dir.into(),
             replace_originals: false,
@@ -1610,6 +1662,9 @@ mod tests {
         let Json(plan) = s
             .plan_t(Parameters(PlanRequest {
                 disabled_formats: Vec::new(),
+                png_level: None,
+                avif_speed: None,
+                jxl_effort: None,
                 paths: vec!["a.jpg".into()],
                 recursive: true,
                 profile: ProfileId::Lossless,
@@ -1674,6 +1729,21 @@ mod tests {
             };
             assert_eq!(format.optimize_same_format, expected);
         }
+    }
+
+    #[tokio::test]
+    async fn plan_accepts_typed_encoder_options_and_rejects_out_of_range() {
+        let dir = tempfile::tempdir().expect("tmp");
+        std::fs::write(dir.path().join("a.gif"), b"GIF89a").expect("GIF signature");
+        let server = server_with_root(dir.path());
+        let make_request = |jxl_effort| {
+            serde_json::from_value(serde_json::json!({
+                "paths": ["a.gif"], "png_level": 6, "avif_speed": 5, "jxl_effort": jxl_effort,
+            }))
+            .expect("typed request")
+        };
+        assert!(server.plan_t(Parameters(make_request(10))).await.is_ok());
+        assert!(server.plan_t(Parameters(make_request(11))).await.is_err());
     }
 
     #[tokio::test]

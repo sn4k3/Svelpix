@@ -2,7 +2,7 @@
 # （來自 branding.toml），絕不直接寫出。
 
 app-tagline = 體積更小，光彩依舊。
-jpeg-filter = JPEG 圖片
+image-filter = 影像
 replace-originals = 取代原始檔案
 copy-destination-same-folder = 同一個資料夾（加上字尾）
 copy-destination-folder = 自選資料夾
@@ -22,7 +22,7 @@ replace-store-required = 取代原始檔案需要本機設定資料夾來存放�
 app-provisional-name = 暫定名稱
 
 drop-title = 將相片或資料夾拖放到此處
-drop-hint = 最佳化 JPEG 檔案，同時完整保留原始檔案。
+drop-hint = 最佳化影像並保留原始檔案。
 drop-quick-toggles = 快速設定：SDR、中繼資料等
 notice-dismiss = 關閉通知
 drop-active = 放開即可加入
@@ -78,7 +78,7 @@ profile-coding-help = 漸進式 JPEG 會先顯示模糊的預覽，並在載入�
 profile-help = 此設定檔依您的設定編碼一次，啟用後則進行自適應搜尋。品質或節省不足時會略過相片。支援的 HDR 增益圖會被保留。
 profile-invalid-name = 請輸入 1 到 48 個字元的名稱。
 profile-duplicate = 已有相同名稱的設定檔，請改用其他名稱。
-profile-quality = JPEG 品質
+profile-quality = 品質
 profile-score = 最低 SSIMULACRA2
 profile-sampling = 色度次取樣
 profile-source = 來源
@@ -103,7 +103,7 @@ profile-tip-adaptive = 自適應 JPEG 品質 · { $low }–{ $high }
 profile-tip-lossless = 像素完全相同 · 不重新量化
     原始次取樣與量化表
     2 次嘗試 · 循序式與漸進式 JPEG
-profile-tip-custom = 固定 JPEG 品質 · { $quality }
+profile-tip-custom = 固定 品質 · { $quality }
     次取樣 · { $sampling }
     量化表 · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 區域 ≥ { $region }
@@ -127,7 +127,7 @@ about-provisional = 「{ $app }」為暫定名稱。
 about-copyright = Copyright { $years } © { $publisher }
 about-author = 作者：{ $author }
 about-license = 依 Apache License 2.0 授權。
-about-description = { $app } 可在不造成可見畫質損失的前提下縮小 JPEG 相片，並保留其中繼資料；除非您選擇取代，否則不會更動原始檔案。
+about-description = { $app } 在本機最佳化影像，預設儲存副本。
 about-section-system = 系統
 about-section-components = 元件
 about-version-label = 版本
@@ -206,12 +206,12 @@ help-donate-github = GitHub Sponsors
 help-donate-paypal = PayPal
 
 profile-mode = 壓縮
-profile-mode-help = 自適應壓縮會在您設定的上限內，尋找仍符合最低 SSIMULACRA2 分數的最低 JPEG 品質。關閉時，相片以所選品質編碼一次。
+profile-mode-help = 自適應壓縮會在您設定的上限內，尋找仍符合最低 SSIMULACRA2 分數的最低 品質。關閉時，相片以所選品質編碼一次。
 profile-adaptive = 自適應壓縮
-profile-quality-range = JPEG 品質範圍
+profile-quality-range = 品質範圍
 profile-quality-range-help = 搜尋從上限開始，只要相片仍符合最低分數就繼續降低，但不會低於下限。下限越高，保留的細節越有保證。
 profile-summary-adaptive = 自適應 · 品質 { $min }–{ $quality } · 最低 SSIMULACRA2 { $score }
-profile-tip-custom-adaptive = 自適應 JPEG 品質 · { $min }–{ $quality }
+profile-tip-custom-adaptive = 自適應 品質 · { $min }–{ $quality }
     次取樣 · { $sampling }
     量化表 · { $tables } · { $coding }
 label-resize = 調整尺寸
@@ -287,3 +287,4 @@ update-error-checksum = 無法驗證下載的檔案，因此未安裝。
 update-error-not-writable = 無法寫入 { $path }。請將 { $app } 移至可寫入的資料夾，或從發行頁面更新。
 update-error-elevation = 需要系統管理員權限，但沒有可用的密碼提示。請從發行頁面安裝套件。
 update-error-install = 安裝失敗（{ $detail }）。目前版本未變更。
+profile-formats = 品質與自適應搜尋適用於 JPEG、有損 WebP 和 JPEG XL、AVIF 及 HEIC。PNG、GIF、TIFF 和無損 WebP、JPEG XL 維持無損。

@@ -57,6 +57,7 @@ pub struct JobSpec {
     pub output_dir: Option<PathBuf>,
     pub profile: Profile,
     pub formats: FormatSet,
+    pub codecs: svelpix_core::CodecOptions,
     pub dry_run: bool,
     /// Optimize (default) or an explicit export.
     pub operation: Operation,
@@ -298,6 +299,7 @@ impl JobManager {
             policy: OptimizationPolicy {
                 profile: spec.profile,
                 formats: spec.formats,
+                codecs: spec.codecs,
                 ..Default::default()
             },
             dry_run: spec.dry_run,

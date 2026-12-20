@@ -409,10 +409,10 @@ impl History {
     /// Method mix, quality, skip reasons and monthly savings.
     pub fn insights(&self, now: i64, months: usize) -> Result<HistoryInsights, HistoryError> {
         let mut insights = self.conn.query_row(
-            "SELECT COALESCE(SUM(status = 'optimized' AND method = 'lossless_transcode'), 0),
-                    COALESCE(SUM(status = 'optimized' AND method = 'reencode'), 0),
+            "SELECT COALESCE(SUM(status = 'optimized' AND method IN ('lossless_transcode', 'lossless_reencode')), 0),
+                    COALESCE(SUM(status = 'optimized' AND method IN ('reencode', 'webp_reencode', 'avif_reencode', 'jxl_reencode', 'heif_reencode')), 0),
                     AVG(CASE WHEN status = 'optimized' AND method = 'reencode' THEN quality END),
-                    AVG(CASE WHEN status = 'optimized' AND method = 'reencode' THEN score END),
+                    AVG(CASE WHEN status = 'optimized' AND method IN ('reencode', 'webp_reencode', 'avif_reencode', 'jxl_reencode', 'heif_reencode') THEN score END),
                     MAX(CASE WHEN status = 'optimized' THEN saved_bytes END)
              FROM files",
             [],
@@ -620,11 +620,12 @@ mod tests {
         assert_eq!(empty.months.len(), 3);
 
         let mut lossless = result(FileStatus::Optimized, Some("l"));
-        lossless.method = Some("lossless_transcode");
+        lossless.method = Some("lossless_reencode");
         lossless.quality = None;
         lossless.saved_bytes = 500;
         let mut second = result(FileStatus::Optimized, Some("r2"));
         second.quality = Some(80);
+        second.method = Some("avif_reencode");
         second.score = Some(90.5);
         let mut failed = result(FileStatus::Failed, None);
         failed.reason = Some(ReasonCode::InvalidContainer);
@@ -647,7 +648,7 @@ mod tests {
 
         let i = h.insights(december, 3).expect("insights");
         assert_eq!((i.lossless, i.reencoded), (1, 2));
-        assert_eq!(i.average_quality, Some(84.0));
+        assert_eq!(i.average_quality, Some(88.0));
         assert_eq!(i.average_score, Some(91.0));
         assert_eq!(i.largest_saving, Some(500));
         assert_eq!(

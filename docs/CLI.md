@@ -55,7 +55,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `maximum-compression`. |
 | `--recursive` / `--no-recursive` | Recurse into subfolders (default: recursive). Links and junctions are never followed. |
 | `--dry-run` | Run the full search in memory; write nothing. Status `would_optimize`. |
-| `--no-clobber-fail` | If the output name exists, fail with `OUTPUT_COLLISION` instead of writing `name (1).jpg`. Either way, an existing file with exactly the same bytes is reused: the file is skipped with `IDENTICAL_OUTPUT_EXISTS` and `output_path` points to it. |
+| `--no-clobber-fail` | If the output name exists, fail with `OUTPUT_COLLISION` instead of adding ` (1)` before the source extension. Either way, an existing file with exactly the same bytes is reused: the file is skipped with `IDENTICAL_OUTPUT_EXISTS` and `output_path` points to it. |
 | `--json` | One JSON document at the end with `summary` and `results`. |
 | `--jsonl` | One JSON line per file (`"type":"result"`) as files finish, then a summary line (`"command":"summary"`). |
 | `--workers <N>` | Upper bound on worker threads; `0` = set by `--resource-mode`. |
@@ -65,16 +65,19 @@ including the marker inventory summary and `capability`) or `error`.
 | `--exclude <PATTERN>` | Skip discovered files matching the pattern (repeatable, at most 256 characters each). `*` matches within a name, `**` across folders, `?` one character; matching is case-insensitive. A pattern without `/` matches the file name; with `/` it matches the path below the added folder (for example `Raw/**`). Files named explicitly are never excluded. |
 | `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG, WebP, AVIF, JPEG XL and HEIC keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
 | `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, or `gif`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
-| `--include-externally-optimized` | Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
-| `--keep-debug-data` | Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
-| `--discard-hdr` | Write HDR gain-map photos as SDR only: the gain map, MPF index, HDR XMP and data after the gain map are dropped (so `export` can resize them). HDR Motion Photos are skipped with `UNSUPPORTED_OPERATION`. Results add the `hdr_discarded` check. |
-| `--min-savings-percent <P>` / `--min-savings-kib <K>` | Keep a result only when it saves at least this much (defaults 1 % and 4 KiB); otherwise `INSUFFICIENT_SAVINGS`. |
+| `--include-externally-optimized` | JPEG only. Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
+| `--keep-debug-data` | JPEG only. Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
+| `--discard-hdr` | Drop supported gain maps from Ultra HDR JPEG and Apple HEIC copies. JPEG export can then resize the SDR image. HDR Motion Photos are skipped with `UNSUPPORTED_OPERATION`. Results add the `hdr_discarded` check. |
+| `--min-savings-percent <P>` / `--min-savings-kib <K>` | For every optimized format, keep a result only when it saves at least this much (defaults 1 % and 4 KiB); otherwise `INSUFFICIENT_SAVINGS`. |
+| `--png-level <N>` | oxipng optimization level, 0–6 (default 2). Also available on `watch` and `benchmark`. |
+| `--avif-speed <N>` | rav1e speed, 0–10 (default 8). Lower is slower. Also available on `watch` and `benchmark`. |
+| `--jxl-effort <N>` | libjxl effort, 1–10 (default 9 for lossless, 7 for lossy). Also available on `watch` and `benchmark`. |
 | `--csv <FILE>` | Also write one CSV row per file (see [CSV report](#csv-report)). |
 | `--no-history` | Do not read or write the local history for this run (no `ALREADY_OPTIMIZED` skips, nothing recorded). |
 | `--unsigned-copies` | Omit the supported vivo camera C2PA manifest from separate copies for this run. Off by default. Works with `--dry-run` and conflicts with `--replace`. |
-| `--unsigned-in-place` | With `--replace`: also omit that manifest from the replaced originals. Off by default. The signed photo then survives only in the backup (none with `--no-backup`). |
-| `--replace` | Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
-| `--no-backup` | With `--replace`: keep no verified backup of each original (default: backups in the settings folder under `backups`). |
+| `--unsigned-in-place` | JPEG only. With `--replace`: also omit that manifest from the replaced originals. Off by default. The signed photo then survives only in the backup (none with `--no-backup`). |
+| `--replace` | JPEG only. Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
+| `--no-backup` | JPEG only. With `--replace`: keep no verified backup of each original (default: backups in the settings folder under `backups`). |
 | `--yes` | Confirms `--replace` for this run. |
 
 Inspection always reports the strict decision. A photo with a recognized
@@ -97,7 +100,7 @@ Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
 The file content determines the format. Static PNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
-uses the same threshold and budget with rav1e speed 8. AVIF uses one codec
+uses the same threshold and budget with rav1e speed 8 by default. AVIF uses one codec
 thread per job for decoding and encoding, with the selected resource mode
 controlling concurrent jobs. JPEG XL uses exact modular encoding or scored
 VarDCT distance search with exact alpha. Lossless skips VP8, AVIF and lossy

@@ -10,10 +10,19 @@ pub const MAX_DEPTH: usize = 64;
 /// File extensions considered during folder discovery. Explicitly selected
 /// files are always inspected regardless of extension; format detection is
 /// by signature, the extension only limits folder noise.
-const IMAGE_EXTENSIONS: &[&str] = &[
-    "jpg", "jpeg", "jpe", "jfif", "png", "webp", "avif", "heic", "heif", "jxl", "tif", "tiff",
-    "gif", "dng",
-];
+pub const IMAGE_EXTENSION_GROUPS: &[(svelpix_core::ImageFormat, &[&str])] = {
+    use svelpix_core::ImageFormat::*;
+    &[
+        (Jpeg, &["jpg", "jpeg", "jpe", "jfif"]),
+        (Png, &["png"]),
+        (Gif, &["gif"]),
+        (Webp, &["webp"]),
+        (Tiff, &["tif", "tiff", "dng"]),
+        (Avif, &["avif"]),
+        (Jxl, &["jxl"]),
+        (Heif, &["heic", "heif"]),
+    ]
+};
 
 /// A discovered source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -140,10 +149,12 @@ pub fn relative_to_root(root: &Path, path: &Path, recursive: bool) -> Option<Pat
     is_safe_relative(&relative).then_some(relative)
 }
 
-pub(crate) fn has_image_extension(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| IMAGE_EXTENSIONS.iter().any(|x| x.eq_ignore_ascii_case(e)))
+pub fn has_image_extension(path: &Path) -> bool {
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        IMAGE_EXTENSION_GROUPS
+            .iter()
+            .any(|(_, extensions)| extensions.iter().any(|x| x.eq_ignore_ascii_case(e)))
+    })
 }
 
 /// True if `rel` consists only of normal path components.
@@ -231,6 +242,29 @@ pub fn discover(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn image_picker_and_discovery_cover_the_same_extensions() {
+        let mut extensions = IMAGE_EXTENSION_GROUPS
+            .iter()
+            .flat_map(|(_, extensions)| extensions.iter().copied())
+            .collect::<Vec<_>>();
+        extensions.sort_unstable();
+        assert_eq!(
+            extensions,
+            [
+                "avif", "dng", "gif", "heic", "heif", "jfif", "jpe", "jpeg", "jpg", "jxl", "png",
+                "tif", "tiff", "webp",
+            ]
+        );
+        for extension in extensions {
+            assert!(has_image_extension(Path::new(&format!(
+                "image.{}",
+                extension.to_uppercase()
+            ))));
+        }
+        assert!(!has_image_extension(Path::new("notes.txt")));
+    }
 
     #[test]
     fn discovers_nested_and_excludes_output() {

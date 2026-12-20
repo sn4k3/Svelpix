@@ -96,13 +96,13 @@ notice-settings-export-failed = De instellingen konden niet worden geëxporteerd
 notice-settings-imported = Instellingen geïmporteerd.
 notice-settings-import-failed = De instellingen konden niet worden geïmporteerd: { $error }
 settings-strip-metadata = Metadata verwijderen
-settings-strip-metadata-hint = Verwijdert EXIF (inclusief locatie en cameragegevens), XMP, IPTC en opmerkingen uit de uitvoer. Het kleurprofiel, de oriëntatie en wat een HDR-gain-map of Motion Photo nodig heeft, blijven behouden. C2PA-referenties van de camera hebben nog steeds hun eigen optie nodig.
+settings-strip-metadata-hint = Verwijdert ondersteunde metadata uit JPEG, PNG, WebP, TIFF, AVIF, JPEG XL en HEIC. Behoudt het kleurprofiel en de oriëntatie. GIF’s met opmerkingen worden overgeslagen.
 settings-skip-externally-optimized = Foto’s overslaan die door andere apps zijn geoptimaliseerd
 settings-skip-externally-optimized-hint = Herkent foto’s die al door een andere optimizer, zoals JPEGmini, zijn gecomprimeerd aan de notitie die deze in het bestand achterlaat, en slaat ze over: opnieuw comprimeren levert weinig op en kan kwaliteit kosten.
 settings-strip-debug-data = Camera-debuggegevens verwijderen
 settings-strip-debug-data-hint = Verwijdert gegevens die telefooncamera’s alleen voor foutopsporing door de fabrikant opslaan, zoals Qualcomm-debugrecords, die honderden KB aan elke foto kunnen toevoegen. Al het andere (EXIF, locatie, kleurprofiel, HDR) blijft byte voor byte behouden. Metadata verwijderen omvat dit al.
 settings-discard-hdr = Comprimeren als SDR (HDR verwijderen)
-settings-discard-hdr-hint = HDR-foto’s met gain-map worden als gewone SDR-JPEG’s opgeslagen: de gain-map en de HDR-metadata vervallen, en ze kunnen worden geschaald. HDR-Motion Photos worden overgeslagen.
+settings-discard-hdr-hint = Verwijdert ondersteunde versterkingskaarten uit Ultra HDR JPEG- en Apple HEIC-kopieën. HDR-bewegingsfoto’s worden overgeslagen.
 settings-unsigned-copies-hint = Sommige camera’s ondertekenen foto’s met C2PA-inhoudsreferenties. Elke hercompressie maakt die handtekening ongeldig, dus zulke foto’s worden standaard overgeslagen. Als dit aanstaat, worden kopieën zonder de referentie geschreven; het origineel behoudt die ongewijzigd.
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = Updates
 settings-updates-auto = Automatisch controleren op updates
 settings-updates-auto-hint = Bij het starten en elke 12 uur vraagt { $app } aan GitHub of er een nieuwere versie is. Dit is het enige netwerkverzoek: er wordt niets over jou of je foto's verstuurd, en niets wordt zonder jouw bevestiging geïnstalleerd.
 settings-updates-prereleases = Voorlopige versies meenemen
+
+settings-jpeg-only = Alleen JPEG
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = Sneller
+settings-codec-default = Standaard
+settings-codec-higher = Meer inspanning
+settings-png-level = PNG · Optimalisatieniveau
+settings-avif-speed = AVIF · Codeersnelheid
+settings-jxl-effort = JPEG XL · Codeerinspanning
+settings-min-savings-percent-hint = Beide besparingsdrempels gelden voor alle geoptimaliseerde formaten.
+settings-png-level-hint = Hogere niveaus besteden meer tijd aan compressie. De standaard is 2.
+settings-avif-speed-hint = Lagere snelheden besteden meer tijd aan compressie. De standaard is 8.
+settings-jxl-effort-hint = Meer inspanning kost meer tijd. De standaard is 9 voor verliesvrije bestanden en 7 voor bestanden met verlies.

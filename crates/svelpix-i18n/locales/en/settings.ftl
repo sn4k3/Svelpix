@@ -96,13 +96,13 @@ notice-settings-export-failed = The settings could not be exported: { $error }
 notice-settings-imported = Settings imported.
 notice-settings-import-failed = The settings could not be imported: { $error }
 settings-strip-metadata = Remove metadata
-settings-strip-metadata-hint = Removes EXIF (including location and camera details), XMP, IPTC and comments from outputs. The colour profile, the orientation and whatever an HDR gain map or Motion Photo needs are kept. Camera C2PA credentials still need their own option.
+settings-strip-metadata-hint = Remove supported metadata where available in JPEG, PNG, WebP, TIFF, AVIF, JPEG XL and HEIC. Keep colour profiles and display orientation. GIFs with comments are skipped.
 settings-skip-externally-optimized = Skip photos optimized by other apps
 settings-skip-externally-optimized-hint = Recognizes photos already compressed by another optimizer, such as JPEGmini, from the note it leaves in the file, and skips them: compressing them again saves little and can cost quality.
 settings-strip-debug-data = Remove camera debug data
 settings-strip-debug-data-hint = Removes data that phone cameras store only for the manufacturer's debugging, such as Qualcomm debug records, which can add hundreds of KB to every photo. Everything else (EXIF, location, colour profile, HDR) is kept byte for byte. Remove metadata already includes this.
 settings-discard-hdr = Compress as SDR (discard HDR)
-settings-discard-hdr-hint = HDR gain-map photos are written as standard SDR JPEGs: the gain map and its HDR metadata are dropped, and they can be resized. HDR Motion Photos are skipped.
+settings-discard-hdr-hint = Drop supported gain maps from Ultra HDR JPEG and Apple HEIC copies. HDR Motion Photos are skipped.
 settings-unsigned-copies-hint = Some cameras sign photos with C2PA Content Credentials. Any recompression breaks that signature, so these photos are skipped by default. When on, copies are written without the credential; the original keeps it unchanged.
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = Updates
 settings-updates-auto = Check for updates automatically
 settings-updates-auto-hint = At start and every 12 hours, { $app } asks GitHub whether a newer version exists. This is its only network request: nothing about you or your photos is sent, and nothing is installed without your confirmation.
 settings-updates-prereleases = Include prerelease versions
+
+settings-jpeg-only = JPEG only
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = Faster
+settings-codec-default = Default
+settings-codec-higher = More effort
+settings-png-level = PNG · Optimization level
+settings-avif-speed = AVIF · Encoder speed
+settings-jxl-effort = JPEG XL · Encoder effort
+settings-min-savings-percent-hint = All optimized formats must meet both savings limits.
+settings-png-level-hint = Higher levels try more compression work. The default is 2.
+settings-avif-speed-hint = Lower speeds spend more time on compression. The default is 8.
+settings-jxl-effort-hint = Higher effort spends more time on compression. The default is 9 for lossless files and 7 for lossy files.

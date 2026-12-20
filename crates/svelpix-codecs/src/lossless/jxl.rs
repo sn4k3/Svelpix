@@ -182,7 +182,19 @@ impl<'a> Jxl<'a> {
         unsigned: bool,
         cancelled: &std::sync::atomic::AtomicBool,
     ) -> Result<Vec<u8>, Error> {
-        let encoded = coding::encode(raster, distance, cancelled)?;
+        self.encode_with_effort(raster, distance, rewrite, unsigned, cancelled, None)
+    }
+
+    pub fn encode_with_effort(
+        &self,
+        raster: &Raster,
+        distance: Option<f32>,
+        rewrite: Option<ExifRewrite>,
+        unsigned: bool,
+        cancelled: &std::sync::atomic::AtomicBool,
+        effort: Option<u8>,
+    ) -> Result<Vec<u8>, Error> {
+        let encoded = coding::encode(raster, distance, cancelled, effort)?;
         let candidate = Jxl::parse(&encoded)?;
         if candidate.level > self.level {
             return Err(Error::Unsupported(

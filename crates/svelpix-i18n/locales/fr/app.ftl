@@ -1,5 +1,5 @@
 app-tagline = Moins de volume. Même éclat.
-jpeg-filter = Images JPEG
+image-filter = Images
 replace-originals = Remplacer les originaux
 copy-destination-same-folder = Dans le même dossier, avec un suffixe
 copy-destination-folder = Dans un dossier au choix
@@ -18,7 +18,7 @@ action-replace = Optimiser et remplacer
 replace-store-required = Un dossier de paramètres local est requis pour les sauvegardes.
 app-provisional-name = Nom provisoire
 drop-title = Déposez ici des photos ou des dossiers
-drop-hint = Optimisez vos JPEG en conservant les originaux.
+drop-hint = Optimisez vos images en conservant les originaux.
 drop-quick-toggles = Réglages rapides : SDR, métadonnées et plus
 notice-dismiss = Fermer l’avis
 drop-active = Relâchez pour ajouter
@@ -70,7 +70,7 @@ profile-coding-help = Le JPEG progressif affiche un aperçu qui devient plus net
 profile-help = Ce profil encode une fois avec vos réglages ou, si vous l’activez, cherche de façon adaptative. Les photos sont ignorées si la qualité ou le gain est insuffisant. Les gain maps HDR prises en charge sont préservées.
 profile-invalid-name = Utilisez de 1 à 48 caractères.
 profile-duplicate = Ce nom existe déjà. Choisissez-en un autre.
-profile-quality = Qualité JPEG
+profile-quality = Qualité
 profile-score = SSIMULACRA2 minimal
 profile-sampling = Sous-échantillonnage chromatique
 profile-source = Source
@@ -95,7 +95,7 @@ profile-tip-adaptive = Qualité JPEG adaptative · { $low }–{ $high }
 profile-tip-lossless = Pixels identiques · Sans requantification
     Sous-échantillonnage et tables d’origine
     2 essais · JPEG séquentiel et progressif
-profile-tip-custom = Qualité JPEG fixe · { $quality }
+profile-tip-custom = Qualité fixe · { $quality }
     Sous-échantillonnage · { $sampling }
     Tables · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Zones ≥ { $region }
@@ -115,7 +115,7 @@ about-provisional = « { $app } » est un nom provisoire.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Auteur : { $author }
 about-license = Sous licence Apache 2.0.
-about-description = { $app } allège les photos JPEG sans perte de qualité visible, conserve leurs métadonnées et ne modifie pas vos originaux, sauf si vous choisissez de les remplacer.
+about-description = { $app } optimise les images localement et enregistre des copies par défaut.
 about-section-system = Système
 about-section-components = Composants
 about-version-label = Version
@@ -194,12 +194,12 @@ help-donate-github = GitHub Sponsors
 help-donate-paypal = PayPal
 
 profile-mode = Compression
-profile-mode-help = La compression adaptative cherche la qualité JPEG la plus basse, jusqu’à votre maximum, qui respecte encore le score SSIMULACRA2 minimal. Désactivée, la photo est encodée une fois à la qualité choisie.
+profile-mode-help = La compression adaptative cherche la qualité la plus basse, jusqu’à votre maximum, qui respecte encore le score SSIMULACRA2 minimal. Désactivée, la photo est encodée une fois à la qualité choisie.
 profile-adaptive = Compression adaptative
-profile-quality-range = Plage de qualité JPEG
+profile-quality-range = Plage de qualité
 profile-quality-range-help = La recherche part du haut et descend tant que la photo respecte le score minimal, jamais sous la borne basse. Une borne basse plus haute garantit plus de détails.
 profile-summary-adaptive = Adaptatif · Qualité { $min }–{ $quality } · SSIMULACRA2 minimal { $score }
-profile-tip-custom-adaptive = Qualité JPEG adaptative · { $min }–{ $quality }
+profile-tip-custom-adaptive = Qualité adaptative · { $min }–{ $quality }
     Sous-échantillonnage · { $sampling }
     Tables · { $tables } · { $coding }
 label-resize = Redimensionner
@@ -275,3 +275,4 @@ update-error-checksum = Le téléchargement n’a pas pu être vérifié ; il n�
 update-error-not-writable = Impossible d’écrire dans { $path }. Déplacez { $app } dans un dossier accessible en écriture, ou mettez à jour depuis la page de la version.
 update-error-elevation = Des droits administrateur sont nécessaires et aucune invite de mot de passe n’est disponible. Installez le paquet depuis la page de la version.
 update-error-install = L’installation a échoué ({ $detail }). La version actuelle n’a pas changé.
+profile-formats = La qualité et la recherche adaptative s’appliquent aux JPEG, WebP et JPEG XL avec pertes, AVIF et HEIC. PNG, GIF, TIFF et WebP et JPEG XL sans perte restent sans perte.

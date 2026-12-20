@@ -117,6 +117,22 @@ fn disabled_formats_take_priority_over_support_and_parsing() {
 }
 
 #[test]
+fn png_policy_level_reaches_oxipng() {
+    let source = png_fixture();
+    let mut policy = policy();
+    policy.codecs.png_level = 0;
+    let OptimizeOutcome::Optimized(output) = run(&source, &policy) else {
+        panic!("PNG should optimize");
+    };
+    let png = || Png::parse(&source).expect("PNG fixture");
+    assert_eq!(
+        output.bytes,
+        png().optimize_with_level(None, 0).expect("level 0")
+    );
+    assert_ne!(output.bytes, png().optimize(None).expect("default level"));
+}
+
+#[test]
 fn png_preserves_full_depth_pixels_and_retained_chunks() {
     let source = png_fixture();
     for strip_metadata in [false, true] {

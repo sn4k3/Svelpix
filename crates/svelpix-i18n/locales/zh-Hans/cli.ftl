@@ -60,7 +60,7 @@ cli-help-optimize-arg-workers = 工作线程数（0 = 自动）。
 cli-help-optimize-arg-quiet = 仅显示汇总。
 cli-help-optimize-arg-no_history = 本次不读写本地历史记录。
 cli-help-optimize-arg-unsigned_copies = 移除支持的相机 C2PA 凭证以创建无签名副本。不能与 --replace 同用。
-cli-help-optimize-arg-unsigned_in_place = 与 --replace 一起使用：从被替换的原始文件中移除受支持的相机 C2PA 凭证。只有备份会保留带签名的照片。
+cli-help-optimize-arg-unsigned_in_place = 与 --replace 一起使用：从被替换的原始文件中移除受支持的相机 C2PA 凭证。只有备份会保留带签名的照片。 ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 工作内存总量（MiB，默认 8192）。大图会减少并行数，单张超限时以 RESOURCE_LIMIT 跳过。
 cli-help-history = 本地历史记录（统计、最近记录、清空）。
 cli-help-history-stats = 本地历史记录汇总。
@@ -76,8 +76,8 @@ cli-help-mcp-serve-arg-allow_replace = 允许明确请求时备份并替换已�
 cli-help-mcp-serve-arg-stdio = 使用 stdio（必需，无网络监听）。
 cli-help-mcp-serve-arg-allow_read = 允许读取的文件夹（可重复）。默认无。
 cli-help-mcp-serve-arg-allow_write = 允许写入优化副本的文件夹（可重复）。默认无。
-cli-help-optimize-arg-replace = 替换原文件（需 --yes）。除非指定 --no-backup，否则保留已验证的备份。
-cli-help-optimize-arg-no_backup = 使用 --replace 时不保留备份。
+cli-help-optimize-arg-replace = 替换原文件（需 --yes）。除非指定 --no-backup，否则保留已验证的备份。 ({ settings-jpeg-only })
+cli-help-optimize-arg-no_backup = 使用 --replace 时不保留备份。 ({ settings-jpeg-only })
 cli-help-optimize-arg-yes = 本次确认 --replace。
 cli-help-journal = 替换日志：列出、恢复、还原和清理备份。
 cli-help-journal-list = 最近替换，从新到旧。
@@ -123,7 +123,7 @@ cli-help-common-arg-min_savings_percent = 保留文件所需的最小节省百�
 cli-help-common-arg-min_savings_kib = 保留文件所需的最小节省量，单位 KiB（默认 4）。
 cli-help-common-arg-csv = 同时将所有文件的 CSV 报告写入此路径。
 cli-help-common-arg-quiet = 只显示摘要。
-cli-help-export = 将缩小后的副本（网页、电子邮件或自定义尺寸）写入单独的文件夹。HDR 照片和动态照片将被拒绝。
+cli-help-export = 将缩小后的副本（网页、电子邮件或自定义尺寸）写入单独的文件夹。HDR 照片和动态照片将被拒绝。 ({ settings-jpeg-only })
 cli-help-export-arg-paths = 文件和/或文件夹。
 cli-help-export-arg-output = 输出文件夹（必需）。保留相对文件夹结构。
 cli-help-export-arg-preset = 导出预设：web（2560 px）、email（1600 px）、original-size 或 custom。
@@ -177,9 +177,9 @@ cli-help-export-arg-max_megapixels = 最大像素数（百万像素，例如 12�
 cli-help-export-arg-aspect = 按 1:1、4:5 或 16:9 等比例裁切中央。
 cli-help-export-arg-fixed_orientation = 按原样应用 --aspect 和尺寸框，不随照片旋转。
 cli-help-common-arg-strip_metadata = 从输出中移除元数据（EXIF、XMP、IPTC、注释）；保留 ICC 配置文件、方向以及 HDR 增益图或动态照片的结构。
-cli-help-common-arg-keep_debug_data = 保留相机调试数据（例如 Qualcomm 调试记录），默认会移除；与 --strip-metadata 同时使用时忽略。
-cli-help-common-arg-include_externally_optimized = 同时处理已由其他优化工具（JPEGmini、jpeg-recompress）压缩的照片；默认跳过。
-cli-help-common-arg-discard_hdr = 仅以 SDR 保存带增益图的 HDR 照片；舍弃增益图及其 HDR 元数据。
+cli-help-common-arg-keep_debug_data = 保留相机调试数据（例如 Qualcomm 调试记录），默认会移除；与 --strip-metadata 同时使用时忽略。 ({ settings-jpeg-only })
+cli-help-common-arg-include_externally_optimized = 同时处理已由其他优化工具（JPEGmini、jpeg-recompress）压缩的照片；默认跳过。 ({ settings-jpeg-only })
+cli-help-common-arg-discard_hdr = 从 Ultra HDR JPEG 和 Apple HEIC 副本中移除受支持的增益图。跳过 HDR 动态照片。
 
 ## update
 
@@ -194,3 +194,7 @@ cli-update-downloading = 正在下载 { $name }（{ $size }）…
 cli-update-after-exit = 此命令结束后将启动安装程序。
 cli-update-installed = 已安装 { $app } { $version }。
 cli-update-failed = 更新失败：{ $error }
+
+cli-help-common-arg-png_level = PNG · 优化级别 (0–6, 默认 2)
+cli-help-common-arg-avif_speed = AVIF · 编码速度 (0–10, 默认 8)
+cli-help-common-arg-jxl_effort = JPEG XL · 编码处理量 (1–10). { settings-jxl-effort-hint }

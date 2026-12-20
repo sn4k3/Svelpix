@@ -235,6 +235,12 @@ hand, and no real iPhone camera samples were used.
 Future work includes shell integration, other platforms and hardening. HEIC
 optimization remains unavailable on macOS and Linux.
 
+### Phase 5 — multi-format interface
+
+The file picker and folder discovery share their extension list. Format settings
+expose PNG level, AVIF speed and JPEG XL effort without changing the defaults.
+The guides and help distinguish shared controls from JPEG-only operations.
+
 ## Owner-side items
 
 Open:

@@ -45,7 +45,7 @@ pub struct QueueRow {
 pub enum Compression {
     /// Pixel-exact transcode (no quality loss).
     Lossless,
-    /// Re-encoded at this JPEG quality, with its SSIMULACRA2 score.
+    /// Re-encoded at this encoder quality, with its SSIMULACRA2 score.
     Quality { quality: u8, score: Option<f64> },
 }
 

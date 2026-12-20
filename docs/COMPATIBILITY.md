@@ -51,7 +51,6 @@ ships yet.
 
 JPEG XL files are processed one at a time. Each briefly uses every processor,
 even in Quiet mode. Other formats can continue processing during a JPEG XL job.
-JPEG XL and HEIC output are written as copies.
 
 Some iPhone HEIC photos use a grid of HEVC tiles. The engine scores the composed
 image and preserves the grid and its tile references. Photos whose HEVC or
@@ -63,6 +62,23 @@ For every replaced HEIC tile, WIC’s output must declare the same YCbCr matrix
 and range as the source. The item’s `nclx` takes precedence over HEVC VUI.
 An unspecified value matches only an unspecified value. This check also applies
 when an RGB ICC profile is present. A mismatch reports `UNSUPPORTED_COLOR_PROFILE`.
+
+## Format capabilities
+
+| Format | Lossless path | Scored path | Important limits |
+| --- | --- | --- | --- |
+| <a name="format-jpeg"></a>JPEG | Yes | Yes | Compatible 8-bit JPEG. Supports specific Ultra HDR and Motion Photo layouts. Resizing and in-place replacement are JPEG only. |
+| <a name="format-png"></a>PNG | Yes | | Still images. Optimization level 2 by default (0–6). |
+| <a name="format-gif"></a>GIF | Yes | | Frames, timing and palettes are preserved. Comments and unknown extensions are skipped. |
+| <a name="format-webp"></a>WebP | VP8L | VP8 | Still images. Encoder method is fixed at 6. |
+| <a name="format-tiff"></a>TIFF | Yes | | Supported single-image classic TIFF. Multi-page, BigTIFF, DNG/RAW and unsafe metadata layouts are skipped. |
+| <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images. Speed 8 by default (0–10). |
+| <a name="format-jpeg-xl"></a>JPEG XL | Modular | VarDCT | Still SDR images. Effort defaults to 9 for lossless and 7 for lossy (1–10). |
+| <a name="format-heic"></a>HEIC | | Yes | Windows with Microsoft’s HEIF and HEVC Store codecs. Supported stills and tile grids. |
+
+See the detailed rows above for variant handling, metadata guarantees and
+skip reasons. Format settings affect the encoder only. Preservation, quality
+and minimum-savings checks still apply.
 
 ## Tested devices
 

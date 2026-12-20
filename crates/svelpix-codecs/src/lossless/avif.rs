@@ -1,5 +1,6 @@
 //! Conservative single-image AVIF item parsing and replacement.
 mod coding;
+pub const DEFAULT_SPEED: u8 = 8;
 
 use std::ops::Range;
 
@@ -357,7 +358,17 @@ impl<'a> Avif<'a> {
         quantizer: u8,
         rewrite: Option<ExifRewrite>,
     ) -> Result<Vec<u8>, Error> {
-        let (payload, configuration) = raster.encode(quantizer)?;
+        self.encode_with_speed(raster, quantizer, rewrite, DEFAULT_SPEED)
+    }
+
+    pub fn encode_with_speed(
+        &self,
+        raster: &Raster,
+        quantizer: u8,
+        rewrite: Option<ExifRewrite>,
+        speed: u8,
+    ) -> Result<Vec<u8>, Error> {
+        let (payload, configuration) = raster.encode(quantizer, speed)?;
         self.rebuild(&payload, &configuration, rewrite)
     }
 

@@ -49,5 +49,5 @@ badge-not-resized = 크기 조정 안 됨
 queue-not-resized = 크기 조정 안 됨: { $reason }
 badge-quality = Q{ $quality }
 badge-lossless = 무손실
-queue-compression = JPEG 품질 { $quality } · SSIMULACRA2 점수 { $score }
+queue-compression = 품질 { $quality } · SSIMULACRA2 점수 { $score }
 queue-compression-lossless = 무손실: 같은 픽셀, 더 작은 파일

@@ -378,7 +378,7 @@ impl SvelpixApp {
         let processing = section("settings-section-processing", IconName::Cpu)
             .child(info_row("settings-resource-mode").child(modes))
             .child(info_row("settings-max-workers").child(workers))
-            .child(row("settings-min-savings-percent").child(percents))
+            .child(info_row("settings-min-savings-percent").child(percents))
             .child(row("settings-min-savings-size").child(kib))
             .child(
                 v_flex()
@@ -412,15 +412,71 @@ impl SvelpixApp {
                 cx,
             )
             .children(svelpix_core::ImageFormat::SWITCHABLE.map(|format| {
-                self.info_switch_row(
+                let enabled = self.settings.formats.enabled(format);
+                let toggle = self.info_switch_row(
                     &format!("settings-format-{}", format.id()),
                     Switch::new(ElementId::from(format!("format-{}", format.id())))
-                        .checked(self.settings.formats.enabled(format))
+                        .checked(enabled)
                         .on_change(cx.listener(move |this, checked: &bool, _, cx| {
                             this.settings.formats.set(format, *checked);
                             this.save();
                             cx.notify();
                         })),
+                );
+                use svelpix_core::ImageFormat::{Avif, Jxl, Png};
+                let (key, selected, presets) = match format {
+                    Png => (
+                        "settings-png-level",
+                        Some(self.settings.codecs.png_level),
+                        [Some(0), Some(2), Some(6)],
+                    ),
+                    Avif => (
+                        "settings-avif-speed",
+                        Some(self.settings.codecs.avif_speed),
+                        [Some(10), Some(8), Some(6)],
+                    ),
+                    Jxl => (
+                        "settings-jxl-effort",
+                        self.settings.codecs.jxl_effort,
+                        [Some(5), None, Some(10)],
+                    ),
+                    _ => return v_flex().child(toggle),
+                };
+                let choices = [
+                    ("settings-codec-faster", presets[0]),
+                    ("settings-codec-default", presets[1]),
+                    ("settings-codec-higher", presets[2]),
+                ];
+                v_flex().gap_1().child(toggle).child(
+                    info_row(key).pl_4().child(
+                        h_flex()
+                            .gap_1()
+                            .flex_wrap()
+                            .when(!presets.contains(&selected), |row| {
+                                row.child(selected.unwrap_or_default().to_string())
+                            })
+                            .children(choices.map(|(label, value)| {
+                                Button::new(ElementId::from(format!("{key}-{label}")))
+                                    .small()
+                                    .label(self.t(label))
+                                    .disabled(!enabled)
+                                    .selected(value == selected)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        match format {
+                                            Png => {
+                                                this.settings.codecs.png_level = value.unwrap_or(2)
+                                            }
+                                            Avif => {
+                                                this.settings.codecs.avif_speed = value.unwrap_or(8)
+                                            }
+                                            Jxl => this.settings.codecs.jxl_effort = value,
+                                            _ => return,
+                                        }
+                                        this.save();
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
                 )
             }));
 

@@ -6,7 +6,6 @@ use super::{Avif, Error, INVALID};
 use crate::{DecodedImage, PixelLayout};
 
 const COLOR: Error = Error::Color("unsupported AVIF colour signalling");
-const SPEED: u8 = 8;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Signal {
@@ -285,15 +284,19 @@ impl Raster {
         }
     }
 
-    pub(super) fn encode(&self, quantizer: u8) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    pub(super) fn encode(&self, quantizer: u8, speed: u8) -> Result<(Vec<u8>, Vec<u8>), Error> {
         if self.signal.depth == 8 {
-            self.encode_samples::<u8>(quantizer)
+            self.encode_samples::<u8>(quantizer, speed)
         } else {
-            self.encode_samples::<u16>(quantizer)
+            self.encode_samples::<u16>(quantizer, speed)
         }
     }
 
-    fn encode_samples<T: Pixel>(&self, quantizer: u8) -> Result<(Vec<u8>, Vec<u8>), Error> {
+    fn encode_samples<T: Pixel>(
+        &self,
+        quantizer: u8,
+        speed: u8,
+    ) -> Result<(Vec<u8>, Vec<u8>), Error> {
         let (width, height) = (
             usize::from(self.dimensions.0),
             usize::from(self.dimensions.1),
@@ -316,7 +319,7 @@ impl Raster {
             min_key_frame_interval: 0,
             max_key_frame_interval: 1,
             quantizer: usize::from(quantizer.max(1)),
-            ..EncoderConfig::with_speed_preset(SPEED)
+            ..EncoderConfig::with_speed_preset(speed.min(10))
         };
         let mut encoder = Config::new()
             .with_threads(1)

@@ -96,13 +96,13 @@ notice-settings-export-failed = 설정을 내보낼 수 없습니다: { $error }
 notice-settings-imported = 설정을 가져왔습니다.
 notice-settings-import-failed = 설정을 가져올 수 없습니다: { $error }
 settings-strip-metadata = 메타데이터 제거
-settings-strip-metadata-hint = 출력에서 EXIF(위치 및 카메라 정보 포함), XMP, IPTC, 주석을 제거합니다. 색 프로필, 방향, HDR 게인 맵이나 Motion Photo에 필요한 정보는 유지됩니다. 카메라 C2PA 자격 증명은 여전히 별도 옵션이 필요합니다.
+settings-strip-metadata-hint = JPEG, PNG, WebP, TIFF, AVIF, JPEG XL, HEIC에서 지원되는 메타데이터를 제거합니다. 색상 프로필과 표시 방향은 유지합니다. 댓글이 포함된 GIF는 건너뜁니다.
 settings-skip-externally-optimized = 다른 앱에서 최적화한 사진 건너뛰기
 settings-skip-externally-optimized-hint = JPEGmini 같은 다른 최적화 도구로 이미 압축된 사진을 파일에 남긴 표시로 알아보고 건너뜁니다. 다시 압축해도 절약되는 용량이 적고 화질이 떨어질 수 있습니다.
 settings-strip-debug-data = 카메라 디버그 데이터 제거
 settings-strip-debug-data-hint = 휴대폰 카메라가 제조사 디버깅용으로만 저장하는 데이터(예: Qualcomm 디버그 기록)를 제거합니다. 사진마다 수백 KB를 차지할 수 있습니다. 그 밖의 정보(EXIF, 위치, 색 프로필, HDR)는 바이트 단위로 그대로 유지됩니다. '메타데이터 제거'에는 이 기능이 이미 포함되어 있습니다.
 settings-discard-hdr = SDR로 압축(HDR 버리기)
-settings-discard-hdr-hint = 게인 맵이 있는 HDR 사진을 일반 SDR JPEG로 저장합니다. 게인 맵과 HDR 메타데이터는 버려지며 크기 조정도 가능해집니다. HDR Motion Photo는 건너뜁니다.
+settings-discard-hdr-hint = Ultra HDR JPEG와 Apple HEIC 사본에서 지원되는 게인 맵을 제거합니다. HDR 모션 포토는 건너뜁니다.
 settings-unsigned-copies-hint = 일부 카메라는 C2PA 콘텐츠 자격 증명으로 사진에 서명합니다. 다시 압축하면 이 서명이 무효가 되므로 이러한 사진은 기본적으로 건너뜁니다. 켜면 사본은 자격 증명 없이 저장되며 원본은 그대로 유지됩니다.
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = 업데이트
 settings-updates-auto = 자동으로 업데이트 확인
 settings-updates-auto-hint = 시작할 때와 12시간마다 { $app }이(가) GitHub에 새 버전이 있는지 묻습니다. 이것이 유일한 네트워크 요청이며, 사용자나 사진에 관한 정보는 전송되지 않고 확인 없이 아무것도 설치되지 않습니다.
 settings-updates-prereleases = 시험판 버전 포함
+
+settings-jpeg-only = JPEG 전용
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = 더 빠르게
+settings-codec-default = 기본값
+settings-codec-higher = 더 많은 처리
+settings-png-level = PNG · 최적화 수준
+settings-avif-speed = AVIF · 인코딩 속도
+settings-jxl-effort = JPEG XL · 인코딩 처리량
+settings-min-savings-percent-hint = 두 절감 기준은 최적화하는 모든 형식에 적용됩니다.
+settings-png-level-hint = 수준이 높을수록 압축에 더 많은 시간을 씁니다. 기본값은 2입니다.
+settings-avif-speed-hint = 속도가 낮을수록 압축에 더 많은 시간을 씁니다. 기본값은 8입니다.
+settings-jxl-effort-hint = 처리량이 높을수록 압축에 더 많은 시간을 씁니다. 기본값은 무손실 9, 손실 7입니다.

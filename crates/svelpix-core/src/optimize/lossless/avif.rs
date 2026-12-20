@@ -144,7 +144,12 @@ pub(super) fn optimize(
             };
             let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
             let bytes = source
-                .encode(&raster, quantizer, exif_rewrite(policy.strip_metadata))
+                .encode_with_speed(
+                    &raster,
+                    quantizer,
+                    exif_rewrite(policy.strip_metadata),
+                    policy.codecs.avif_speed,
+                )
                 .map_err(failure)?;
             let output = Avif::parse(&bytes).map_err(failure)?;
             let candidate = output.decode().map_err(failure)?;

@@ -1,5 +1,5 @@
 app-tagline = 容量は小さく、輝きはそのまま。
-jpeg-filter = JPEG 画像
+image-filter = 画像
 replace-originals = 元のファイルを置換
 copy-destination-same-folder = 同じフォルダー（接尾辞付き）
 copy-destination-folder = 任意のフォルダー
@@ -18,7 +18,7 @@ action-replace = 最適化して置換
 replace-store-required = 置換にはバックアップ用のローカル設定フォルダーが必要です。
 app-provisional-name = 仮称
 drop-title = 写真やフォルダーをここにドロップ
-drop-hint = 元のファイルを残して JPEG を最適化します。
+drop-hint = 元のファイルを残して画像を最適化します。
 drop-quick-toggles = クイック設定: SDR、メタデータなど
 notice-dismiss = 通知を閉じる
 drop-active = 放して追加
@@ -70,7 +70,7 @@ profile-coding-help = プログレッシブ JPEG は読み込み中に画像全�
 profile-help = このプロファイルは設定どおりに1回エンコードするか、有効にすると適応的に探索します。画質や削減量が足りない写真はスキップされます。対応する HDR ゲインマップは保持されます。
 profile-invalid-name = 1～48 文字で入力してください。
 profile-duplicate = この名前は使用中です。別の名前を選んでください。
-profile-quality = JPEG 画質
+profile-quality = 画質
 profile-score = SSIMULACRA2 下限
 profile-sampling = 色差サブサンプリング
 profile-source = 元の設定
@@ -95,7 +95,7 @@ profile-tip-adaptive = 自動 JPEG 画質 · { $low }–{ $high }
 profile-tip-lossless = 同一画素 · 再量子化なし
     元のサブサンプリングとテーブル
     試行 2 回 · シーケンシャルとプログレッシブ JPEG
-profile-tip-custom = 固定 JPEG 画質 · { $quality }
+profile-tip-custom = 固定 画質 · { $quality }
     サブサンプリング · { $sampling }
     テーブル · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 領域 ≥ { $region }
@@ -115,7 +115,7 @@ about-provisional = 「{ $app }」は仮称です。
 about-copyright = Copyright { $years } © { $publisher }
 about-author = 作者: { $author }
 about-license = Apache License 2.0 に基づき提供されます。
-about-description = { $app } は、見た目の画質を落とさずに JPEG 写真を小さくし、メタデータを保持します。置き換えを選ばない限り、元のファイルは変更しません。
+about-description = { $app } は画像をローカルで最適化し、既定ではコピーを保存します。
 about-section-system = システム
 about-section-components = コンポーネント
 about-version-label = バージョン
@@ -194,12 +194,12 @@ help-donate-github = GitHub Sponsors
 help-donate-paypal = PayPal
 
 profile-mode = 圧縮
-profile-mode-help = 適応圧縮は、上限までの範囲で SSIMULACRA2 の下限を満たす最も低い JPEG 画質を探します。オフのときは選んだ画質で1回だけエンコードします。
+profile-mode-help = 適応圧縮は、上限までの範囲で SSIMULACRA2 の下限を満たす最も低い 画質を探します。オフのときは選んだ画質で1回だけエンコードします。
 profile-adaptive = 適応圧縮
-profile-quality-range = JPEG 画質の範囲
+profile-quality-range = 画質の範囲
 profile-quality-range-help = 上限から探索を始め、写真が下限スコアを満たす限り画質を下げますが、範囲の下限より下げません。下限を高くすると細部がより確実に残ります。
 profile-summary-adaptive = 適応 · 画質 { $min }–{ $quality } · SSIMULACRA2 下限 { $score }
-profile-tip-custom-adaptive = 適応 JPEG 画質 · { $min }–{ $quality }
+profile-tip-custom-adaptive = 適応 画質 · { $min }–{ $quality }
     サブサンプリング · { $sampling }
     テーブル · { $tables } · { $coding }
 label-resize = サイズ変更
@@ -275,3 +275,4 @@ update-error-checksum = ダウンロードを検証できなかったため、�
 update-error-not-writable = { $path } に書き込めません。{ $app } を書き込み可能なフォルダーに移動するか、リリースページから更新してください。
 update-error-elevation = 管理者権限が必要ですが、パスワードを求める手段がありません。リリースページからパッケージをインストールしてください。
 update-error-install = インストールに失敗しました（{ $detail }）。現在のバージョンは変更されていません。
+profile-formats = 画質と適応探索は JPEG、非可逆の WebP と JPEG XL、AVIF、HEIC に適用されます。PNG、GIF、TIFF、可逆の WebP と JPEG XL は可逆のままです。

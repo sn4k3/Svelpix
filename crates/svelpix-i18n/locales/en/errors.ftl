@@ -3,7 +3,7 @@
 reason-unsupported-format = This file format is not supported yet.
 reason-format-disabled = This file format is disabled.
 reason-codec-unavailable = The system codec for this format is unavailable.
-reason-invalid-container = The file is damaged or is not a valid JPEG.
+reason-invalid-container = The file is damaged or is not a valid image.
 reason-unsupported-jpeg-variant = This JPEG variant (for example CMYK, 12-bit or arithmetic-coded) is not supported yet.
 reason-unsupported-hdr-variant = HDR photo with a gain map in a layout that cannot be preserved safely: left unchanged.
 reason-content-credentials = Skipped to protect the camera’s C2PA signature. Allow omitting the camera credentials (for copies or for replaced originals) to optimize this photo.

@@ -2,7 +2,7 @@
 # placeholder (from branding.toml); never write it literally.
 
 app-tagline = Minder omvang. Dezelfde pracht.
-jpeg-filter = JPEG-afbeeldingen
+image-filter = Afbeeldingen
 replace-originals = Originelen vervangen
 copy-destination-same-folder = Dezelfde map, met een achtervoegsel
 copy-destination-folder = Een map naar keuze
@@ -22,7 +22,7 @@ replace-store-required = Voor vervangen is een lokale instellingenmap nodig voor
 app-provisional-name = Voorlopige werknaam
 
 drop-title = Zet foto’s of mappen hier neer
-drop-hint = Optimaliseer JPEG-bestanden en houd je originelen intact.
+drop-hint = Optimaliseer afbeeldingen en houd je originelen intact.
 drop-quick-toggles = Snelle instellingen: SDR, metadata en meer
 notice-dismiss = Melding sluiten
 drop-active = Loslaten om toe te voegen
@@ -81,7 +81,7 @@ profile-coding-help = Progressieve JPEG toont een grof voorbeeld dat scherper wo
 profile-help = Dit profiel codeert één keer met je instellingen, of zoekt adaptief als dat aanstaat. Foto’s worden overgeslagen als kwaliteit of besparing tekortschiet. Ondersteunde HDR-gain-maps blijven behouden.
 profile-invalid-name = Kies een naam van 1 tot 48 tekens.
 profile-duplicate = Er bestaat al een profiel met deze naam. Kies een andere naam.
-profile-quality = JPEG-kwaliteit
+profile-quality =-kwaliteit
 profile-score = Minimale SSIMULACRA2
 profile-sampling = Chroma-subsampling
 profile-source = Bron
@@ -106,7 +106,7 @@ profile-tip-adaptive = Adaptieve JPEG-kwaliteit · { $low }–{ $high }
 profile-tip-lossless = Identieke pixels · Geen herkwantisatie
     Oorspronkelijke subsampling en tabellen
     2 pogingen · Sequentiële en progressieve JPEG
-profile-tip-custom = Vaste JPEG-kwaliteit · { $quality }
+profile-tip-custom = Vaste-kwaliteit · { $quality }
     Subsampling · { $sampling }
     Tabellen · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regio’s ≥ { $region }
@@ -134,7 +134,7 @@ about-provisional = “{ $app }” is een voorlopige werknaam.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Auteur: { $author }
 about-license = Gelicentieerd onder de Apache License 2.0.
-about-description = { $app } verkleint JPEG-foto’s zonder zichtbaar kwaliteitsverlies, behoudt hun metadata en laat je originelen ongemoeid, tenzij je ervoor kiest ze te vervangen.
+about-description = { $app } optimaliseert afbeeldingen lokaal en slaat standaard kopieën op.
 about-section-system = Systeem
 about-section-components = Onderdelen
 about-version-label = Versie
@@ -222,12 +222,12 @@ help-donate-github = GitHub Sponsors
 help-donate-paypal = PayPal
 
 profile-mode = Compressie
-profile-mode-help = Adaptieve compressie zoekt de laagste JPEG-kwaliteit, tot je maximum, die nog aan de minimale SSIMULACRA2-score voldoet. Uitgeschakeld wordt de foto één keer gecodeerd met de gekozen kwaliteit.
+profile-mode-help = Adaptieve compressie zoekt de laagste-kwaliteit, tot je maximum, die nog aan de minimale SSIMULACRA2-score voldoet. Uitgeschakeld wordt de foto één keer gecodeerd met de gekozen kwaliteit.
 profile-adaptive = Adaptieve compressie
-profile-quality-range = JPEG-kwaliteitsbereik
+profile-quality-range =-kwaliteitsbereik
 profile-quality-range-help = Het zoeken begint bovenaan en gaat lager zolang de foto aan de minimale score voldoet, nooit onder de ondergrens. Een hogere ondergrens garandeert meer detail.
 profile-summary-adaptive = Adaptief · Kwaliteit { $min }–{ $quality } · Minimale SSIMULACRA2 { $score }
-profile-tip-custom-adaptive = Adaptieve JPEG-kwaliteit · { $min }–{ $quality }
+profile-tip-custom-adaptive = Adaptieve-kwaliteit · { $min }–{ $quality }
     Subsampling · { $sampling }
     Tabellen · { $tables } · { $coding }
 label-resize = Formaat wijzigen
@@ -303,3 +303,4 @@ update-error-checksum = De download kon niet worden gecontroleerd en is daarom n
 update-error-not-writable = Kan niet schrijven naar { $path }. Verplaats { $app } naar een map waarin je kunt schrijven, of werk bij via de releasepagina.
 update-error-elevation = Beheerdersrechten zijn nodig en er is geen wachtwoordvenster beschikbaar. Installeer het pakket via de releasepagina.
 update-error-install = De installatie is mislukt ({ $detail }). De huidige versie is niet gewijzigd.
+profile-formats = Kwaliteit en adaptief zoeken gelden voor JPEG, WebP en JPEG XL met verlies, AVIF en HEIC. PNG, GIF, TIFF en verliesvrije WebP en JPEG XL blijven verliesvrij.

@@ -27,6 +27,11 @@ No photographs are committed. Every test image is **generated in code**:
 - `svelpix_codecs::synthetic::photo_like` produces deterministic photo-like RGB
   images (gradients, edges, noise that follows luminance). The tests encode them
   with `jpeg-encoder` at known settings.
+- PNG, GIF, WebP, TIFF, AVIF and JPEG XL suites generate format-specific
+  still images, animations or metadata fixtures in memory. Windows HEIC
+  tests generate images with WIC and skip when the Store codecs are absent.
+  Set `SVELPIX_REQUIRE_HEIC=1` to require the real HEIC tests on a configured
+  Windows machine.
 - HDR and Motion Photo detection uses synthetic segments that follow the
   published signatures (MPF APP2, `hdrgm`, ISO 21496-1 URN, `GCamera` /
   `Container` XMP, a trailing `ftyp` box). **These are not real device files.**

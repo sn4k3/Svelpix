@@ -125,7 +125,14 @@ pub(super) fn optimize(
         let rewrite = exif_rewrite(policy.strip_metadata);
         if raster.lossless {
             let bytes = source
-                .encode(&raster, None, rewrite, policy.unsigned_copies, cancel)
+                .encode_with_effort(
+                    &raster,
+                    None,
+                    rewrite,
+                    policy.unsigned_copies,
+                    cancel,
+                    policy.codecs.jxl_effort,
+                )
                 .map_err(failure)?;
             let summary = CandidateSummary {
                 bytes: bytes.len() as u64,
@@ -168,12 +175,13 @@ pub(super) fn optimize(
             // quality remains VarDCT; distance zero would request lossless.
             let distance = 0.01 + f32::from(100 - quality) * 0.08;
             let bytes = source
-                .encode(
+                .encode_with_effort(
                     &raster,
                     Some(distance),
                     rewrite,
                     policy.unsigned_copies,
                     cancel,
+                    policy.codecs.jxl_effort,
                 )
                 .map_err(failure)?;
             let output = Jxl::parse(&bytes)

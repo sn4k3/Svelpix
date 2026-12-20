@@ -63,7 +63,7 @@ cli-help-optimize-arg-workers = 工作執行緒數（0 = 自動）。
 cli-help-optimize-arg-quiet = 只輸出摘要。
 cli-help-optimize-arg-no_history = 此次執行不讀取也不寫入本機歷程記錄。
 cli-help-optimize-arg-unsigned_copies = 省略支援的相機 C2PA 憑證，以建立無簽章副本。不可與 --replace 併用。
-cli-help-optimize-arg-unsigned_in_place = 搭配 --replace：從被取代的原始檔案中移除支援的相機 C2PA 憑證。只有備份會保留已簽署的相片。
+cli-help-optimize-arg-unsigned_in_place = 搭配 --replace：從被取代的原始檔案中移除支援的相機 C2PA 憑證。只有備份會保留已簽署的相片。 ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 所有工作執行緒可同時使用的工作記憶體，單位為 MiB（預設 8192）。大型相片會因此減少平行處理的檔案數；需要超過整個預算的相片會以 RESOURCE_LIMIT 略過。
 cli-help-history = 本機最佳化歷程記錄（統計資料、最近項目、清除）。
 cli-help-history-stats = 整個本機歷程記錄的總計。
@@ -81,8 +81,8 @@ cli-help-mcp-serve-arg-allow_read = 伺服器可讀取的資料夾（可重複�
 cli-help-mcp-serve-arg-allow_write = 可寫入最佳化副本的資料夾（可重複指定）。預設：無。
 
 ## 就地取代及其日誌。
-cli-help-optimize-arg-replace = 就地取代原始檔案（需要 --yes）。除非指定 --no-backup，否則會保留每個原始檔案已驗證的備份。
-cli-help-optimize-arg-no_backup = 搭配 --replace 時：不保留原始檔案的備份。
+cli-help-optimize-arg-replace = 就地取代原始檔案（需要 --yes）。除非指定 --no-backup，否則會保留每個原始檔案已驗證的備份。 ({ settings-jpeg-only })
+cli-help-optimize-arg-no_backup = 搭配 --replace 時：不保留原始檔案的備份。 ({ settings-jpeg-only })
 cli-help-optimize-arg-yes = 確認此次執行使用 --replace。
 cli-help-journal = 就地取代日誌：列出、復原、還原、清理備份。
 cli-help-journal-list = 最近的就地取代，由新到舊。
@@ -128,7 +128,7 @@ cli-help-common-arg-min_savings_percent = 檔案要保留所需的最低節省�
 cli-help-common-arg-min_savings_kib = 檔案要保留所需的最低節省量，單位為 KiB（預設 4）。
 cli-help-common-arg-csv = 同時將每個檔案的 CSV 報告寫入此路徑。
 cli-help-common-arg-quiet = 只輸出摘要。
-cli-help-export = 將縮小尺寸的副本（網頁、電子郵件或自訂尺寸）寫入另一個資料夾。HDR 與動態相片會被拒絕。
+cli-help-export = 將縮小尺寸的副本（網頁、電子郵件或自訂尺寸）寫入另一個資料夾。HDR 與動態相片會被拒絕。 ({ settings-jpeg-only })
 cli-help-export-arg-paths = 檔案和／或資料夾。
 cli-help-export-arg-output = 輸出資料夾（必要）。會保留相對的資料夾結構。
 cli-help-export-arg-preset = 匯出預設集：web（2560 px）、email（1600 px）、original-size 或 custom。
@@ -182,9 +182,9 @@ cli-help-export-arg-max_megapixels = 最大像素數（百萬像素，例如 12�
 cli-help-export-arg-aspect = 依 1:1、4:5 或 16:9 等比例裁切中央。
 cli-help-export-arg-fixed_orientation = 依原樣套用 --aspect 與尺寸框，不隨相片旋轉。
 cli-help-common-arg-strip_metadata = 從輸出中移除中繼資料（EXIF、XMP、IPTC、註解）；保留 ICC 描述檔、方向，以及 HDR 增益圖或動態相片的結構。
-cli-help-common-arg-keep_debug_data = 保留相機偵錯資料（例如 Qualcomm 偵錯記錄），預設會移除；與 --strip-metadata 同時使用時忽略。
-cli-help-common-arg-include_externally_optimized = 同時處理已由其他最佳化工具（JPEGmini、jpeg-recompress）壓縮的相片；預設會略過。
-cli-help-common-arg-discard_hdr = 僅以 SDR 儲存含增益圖的 HDR 相片；捨棄增益圖及其 HDR 中繼資料。
+cli-help-common-arg-keep_debug_data = 保留相機偵錯資料（例如 Qualcomm 偵錯記錄），預設會移除；與 --strip-metadata 同時使用時忽略。 ({ settings-jpeg-only })
+cli-help-common-arg-include_externally_optimized = 同時處理已由其他最佳化工具（JPEGmini、jpeg-recompress）壓縮的相片；預設會略過。 ({ settings-jpeg-only })
+cli-help-common-arg-discard_hdr = 從 Ultra HDR JPEG 和 Apple HEIC 副本中移除支援的增益圖。HDR 動態相片會略過。
 
 ## update
 
@@ -199,3 +199,7 @@ cli-update-downloading = 正在下載 { $name }（{ $size }）…
 cli-update-after-exit = 此命令結束後將啟動安裝程式。
 cli-update-installed = 已安裝 { $app } { $version }。
 cli-update-failed = 更新失敗：{ $error }
+
+cli-help-common-arg-png_level = PNG · 最佳化等級 (0–6, 預設 2)
+cli-help-common-arg-avif_speed = AVIF · 編碼速度 (0–10, 預設 8)
+cli-help-common-arg-jxl_effort = JPEG XL · 編碼處理量 (1–10). { settings-jxl-effort-hint }

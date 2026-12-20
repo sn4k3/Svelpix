@@ -2,7 +2,7 @@
 # 가져옴)로 쓰고, 직접 적지 않습니다.
 
 app-tagline = 용량은 작게, 화질은 그대로.
-jpeg-filter = JPEG 이미지
+image-filter = 이미지
 replace-originals = 원본 교체
 copy-destination-same-folder = 같은 폴더(접미사 추가)
 copy-destination-folder = 직접 선택한 폴더
@@ -22,7 +22,7 @@ replace-store-required = 교체하려면 백업을 저장할 로컬 설정 폴�
 app-provisional-name = 임시 작업명
 
 drop-title = 사진이나 폴더를 여기에 놓으세요
-drop-hint = 원본은 그대로 두고 JPEG 파일을 최적화합니다.
+drop-hint = 원본은 그대로 두고 이미지를 최적화합니다.
 drop-quick-toggles = 빠른 설정: SDR, 메타데이터 등
 notice-dismiss = 알림 닫기
 drop-active = 놓으면 추가됩니다
@@ -80,7 +80,7 @@ profile-coding-help = 프로그레시브 JPEG는 불러오는 동안 흐릿한 �
 profile-help = 이 프로필은 설정대로 한 번 인코딩하거나, 켜면 적응형으로 검색합니다. 품질이나 절감량이 부족하면 사진을 건너뜁니다. 지원되는 HDR 게인 맵은 보존됩니다.
 profile-invalid-name = 1~48자 사이의 이름을 입력하세요.
 profile-duplicate = 같은 이름의 프로필이 이미 있습니다. 다른 이름을 입력하세요.
-profile-quality = JPEG 품질
+profile-quality = 품질
 profile-score = 최소 SSIMULACRA2
 profile-sampling = 크로마 서브샘플링
 profile-source = 원본
@@ -105,7 +105,7 @@ profile-tip-adaptive = 적응형 JPEG 품질 · { $low }–{ $high }
 profile-tip-lossless = 동일한 픽셀 · 재양자화 없음
     원본 서브샘플링 및 테이블
     2회 시도 · 순차 및 프로그레시브 JPEG
-profile-tip-custom = 고정 JPEG 품질 · { $quality }
+profile-tip-custom = 고정 품질 · { $quality }
     서브샘플링 · { $sampling }
     테이블 · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 영역 ≥ { $region }
@@ -132,7 +132,7 @@ about-provisional = “{ $app }”은(는) 임시 작업명입니다.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = 제작자: { $author }
 about-license = Apache License 2.0에 따라 배포됩니다.
-about-description = { $app }에서는 눈에 띄는 화질 저하 없이 JPEG 사진의 크기를 줄이고 메타데이터를 보존합니다. 직접 교체를 선택하지 않는 한 원본은 변경하지 않습니다.
+about-description = { $app }은 이미지를 로컬에서 최적화하며 기본적으로 사본을 저장합니다.
 about-section-system = 시스템
 about-section-components = 구성 요소
 about-version-label = 버전
@@ -217,12 +217,12 @@ help-donate-github = GitHub Sponsors
 help-donate-paypal = PayPal
 
 profile-mode = 압축
-profile-mode-help = 적응형 압축은 최대값 이하에서 최소 SSIMULACRA2 점수를 충족하는 가장 낮은 JPEG 품질을 찾습니다. 끄면 선택한 품질로 한 번 인코딩합니다.
+profile-mode-help = 적응형 압축은 최대값 이하에서 최소 SSIMULACRA2 점수를 충족하는 가장 낮은 품질을 찾습니다. 끄면 선택한 품질로 한 번 인코딩합니다.
 profile-adaptive = 적응형 압축
-profile-quality-range = JPEG 품질 범위
+profile-quality-range = 품질 범위
 profile-quality-range-help = 위쪽 값에서 검색을 시작해 사진이 최소 점수를 충족하는 동안 품질을 낮추지만, 아래쪽 값보다 낮추지는 않습니다. 아래쪽 값이 높을수록 디테일이 더 확실히 남습니다.
 profile-summary-adaptive = 적응형 · 품질 { $min }–{ $quality } · 최소 SSIMULACRA2 { $score }
-profile-tip-custom-adaptive = 적응형 JPEG 품질 · { $min }–{ $quality }
+profile-tip-custom-adaptive = 적응형 품질 · { $min }–{ $quality }
     서브샘플링 · { $sampling }
     테이블 · { $tables } · { $coding }
 label-resize = 크기 조정
@@ -298,3 +298,4 @@ update-error-checksum = 다운로드를 확인할 수 없어 설치하지 않았
 update-error-not-writable = { $path }에 쓸 수 없습니다. { $app }을(를) 쓰기 가능한 폴더로 옮기거나 릴리스 페이지에서 업데이트하세요.
 update-error-elevation = 관리자 권한이 필요하지만 암호를 요청할 방법이 없습니다. 릴리스 페이지에서 패키지를 설치하세요.
 update-error-install = 설치에 실패했습니다({ $detail }). 현재 버전은 변경되지 않았습니다.
+profile-formats = 품질과 적응형 탐색은 JPEG, 손실 WebP 및 JPEG XL, AVIF, HEIC에 적용됩니다. PNG, GIF, TIFF와 무손실 WebP 및 JPEG XL은 무손실로 유지됩니다.

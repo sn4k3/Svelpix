@@ -96,13 +96,13 @@ notice-settings-export-failed = No se pudieron exportar los ajustes: { $error }
 notice-settings-imported = Ajustes importados.
 notice-settings-import-failed = No se pudieron importar los ajustes: { $error }
 settings-strip-metadata = Eliminar metadatos
-settings-strip-metadata-hint = Elimina de los archivos generados el EXIF (incluida la ubicación y los datos de la cámara), XMP, IPTC y comentarios. Se conservan el perfil de color, la orientación y lo que necesite un mapa de ganancia HDR o un Motion Photo. Las credenciales C2PA de la cámara siguen necesitando su propia opción.
+settings-strip-metadata-hint = Elimina los metadatos compatibles de JPEG, PNG, WebP, TIFF, AVIF, JPEG XL y HEIC. Conserva el perfil de color y la orientación. Se omiten los GIF con comentarios.
 settings-skip-externally-optimized = Omitir fotos optimizadas por otras aplicaciones
 settings-skip-externally-optimized-hint = Reconoce las fotos ya comprimidas por otro optimizador, como JPEGmini, por la nota que deja en el archivo, y las omite: volver a comprimirlas ahorra poco y puede costar calidad.
 settings-strip-debug-data = Eliminar datos de depuración de la cámara
 settings-strip-debug-data-hint = Elimina datos que las cámaras de los móviles guardan solo para la depuración del fabricante, como los registros de depuración de Qualcomm, que pueden añadir cientos de KB a cada foto. Todo lo demás (EXIF, ubicación, perfil de color, HDR) se conserva byte a byte. Eliminar metadatos ya incluye esta opción.
 settings-discard-hdr = Comprimir en SDR (descartar HDR)
-settings-discard-hdr-hint = Las fotos HDR con mapa de ganancia se guardan como JPEG SDR normales: se descartan el mapa de ganancia y sus metadatos HDR, y se pueden redimensionar. Los Motion Photos HDR se omiten.
+settings-discard-hdr-hint = Quita los mapas de ganancia compatibles de las copias Ultra HDR JPEG y Apple HEIC. Se omiten las fotos en movimiento HDR.
 settings-unsigned-copies-hint = Algunas cámaras firman las fotos con credenciales de contenido C2PA. Cualquier recompresión invalida esa firma, por lo que estas fotos se omiten de forma predeterminada. Si lo activas, las copias se guardan sin la credencial; el original la conserva intacta.
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = Actualizaciones
 settings-updates-auto = Buscar actualizaciones automáticamente
 settings-updates-auto-hint = Al iniciar y cada 12 horas, { $app } pregunta a GitHub si hay una versión más reciente. Es su única petición de red: no se envía nada sobre ti ni tus fotos, y nada se instala sin tu confirmación.
 settings-updates-prereleases = Incluir versiones preliminares
+
+settings-jpeg-only = Solo JPEG
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = Más rápido
+settings-codec-default = Predeterminado
+settings-codec-higher = Más esfuerzo
+settings-png-level = PNG · Nivel de optimización
+settings-avif-speed = AVIF · Velocidad del codificador
+settings-jxl-effort = JPEG XL · Esfuerzo del codificador
+settings-min-savings-percent-hint = Los dos límites de ahorro se aplican a todos los formatos optimizados.
+settings-png-level-hint = Los niveles más altos dedican más tiempo a la compresión. El valor predeterminado es 2.
+settings-avif-speed-hint = Las velocidades más bajas dedican más tiempo a la compresión. El valor predeterminado es 8.
+settings-jxl-effort-hint = Un esfuerzo mayor dedica más tiempo a la compresión. El valor predeterminado es 9 para archivos sin pérdidas y 7 para archivos con pérdidas.

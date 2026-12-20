@@ -190,6 +190,11 @@ pub struct Settings {
     pub profile: Profile,
     #[serde(default)]
     pub formats: FormatSet,
+    #[serde(
+        default,
+        skip_serializing_if = "svelpix_core::CodecOptions::is_default"
+    )]
+    pub codecs: svelpix_core::CodecOptions,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub custom_profiles: BTreeMap<String, CustomProfile>,
     pub active_custom: Option<String>,
@@ -264,6 +269,7 @@ impl Default for Settings {
             theme: ThemePref::System,
             profile: Profile::Balanced,
             formats: FormatSet::default(),
+            codecs: svelpix_core::CodecOptions::default(),
             custom_profiles: BTreeMap::new(),
             active_custom: None,
             resize_profiles: BTreeMap::new(),
@@ -304,6 +310,7 @@ impl Default for Settings {
 impl Settings {
     /// Clamp values a hand-edited or imported file may have out of range.
     pub fn sanitize(&mut self) {
+        self.codecs.sanitize();
         self.ui_scale = self.ui_scale.clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1);
         self.max_workers = self.max_workers.min(64);
         if !self.min_savings.percent.is_finite() {
@@ -718,6 +725,9 @@ mod tests {
         assert!(warning.is_none());
         assert!(!legacy.recursive);
         assert_eq!(legacy.formats, FormatSet::default());
+        assert_eq!(legacy.codecs.png_level, 2);
+        assert_eq!(legacy.codecs.avif_speed, 8);
+        assert_eq!(legacy.codecs.jxl_effort, None);
         assert!(legacy.formats.jpeg);
         let (mut settings, warning) = parse("schema_version = 2\n[formats]\ngif = false");
         assert!(warning.is_none());
@@ -730,6 +740,11 @@ mod tests {
         );
         assert!(settings.formats.jpeg);
         settings.formats.jpeg = false;
+        settings.codecs = svelpix_core::CodecOptions {
+            png_level: 6,
+            avif_speed: 4,
+            jxl_effort: Some(10),
+        };
         let dir = tempfile::tempdir().expect("tmp");
         let path = dir.path().join("export.toml");
         export_settings(&settings, &path).expect("export");
@@ -737,8 +752,13 @@ mod tests {
             import_settings(&path).expect("import").formats,
             settings.formats
         );
+        assert_eq!(
+            import_settings(&path).expect("import codec options").codecs,
+            settings.codecs
+        );
         settings.reset_all();
         assert_eq!(settings.formats, FormatSet::default());
+        assert_eq!(settings.codecs, svelpix_core::CodecOptions::default());
     }
 
     #[test]

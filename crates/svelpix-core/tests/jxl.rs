@@ -113,6 +113,30 @@ fn accept(input: &[u8], policy: &OptimizationPolicy) -> svelpix_core::Optimized 
 }
 
 #[test]
+fn jxl_policy_effort_reaches_libjxl() {
+    let encoded = encode(&pixels(), Quality::Lossless, &[], false);
+    let padding = framed(b"free", &[0; 65536]);
+    let data = container(&encoded, &[&padding]);
+    let source = Jxl::parse(&data).expect("JPEG XL fixture");
+    let cancel = AtomicBool::new(false);
+    let raster = source
+        .decode(128 << 20, &cancel, true, true)
+        .expect("decode");
+    let mut policy = policy();
+    policy.profile = Profile::Lossless;
+    policy.codecs.jxl_effort = Some(5);
+    let output = accept(&data, &policy);
+    let expected = source
+        .encode_with_effort(&raster, None, None, false, &cancel, Some(5))
+        .expect("effort 5");
+    let default = source
+        .encode(&raster, None, None, false, &cancel)
+        .expect("default effort");
+    assert_ne!(expected, default);
+    assert_eq!(output.bytes, expected);
+}
+
+#[test]
 fn exact_lossless_samples_and_fragmented_metadata() {
     let encoded = encode(&pixels(), Quality::Lossless, &[], false);
     let cancel = AtomicBool::new(false);

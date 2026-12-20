@@ -1,7 +1,7 @@
 reason-unsupported-format = 暂不支持此文件格式。
 reason-format-disabled = 此文件格式已禁用。
 reason-codec-unavailable = 此格式所需的系统编解码器不可用。
-reason-invalid-container = 文件损坏或不是有效的 JPEG。
+reason-invalid-container = 文件已损坏或不是有效的图像。
 reason-unsupported-jpeg-variant = 暂不支持此 JPEG 类型（如 CMYK、12 位或算术编码）。
 reason-unsupported-hdr-variant = 无法安全保留 HDR 增益图布局，照片未更改。
 reason-content-credentials = 为保护相机 C2PA 签名已跳过。若要优化此照片，请允许移除相机凭证（用于副本或被替换的原始文件）。

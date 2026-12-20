@@ -18,8 +18,8 @@ use svelpix_runtime::{
 };
 
 use crate::{
-    BatchOpts, EXIT_FAILURE, EXIT_USAGE, EXIT_VALIDATION, FormatOpts, ProfileArg, display_path,
-    human_line, open_history, print_json, warn_history,
+    BatchOpts, CodecOpts, EXIT_FAILURE, EXIT_USAGE, EXIT_VALIDATION, FormatOpts, ProfileArg,
+    display_path, human_line, open_history, print_json, warn_history,
 };
 
 #[derive(Args, Debug)]
@@ -153,6 +153,8 @@ pub struct BenchmarkArgs {
     pub profile: ProfileArg,
     #[command(flatten)]
     pub batch: BatchOpts,
+    #[command(flatten)]
+    pub codecs: CodecOpts,
 }
 
 #[derive(Serialize)]
@@ -195,7 +197,10 @@ pub fn cmd_benchmark(args: &BenchmarkArgs, l10n: &Localizer) -> ExitCode {
         roots: args.paths.clone(),
         recursive: true,
         output_dir: None,
-        policy: args.batch.policy(profile, false),
+        policy: OptimizationPolicy {
+            codecs: args.codecs.options(),
+            ..args.batch.policy(profile, false)
+        },
         dry_run: true,
         collision: CollisionPolicy::Fail,
         workers,
@@ -299,6 +304,8 @@ pub struct WatchArgs {
     pub jsonl: bool,
     #[command(flatten)]
     pub batch: BatchOpts,
+    #[command(flatten)]
+    pub codecs: CodecOpts,
 }
 
 #[derive(Serialize)]
@@ -379,7 +386,10 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
                 files,
                 recursive: true,
                 output_dir: Some(output.clone()),
-                policy: args.batch.policy(profile, false),
+                policy: OptimizationPolicy {
+                    codecs: args.codecs.options(),
+                    ..args.batch.policy(profile, false)
+                },
                 collision: CollisionPolicy::Rename,
                 workers: args.batch.workers(),
                 known_outputs: Arc::clone(&known),

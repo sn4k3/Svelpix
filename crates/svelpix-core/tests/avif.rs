@@ -40,6 +40,26 @@ fn policy() -> OptimizationPolicy {
 }
 
 #[test]
+fn avif_policy_speed_reaches_rav1e() {
+    let data = fixture(1, ravif::ColorModel::YCbCr, ravif::BitDepth::Eight);
+    let source = Avif::parse(&data).expect("AVIF fixture");
+    let raster = source.decode().expect("decode");
+    let mut policy = policy();
+    policy.codecs.avif_speed = 10;
+    let result = optimize(&data, &policy, &AtomicBool::new(false));
+    let evaluated = match result.outcome {
+        OptimizeOutcome::Optimized(output) => output.evaluated,
+        OptimizeOutcome::Skipped(skip) => skip.evaluated,
+    };
+    let best_quality = source
+        .encode_with_speed(&raster, 1, None, 10)
+        .expect("speed 10");
+    let default = source.encode(&raster, 1, None).expect("default speed");
+    assert_ne!(best_quality.len(), default.len());
+    assert_eq!(evaluated[0].bytes, best_quality.len() as u64);
+}
+
+#[test]
 fn avif_scores_and_rebuilds_metadata() {
     for (orientation, depth, bits) in [
         (6, ravif::BitDepth::Eight, 8),

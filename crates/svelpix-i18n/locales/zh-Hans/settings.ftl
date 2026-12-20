@@ -96,13 +96,13 @@ notice-settings-export-failed = 无法导出设置：{ $error }
 notice-settings-imported = 设置已导入。
 notice-settings-import-failed = 无法导入设置：{ $error }
 settings-strip-metadata = 移除元数据
-settings-strip-metadata-hint = 从输出中移除 EXIF（包括位置和相机信息）、XMP、IPTC 和注释。保留颜色配置文件、方向以及 HDR 增益图或动态照片所需的内容。相机 C2PA 凭据仍需单独的选项。
+settings-strip-metadata-hint = 移除 JPEG、PNG、WebP、TIFF、AVIF、JPEG XL 和 HEIC 中可移除的元数据，保留色彩配置文件和显示方向。带注释的 GIF 会跳过。
 settings-skip-externally-optimized = 跳过其他应用优化过的照片
 settings-skip-externally-optimized-hint = 根据其他优化工具（例如 JPEGmini）在文件中留下的注释识别已压缩的照片并跳过：再次压缩节省很少，还可能损失画质。
 settings-strip-debug-data = 移除相机调试数据
 settings-strip-debug-data-hint = 移除手机相机仅为厂商调试而保存的数据（例如 Qualcomm 调试记录），这类数据可能让每张照片增加数百 KB。其他内容（EXIF、位置、颜色配置文件、HDR）逐字节保留。“移除元数据”已包含此项。
 settings-discard-hdr = 以 SDR 压缩（舍弃 HDR）
-settings-discard-hdr-hint = 带增益图的 HDR 照片将保存为普通 SDR JPEG：增益图及其 HDR 元数据被舍弃，并且可以调整尺寸。HDR 动态照片会被跳过。
+settings-discard-hdr-hint = 从 Ultra HDR JPEG 和 Apple HEIC 副本中移除受支持的增益图。跳过 HDR 动态照片。
 settings-unsigned-copies-hint = 部分相机会使用 C2PA 内容凭据为照片签名。任何重新压缩都会使签名失效，因此默认跳过这类照片。开启后，副本将不带凭据写入；原件保持不变。
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = 更新
 settings-updates-auto = 自动检查更新
 settings-updates-auto-hint = 启动时以及每 12 小时，{ $app } 会向 GitHub 询问是否有新版本。这是它唯一的网络请求：不会发送关于你或你的照片的任何信息，未经你确认也不会安装任何内容。
 settings-updates-prereleases = 包括预发布版本
+
+settings-jpeg-only = 仅限 JPEG
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = 更快
+settings-codec-default = 默认
+settings-codec-higher = 增加处理量
+settings-png-level = PNG · 优化级别
+settings-avif-speed = AVIF · 编码速度
+settings-jxl-effort = JPEG XL · 编码处理量
+settings-min-savings-percent-hint = 两项节省阈值适用于所有优化格式。
+settings-png-level-hint = 级别越高，压缩耗时越长。默认值为 2。
+settings-avif-speed-hint = 速度越低，压缩耗时越长。默认值为 8。
+settings-jxl-effort-hint = 处理量越大，压缩耗时越长。无损默认值为 9，有损默认值为 7。

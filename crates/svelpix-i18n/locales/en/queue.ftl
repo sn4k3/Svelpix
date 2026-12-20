@@ -51,5 +51,5 @@ badge-not-resized = Not resized
 queue-not-resized = Not resized: { $reason }
 badge-quality = Q{ $quality }
 badge-lossless = Lossless
-queue-compression = JPEG quality { $quality } · SSIMULACRA2 score { $score }
+queue-compression = quality { $quality } · SSIMULACRA2 score { $score }
 queue-compression-lossless = Lossless: same pixels, smaller file

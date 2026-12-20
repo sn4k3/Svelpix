@@ -96,13 +96,13 @@ notice-settings-export-failed = Impossible d’exporter les réglages : { $error
 notice-settings-imported = Réglages importés.
 notice-settings-import-failed = Impossible d’importer les réglages : { $error }
 settings-strip-metadata = Supprimer les métadonnées
-settings-strip-metadata-hint = Supprime des fichiers produits l’EXIF (dont la position et les informations de l’appareil), le XMP, l’IPTC et les commentaires. Le profil colorimétrique, l’orientation et ce dont une gain map HDR ou un Motion Photo a besoin sont conservés. Les identifiants C2PA de l’appareil restent soumis à leur propre option.
+settings-strip-metadata-hint = Supprime les métadonnées compatibles des JPEG, PNG, WebP, TIFF, AVIF, JPEG XL et HEIC. Conserve le profil colorimétrique et l’orientation. Les GIF avec commentaires sont ignorés.
 settings-skip-externally-optimized = Ignorer les photos optimisées par d’autres applications
 settings-skip-externally-optimized-hint = Reconnaît les photos déjà compressées par un autre optimiseur, comme JPEGmini, grâce à la note qu’il laisse dans le fichier, et les ignore : les recompresser fait gagner peu et peut coûter en qualité.
 settings-strip-debug-data = Supprimer les données de débogage de l’appareil
 settings-strip-debug-data-hint = Supprime les données que les appareils photo des téléphones enregistrent uniquement pour le débogage du fabricant, comme les enregistrements de débogage Qualcomm, qui peuvent ajouter des centaines de Ko à chaque photo. Tout le reste (EXIF, position, profil colorimétrique, HDR) est conservé octet par octet. Supprimer les métadonnées inclut déjà cette option.
 settings-discard-hdr = Compresser en SDR (supprimer le HDR)
-settings-discard-hdr-hint = Les photos HDR avec gain map sont enregistrées en JPEG SDR standard : la gain map et ses métadonnées HDR sont supprimées, et elles peuvent être redimensionnées. Les Motion Photos HDR sont ignorés.
+settings-discard-hdr-hint = Supprime les cartes de gain compatibles des copies Ultra HDR JPEG et Apple HEIC. Les photos animées HDR sont ignorées.
 settings-unsigned-copies-hint = Certains appareils signent les photos avec des Content Credentials C2PA. Toute recompression invalide cette signature : ces photos sont donc ignorées par défaut. Si l’option est activée, les copies sont écrites sans l’identifiant ; l’original le conserve intact.
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = Mises à jour
 settings-updates-auto = Rechercher les mises à jour automatiquement
 settings-updates-auto-hint = Au démarrage puis toutes les 12 heures, { $app } demande à GitHub si une version plus récente existe. C’est sa seule requête réseau : rien sur vous ni sur vos photos n’est envoyé, et rien n’est installé sans votre accord.
 settings-updates-prereleases = Inclure les préversions
+
+settings-jpeg-only = JPEG uniquement
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = Plus rapide
+settings-codec-default = Par défaut
+settings-codec-higher = Plus d’effort
+settings-png-level = PNG · Niveau d’optimisation
+settings-avif-speed = AVIF · Vitesse d’encodage
+settings-jxl-effort = JPEG XL · Effort d’encodage
+settings-min-savings-percent-hint = Les deux seuils de gain s’appliquent à tous les formats optimisés.
+settings-png-level-hint = Plus le niveau est élevé, plus la compression prend du temps. La valeur par défaut est 2.
+settings-avif-speed-hint = Une vitesse plus basse donne plus de temps à la compression. La valeur par défaut est 8.
+settings-jxl-effort-hint = Un effort plus élevé donne plus de temps à la compression. Par défaut, 9 sans perte et 7 avec pertes.

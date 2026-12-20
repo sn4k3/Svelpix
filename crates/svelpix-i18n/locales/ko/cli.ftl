@@ -72,7 +72,7 @@ cli-help-optimize-arg-workers = 작업자 스레드 수(0 = 자동).
 cli-help-optimize-arg-quiet = 요약만 출력합니다.
 cli-help-optimize-arg-no_history = 이번 실행에서는 로컬 기록을 읽거나 쓰지 않습니다.
 cli-help-optimize-arg-unsigned_copies = 지원되는 카메라 C2PA 자격 증명을 제외하여 서명 없는 사본을 만듭니다. --replace와 함께 사용할 수 없습니다.
-cli-help-optimize-arg-unsigned_in_place = --replace와 함께: 바꾼 원본에서 지원되는 카메라 C2PA 자격 증명을 제외합니다. 서명된 사진은 백업에만 남습니다.
+cli-help-optimize-arg-unsigned_in_place = --replace와 함께: 바꾼 원본에서 지원되는 카메라 C2PA 자격 증명을 제외합니다. 서명된 사진은 백업에만 남습니다. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 모든 작업자가 한꺼번에 사용할 수 있는 작업 메모리(MiB, 기본값 8192). 큰 사진은 동시에 처리하는 파일 수를 줄여 실행하며, 전체 예산보다 많은 메모리가 필요한 사진은 RESOURCE_LIMIT으로 건너뜁니다.
 cli-help-history = 로컬 최적화 기록(통계, 최근 항목, 삭제).
 cli-help-history-stats = 전체 로컬 기록의 합계.
@@ -90,8 +90,8 @@ cli-help-mcp-serve-arg-allow_read = 서버가 읽을 수 있는 폴더(반복 �
 cli-help-mcp-serve-arg-allow_write = 최적화한 사본을 쓸 수 있는 폴더(반복 지정 가능). 기본값: 없음.
 
 ## 제자리 교체와 저널.
-cli-help-optimize-arg-replace = 원본을 제자리에서 교체합니다(--yes 필요). --no-backup을 지정하지 않으면 각 원본의 검증된 백업이 유지됩니다.
-cli-help-optimize-arg-no_backup = --replace와 함께 사용하면 원본 백업을 남기지 않습니다.
+cli-help-optimize-arg-replace = 원본을 제자리에서 교체합니다(--yes 필요). --no-backup을 지정하지 않으면 각 원본의 검증된 백업이 유지됩니다. ({ settings-jpeg-only })
+cli-help-optimize-arg-no_backup = --replace와 함께 사용하면 원본 백업을 남기지 않습니다. ({ settings-jpeg-only })
 cli-help-optimize-arg-yes = 이번 실행의 --replace를 확인합니다.
 cli-help-journal = 제자리 교체 저널: 목록, 복구, 복원, 백업 정리.
 cli-help-journal-list = 최근 제자리 교체를 최신순으로 표시합니다.
@@ -146,7 +146,7 @@ cli-help-common-arg-min_savings_percent = 파일을 유지하기 위한 최소 �
 cli-help-common-arg-min_savings_kib = 파일을 유지하기 위한 최소 절감량(KiB, 기본값 4).
 cli-help-common-arg-csv = 모든 파일의 CSV 보고서도 이 경로에 씁니다.
 cli-help-common-arg-quiet = 요약만 출력합니다.
-cli-help-export = 크기를 조정한 사본(웹, 이메일 또는 사용자 지정 크기)을 별도 폴더에 씁니다. HDR 및 모션 포토는 거부됩니다.
+cli-help-export = 크기를 조정한 사본(웹, 이메일 또는 사용자 지정 크기)을 별도 폴더에 씁니다. HDR 및 모션 포토는 거부됩니다. ({ settings-jpeg-only })
 cli-help-export-arg-paths = 파일 및/또는 폴더.
 cli-help-export-arg-output = 출력 폴더(필수). 상대 폴더 구조가 유지됩니다.
 cli-help-export-arg-preset = 내보내기 프리셋: web(2560 px), email(1600 px), original-size 또는 custom.
@@ -209,9 +209,9 @@ cli-help-export-arg-max_megapixels = 최대 픽셀 수(메가픽셀, 예: 12). �
 cli-help-export-arg-aspect = 1:1, 4:5, 16:9 같은 비율로 중앙을 자릅니다.
 cli-help-export-arg-fixed_orientation = --aspect와 크기 상자를 사진에 맞춰 회전하지 않고 지정한 그대로 적용합니다.
 cli-help-common-arg-strip_metadata = 출력에서 메타데이터(EXIF, XMP, IPTC, 주석)를 제거합니다. ICC 프로필, 방향, HDR 게인 맵 또는 Motion Photo 구조는 유지됩니다.
-cli-help-common-arg-keep_debug_data = 카메라 디버그 데이터(예: Qualcomm 디버그 기록)를 유지합니다. 기본적으로는 제거됩니다. --strip-metadata와 함께 쓰면 무시됩니다.
-cli-help-common-arg-include_externally_optimized = 다른 최적화 도구(JPEGmini, jpeg-recompress)로 이미 압축된 사진도 처리합니다. 기본적으로는 건너뜁니다.
-cli-help-common-arg-discard_hdr = 게인 맵이 있는 HDR 사진을 SDR로만 저장합니다. 게인 맵과 HDR 메타데이터는 버려집니다.
+cli-help-common-arg-keep_debug_data = 카메라 디버그 데이터(예: Qualcomm 디버그 기록)를 유지합니다. 기본적으로는 제거됩니다. --strip-metadata와 함께 쓰면 무시됩니다. ({ settings-jpeg-only })
+cli-help-common-arg-include_externally_optimized = 다른 최적화 도구(JPEGmini, jpeg-recompress)로 이미 압축된 사진도 처리합니다. 기본적으로는 건너뜁니다. ({ settings-jpeg-only })
+cli-help-common-arg-discard_hdr = Ultra HDR JPEG와 Apple HEIC 사본에서 지원되는 게인 맵을 제거합니다. HDR 모션 포토는 건너뜁니다.
 
 ## update
 
@@ -226,3 +226,7 @@ cli-update-downloading = { $name } 다운로드 중({ $size })…
 cli-update-after-exit = 이 명령이 끝나면 설치 프로그램이 시작됩니다.
 cli-update-installed = { $app } { $version }을(를) 설치했습니다.
 cli-update-failed = 업데이트 실패: { $error }
+
+cli-help-common-arg-png_level = PNG · 최적화 수준 (0–6, 기본값 2)
+cli-help-common-arg-avif_speed = AVIF · 인코딩 속도 (0–10, 기본값 8)
+cli-help-common-arg-jxl_effort = JPEG XL · 인코딩 처리량 (1–10). { settings-jxl-effort-hint }

@@ -3,7 +3,7 @@
 reason-unsupported-format = Dit bestandsformaat wordt nog niet ondersteund.
 reason-format-disabled = Dit bestandsformaat is uitgeschakeld.
 reason-codec-unavailable = De systeemcodec voor deze indeling is niet beschikbaar.
-reason-invalid-container = Het bestand is beschadigd of geen geldige JPEG.
+reason-invalid-container = Het bestand is beschadigd of bevat geen geldige afbeelding.
 reason-unsupported-jpeg-variant = Deze JPEG-variant (bijvoorbeeld CMYK, 12-bits of rekenkundig gecodeerd) wordt nog niet ondersteund.
 reason-unsupported-hdr-variant = HDR-foto met gain map in een indeling die niet veilig behouden kan worden: ongewijzigd gelaten.
 reason-content-credentials = Overgeslagen om de C2PA-handtekening van de camera te beschermen. Sta het weglaten van de cameragegevens toe (voor kopieën of vervangen originelen) om deze foto te optimaliseren.

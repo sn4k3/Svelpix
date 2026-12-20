@@ -96,13 +96,13 @@ notice-settings-export-failed = 設定をエクスポートできませんでし
 notice-settings-imported = 設定をインポートしました。
 notice-settings-import-failed = 設定をインポートできませんでした: { $error }
 settings-strip-metadata = メタデータを削除
-settings-strip-metadata-hint = 出力から EXIF（位置情報やカメラ情報を含む）、XMP、IPTC、コメントを削除します。カラープロファイル、向き、HDR ゲインマップや Motion Photo に必要な情報は保持されます。カメラの C2PA 認証情報は引き続き専用のオプションが必要です。
+settings-strip-metadata-hint = JPEG、PNG、WebP、TIFF、AVIF、JPEG XL、HEIC から対応するメタデータを削除します。カラープロファイルと向きは保持します。コメント付きの GIF はスキップします。
 settings-skip-externally-optimized = 他のアプリで最適化済みの写真をスキップ
 settings-skip-externally-optimized-hint = JPEGmini など他の最適化ツールで圧縮済みの写真を、ファイルに残された注記から判別してスキップします。再圧縮しても効果が小さく、画質が落ちることがあります。
 settings-strip-debug-data = カメラのデバッグデータを削除
 settings-strip-debug-data-hint = スマートフォンのカメラがメーカーのデバッグ用にのみ保存するデータ（Qualcomm のデバッグ記録など）を削除します。写真 1 枚あたり数百 KB になることがあります。それ以外（EXIF、位置情報、カラープロファイル、HDR）はバイト単位でそのまま保持されます。「メタデータを削除」にはこの処理も含まれます。
 settings-discard-hdr = SDR で圧縮（HDR を破棄）
-settings-discard-hdr-hint = ゲインマップ付き HDR 写真を通常の SDR JPEG として書き出します。ゲインマップと HDR メタデータは破棄され、サイズ変更もできるようになります。HDR の Motion Photo はスキップされます。
+settings-discard-hdr-hint = Ultra HDR JPEG と Apple HEIC のコピーから対応するゲインマップを削除します。HDR モーションフォトはスキップします。
 settings-unsigned-copies-hint = 一部のカメラは写真に C2PA コンテンツ認証情報で署名します。再圧縮するとこの署名は無効になるため、こうした写真は既定でスキップされます。オンにすると、コピーは認証情報なしで書き出され、元の写真はそのまま保持されます。
 
 ## Updates
@@ -111,3 +111,16 @@ settings-section-updates = アップデート
 settings-updates-auto = アップデートを自動的に確認
 settings-updates-auto-hint = 起動時と 12 時間ごとに、{ $app } は新しいバージョンがあるか GitHub に問い合わせます。これが唯一のネットワーク通信です。あなたや写真に関する情報は送信されず、確認なしに何もインストールされません。
 settings-updates-prereleases = プレリリース版を含める
+
+settings-jpeg-only = JPEG のみ
+settings-jpeg-only-label = { $label } ({ settings-jpeg-only })
+settings-codec-faster = 高速
+settings-codec-default = 既定
+settings-codec-higher = 処理を増やす
+settings-png-level = PNG · 最適化レベル
+settings-avif-speed = AVIF · エンコード速度
+settings-jxl-effort = JPEG XL · エンコード処理量
+settings-min-savings-percent-hint = 両方の削減量の条件が、最適化するすべての形式に適用されます。
+settings-png-level-hint = レベルを上げると圧縮に時間をかけます。既定値は 2 です。
+settings-avif-speed-hint = 速度を下げると圧縮に時間をかけます。既定値は 8 です。
+settings-jxl-effort-hint = 処理量を上げると圧縮に時間をかけます。既定値は可逆で 9、非可逆で 7 です。

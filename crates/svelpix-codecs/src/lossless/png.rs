@@ -2,6 +2,8 @@
 
 use std::{borrow::Cow, io::Cursor};
 
+pub const DEFAULT_LEVEL: u8 = 2;
+
 use super::{Error, ExifRewrite};
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -138,6 +140,14 @@ impl<'a> Png<'a> {
     }
 
     pub fn optimize(self, rewrite: Option<ExifRewrite>) -> Result<Vec<u8>, Error> {
+        self.optimize_with_level(rewrite, DEFAULT_LEVEL)
+    }
+
+    pub fn optimize_with_level(
+        self,
+        rewrite: Option<ExifRewrite>,
+        level: u8,
+    ) -> Result<Vec<u8>, Error> {
         // Only feed the image coding chunks to the compressor. Metadata never
         // passes through its parser or serializer and keeps its original order.
         let mut coding = SIGNATURE.to_vec();
@@ -153,7 +163,7 @@ impl<'a> Png<'a> {
             palette_reduction: false,
             grayscale_reduction: false,
             optimize_alpha: false,
-            ..oxipng::Options::default()
+            ..oxipng::Options::from_preset(level.min(6))
         };
         let recompressed = oxipng::optimize_from_memory(&coding, &options)
             .map_err(|error| Error::Encode(error.to_string()))?;

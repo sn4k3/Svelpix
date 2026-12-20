@@ -134,6 +134,7 @@ fn every_message_formats_without_raw_keys() {
                 ("px", Arg::Num(2560.0)),
                 ("mp", Arg::Num(12.5)),
                 ("ratio", Arg::from("4:5")),
+                ("label", Arg::from("Quality")),
             ];
             let s = loc.t_args(k, &args);
             assert_ne!(&s, k, "{}: {k} not formatted", l.tag);
@@ -305,6 +306,7 @@ fn pseudo_locale_transforms_every_message_and_keeps_values() {
             ("px", Arg::Num(2560.0)),
             ("mp", Arg::Num(12.5)),
             ("ratio", Arg::from("4:5")),
+            ("label", Arg::from("Quality")),
         ];
         let plain = en.t_args(k, &args);
         let p = pseudo.t_args(k, &args);

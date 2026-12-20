@@ -259,6 +259,7 @@ impl SvelpixApp {
             ),
         };
         let encoding = self.encoding_details(profile);
+        let formats = self.t("profile-formats");
         let savings = OptimizationPolicy::default().min_savings;
         let score = profile.min_ssimulacra2().map(|score| {
             self.t_args(
@@ -281,6 +282,7 @@ impl SvelpixApp {
         );
         let accessible = [
             Some(&description),
+            Some(&formats),
             score.as_ref(),
             Some(&minimum),
             Some(&encoding),
@@ -325,6 +327,7 @@ impl SvelpixApp {
                     .w_full()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(name.clone()))
                     .child(div().text_sm().child(description.clone()))
+                    .child(div().text_sm().child(formats.clone()))
                     .child(
                         v_flex()
                             .gap_1()
@@ -400,7 +403,10 @@ impl SvelpixApp {
 
     /// A labelled editor row with a help card; callers append the control.
     pub(super) fn editor_field(&self, key: &'static str) -> gpui_kit::Div {
-        let label = self.t(key);
+        let label = match key {
+            "profile-sampling" | "profile-tables" | "profile-coding" => self.jpeg_only_label(key),
+            _ => self.t(key),
+        };
         let description = self.t(&format!("{key}-help"));
         let title = label.clone();
         let help = HoverCard::new(key)
@@ -496,7 +502,8 @@ impl SvelpixApp {
                 div()
                     .text_sm()
                     .text_color(theme.muted_foreground)
-                    .child(self.t("profile-help")),
+                    .child(self.t("profile-help"))
+                    .child(self.t("profile-formats")),
             )
             .child(
                 field("profile-name").child(

@@ -60,7 +60,7 @@ cli-help-optimize-arg-workers = Hilos de trabajo (0 = automático).
 cli-help-optimize-arg-quiet = Mostrar solo el resumen.
 cli-help-optimize-arg-no_history = No leer ni escribir el historial local en esta ejecución.
 cli-help-optimize-arg-unsigned_copies = Crear copias sin firma omitiendo credenciales C2PA compatibles de la cámara. Incompatible con --replace.
-cli-help-optimize-arg-unsigned_in_place = Con --replace: omite las credenciales C2PA compatibles de la cámara en los originales reemplazados. Solo una copia de seguridad conserva la foto firmada.
+cli-help-optimize-arg-unsigned_in_place = Con --replace: omite las credenciales C2PA compatibles de la cámara en los originales reemplazados. Solo una copia de seguridad conserva la foto firmada. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = Memoria total en MiB (8192 por defecto). Fotos grandes reducen el paralelismo. Las que superen el límite se omiten con RESOURCE_LIMIT.
 cli-help-history = Historial local (estadísticas, entradas recientes y borrado).
 cli-help-history-stats = Totales del historial local.
@@ -76,8 +76,8 @@ cli-help-mcp-serve-arg-allow_replace = Permitir reemplazar originales autorizado
 cli-help-mcp-serve-arg-stdio = Usar stdio (obligatorio, sin escucha de red).
 cli-help-mcp-serve-arg-allow_read = Carpeta de lectura permitida (repetible). Ninguna por defecto.
 cli-help-mcp-serve-arg-allow_write = Carpeta para copias optimizadas (repetible). Ninguna por defecto.
-cli-help-optimize-arg-replace = Reemplazar originales (requiere --yes). Se guarda una copia de seguridad verificada salvo con --no-backup.
-cli-help-optimize-arg-no_backup = Con --replace, no guardar copias de seguridad.
+cli-help-optimize-arg-replace = Reemplazar originales (requiere --yes). Se guarda una copia de seguridad verificada salvo con --no-backup. ({ settings-jpeg-only })
+cli-help-optimize-arg-no_backup = Con --replace, no guardar copias de seguridad. ({ settings-jpeg-only })
 cli-help-optimize-arg-yes = Confirmar --replace esta vez.
 cli-help-journal = Registro de reemplazos: listar, recuperar, restaurar y purgar copias.
 cli-help-journal-list = Reemplazos recientes, más nuevos primero.
@@ -123,7 +123,7 @@ cli-help-common-arg-min_savings_percent = Ahorro mínimo, en porcentaje, para co
 cli-help-common-arg-min_savings_kib = Ahorro mínimo, en KiB, para conservar un archivo (predeterminado 4).
 cli-help-common-arg-csv = Escribir también un informe CSV de todos los archivos en esta ruta.
 cli-help-common-arg-quiet = Mostrar solo el resumen.
-cli-help-export = Escribir copias redimensionadas (web, correo o tamaños personalizados) en una carpeta aparte. Las fotos HDR y con movimiento se rechazan.
+cli-help-export = Escribir copias redimensionadas (web, correo o tamaños personalizados) en una carpeta aparte. Las fotos HDR y con movimiento se rechazan. ({ settings-jpeg-only })
 cli-help-export-arg-paths = Archivos y/o carpetas.
 cli-help-export-arg-output = Carpeta de salida (obligatoria). Se conserva la estructura relativa de carpetas.
 cli-help-export-arg-preset = Ajuste de exportación: web (2560 px), email (1600 px), original-size o custom.
@@ -189,9 +189,9 @@ cli-help-export-arg-max_megapixels = Número máximo de píxeles en megapíxeles
 cli-help-export-arg-aspect = Recorta el centro a una relación como 1:1, 4:5 o 16:9.
 cli-help-export-arg-fixed_orientation = Aplica --aspect y la caja de tamaño tal cual, sin girarlos con la foto.
 cli-help-common-arg-strip_metadata = Elimina metadatos de los archivos generados (EXIF, XMP, IPTC, comentarios); se conservan el perfil ICC, la orientación y la estructura del mapa de ganancia HDR o del Motion Photo.
-cli-help-common-arg-keep_debug_data = Conserva los datos de depuración de la cámara (como los registros de depuración de Qualcomm), que se eliminan de forma predeterminada; se ignora con --strip-metadata.
-cli-help-common-arg-include_externally_optimized = Procesa también las fotos que otro optimizador (JPEGmini, jpeg-recompress) ya comprimió; de forma predeterminada se omiten.
-cli-help-common-arg-discard_hdr = Guarda las fotos HDR con mapa de ganancia solo en SDR; se descartan el mapa de ganancia y sus metadatos HDR.
+cli-help-common-arg-keep_debug_data = Conserva los datos de depuración de la cámara (como los registros de depuración de Qualcomm), que se eliminan de forma predeterminada; se ignora con --strip-metadata. ({ settings-jpeg-only })
+cli-help-common-arg-include_externally_optimized = Procesa también las fotos que otro optimizador (JPEGmini, jpeg-recompress) ya comprimió; de forma predeterminada se omiten. ({ settings-jpeg-only })
+cli-help-common-arg-discard_hdr = Quita los mapas de ganancia compatibles de las copias Ultra HDR JPEG y Apple HEIC. Se omiten las fotos en movimiento HDR.
 
 ## update
 
@@ -206,3 +206,7 @@ cli-update-downloading = Descargando { $name } ({ $size })…
 cli-update-after-exit = El instalador se inicia cuando termina este comando.
 cli-update-installed = { $app } { $version } instalado.
 cli-update-failed = La actualización falló: { $error }
+
+cli-help-common-arg-png_level = PNG · Nivel de optimización (0–6, Predeterminado 2)
+cli-help-common-arg-avif_speed = AVIF · Velocidad del codificador (0–10, Predeterminado 8)
+cli-help-common-arg-jxl_effort = JPEG XL · Esfuerzo del codificador (1–10). { settings-jxl-effort-hint }
