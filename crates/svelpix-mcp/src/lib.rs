@@ -1648,14 +1648,14 @@ mod tests {
                 assert!(!format.lossless);
             }
             if format.format == "jxl" {
-                assert!(!format.inspect);
-                assert!(!format.lossless);
+                assert!(format.inspect);
+                assert!(format.lossless);
             }
             assert_eq!(
                 format.optimize_same_format,
                 matches!(
                     format.format.as_str(),
-                    "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif"
+                    "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif" | "jxl"
                 )
             );
         }

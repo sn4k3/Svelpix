@@ -49,6 +49,9 @@ jobs:
       # libjpeg-turbo's x64 SIMD is NASM; ARM64 uses NEON intrinsics instead.
       - if: matrix.arch == 'x64'
         uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      - name: Configure LLVM and MSVC for libjxl
+        shell: pwsh
+        run: ./scripts/setup-windows-libjxl.ps1 -Arch ${{ matrix.arch }}
       - name: Validate version input
         shell: pwsh
         env:

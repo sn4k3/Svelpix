@@ -93,7 +93,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF and supported static AVIF. JPEG XL is recognized by signature and reports no optimization support. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF supported static AVIF and supported static JPEG XL. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -122,7 +122,7 @@ reports `FORMAT_DISABLED` before codec availability is checked. An omitted or
 empty array leaves all formats enabled. PNG, GIF, TIFF and VP8L WebP produce
 same-format lossless copies. VP8 WebP uses the selected profile's JPEG score
 threshold and candidate budget. Supported AVIF also uses scored profiles. The
-lossless profile skips VP8 and AVIF. Export and in-place replacement are
+lossless profile skips VP8, AVIF and lossy JPEG XL. Export and in-place replacement are
 JPEG operations.
 
 ```json
@@ -173,7 +173,8 @@ Set `strip_metadata` to `true` when the copy was optimized with metadata
 stripping. Validation checks the expected removals and retained colour profile
 and display orientation. PNG, GIF, TIFF and VP8L use exact lossless validation.
 VP8 validation checks quality and exact alpha. AVIF checks quality, sample
-format, colour signalling and retained items and properties.
+format, colour signalling and retained items and properties. JPEG XL checks
+retained boxes, ICC, and full-depth samples or scored quality and exact alpha.
 
 ```json
 { "original": "Trip/a.jpg", "candidate": "Trip-optimized/Trip/a.jpg", "profile": "balanced" }
@@ -277,7 +278,7 @@ has `source_path`, `output_path` (only for written files), `status`
 (`optimized` / `would_optimize` / `exported` / `would_export` / `skipped` /
 `failed` / `cancelled`), `export_size` (exports only),
 `reason`, `detail`, `original_bytes`, `output_bytes`, `saved_bytes`,
-`hdr_detected`, `motion_detected`, `method` (`lossless_transcode` / `lossless_reencode` / `webp_reencode` / `avif_reencode` /
+`hdr_detected`, `motion_detected`, `method` (`lossless_transcode` / `lossless_reencode` / `webp_reencode` / `avif_reencode` / `jxl_reencode` /
 `reencode`), `score`, `quality`, `progressive`, `candidates_evaluated`,
 `validation` (`passed` / `failed`), `checks` (each with `id` and `status`:
 `passed`, `failed`, `not_applicable` or `not_evaluated`) and `duration_ms`.

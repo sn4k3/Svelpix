@@ -16,6 +16,7 @@ thiserror.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+jxl-codec.workspace = true
 ravif.workspace = true
 av1oxide.workspace = true
 crc32fast.workspace = true

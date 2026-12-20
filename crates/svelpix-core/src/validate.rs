@@ -6,6 +6,8 @@
 //! applied (metadata, gain map, Motion Photo video, fidelity, savings). It
 //! never writes anything.
 
+use std::sync::atomic::AtomicBool;
+
 use serde::Serialize;
 use svelpix_codecs::{
     ColorProfile, DecodedImage, MetricReference, SECONDARY_METRIC_ID, butteraugli_distance,
@@ -94,6 +96,15 @@ pub fn validate(
     candidate: &[u8],
     policy: &OptimizationPolicy,
 ) -> ValidationOutcome {
+    validate_with_cancel(original, candidate, policy, &AtomicBool::new(false))
+}
+
+pub(crate) fn validate_with_cancel(
+    original: &[u8],
+    candidate: &[u8],
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> ValidationOutcome {
     let orig_insp = inspect_for_optimization(original, policy);
     let cand_insp = inspect_for_optimization(
         candidate,
@@ -109,6 +120,7 @@ pub fn validate(
             | crate::ImageFormat::Webp
             | crate::ImageFormat::Tiff
             | crate::ImageFormat::Avif
+            | crate::ImageFormat::Jxl
     );
     let threshold = if lossless_format {
         None
@@ -133,7 +145,7 @@ pub fn validate(
         report: ValidationReport { checks: Vec::new() },
     };
     let checks = if lossless_format {
-        crate::optimize::lossless::checks(original, candidate, policy, &mut out)
+        crate::optimize::lossless::checks(original, candidate, policy, &mut out, cancel)
     } else {
         run_checks(original, candidate, policy, &mut out)
     };

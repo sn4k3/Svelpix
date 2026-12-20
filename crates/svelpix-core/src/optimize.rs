@@ -98,6 +98,9 @@ pub enum Candidate {
     AvifReencode {
         quality: u8,
     },
+    JxlReencode {
+        quality: u8,
+    },
 }
 
 impl Candidate {
@@ -105,7 +108,9 @@ impl Candidate {
         match self {
             Self::LosslessTranscode { .. } => None,
             Self::Reencode(p) => Some(p.quality),
-            Self::WebpReencode { quality } | Self::AvifReencode { quality } => Some(*quality),
+            Self::WebpReencode { quality }
+            | Self::AvifReencode { quality }
+            | Self::JxlReencode { quality } => Some(*quality),
             Self::LosslessReencode => None,
         }
     }
@@ -114,7 +119,10 @@ impl Candidate {
         match self {
             Self::LosslessTranscode { progressive } => *progressive,
             Self::Reencode(p) => p.progressive,
-            Self::LosslessReencode | Self::WebpReencode { .. } | Self::AvifReencode { .. } => false,
+            Self::LosslessReencode
+            | Self::WebpReencode { .. }
+            | Self::AvifReencode { .. }
+            | Self::JxlReencode { .. } => false,
         }
     }
 
@@ -126,6 +134,7 @@ impl Candidate {
             Self::LosslessReencode => "lossless_reencode",
             Self::WebpReencode { .. } => "webp_reencode",
             Self::AvifReencode { .. } => "avif_reencode",
+            Self::JxlReencode { .. } => "jxl_reencode",
         }
     }
 
@@ -546,7 +555,8 @@ pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -
         | crate::ImageFormat::Gif
         | crate::ImageFormat::Webp
         | crate::ImageFormat::Tiff
-        | crate::ImageFormat::Avif => lossless::optimize(data, policy, cancel, &inspection),
+        | crate::ImageFormat::Avif
+        | crate::ImageFormat::Jxl => lossless::optimize(data, policy, cancel, &inspection),
         _ => skip(
             inspection
                 .capability

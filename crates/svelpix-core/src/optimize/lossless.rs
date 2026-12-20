@@ -1,11 +1,12 @@
 //! Shared inspection and validation for raster codecs.
 mod avif;
+mod jxl;
 mod webp;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use svelpix_codecs::lossless::{
-    Error, ExifRewrite, avif::Avif, gif::Gif, png::Png, tiff::Tiff, webp::Webp,
+    Error, ExifRewrite, avif::Avif, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
 };
 
 use svelpix_container::exif;
@@ -34,6 +35,7 @@ enum Raster<'a> {
     Webp(Webp<'a>),
     Avif(Box<Avif<'a>>),
     Tiff(Tiff<'a>),
+    Jxl(Box<Jxl<'a>>),
 }
 
 impl<'a> Raster<'a> {
@@ -44,6 +46,7 @@ impl<'a> Raster<'a> {
             ImageFormat::Tiff => Tiff::parse(data).map(Self::Tiff),
             ImageFormat::Webp => Webp::parse(data).map(Self::Webp),
             ImageFormat::Avif => Avif::parse(data).map(Box::new).map(Self::Avif),
+            ImageFormat::Jxl => Jxl::parse(data).map(Box::new).map(Self::Jxl),
             _ => Err(Error::Unsupported("same-format lossless codec unavailable")),
         }
     }
@@ -54,6 +57,7 @@ impl<'a> Raster<'a> {
             Self::Tiff(t) => t.dimensions,
             Self::Webp(w) => w.dimensions,
             Self::Avif(avif) => avif.dimensions,
+            Self::Jxl(jxl) => jxl.dimensions,
             Self::Gif(g) => (u32::from(g.width), u32::from(g.height)),
         }
     }
@@ -96,6 +100,18 @@ pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPol
                     Some((
                         ReasonCode::ResourceLimit,
                         "image exceeds working memory budget".into(),
+                    ))
+                } else if matches!(&raster, Raster::Jxl(jxl) if jxl.credentials && !policy.unsigned_copies)
+                {
+                    Some((
+                        ReasonCode::ContentCredentials,
+                        "recompression invalidates the JPEG XL credential".into(),
+                    ))
+                } else if matches!(&raster, Raster::Jxl(jxl) if jxl.uses_xyb() && policy.profile == Profile::Lossless)
+                {
+                    Some((
+                        ReasonCode::UnsupportedOperation,
+                        "lossy JPEG XL requires a scored profile".into(),
                     ))
                 } else if format == ImageFormat::Avif && policy.profile == Profile::Lossless {
                     Some((
@@ -162,6 +178,9 @@ pub(super) fn optimize(
     if let Raster::Avif(source) = &raster {
         return avif::optimize(original, source, policy, cancel);
     }
+    if let Raster::Jxl(source) = &raster {
+        return jxl::optimize(original, source, policy, cancel);
+    }
     let encode = || {
         match raster {
             Raster::Png(png) => {
@@ -174,7 +193,9 @@ pub(super) fn optimize(
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
             }
-            Raster::Avif(_) => Err(Error::Unsupported("lossless encoder unavailable")),
+            Raster::Avif(_) | Raster::Jxl(_) => {
+                Err(Error::Unsupported("lossless encoder unavailable"))
+            }
         }
     };
     let bytes = match encode() {
@@ -223,6 +244,7 @@ pub(crate) fn checks(
     candidate: &[u8],
     policy: &OptimizationPolicy,
     out: &mut ValidationOutcome,
+    cancel: &AtomicBool,
 ) -> Checks {
     let mut checks = Vec::new();
     for (id, inspection) in [
@@ -252,6 +274,11 @@ pub(crate) fn checks(
 
     let format = out.original.format;
     let budget = policy.limits.memory_budget_bytes;
+    if format == ImageFormat::Jxl {
+        jxl::checks(original, candidate, policy, out, &mut checks, cancel);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
     if format == ImageFormat::Avif {
         avif::checks(original, candidate, policy, out, &mut checks);
         push_savings(policy, out, &mut checks);

@@ -8,10 +8,16 @@ Prerequisites:
 | --- | --- | --- |
 | rustup | The toolchain is pinned in `rust-toolchain.toml` and installed on first use | Rust 1.100.1 |
 | Visual Studio 2022 Build Tools | "Desktop development with C++" workload (MSVC + Windows SDK). Found automatically; `cl` does not need to be on `PATH` | — |
-| CMake ≥ 3.x | Builds libjpeg-turbo from source | CMake 4.4.4 |
+| CMake ≥ 3.16 | Builds libjpeg-turbo and libjxl from source | CMake 4.4.4 |
+| LLVM and Ninja | Bundled libjxl uses `clang-cl` with Ninja on MSVC. Rust bindings use `libclang` | LLVM 23.1.7 |
 | NASM | Required: SIMD is mandatory (`require-simd`) | NASM 2.16.01 |
 
+Use a Visual Studio Developer PowerShell so the MSVC linker precedes any GNU
+linker from tools such as Strawberry Perl. Add LLVM for this terminal only.
+
 ```powershell
+$env:Path = 'C:\Program Files\LLVM\bin;' + $env:Path
+Get-Command clang-cl, link.exe, ninja
 cargo build                     # debug
 cargo build --release           # optimized (thin LTO)
 cargo run -p svelpix-desktop      # desktop app
@@ -48,7 +54,7 @@ Run the script again after moving the checkout to get the new path.
 ### Notes
 
 - `.cargo/config.toml` links the C runtime statically on MSVC
-  ([ADR 0004](adr/0004-static-msvc-crt.md)).
+  ([ADR 0004](adr/0004-static-msvc-crt.md)). libjxl also uses the static CRT.
 - Dependencies are optimized (`opt-level = 2`) even in debug builds, so
   codecs and metric run at usable speed.
 - `Cargo.lock` is committed. Use `--locked` for reproducible builds.

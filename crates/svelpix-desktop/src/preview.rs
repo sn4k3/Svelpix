@@ -74,6 +74,53 @@ fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
             .into_rgba8();
         return Ok(Arc::new(prepare_rgba(rgba)));
     }
+    if info.format == ImageFormat::Jxl {
+        if let Some(detail) = info.capability.detail {
+            return Err(detail);
+        }
+        let source = svelpix_codecs::lossless::jxl::Jxl::parse(&data).map_err(|e| e.to_string())?;
+        let decoded = source
+            .decode(
+                limits.memory_budget_bytes,
+                &std::sync::atomic::AtomicBool::new(false),
+                false,
+                true,
+            )
+            .map_err(|e| e.to_string())?;
+        let profile = ColorProfile::from_icc(&decoded.rendered_icc).map_err(|e| e.to_string())?;
+        let img = decoded.metric_image().map_err(|e| e.to_string())?;
+        let img = profile.to_srgb8(&img).map_err(|e| e.to_string())?;
+        let channels = decoded.channels.count() as usize;
+        let colours = if decoded.channels.is_gray() { 1 } else { 3 };
+        let rgba = img
+            .pixels
+            .chunks_exact(colours)
+            .zip(decoded.samples.chunks_exact(channels))
+            .flat_map(|(pixel, samples)| {
+                let alpha = if decoded.channels.has_alpha() {
+                    ((u32::from(samples[channels - 1]) + 128) / 257) as u8
+                } else {
+                    255
+                };
+                if colours == 1 {
+                    [pixel[0], pixel[0], pixel[0], alpha]
+                } else {
+                    [pixel[0], pixel[1], pixel[2], alpha]
+                }
+            })
+            .collect();
+        let image = ImageBuffer::from_raw(decoded.dimensions.0, decoded.dimensions.1, rgba)
+            .ok_or_else(|| "invalid JPEG XL preview".to_owned())?;
+        let mut image = image::DynamicImage::ImageRgba8(image);
+        if let Some(orientation) = source
+            .tiff_orientation(svelpix_container::exif::orientation)
+            .map_err(|e| e.to_string())?
+            .and_then(|value| image::metadata::Orientation::from_exif(value as u8))
+        {
+            image.apply_orientation(orientation);
+        }
+        return Ok(Arc::new(prepare_rgba(image.into_rgba8())));
+    }
     if info.format == ImageFormat::Avif {
         if let Some(detail) = info.capability.detail {
             return Err(detail);

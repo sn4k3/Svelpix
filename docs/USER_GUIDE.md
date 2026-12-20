@@ -256,14 +256,17 @@ Skips are a safety feature, not errors. Common reasons:
   compressed again.
 - **Format disabled** (`FORMAT_DISABLED`). Enable the format in the Formats
   section in Settings to let the app process it when its codec is available.
-- **Unsupported format** (`UNSUPPORTED_FORMAT`). JPEG XL files are recognized
-  and skipped because this build has no JPEG XL encoder.
+- **Content credentials** (`CONTENT_CREDENTIALS`). JPEG XL files with JUMBF
+  are skipped unless you allow unsigned copies.
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
   optimizer, such as JPEGmini or jpeg-recompress, already compressed the
   photo and left its note in the file. Compressing it again saves little
   and can cost quality. Turn off **Skip photos optimized by other apps** in
   Settings (`--include-externally-optimized` in the CLI) to process such
   photos anyway; the other rules then still apply.
+
+JPEG XL files are processed one at a time. Each briefly uses every processor,
+even in Quiet mode. Other formats can continue processing during a JPEG XL job.
 
 The full list is in [COMPATIBILITY.md](COMPATIBILITY.md).
 
@@ -328,7 +331,7 @@ shown disabled.
     photos can then also be resized. HDR Motion Photos are skipped.
   - **Remove metadata** removes private metadata such as EXIF location,
     camera and date details, XMP, IPTC and comments where supported. The colour
-    profile and display orientation are kept. JPEG, PNG, WebP and AVIF store
+    profile and display orientation are kept. JPEG, PNG, WebP, AVIF and JPEG XL store
     non-default orientation in a one-tag EXIF. TIFF keeps its Orientation tag
     and removes EXIF and GPS directories and XMP, IPTC and Photoshop tags.
     JPEG also removes FlashPix data and keeps what an HDR gain map or Motion

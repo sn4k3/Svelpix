@@ -13,6 +13,11 @@ crc32fast.workspace = true
 gif.workspace = true
 flate2.workspace = true
 tiff.workspace = true
+jxl-codec.workspace = true
+jxl-oxide.workspace = true
+jxl-bitstream.workspace = true
+jxl-oxide-common.workspace = true
+brotli-decompressor.workspace = true
 av1oxide.workspace = true
 rav1e.workspace = true
 webp.workspace = true
@@ -24,6 +29,9 @@ serde.workspace = true
 ssimulacra2.workspace = true
 thiserror.workspace = true
 turbojpeg = { version = "1.5.1", default-features = false, features = ["cmake", "require-simd"] }
+
+[target.'cfg(all(target_os = "windows", target_env = "msvc"))'.dependencies]
+jxl-codec = { workspace = true, features = ["static-crt"] }
 
 [lints]
 workspace = true

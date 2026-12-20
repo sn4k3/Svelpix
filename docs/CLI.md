@@ -63,7 +63,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `-q, --quiet` | Print only the summary. |
 | `--memory-budget-mib <MIB>` | Working memory all workers may reserve at once (default 8192). Large photos run with fewer files in parallel; a photo needing more than the whole budget is skipped with `RESOURCE_LIMIT`. See [BENCHMARKS.md](BENCHMARKS.md). |
 | `--exclude <PATTERN>` | Skip discovered files matching the pattern (repeatable, at most 256 characters each). `*` matches within a name, `**` across folders, `?` one character; matching is case-insensitive. A pattern without `/` matches the file name; with `/` it matches the path below the added folder (for example `Raw/**`). Files named explicitly are never excluded. |
-| `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG, WebP and AVIF keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
+| `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG, WebP, AVIF and JPEG XL keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
 | `--disable-format <FORMAT>` | Skip sources with the specified format before checking codec support. Repeat with any of `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, or `gif`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--include-externally-optimized` | Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--keep-debug-data` | Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
@@ -99,9 +99,10 @@ produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
 uses the same threshold and budget with rav1e speed 8. AVIF uses one codec
 thread per job for decoding and encoding, with the selected resource mode
-controlling concurrent jobs. Lossless skips VP8 and AVIF. JPEG XL reports
-`UNSUPPORTED_FORMAT` with an encoder-unavailable detail. HEIF is recognized
-and skipped. In-place replacement and
+controlling concurrent jobs. JPEG XL uses exact modular encoding or scored
+VarDCT distance search with exact alpha. Lossless skips VP8, AVIF and lossy
+JPEG XL. JPEG XL JUMBF requires `--unsigned-copies` to remove it. HEIF is
+recognized and skipped. In-place replacement and
 resizing are JPEG operations. Disabled formats report `FORMAT_DISABLED`.
 Enabled formats without a codec report `UNSUPPORTED_FORMAT`.
 
@@ -113,7 +114,7 @@ Per file: `job_id`, `source_path`, `output_path`, `status`
 `reason` (stable code, see [COMPATIBILITY.md](COMPATIBILITY.md)), `detail`,
 `format`, `original_bytes`, `output_bytes`, `saved_bytes`, `hdr_detected`,
 `motion_detected`, `method` (`lossless_transcode`, `reencode`, or
-`lossless_reencode`, `webp_reencode` or `avif_reencode`), `score`
+`lossless_reencode`, `webp_reencode`, `avif_reencode` or `jxl_reencode`), `score`
 (SSIMULACRA2; `null` for lossless), `quality` (re-encodes only), `progressive`,
 `candidates_evaluated`, `validation`, `duration_ms`, `source_hash` and
 `output_hash` (BLAKE3, hex; the output hash is present for optimized and
@@ -189,6 +190,8 @@ PNG validation also checks full-depth samples.
 TIFF validation compares decoded samples and retained tags. WebP checks RGBA
 for VP8L and quality scores plus exact alpha for VP8. AVIF checks its retained
 items, properties, sample format, colour signalling and perceptual quality.
+JPEG XL checks retained boxes and colour profile, then full-depth samples for
+modular images or quality and exact alpha for VarDCT.
 GIF validation checks the inputs to each composited frame, frame timing and looping.
 
 ## `svelpix benchmark <PATHS>... -o <DIR> [--profile P]`

@@ -727,6 +727,7 @@ fn process_inner(
                 | ImageFormat::Webp
                 | ImageFormat::Tiff
                 | ImageFormat::Avif
+                | ImageFormat::Jxl
         )
     {
         let mut r = fail(

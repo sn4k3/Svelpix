@@ -35,6 +35,9 @@ jobs:
           components: clippy, rustfmt
       # libjpeg-turbo is built from source with SIMD required; it needs NASM.
       - uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
+      - name: Configure LLVM and MSVC for libjxl
+        shell: pwsh
+        run: ./scripts/setup-windows-libjxl.ps1
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Branding consistency
         shell: pwsh

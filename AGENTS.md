@@ -11,7 +11,7 @@ Instructions for coding agents (Codex, Claude Code) working in this repository.
 - Branding: `./scripts/check-branding.ps1` (PowerShell 7)
 - Licenses/advisories: `cargo deny check`
 
-Native build needs CMake and NASM on `PATH` (libjpeg-turbo is built from source).
+Native builds need CMake and NASM on `PATH`. Windows builds also need LLVM `clang-cl`, `libclang` and Ninja for bundled libjxl. Put the MSVC linker ahead of GNU linker tools on `PATH`.
 
 ## GPUI rules
 

@@ -51,7 +51,7 @@ impl ImageFormat {
     pub fn supports_optimization(self) -> bool {
         matches!(
             self,
-            Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff | Self::Avif
+            Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff | Self::Avif | Self::Jxl
         )
     }
 
@@ -179,6 +179,10 @@ impl Inspection {
                 .saturating_add(32 << 20)
                 .saturating_add(pixels.saturating_mul(160))
                 .saturating_add(bytes.saturating_mul(4)),
+            ImageFormat::Jxl => base
+                .saturating_add(32 << 20)
+                .saturating_add(pixels.saturating_mul(176))
+                .saturating_add(bytes.saturating_mul(4)),
             ImageFormat::Tiff => base
                 .saturating_add(pixels.saturating_mul(16))
                 .saturating_add(bytes.saturating_mul(2)),
@@ -233,13 +237,8 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
         | ImageFormat::Gif
         | ImageFormat::Webp
         | ImageFormat::Tiff
-        | ImageFormat::Avif => crate::optimize::lossless::inspect(format, data, policy),
-        ImageFormat::Jxl => Inspection::unsupported(
-            format,
-            data.len(),
-            ReasonCode::UnsupportedFormat,
-            "JPEG XL encoder unavailable in this build".into(),
-        ),
+        | ImageFormat::Avif
+        | ImageFormat::Jxl => crate::optimize::lossless::inspect(format, data, policy),
         _ => Inspection::unsupported(
             format,
             data.len(),

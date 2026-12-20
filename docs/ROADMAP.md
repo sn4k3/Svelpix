@@ -212,21 +212,21 @@ outside this phase.
 Supported SDR AVIF still images use av1oxide decode and rav1e encode at speed 8
 with one codec thread per job for both decode and encode. The resource mode
 limits concurrent jobs. The search uses the profile’s candidate budget and
-stops if the highest-quality candidate fails the score. Alpha, sequences, derived images and HDR are skipped. JPEG XL and HEIF are
-recognized and skipped.
+stops if the highest-quality candidate fails the score. Alpha, sequences, derived images and HDR are skipped.
 
 Verification uses generated fixtures. No GUI checks by hand or real camera
 samples were used for this phase.
 
-### Phase 3b — JPEG XL build probe
+### Phase 3d — static JPEG XL
 
-The vendored libjxl build through `jxl-codec` could not find `clang-cl` for
-C or C++ on Windows. JPEG XL remains recognized and skipped. Automated tests
-cover its skip and format switch. GUI and camera samples were outside this
-verification.
+Supported still images use jxl-oxide decoding and bundled libjxl encoding.
+An exclusive, cancellable guard serializes JPEG XL codec calls. The encoder
+uses a machine-sized pool inside that guard, including in Quiet mode.
+Automated tests use encoder-generated fixtures. The GUI has yet to be checked
+by hand and real camera samples have yet to be tested.
 
-Future work includes JPEG XL support, shell integration, other platforms and
-hardening. HEIF optimization remains disabled by design.
+Future work includes shell integration, other platforms and hardening. HEIF
+optimization remains disabled by design.
 
 ## Owner-side items
 
