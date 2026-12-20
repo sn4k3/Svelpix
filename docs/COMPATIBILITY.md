@@ -34,7 +34,7 @@ ships yet.
 | JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
 | Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. |
 | Animated PNG (APNG) | Yes | Skipped with `UNSUPPORTED_OPERATION` | Detail is `animated PNG`. |
-| GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing and looping are preserved. Comments, plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
+| GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing, looping and comments are preserved; strip removes the comments. Plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
 | Static WebP (VP8L) | Yes | Exact RGBA in every profile | Includes RGB under transparent pixels. ICCP is always retained. For both VP8L and VP8, stripping drops XMP and reduces EXIF to a single orientation tag for values 2–8. Otherwise it removes EXIF. |
 | Static WebP (VP8) | Yes | Scored profiles only | JPEG score thresholds and candidate budgets, exact alpha. Lossless skips with `UNSUPPORTED_OPERATION`. |
 | Animated or extended WebP | Detected | Animation is skipped with `UNSUPPORTED_OPERATION` | Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
@@ -90,7 +90,7 @@ system codec.
 | --- | --- | --- | --- |
 | <a name="format-jpeg"></a>JPEG | Yes | Yes | Compatible 8-bit JPEG. Supports specific Ultra HDR and Motion Photo layouts. |
 | <a name="format-png"></a>PNG | Yes | | Still images. Optimization level 2 by default (0–6). |
-| <a name="format-gif"></a>GIF | Yes | | Frames, timing and palettes are preserved. Comments and unknown extensions are skipped. |
+| <a name="format-gif"></a>GIF | Yes | | Frames, timing, palettes and comments are preserved. Unknown extensions are skipped. |
 | <a name="format-webp"></a>WebP | VP8L | VP8 | Still images. Encoder method is fixed at 6. |
 | <a name="format-tiff"></a>TIFF | Yes | | Supported single-image classic TIFF. Multi-page, BigTIFF, DNG/RAW and unsafe metadata layouts are skipped. |
 | <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images. Speed 8 by default (0–10). |

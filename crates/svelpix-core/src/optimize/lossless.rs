@@ -18,7 +18,8 @@ use crate::policy::{OptimizationPolicy, Profile};
 use crate::validate::{Checks, ValidationOutcome, push_savings, validate};
 
 use super::{
-    Candidate, CandidateSummary, CheckStatus, OptimizeOutcome, Optimized, ReasonCode, check, skip,
+    Candidate, CandidateSummary, CheckStatus, OptimizeOutcome, Optimized, ReasonCode, check,
+    optimization_comment, optimization_comment_prefix, skip,
 };
 
 pub(crate) fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
@@ -221,6 +222,12 @@ pub(super) fn optimize(
     if let Raster::Jxl(source) = &raster {
         return jxl::optimize(original, source, policy, cancel);
     }
+    let comment = optimization_comment(policy.profile);
+    let stamped = match &raster {
+        Raster::Png(_) => true,
+        Raster::Gif(gif) => gif.takes_comments(),
+        _ => false,
+    };
     let encode = || {
         match raster {
             Raster::Png(png) => {
@@ -229,9 +236,12 @@ pub(super) fn optimize(
                 png.optimize_with_level(
                     exif_rewrite(policy.strip_metadata),
                     policy.codecs.png_level,
+                    Some(&comment),
                 )
             }
-            Raster::Gif(gif) => gif.optimize(budget, cancelled),
+            Raster::Gif(gif) => {
+                gif.optimize(budget, policy.strip_metadata, Some(&comment), cancelled)
+            }
             Raster::Tiff(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
@@ -270,6 +280,19 @@ pub(super) fn optimize(
             .and_then(|c| c.detail.clone())
             .unwrap_or_default();
         return skip(reason, detail, vec![summary]);
+    }
+    let found = validation
+        .report
+        .checks
+        .iter()
+        .find(|c| c.id == "optimization_comment")
+        .and_then(|c| c.detail.as_deref());
+    if found != stamped.then_some(comment.as_str()) {
+        return skip(
+            ReasonCode::MetadataIntegrityFailed,
+            "optimization comment",
+            vec![summary],
+        );
     }
     OptimizeOutcome::Optimized(Optimized {
         bytes,
@@ -337,6 +360,8 @@ pub(crate) fn checks(
         push_savings(policy, out, &mut checks);
         return checks;
     }
+    // Like JPEG's COM marker, one added optimization comment is allowed.
+    let prefix = optimization_comment_prefix();
     let compare = || match (
         Raster::parse(format, original, policy.discard_hdr)?,
         Raster::parse(format, candidate, policy.discard_hdr)?,
@@ -349,20 +374,40 @@ pub(crate) fn checks(
                 && ai.bit_depth == bi.bit_depth
                 && ai.color_type == bi.color_type
                 && ap == bp;
-            Ok((
-                exact,
-                a.retained_chunks_equal(b, exif_rewrite(policy.strip_metadata)),
-            ))
+            let rewrite = exif_rewrite(policy.strip_metadata);
+            let stamp = b
+                .last_comment()
+                .filter(|text| text.starts_with(&prefix))
+                .filter(|text| a.retained_chunks_equal(b, rewrite, Some(text)));
+            let metadata = stamp.is_some() || a.retained_chunks_equal(b, rewrite, None);
+            Ok((exact, metadata, stamp))
         }
         (Raster::Tiff(a), Raster::Tiff(b)) => Ok((
             a.dimensions == b.dimensions && a.decode(budget)? == b.decode(budget)?,
             a.metadata_equal(&b, policy.strip_metadata),
+            None,
         )),
-        (Raster::Gif(a), Raster::Gif(b)) => Ok((a.frames_equal(b, budget)?, true)),
+        (Raster::Gif(a), Raster::Gif(b)) => {
+            let kept = if policy.strip_metadata {
+                Vec::new()
+            } else {
+                a.comments()?
+            };
+            let comments = b.comments()?;
+            let stamp = match comments.split_last() {
+                Some((last, earlier)) if earlier == kept.as_slice() => std::str::from_utf8(last)
+                    .ok()
+                    .filter(|text| text.starts_with(&prefix))
+                    .map(str::to_owned),
+                _ => None,
+            };
+            let metadata = stamp.is_some() || comments == kept;
+            Ok((a.frames_equal(b, budget)?, metadata, stamp))
+        }
         _ => Err(Error::Invalid("candidate")),
     };
     match compare() {
-        Ok((exact, metadata)) => {
+        Ok((exact, metadata, stamp)) => {
             let check_id = if format == ImageFormat::Gif {
                 "composited_frames_and_timing_exact"
             } else {
@@ -383,24 +428,28 @@ pub(crate) fn checks(
                 ),
                 ReasonCode::QualityThresholdNotMet,
             ));
-            if matches!(format, ImageFormat::Png | ImageFormat::Tiff) {
+            if let Some(stamp) = stamp {
                 checks.push((
-                    check(
-                        if format == ImageFormat::Tiff {
-                            "retained_tags_equal"
-                        } else {
-                            "retained_chunks_byte_exact"
-                        },
-                        if metadata {
-                            CheckStatus::Passed
-                        } else {
-                            CheckStatus::Failed
-                        },
-                        None,
-                    ),
+                    check("optimization_comment", CheckStatus::Passed, Some(stamp)),
                     ReasonCode::MetadataIntegrityFailed,
                 ));
             }
+            checks.push((
+                check(
+                    match format {
+                        ImageFormat::Tiff => "retained_tags_equal",
+                        ImageFormat::Gif => "retained_comments_equal",
+                        _ => "retained_chunks_byte_exact",
+                    },
+                    if metadata {
+                        CheckStatus::Passed
+                    } else {
+                        CheckStatus::Failed
+                    },
+                    None,
+                ),
+                ReasonCode::MetadataIntegrityFailed,
+            ));
             push_savings(policy, out, &mut checks);
         }
         Err(error) => checks.push((

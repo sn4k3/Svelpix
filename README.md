@@ -113,7 +113,7 @@ first rule is to do no harm:
 | CMYK, 12-bit, arithmetic-coded, lossless or hierarchical JPEG | Detected and skipped |
 | Static PNG | Lossless copies in every profile, with full-depth pixel verification and retained chunks copied byte-for-byte |
 | Animated PNG (APNG) | Detected and skipped |
-| GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays and looping preserved. Unrecognized or unsupported extensions are skipped. |
+| GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays, looping and comments preserved. Unrecognized or unsupported extensions are skipped. |
 | Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are skipped. |
 | Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |

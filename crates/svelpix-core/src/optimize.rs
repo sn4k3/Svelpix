@@ -244,10 +244,15 @@ fn skip(
     })
 }
 
+/// How every optimization comment starts, whatever the version and profile.
+fn optimization_comment_prefix() -> String {
+    format!("Optimized by {} ", crate::identity().display_name)
+}
+
 fn optimization_comment(profile: Profile) -> String {
     let mut text = format!(
-        "Optimized by {} {} | profile={}",
-        crate::identity().display_name,
+        "{}{} | profile={}",
+        optimization_comment_prefix(),
         crate::identity::ENGINE_VERSION,
         profile.id()
     );

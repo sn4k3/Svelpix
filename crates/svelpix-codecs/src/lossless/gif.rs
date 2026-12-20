@@ -48,9 +48,29 @@ pub struct Gif<'a> {
     pub height: u16,
 }
 
+/// A comment extension holding `text`.
+fn comment_extension(text: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x21, 0xfe];
+    for block in text.chunks(255) {
+        out.push(block.len() as u8);
+        out.extend_from_slice(block);
+    }
+    out.push(0);
+    out
+}
+
+/// The text of a comment extension's sub-blocks.
+fn comment_text(raw: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut rest = raw.get(2..).ok_or(INVALID)?;
+    let mut text = Vec::new();
+    subblocks(&mut rest, |block| text.extend_from_slice(block))?;
+    Ok(text)
+}
+
 #[derive(Debug)]
 enum Block<'a> {
     Extension(&'a [u8]),
+    Comment(&'a [u8]),
     Image {
         prefix: &'a [u8],
         code: &'a [u8],
@@ -106,6 +126,7 @@ impl<'a> Gif<'a> {
                     seen_image = true;
                     pending_control = false;
                 }
+                Block::Comment(_) => {}
                 Block::Trailer if seen_image && !pending_control => return Ok(gif),
                 Block::Trailer => return Err(INVALID),
             }
@@ -121,6 +142,9 @@ impl<'a> Gif<'a> {
                 let label = take(rest, 1)?[0];
                 subblocks(rest, |_| {})?;
                 let raw = &start[..start.len() - rest.len()];
+                if label == 0xfe {
+                    return Ok(Block::Comment(raw));
+                }
                 match (label, &raw[2..]) {
                     (0xf9, [4, flags, _, _, _, 0]) if flags & 0xf0 == 0 => {}
                     (0xf9, _) => return Err(INVALID),
@@ -253,7 +277,33 @@ impl<'a> Gif<'a> {
             .map_err(|e| Error::Encode(e.to_string()))
     }
 
-    pub fn optimize(self, budget: u64, cancelled: impl Fn() -> bool) -> Result<Vec<u8>, Error> {
+    /// Whether a comment can be added: GIF87a has no extensions.
+    pub fn takes_comments(self) -> bool {
+        self.header.starts_with(b"GIF89a")
+    }
+
+    /// The text of every comment extension, in file order.
+    pub fn comments(self) -> Result<Vec<Vec<u8>>, Error> {
+        let mut rest = self.body;
+        let mut comments = Vec::new();
+        loop {
+            match self.block(&mut rest)? {
+                Block::Comment(raw) => comments.push(comment_text(raw)?),
+                Block::Trailer => return Ok(comments),
+                _ => {}
+            }
+        }
+    }
+
+    /// Recompress every index stream, keeping the other blocks. `strip`
+    /// drops the comments; `comment` adds one before the trailer of a GIF89a.
+    pub fn optimize(
+        self,
+        budget: u64,
+        strip: bool,
+        comment: Option<&str>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
         let mut rest = self.body;
         let mut decoder = decoder(budget);
         let mut output = self.header.to_vec();
@@ -263,6 +313,8 @@ impl<'a> Gif<'a> {
             }
             match self.block(&mut rest)? {
                 Block::Extension(bytes) => output.extend_from_slice(bytes),
+                Block::Comment(_) if strip => {}
+                Block::Comment(bytes) => output.extend_from_slice(bytes),
                 Block::Image {
                     prefix,
                     code,
@@ -287,6 +339,9 @@ impl<'a> Gif<'a> {
                     }
                 }
                 Block::Trailer => {
+                    if let Some(text) = comment.filter(|_| self.takes_comments()) {
+                        output.extend_from_slice(&comment_extension(text.as_bytes()));
+                    }
                     output.push(0x3b);
                     return Ok(output);
                 }
@@ -298,6 +353,7 @@ impl<'a> Gif<'a> {
     /// screen, frame rectangle, palette, transparency, index stream, and
     /// disposal produce the same displayed and next canvas at every frame.
     /// This also compares timing and looping and avoids storing whole canvases.
+    /// Comments do not affect the display and are compared by [`Self::comments`].
     pub fn frames_equal(self, candidate: Self, budget: u64) -> Result<bool, Error> {
         if self.header != candidate.header {
             return Ok(false);
@@ -305,8 +361,14 @@ impl<'a> Gif<'a> {
         let mut source = self.body;
         let mut output = candidate.body;
         let mut decoder = decoder(budget);
+        let next = |gif: Self, rest: &mut &'a [u8]| loop {
+            match gif.block(rest) {
+                Ok(Block::Comment(_)) => {}
+                other => return other,
+            }
+        };
         loop {
-            match (self.block(&mut source)?, candidate.block(&mut output)?) {
+            match (next(self, &mut source)?, next(candidate, &mut output)?) {
                 (Block::Extension(a), Block::Extension(b)) if a == b => {}
                 (
                     Block::Image {

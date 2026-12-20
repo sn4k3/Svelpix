@@ -59,6 +59,44 @@ fn carried(kind: &[u8; 4]) -> bool {
     ) || (kind[0] & 0x20 != 0 && kind[3] & 0x20 != 0)
 }
 
+const COMMENT: &[u8] = b"Comment\0";
+
+/// A `Comment` text chunk: `tEXt` for ASCII, uncompressed `iTXt` otherwise.
+fn comment_chunk(text: &str) -> Result<Vec<u8>, Error> {
+    let (kind, body): (&[u8; 4], Vec<u8>) = if text.is_ascii() {
+        (b"tEXt", [COMMENT, text.as_bytes()].concat())
+    } else {
+        (b"iTXt", [COMMENT, b"\0\0\0\0", text.as_bytes()].concat())
+    };
+    if text.contains('\0') {
+        return Err(Error::Encode("PNG comment contains NUL".into()));
+    }
+    let len = u32::try_from(body.len()).map_err(|_| Error::Encode("PNG comment".into()))?;
+    let mut raw = len.to_be_bytes().to_vec();
+    raw.extend_from_slice(kind);
+    raw.extend_from_slice(&body);
+    raw.extend_from_slice(&crc32fast::hash(&raw[4..]).to_be_bytes());
+    Ok(raw)
+}
+
+/// The text of an uncompressed `Comment` chunk.
+fn comment_text(chunk: Chunk<'_>) -> Option<String> {
+    let body = chunk
+        .raw
+        .get(8..chunk.raw.len() - 4)?
+        .strip_prefix(COMMENT)?;
+    match &chunk.kind {
+        b"tEXt" => Some(body.iter().map(|&b| char::from(b)).collect()),
+        b"iTXt" => {
+            let rest = body.strip_prefix(b"\0\0")?;
+            let (_, rest) = rest.split_at(rest.iter().position(|&b| b == 0)? + 1);
+            let (_, text) = rest.split_at(rest.iter().position(|&b| b == 0)? + 1);
+            String::from_utf8(text.to_vec()).ok()
+        }
+        _ => None,
+    }
+}
+
 fn next_chunk<'a>(rest: &mut &'a [u8]) -> Result<Chunk<'a>, Error> {
     let (length, _) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
     let len = u32::from_be_bytes(length[..4].try_into().map_err(|_| INVALID)?);
@@ -134,14 +172,39 @@ impl<'a> Png<'a> {
         std::iter::from_fn(move || next_chunk(&mut rest).ok())
     }
 
-    pub fn retained_chunks_equal(self, candidate: Png<'_>, rewrite: Option<ExifRewrite>) -> bool {
-        self.chunks()
+    /// Whether `candidate` carries exactly this file's retained chunks, in
+    /// order, plus the `comment` chunk before `IEND` when one is given.
+    pub fn retained_chunks_equal(
+        self,
+        candidate: Png<'_>,
+        rewrite: Option<ExifRewrite>,
+        comment: Option<&str>,
+    ) -> bool {
+        let Ok(stamp) = comment.map(comment_chunk).transpose() else {
+            return false;
+        };
+        let mut expected: Vec<Cow<'_, [u8]>> = self
+            .chunks()
             .filter(|chunk| chunk.kind != *b"IDAT")
             .filter_map(|chunk| chunk.retained(rewrite))
-            .eq(candidate
-                .chunks()
-                .filter(|chunk| chunk.kind != *b"IDAT")
-                .map(|chunk| Cow::Borrowed(chunk.raw)))
+            .collect();
+        if let Some(stamp) = stamp {
+            expected.insert(expected.len().saturating_sub(1), Cow::Owned(stamp));
+        }
+        expected.into_iter().eq(candidate
+            .chunks()
+            .filter(|chunk| chunk.kind != *b"IDAT")
+            .map(|chunk| Cow::Borrowed(chunk.raw)))
+    }
+
+    /// The text of the `Comment` chunk right before `IEND`, where an
+    /// optimizer stamp goes.
+    pub fn last_comment(self) -> Option<String> {
+        let chunks: Vec<_> = self.chunks().collect();
+        let [.., last, _end] = chunks.as_slice() else {
+            return None;
+        };
+        comment_text(*last)
     }
 
     pub fn decode(self, budget: u64) -> Result<(png::OutputInfo, Vec<u8>), Error> {
@@ -279,14 +342,18 @@ impl<'a> Png<'a> {
     }
 
     pub fn optimize(self, rewrite: Option<ExifRewrite>) -> Result<Vec<u8>, Error> {
-        self.optimize_with_level(rewrite, DEFAULT_LEVEL)
+        self.optimize_with_level(rewrite, DEFAULT_LEVEL, None)
     }
 
+    /// Recompress the image data at `level`, keeping the other chunks in
+    /// order, and add `comment` as a `Comment` chunk before `IEND`.
     pub fn optimize_with_level(
         self,
         rewrite: Option<ExifRewrite>,
         level: u8,
+        comment: Option<&str>,
     ) -> Result<Vec<u8>, Error> {
+        let stamp = comment.map(comment_chunk).transpose()?;
         // Only feed the image coding chunks to the compressor. Metadata never
         // passes through its parser or serializer and keeps its original order.
         let mut coding = SIGNATURE.to_vec();
@@ -309,7 +376,7 @@ impl<'a> Png<'a> {
         let recompressed = Png::parse(&recompressed)?;
         let original = Png::parse(&coding)?;
         let idat = if recompressed.idat.len() < self.idat.len()
-            && original.retained_chunks_equal(recompressed, None)
+            && original.retained_chunks_equal(recompressed, None, None)
         {
             recompressed.idat
         } else {
@@ -323,10 +390,39 @@ impl<'a> Png<'a> {
                     output.extend_from_slice(idat);
                     wrote_idat = true;
                 }
-            } else if let Some(raw) = chunk.retained(rewrite) {
+                continue;
+            }
+            if chunk.kind == *b"IEND"
+                && let Some(stamp) = &stamp
+            {
+                output.extend_from_slice(stamp);
+            }
+            if let Some(raw) = chunk.retained(rewrite) {
                 output.extend_from_slice(&raw);
             }
         }
         Ok(output)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Chunk, comment_chunk, comment_text};
+
+    #[test]
+    fn comment_chunks_round_trip_ascii_and_unicode() {
+        for (text, kind) in [
+            ("Optimized by A 1.0", b"tEXt"),
+            ("Otimizado por Ç 1.0", b"iTXt"),
+        ] {
+            let raw = comment_chunk(text).expect("comment chunk");
+            assert_eq!(&raw[4..8], kind);
+            let chunk = Chunk {
+                kind: *kind,
+                raw: &raw,
+            };
+            assert_eq!(comment_text(chunk).as_deref(), Some(text));
+        }
+        assert!(comment_chunk("a\0b").is_err());
     }
 }

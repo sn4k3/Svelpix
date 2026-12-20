@@ -40,7 +40,10 @@ The design is recorded in [ADR 0007](adr/0007-output-safety.md).
 
 Optimized JPEGs include a verified COM marker with the application name,
 engine version and profile ID. Custom profiles include their parameters.
-Existing comments are retained. The marker counts towards the output size.
+Optimized PNGs carry the same text in a `Comment` text chunk before `IEND`, and
+optimized GIF89a files in a comment extension before the trailer (GIF87a has
+no extensions, so those copies have none). Existing comments are retained
+unless metadata is stripped. The marker counts towards the output size.
 
 ## In-place replacement (explicit)
 

@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
 
-use svelpix_codecs::lossless::png::Png;
+use svelpix_codecs::lossless::{gif::Gif, png::Png};
 use svelpix_core::{
     CheckStatus, FormatSet, ImageFormat, MinSavings, OptimizationPolicy, OptimizeOutcome, Profile,
     ReasonCode, inspect::inspect_for_optimization, optimize, validate,
@@ -125,11 +125,23 @@ fn png_policy_level_reaches_oxipng() {
         panic!("PNG should optimize");
     };
     let png = || Png::parse(&source).expect("PNG fixture");
+    let stamp = Png::parse(&output.bytes)
+        .expect("output")
+        .last_comment()
+        .expect("optimization comment");
+    assert!(stamp.starts_with("Optimized by "), "{stamp}");
     assert_eq!(
         output.bytes,
-        png().optimize_with_level(None, 0).expect("level 0")
+        png()
+            .optimize_with_level(None, 0, Some(&stamp))
+            .expect("level 0")
     );
-    assert_ne!(output.bytes, png().optimize(None).expect("default level"));
+    assert_ne!(
+        output.bytes,
+        png()
+            .optimize_with_level(None, 2, Some(&stamp))
+            .expect("default level")
+    );
 }
 
 #[test]
@@ -156,12 +168,42 @@ fn png_preserves_full_depth_pixels_and_retained_chunks() {
         for kind in [b"gAMA", b"sBIT", b"pHYs", b"vpAg"] {
             assert!(output.bytes.windows(4).any(|window| window == kind));
         }
-        for kind in [b"tEXt", b"zTXt", b"iTXt", b"tIME"] {
+        for kind in [&b"zTXt"[..], b"iTXt", b"tIME", b"a remark"] {
             assert_eq!(
-                output.bytes.windows(4).any(|window| window == kind),
+                output
+                    .bytes
+                    .windows(kind.len())
+                    .any(|window| window == kind),
                 !strip_metadata
             );
         }
+        // The optimization comment is added even when metadata is stripped.
+        let stamp = Png::parse(&output.bytes)
+            .expect("PNG")
+            .last_comment()
+            .expect("optimization comment");
+        assert!(
+            verified
+                .report
+                .checks
+                .iter()
+                .any(|c| c.id == "optimization_comment"
+                    && c.detail.as_deref() == Some(stamp.as_str()))
+        );
+        let at = output
+            .bytes
+            .windows(stamp.len())
+            .position(|w| w == stamp.as_bytes())
+            .expect("stamp text");
+        let mut other = output.bytes.clone();
+        other.splice(
+            at - 16..at + stamp.len() + 4,
+            chunk(b"tEXt", b"Comment\0Optimized by another tool"),
+        );
+        assert_eq!(
+            validate(&source, &other, &policy).reason,
+            Some(ReasonCode::MetadataIntegrityFailed)
+        );
         let (info, samples) = Png::parse(&output.bytes)
             .expect("PNG")
             .decode(1 << 20)
@@ -252,19 +294,28 @@ fn png_rejects_animation_truncation_and_crc_errors_before_decoding() {
     );
 }
 
+/// Two noisy 32x32 frames whose index streams are stored in one-byte
+/// sub-blocks, so recompression saves more than the added comment.
 fn gif_fixture() -> Vec<u8> {
-    let mut data = b"GIF89a\x10\0\x10\0\x80\x01\0\0\0\0\xff\xff\xff".to_vec();
+    let mut data = b"GIF89a\x40\0\x40\0\x80\x01\0\0\0\0\xff\xff\xff".to_vec();
     data.extend_from_slice(b"\x21\xff\x0bNETSCAPE2.0\x03\x01\x03\0\0");
+    let mut seed = 0x2545_f491_u32;
     for (delay, disposal, left, flags) in [(7, 4, 0, 0), (11, 12, 2, 0xc0)] {
         data.extend_from_slice(&[0x21, 0xf9, 4, disposal | 1, delay, 0, 0, 0]);
-        data.extend_from_slice(&[0x2c, left, 0, 1, 0, 8, 0, 8, 0, flags]);
+        data.extend_from_slice(&[0x2c, left, 0, 1, 0, 32, 0, 32, 0, flags]);
         if flags & 0x80 != 0 {
             data.extend_from_slice(&[0xff, 0, 0, 0, 0xff, 0]);
         }
+        let pixels = (0..32 * 32)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (seed >> 16) as u8 & 1
+            })
+            .collect();
         let mut frame = gif::Frame {
-            width: 8,
-            height: 8,
-            buffer: Cow::Owned([0, 0, 1, 1].repeat(16)),
+            width: 32,
+            height: 32,
+            buffer: Cow::Owned(pixels),
             ..Default::default()
         };
         frame.make_lzw_pre_encoded();
@@ -300,11 +351,66 @@ fn gif_round_trip_preserves_frames_controls_and_palettes() {
 }
 
 #[test]
+fn gif_comments_are_kept_or_stripped_and_stamped() {
+    let mut source = gif_fixture();
+    source.splice(19..19, b"\x21\xfe\x08a remark\0".iter().copied());
+    for strip_metadata in [false, true] {
+        let policy = OptimizationPolicy {
+            strip_metadata,
+            ..policy()
+        };
+        let OptimizeOutcome::Optimized(output) = run(&source, &policy) else {
+            panic!("GIF should optimize");
+        };
+        let verified = validate(&source, &output.bytes, &policy);
+        assert!(verified.passed, "{verified:?}");
+        let comments = Gif::parse(&output.bytes)
+            .expect("GIF")
+            .comments()
+            .expect("comments");
+        let (stamp, earlier) = comments.split_last().expect("optimization comment");
+        assert!(stamp.starts_with(b"Optimized by "));
+        let kept: &[Vec<u8>] = if strip_metadata {
+            &[]
+        } else {
+            &[b"a remark".to_vec()]
+        };
+        assert_eq!(earlier, kept);
+
+        let at = output
+            .bytes
+            .windows(stamp.len())
+            .position(|w| w == stamp.as_slice())
+            .expect("stamp text");
+        let mut other = output.bytes.clone();
+        other[at] = b'o';
+        assert_eq!(
+            validate(&source, &other, &policy).reason,
+            Some(ReasonCode::MetadataIntegrityFailed)
+        );
+    }
+
+    // GIF87a has no extensions, so its copies carry no comment.
+    let mut old = gif_fixture();
+    old[..6].copy_from_slice(b"GIF87a");
+    let OptimizeOutcome::Optimized(output) = run(&old, &policy()) else {
+        panic!("GIF87a should optimize");
+    };
+    assert!(validate(&old, &output.bytes, &policy()).passed);
+    assert!(
+        Gif::parse(&output.bytes)
+            .expect("GIF87a")
+            .comments()
+            .expect("comments")
+            .is_empty()
+    );
+}
+
+#[test]
 fn gif_refuses_extensions_and_corruption() {
     let source = gif_fixture();
     for extension in [
-        &b"\x21\xfe\x01x\0"[..],
-        b"\x21\xff\x0bXMP DataXMP\0",
+        &b"\x21\xff\x0bXMP DataXMP\0"[..],
         b"\x21\x01\x0c\0\0\0\0\0\0\0\0\0\0\0\0\0",
     ] {
         let mut unsupported = source.clone();

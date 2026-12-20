@@ -35,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Interface size, in (i) hints instead of text under the option.
 - The title bar shows the version next to the product name.
 - About lists the codecs behind every format.
+- Optimized PNG and GIF copies carry the same verified "Optimized by"
+  comment as JPEG, and GIFs with comment extensions are now optimized
+  instead of skipped.
 - Statistics shows optimized files by format, from the local history. The
   history gains a format column; earlier entries get the format their method
   or file name shows.
