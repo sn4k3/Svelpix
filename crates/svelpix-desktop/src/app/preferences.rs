@@ -256,6 +256,13 @@ impl SvelpixApp {
                 .flex_wrap()
                 .child(div().min_w_0().flex_1().child(self.t(key)))
         };
+        let info_row = |key: &'static str| {
+            h_flex()
+                .gap_3()
+                .text_sm()
+                .flex_wrap()
+                .child(self.info_label(key))
+        };
         let note = |text: SharedString| {
             div()
                 .text_xs()
@@ -370,9 +377,8 @@ impl SvelpixApp {
                     }))
             }));
         let processing = section("settings-section-processing", IconName::Cpu)
-            .child(row("settings-resource-mode").child(modes))
-            .child(note(self.t("settings-resource-mode-hint")))
-            .child(row("settings-max-workers").child(workers))
+            .child(info_row("settings-resource-mode").child(modes))
+            .child(info_row("settings-max-workers").child(workers))
             .child(row("settings-min-savings-percent").child(percents))
             .child(row("settings-min-savings-size").child(kib))
             .child(
