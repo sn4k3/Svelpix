@@ -144,7 +144,7 @@ impl Avif<'_> {
         let pixels = width * height;
         let error = |e: av1oxide::Error| Error::Decode(e.to_string());
         let mut decoder = Decoder::new(DecodeConfig {
-            n_threads: 2,
+            n_threads: 1,
             max_frame_delay: 1,
             frame_size_limit: pixels as u64,
             allocation_limit: Some(pixels.saturating_mul(64).saturating_add(32 << 20)),
@@ -319,7 +319,7 @@ impl Raster {
             ..EncoderConfig::with_speed_preset(SPEED)
         };
         let mut encoder = Config::new()
-            .with_threads(2)
+            .with_threads(1)
             .with_encoder_config(settings)
             .new_context::<T>()
             .map_err(|e| Error::Encode(e.to_string()))?;

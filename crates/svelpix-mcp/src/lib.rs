@@ -1647,6 +1647,10 @@ mod tests {
                 assert!(format.inspect);
                 assert!(!format.lossless);
             }
+            if format.format == "jxl" {
+                assert!(!format.inspect);
+                assert!(!format.lossless);
+            }
             assert_eq!(
                 format.optimize_same_format,
                 matches!(

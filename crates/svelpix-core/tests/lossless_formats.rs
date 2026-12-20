@@ -61,6 +61,31 @@ fn png_fixture() -> Vec<u8> {
 }
 
 #[test]
+fn jpeg_xl_signatures_are_skipped_when_encoder_is_unavailable() {
+    let inputs: [&[u8]; 2] = [b"\xff\x0a", b"\0\0\0\x0cJXL \r\n\x87\n"];
+    for input in inputs {
+        let mut policy = policy();
+        let inspection = inspect_for_optimization(input, &policy);
+        assert_eq!(inspection.format, ImageFormat::Jxl);
+        assert_eq!(
+            inspection.capability.reason,
+            Some(ReasonCode::UnsupportedFormat)
+        );
+        assert_eq!(
+            inspection.capability.detail.as_deref(),
+            Some("JPEG XL encoder unavailable in this build")
+        );
+        assert!(
+            matches!(run(input, &policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedFormat)
+        );
+        policy.formats.set(ImageFormat::Jxl, false);
+        assert!(
+            matches!(run(input, &policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::FormatDisabled)
+        );
+    }
+}
+
+#[test]
 fn disabled_formats_take_priority_over_support_and_parsing() {
     let signatures: [&[u8]; 7] = [
         b"\x89PNG\r\n\x1a\n",

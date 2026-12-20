@@ -97,8 +97,11 @@ Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
 The file content determines the format. Static PNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
-uses the same threshold and budget with rav1e speed 8 and two encoder threads.
-Lossless skips VP8 and AVIF. JPEG XL and HEIF are recognized and skipped. In-place replacement and
+uses the same threshold and budget with rav1e speed 8. AVIF uses one codec
+thread per job for decoding and encoding, with the selected resource mode
+controlling concurrent jobs. Lossless skips VP8 and AVIF. JPEG XL reports
+`UNSUPPORTED_FORMAT` with an encoder-unavailable detail. HEIF is recognized
+and skipped. In-place replacement and
 resizing are JPEG operations. Disabled formats report `FORMAT_DISABLED`.
 Enabled formats without a codec report `UNSUPPORTED_FORMAT`.
 

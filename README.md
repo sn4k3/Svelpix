@@ -108,7 +108,8 @@ first rule is to do no harm:
 | Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are skipped. |
 | Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |
-| JPEG XL, HEIF/HEIC | Recognized by signature and skipped |
+| JPEG XL | Recognized by signature and skipped because this build has no encoder |
+| HEIF/HEIC | Recognized by signature and skipped |
 
 Settings, CLI and MCP can disable individual non-JPEG formats. PNG, GIF, WebP, TIFF and AVIF
 use the source extension and the same minimum-savings policy as JPEG.

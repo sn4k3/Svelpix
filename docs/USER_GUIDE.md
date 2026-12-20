@@ -256,6 +256,8 @@ Skips are a safety feature, not errors. Common reasons:
   compressed again.
 - **Format disabled** (`FORMAT_DISABLED`). Enable the format in the Formats
   section in Settings to let the app process it when its codec is available.
+- **Unsupported format** (`UNSUPPORTED_FORMAT`). JPEG XL files are recognized
+  and skipped because this build has no JPEG XL encoder.
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
   optimizer, such as JPEGmini or jpeg-recompress, already compressed the
   photo and left its note in the file. Compressing it again saves little

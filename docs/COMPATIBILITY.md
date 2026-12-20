@@ -42,7 +42,8 @@ ships yet.
 | Other TIFF layouts | Detected | Multi-page, BigTIFF and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
 | Static AVIF | Yes | Scored profiles for supported SDR primary images | Keeps bit depth, subsampling, range, colour signalling and image transforms. Preserves EXIF, XMP and ICC by default. Stripping drops XMP and keeps only non-default EXIF orientation. |
 | Other AVIF layouts | Detected | Skipped | Alpha items, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
-| JPEG XL, HEIF/HEIC | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
+| JPEG XL | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | Both bare and boxed signatures are recognized. This build has no encoder. |
+| HEIF/HEIC | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
 | Any disabled non-JPEG format | Format recognized | Skipped with `FORMAT_DISABLED` | The format switch takes precedence over codec availability. |
 | Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
 

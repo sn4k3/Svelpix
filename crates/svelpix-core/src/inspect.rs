@@ -234,6 +234,12 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
         | ImageFormat::Webp
         | ImageFormat::Tiff
         | ImageFormat::Avif => crate::optimize::lossless::inspect(format, data, policy),
+        ImageFormat::Jxl => Inspection::unsupported(
+            format,
+            data.len(),
+            ReasonCode::UnsupportedFormat,
+            "JPEG XL encoder unavailable in this build".into(),
+        ),
         _ => Inspection::unsupported(
             format,
             data.len(),
