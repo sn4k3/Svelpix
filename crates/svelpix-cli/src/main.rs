@@ -911,7 +911,7 @@ pub(crate) struct BatchOpts {
     /// Minimum savings in percent (default 1).
     #[arg(long, value_name = "PERCENT", value_parser = parse_percent)]
     min_savings_percent: Option<f64>,
-    /// Minimum savings in KiB (default 4).
+    /// Minimum savings in KiB (default 0: any size).
     #[arg(long, value_name = "KIB", value_parser = clap::value_parser!(u64).range(0..=1_048_576))]
     min_savings_kib: Option<u64>,
     /// Remove metadata from outputs; the ICC profile, orientation and any

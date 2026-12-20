@@ -72,7 +72,7 @@ for the available paths.
    once per file). The worst region must score at least the threshold minus
    10 (`svelpix_core::regions`). Images smaller than 512×512 skip this check.
 6. Keep the smallest accepted candidate (lossless or lossy), and apply the
-   minimum savings rule (≥ 1% and ≥ 4096 bytes, strictly smaller).
+   minimum savings rule (≥ 1% and, when set, a minimum in bytes; by default any size; always strictly smaller).
 7. Write through `write_output` (see [FILE_SAFETY.md](FILE_SAFETY.md)), after a
    pre-commit check that the source has not changed.
 

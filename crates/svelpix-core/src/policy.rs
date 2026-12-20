@@ -135,9 +135,10 @@ pub struct MinSavings {
 
 impl Default for MinSavings {
     fn default() -> Self {
+        // Any size: small files keep a copy that saves 1% too.
         Self {
             percent: 1.0,
-            bytes: 4096,
+            bytes: 0,
         }
     }
 }
@@ -363,7 +364,14 @@ mod tests {
 
     #[test]
     fn min_savings_requires_both_thresholds() {
-        let m = MinSavings::default();
+        let defaults = MinSavings::default();
+        assert_eq!((defaults.percent, defaults.bytes), (1.0, 0));
+        assert!(defaults.is_met(10_000, 9_900)); // 1% of a small file
+        assert!(!defaults.is_met(10_000, 10_000));
+        let m = MinSavings {
+            percent: 1.0,
+            bytes: 4096,
+        };
         assert!(!m.is_met(100_000, 100_000));
         assert!(!m.is_met(100_000, 110_000));
         assert!(!m.is_met(100_000, 97_000)); // 3% but < 4 KiB

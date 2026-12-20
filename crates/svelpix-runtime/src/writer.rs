@@ -137,14 +137,15 @@ pub fn write_output(
                 });
             }
             Err(e) if e.error.kind() == ErrorKind::AlreadyExists => {
-                // The temporary file is removed when `e.file` drops.
                 if same_content(&candidate, bytes) {
+                    discard(e.file);
                     return Ok(Written {
                         path: crate::paths::simplify(&candidate),
                         existing: true,
                     });
                 }
                 if collision == CollisionPolicy::Fail || attempt >= MAX_RENAME_ATTEMPTS {
+                    discard(e.file);
                     return Err(WriteFailure::new(
                         ReasonCode::OutputCollision,
                         format!("{} already exists", candidate.display()),
@@ -154,8 +155,29 @@ pub fn write_output(
                 attempt += 1;
                 candidate = numbered(&target, attempt);
             }
-            // The temporary file is removed when `e.file` drops.
-            Err(e) => return Err(WriteFailure::io(&e.error)),
+            Err(e) => {
+                discard(e.file);
+                return Err(WriteFailure::io(&e.error));
+            }
+        }
+    }
+}
+
+/// Delete an unused temporary file. Right after it was written, another
+/// process (such as a virus scanner on Windows) may hold it open for a
+/// moment and make the first attempts fail, so retry briefly. A file that
+/// still cannot be removed keeps its temporary name, which marks it as safe
+/// to delete.
+fn discard(file: tempfile::NamedTempFile) {
+    let Ok(path) = file.into_temp_path().keep() else {
+        return;
+    };
+    for _ in 0..50 {
+        match std::fs::remove_file(&path) {
+            Err(e) if e.kind() != ErrorKind::NotFound => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            _ => return,
         }
     }
 }

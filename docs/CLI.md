@@ -69,7 +69,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--include-externally-optimized` | JPEG only. Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--keep-debug-data` | JPEG only. Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
 | `--discard-hdr` | Drop supported gain maps from Ultra HDR JPEG and Apple HEIC copies. JPEG export can then resize the SDR image. HDR Motion Photos are skipped with `UNSUPPORTED_OPERATION`. Results add the `hdr_discarded` check. |
-| `--min-savings-percent <P>` / `--min-savings-kib <K>` | For every optimized format, keep a result only when it saves at least this much (defaults 1 % and 4 KiB); otherwise `INSUFFICIENT_SAVINGS`. |
+| `--min-savings-percent <P>` / `--min-savings-kib <K>` | For every optimized format, keep a result only when it saves at least this much (defaults 1 % and 0 KiB, any size); otherwise `INSUFFICIENT_SAVINGS`. |
 | `--png-level <N>` | oxipng optimization level, 0–6 (default 2). Also available on `watch` and `benchmark`. |
 | `--avif-speed <N>` | rav1e speed, 0–10 (default 8). Lower is slower. Also available on `watch` and `benchmark`. |
 | `--jxl-effort <N>` | libjxl effort, 1–10 (default 9 for lossless, 7 for lossy). Also available on `watch` and `benchmark`. |

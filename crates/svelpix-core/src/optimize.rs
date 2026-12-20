@@ -1689,10 +1689,14 @@ mod tests {
     #[test]
     fn lossless_profile_respects_minimum_savings() {
         // jpeg-encoder output already has optimized Huffman tables, so the
-        // default thresholds (1% and 4 KiB) cannot be met on a small file.
+        // thresholds 1% and 4 KiB cannot be met on a small file.
         let src = source_jpeg(90);
         let policy = OptimizationPolicy {
             profile: Profile::Lossless,
+            min_savings: crate::MinSavings {
+                percent: 1.0,
+                bytes: 4096,
+            },
             ..Default::default()
         };
         let res = optimize(&src, &policy, &AtomicBool::new(false));

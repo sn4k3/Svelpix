@@ -49,9 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- The app's minimum savings default to 1% at any size (**and at least**
-  **Any size**); the CLI and MCP keep 1% and 4 KiB. Existing settings are
-  kept as saved.
+- Minimum savings default to 1% at any size (**and at least** **Any size**
+  in the app, `--min-savings-kib 0` in the CLI, and MCP jobs), instead of 1%
+  and 4 KiB. Saved app settings keep their value.
+- Writing a copy that already exists retries deleting its temporary file,
+  which a virus scanner can briefly hold open on Windows.
 - Replace originals and resized copies work in every supported format, not
   only JPEG. Resizing uses Lanczos-3 in linear light and keeps colour
   profiles, orientation and metadata.

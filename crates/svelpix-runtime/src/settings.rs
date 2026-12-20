@@ -298,11 +298,7 @@ impl Default for Settings {
             history: HistorySettings::default(),
             resource_mode: ResourceMode::Balanced,
             max_workers: 0,
-            // The app keeps any copy that saves enough in percent ("Any size").
-            min_savings: MinSavings {
-                bytes: 0,
-                ..MinSavings::default()
-            },
+            min_savings: MinSavings::default(),
             exclude: Vec::new(),
             ui_scale: 100,
             high_contrast: AccessibilityPref::System,

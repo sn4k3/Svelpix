@@ -151,8 +151,8 @@ delete it. An active batch keeps its original settings.
 
 Without adaptive compression, a custom profile tests a single encode. In
 both modes the output must pass the same-format validation and minimum savings
-(default 1% and, in the app, any size; the CLI and MCP default to 1% and
-4 KiB). The savings thresholds apply to every supported format.
+(default 1% at any size). The savings thresholds apply to every supported
+format.
 
 ### Format settings
 
