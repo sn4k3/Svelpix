@@ -9,3 +9,10 @@ build-dir = "{cargo-cache-home}/artifacts/svelpix/{workspace-path-hash}"
 # See docs/adr/0004-static-msvc-crt.md.
 [target.'cfg(all(target_os = "windows", target_env = "msvc"))']
 rustflags = ["-C", "target-feature=+crt-static"]
+
+# libjxl (jxl-codec-sys) asks CMake for `clang-cl` by name. CMake also searches
+# CMAKE_PROGRAM_PATH, so builds started from an IDE whose PATH predates the LLVM
+# install still find it. An existing CMAKE_PROGRAM_PATH variable takes precedence;
+# set it yourself if LLVM is installed elsewhere. See docs/BUILDING.md.
+[env]
+CMAKE_PROGRAM_PATH = "C:\\Program Files\\LLVM\\bin"
