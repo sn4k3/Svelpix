@@ -45,7 +45,6 @@ pub(super) fn run(
 ) -> ExportResult {
     let policy = OptimizationPolicy {
         profile: Profile::Balanced,
-        discard_hdr: false,
         include_externally_optimized: true,
         ..*policy
     };
@@ -72,7 +71,8 @@ fn convert(
     if cancelled() {
         return Err((R::Cancelled, "cancelled".into()));
     }
-    if inspection.hdr_detected {
+    let discard = policy.discard_hdr && inspection.hdr_detected;
+    if inspection.hdr_detected && !discard {
         return Err((
             R::UnsupportedHdrVariant,
             "conversion cannot carry HDR data".into(),
@@ -84,17 +84,15 @@ fn convert(
             "conversion cannot carry the Motion Photo video".into(),
         ));
     }
-    if let Some(reason) = inspection
-        .capability
-        .reason
-        .filter(|&reason| reason != R::AlreadyOptimized)
-    {
+    check_capability(inspection)?;
+    if discard && !matches!(inspection.format, ImageFormat::Jpeg | ImageFormat::Heif) {
         return Err((
-            reason,
-            inspection.capability.detail.clone().unwrap_or_default(),
+            R::UnsupportedHdrVariant,
+            "no supported SDR base image".into(),
         ));
     }
-    if inspection.format == target.image_format() {
+    let same_format = inspection.format == target.image_format();
+    if same_format && options.background.is_none() {
         return Err((R::ConversionSameFormat, target.id().into()));
     }
     if !options.is_valid() {
@@ -141,16 +139,59 @@ fn convert(
     {
         return Err(size_limit());
     }
+    let prepared = if discard && inspection.format == ImageFormat::Jpeg {
+        let prepared = crate::prepare::prepare(data, inspection, policy)?;
+        let inner = inspect_for_optimization(&prepared.data, policy);
+        check_capability(&inner)?;
+        if !prepared.hdr_discarded || inner.hdr_detected {
+            return Err((
+                R::UnsupportedHdrVariant,
+                "cannot isolate the SDR base".into(),
+            ));
+        }
+        Some(prepared)
+    } else {
+        None
+    };
+    let source_bytes = prepared.as_ref().map_or(data, |p| p.data.as_ref());
     let strip = policy.strip_metadata;
-    let (source, depth, mut metadata, orientation) =
-        decode_source(inspection.format, data, strip, budget, cancel)?;
+    let (mut source, depth, mut metadata, orientation) = decode_source(
+        inspection.format,
+        source_bytes,
+        strip,
+        discard,
+        budget,
+        cancel,
+    )?;
     if (source.width, source.height) != (source_width, source_height) {
         return Err((
             R::DecodeFailed,
             "source dimensions disagree with its header".into(),
         ));
     }
-    if !target.supports_alpha()
+    if options.background.is_some()
+        && inspection.format == ImageFormat::Webp
+        && source.alpha
+        && !has_alpha(inspection.format, source_bytes, &source)?
+    {
+        // The WebP decoder adds opaque alpha to RGB files. Preserve the
+        // original colour values and profile when there is nothing to blend.
+        source.data = source
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b, _]| [r, g, b])
+            .collect();
+        source.channels = 3;
+        source.alpha = false;
+    }
+    let background = options.background.filter(|_| source.alpha);
+    if same_format && background.is_none() {
+        return Err((R::ConversionSameFormat, target.id().into()));
+    }
+    if background.is_none()
+        && !target.supports_alpha()
         && ((target == ExportFormat::Heic && source.alpha) || source.alpha().any(|a| a != u16::MAX))
     {
         return Err((R::ConversionAlphaUnsupported, target.id().into()));
@@ -164,12 +205,31 @@ fn convert(
         source
     } else {
         let mut resized = resize_samples(&source, geometry.crop, out_w, out_h).map_err(codec)?;
-        resized.quantize(depth);
+        if background.is_none() {
+            resized.quantize(depth);
+        }
         resized
     };
     if let Some(orientation @ 2..=8) = orientation {
         resized = orient(resized, orientation);
     }
+    let mut profile_converted = false;
+    let depth = if let Some(background) = background {
+        let color = profile(metadata.icc.as_deref())?;
+        profile_converted = color
+            .as_ref()
+            .is_some_and(|p| p.is_gray() || !p.is_srgb_equivalent());
+        resized = svelpix_codecs::color::composite_srgb(resized, background, color.as_ref())
+            .map_err(|error| (R::UnsupportedColorProfile, error.to_string()))?;
+        if profile_converted {
+            metadata.icc = None;
+        }
+        let depth = depth.max(8);
+        resized.quantize(depth);
+        depth
+    } else {
+        depth
+    };
     if strip {
         metadata.exif = None;
     } else if let Some(exif) = &mut metadata.exif {
@@ -289,7 +349,7 @@ fn convert(
             (heic_samples(image), actual)
         } else {
             let (samples, _, actual, _) =
-                decode_source(target.image_format(), bytes, false, budget, cancel)?;
+                decode_source(target.image_format(), bytes, false, false, budget, cancel)?;
             (samples, actual)
         };
         let changed = [
@@ -310,6 +370,12 @@ fn convert(
             return Err((
                 R::MetadataIntegrityFailed,
                 format!("{fields} changed during conversion"),
+            ));
+        }
+        if background.is_some() && has_alpha(target.image_format(), bytes, &samples)? {
+            return Err((
+                R::QualityThresholdNotMet,
+                "conversion retained an alpha channel".into(),
             ));
         }
         Ok(samples)
@@ -341,7 +407,7 @@ fn convert(
     if cancelled() {
         return Err((R::Cancelled, "cancelled".into()));
     }
-    let validation = ValidationReport {
+    let mut validation = ValidationReport {
         checks: vec![
             check(
                 "container_reparse",
@@ -372,6 +438,20 @@ fn convert(
             },
         ],
     };
+    if let Some(prepared) = &prepared {
+        crate::optimize::note_preparation(&mut validation, prepared);
+    } else if discard {
+        validation
+            .checks
+            .push(check("hdr_discarded", CheckStatus::Passed, None));
+    }
+    if profile_converted {
+        validation.checks.push(check(
+            "color_profile_converted",
+            CheckStatus::Passed,
+            Some("source profile rendered to sRGB for compositing".into()),
+        ));
+    }
     Ok(Exported {
         original_bytes: data.len() as u64,
         output_bytes: encoded.bytes.len() as u64,
@@ -385,6 +465,30 @@ fn convert(
         candidates_evaluated: encoded.candidates,
         validation,
     })
+}
+
+fn check_capability(inspection: &Inspection) -> Result<(), Failure> {
+    if let Some(reason) = inspection
+        .capability
+        .reason
+        .filter(|&reason| reason != R::AlreadyOptimized)
+    {
+        return Err((
+            reason,
+            inspection.capability.detail.clone().unwrap_or_default(),
+        ));
+    }
+    Ok(())
+}
+
+fn has_alpha(format: ImageFormat, bytes: &[u8], samples: &Samples) -> Result<bool, Failure> {
+    if format == ImageFormat::Webp {
+        // WebP decoding expands even opaque RGB to RGBA. Validate alpha
+        // against the container as well as the decoded pixels.
+        return Ok(Webp::parse(bytes).map_err(failure)?.has_alpha()
+            || samples.alpha().any(|a| a != u16::MAX));
+    }
+    Ok(samples.alpha)
 }
 
 fn alpha_equal(a: &Samples, b: &Samples) -> bool {
@@ -440,6 +544,7 @@ fn decode_source(
     format: ImageFormat,
     data: &[u8],
     strip: bool,
+    discard_hdr: bool,
     budget: u64,
     cancel: &AtomicBool,
 ) -> Result<(Samples, u32, Metadata, Option<u16>), Failure> {
@@ -510,7 +615,7 @@ fn decode_source(
             (raster.into_samples(), depth, metadata, None)
         }
         ImageFormat::Heif => {
-            let heif = Heif::parse(data, false).map_err(failure)?;
+            let heif = Heif::parse(data, discard_hdr).map_err(failure)?;
             if heif.transformed {
                 return Err((
                     R::UnsupportedOperation,

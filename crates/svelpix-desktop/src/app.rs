@@ -183,6 +183,32 @@ enum Worklist {
     Convert,
 }
 
+impl Worklist {
+    /// Stable prefix for element IDs that exist in both lists.
+    fn id(self) -> &'static str {
+        match self {
+            Self::Queue => "queue",
+            Self::Convert => "convert",
+        }
+    }
+}
+
+/// Width of the format column, wide enough for "JPEG XL → WebP".
+const FORMAT_COLUMN_REMS: f32 = 8.;
+
+/// "PNG", or "PNG → WebP" for a conversion.
+fn format_label(
+    format: Option<svelpix_core::ImageFormat>,
+    output: Option<svelpix_core::ImageFormat>,
+) -> String {
+    let name =
+        |f: Option<svelpix_core::ImageFormat>| f.map_or("—", svelpix_core::ImageFormat::name);
+    match output {
+        Some(output) => format!("{} → {}", name(format), output.name()),
+        None => name(format).to_owned(),
+    }
+}
+
 pub struct SvelpixApp {
     editor: Option<profiles::Editor>,
     logo: Arc<Image>,
@@ -200,6 +226,7 @@ pub struct SvelpixApp {
     /// Suffix field for same-folder copies; edits persist immediately.
     copy_suffix: Entity<InputState>,
     convert_suffix: Entity<InputState>,
+    convert_background: Entity<gpui_kit::base::ColorPickerState>,
     running: Option<RunningBatch>,
     batch_no: u64,
     page: Page,
@@ -234,6 +261,9 @@ pub struct SvelpixApp {
     /// Row indices and pending indices shown, refreshed every render.
     visible: Vec<usize>,
     visible_pending: Vec<usize>,
+    /// Convert list order and its row indices, refreshed every render.
+    convert_sort: QueueSort,
+    convert_visible: Vec<usize>,
     /// Exclusion patterns, one per line or separated by commas.
     exclude_input: Entity<InputState>,
     /// First click on "Reset all settings" arms it.
@@ -355,6 +385,8 @@ impl SvelpixApp {
         let (copy_suffix, suffix_events) = Self::copy_suffix_input(&settings, window, cx);
         let (convert_suffix, convert_suffix_events) =
             Self::convert_suffix_input(&settings.convert, window, cx);
+        let (convert_background, convert_background_events) =
+            Self::convert_background_picker(&settings.convert, window, cx);
         let (search, search_events) = Self::search_input(&l10n, window, cx);
         let (exclude_input, exclude_events) = Self::exclude_input(&settings, &l10n, window, cx);
         let restored = match (&store, settings.restore_queue) {
@@ -410,6 +442,7 @@ impl SvelpixApp {
             pending: restored,
             copy_suffix,
             convert_suffix,
+            convert_background,
             running: None,
             batch_no: 0,
             page: Page::Queue,
@@ -434,6 +467,8 @@ impl SvelpixApp {
             anchor: None,
             visible: Vec::new(),
             visible_pending: Vec::new(),
+            convert_sort: QueueSort::Added,
+            convert_visible: Vec::new(),
             exclude_input,
             confirm_reset: false,
             system_high_contrast: crate::theme::system_high_contrast(),
@@ -451,6 +486,7 @@ impl SvelpixApp {
                 language_events,
                 suffix_events,
                 convert_suffix_events,
+                convert_background_events,
                 search_events,
                 exclude_events,
             ],
@@ -1550,7 +1586,8 @@ impl SvelpixApp {
                 "status-larger"
             };
             let pct = Arg::from(self.l10n.percent(growth));
-            return (self.t_args(key, &[("percent", pct)]), theme.danger);
+            // Warning, not danger: a larger copy is valid, not an error.
+            return (self.t_args(key, &[("percent", pct)]), theme.warning);
         }
         match row.state {
             RowState::Waiting => (self.t("status-discovered"), theme.muted_foreground),
@@ -1799,28 +1836,36 @@ impl SvelpixApp {
         let (files, pending) = self.files(list);
         let row = match list {
             Worklist::Queue => self.visible.get(index).and_then(|&i| files.rows().get(i)),
-            Worklist::Convert => files.rows().get(index),
+            Worklist::Convert => self
+                .convert_visible
+                .get(index)
+                .and_then(|&i| files.rows().get(i)),
         };
-        let (id, name, status, color) = if let Some(row) = row {
+        let (id, name, format, status, color) = if let Some(row) = row {
             let (status, color) = self.row_status(row, list, cx);
             let id = ElementId::from(format!("row-{}-{}", row.key.0, row.key.1));
-            (id, row.name.clone(), status, color)
+            let format = format_label(row.format, row.output_format);
+            (id, row.name.clone(), format, status, color)
         } else {
             // Pending roots are append-only until a batch takes the whole list.
             let pending_index = match list {
                 Worklist::Queue => index
                     .checked_sub(self.visible.len())
                     .and_then(|i| self.visible_pending.get(i).copied()),
-                Worklist::Convert => index.checked_sub(files.len()),
+                Worklist::Convert => index.checked_sub(self.convert_visible.len()),
             }
             .unwrap_or(usize::MAX);
-            let name = pending
-                .get(pending_index)
-                .map(|path| display_name(path))
+            let path = pending.get(pending_index);
+            let name = path.map(|path| display_name(path)).unwrap_or_default();
+            // A folder has no format of its own.
+            let format = path
+                .and_then(|path| crate::model::format_from_extension(path))
+                .map(|f| format_label(Some(f), None))
                 .unwrap_or_default();
             (
                 ElementId::from(("pending", pending_index)),
                 name,
+                format,
                 self.t("status-discovered"),
                 theme.muted_foreground,
             )
@@ -1888,6 +1933,17 @@ impl SvelpixApp {
         let preview = row.filter(|r| {
             r.state == RowState::Done(FileStatus::Optimized) && r.output_path.is_some()
         });
+        let saving = row.filter(|r| {
+            matches!(
+                r.state,
+                RowState::Done(
+                    FileStatus::Optimized
+                        | FileStatus::WouldOptimize
+                        | FileStatus::Exported
+                        | FileStatus::WouldExport
+                )
+            ) && r.saved_bytes > 0
+        });
         let key = row.filter(|_| list == Worklist::Queue).map(|r| r.key);
         let selected = key.is_some_and(|k| self.selected.contains(&k));
         let (hover, ring, accent) = (theme.list_hover, theme.ring, theme.accent);
@@ -1931,6 +1987,14 @@ impl SvelpixApp {
                         )
                     }),
             )
+            .child(
+                div()
+                    .w(rems(FORMAT_COLUMN_REMS))
+                    .flex_shrink_0()
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(format),
+            )
             .child(v_flex().w(rems(7.)).text_right().when_some(
                 row.filter(|r| r.original_bytes > 0),
                 |sizes, r| {
@@ -1945,7 +2009,7 @@ impl SvelpixApp {
                             sizes.child(
                                 div()
                                     .when(row_growth(r).is_some(), |size| {
-                                        size.text_color(theme.danger)
+                                        size.text_color(theme.warning)
                                     })
                                     .child(self.l10n.bytes(n)),
                             )
@@ -1966,7 +2030,9 @@ impl SvelpixApp {
                                 .child(reason),
                         )
                     })
-                    .when_some(preview, |el, r| {
+                    // Shown for every saving, also when replacing originals
+                    // left no separate copy to preview.
+                    .when_some(saving, |el, r| {
                         el.child(track(r.savings_ratio() as f32, theme.chart_2, theme.muted))
                     }),
             )
@@ -2015,7 +2081,7 @@ impl SvelpixApp {
             ),
             Worklist::Convert => (
                 "conversion-list",
-                files.len() + pending.len(),
+                self.convert_visible.len() + pending.len(),
                 &self.convert_scroll,
                 "convert-files",
             ),
@@ -2029,6 +2095,11 @@ impl SvelpixApp {
             .text_color(theme.muted_foreground)
             .bg(theme.background)
             .child(div().flex_1().child(self.t("queue-col-file")))
+            .child(
+                div()
+                    .w(rems(FORMAT_COLUMN_REMS))
+                    .child(self.t("queue-col-format")),
+            )
             .child(
                 div()
                     .w(rems(7.))
@@ -2057,8 +2128,15 @@ impl SvelpixApp {
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(self.t(title)))
                     .child(self.import_actions(cx)),
             )
-            .when(list == Worklist::Queue, |el| {
-                el.child(self.render_queue_toolbar(cx))
+            .map(|el| match list {
+                Worklist::Queue => el.child(self.render_queue_toolbar(cx)),
+                Worklist::Convert => el.child(
+                    h_flex()
+                        .px_4()
+                        .pb_2()
+                        .flex_shrink_0()
+                        .child(self.render_sort_buttons(Worklist::Convert, cx)),
+                ),
             })
             .child(columns)
             .when(total == 0, |el| {
@@ -2217,6 +2295,25 @@ impl SvelpixApp {
                         .small()
                         .label(self.t("action-cancel"))
                         .on_click(cx.listener(move |this, _, _, cx| this.cancel(list, cx))),
+                )
+            })
+            .when(list == Worklist::Convert, |el| {
+                let count = files
+                    .rows()
+                    .iter()
+                    .filter(|row| row.state == RowState::Done(FileStatus::Skipped))
+                    .count();
+                el.child(
+                    Button::new("retry-skipped")
+                        .small()
+                        .ghost()
+                        .label(self.t("convert-retry-skipped"))
+                        .tooltip(self.t_args(
+                            "convert-retry-skipped-tooltip",
+                            &[("count", Arg::from(count))],
+                        ))
+                        .disabled(self.running.is_some() || count == 0)
+                        .on_click(cx.listener(|this, _, _, cx| this.retry_skipped_conversions(cx))),
                 )
             })
             .when(done > 0, |el| {

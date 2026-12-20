@@ -159,6 +159,153 @@ fn conversion_refuses_transparency_animation_and_same_format() {
 }
 
 #[test]
+fn conversion_discards_only_supported_gain_maps_on_request() {
+    use svelpix_container::{gainmap::fixture, motion::fixture as motion};
+
+    let png =
+        svelpix_codecs::lossless::png::encode(&photo_samples(), 8, 0, &Metadata::default(), None)
+            .expect("PNG fixture");
+    let base = exported(&png, &conversion_options(ExportFormat::Jpeg)).bytes;
+    let gain_map = fixture::gain_map(&base, fixture::PARAMS);
+    let source = fixture::ultra_hdr(&base, &gain_map, 0);
+    let motion = fixture::ultra_hdr_motion(&base, &gain_map, 0, &motion::mp4());
+    let sdr = OptimizationPolicy {
+        discard_hdr: true,
+        ..Default::default()
+    };
+    let expected = svelpix_codecs::decode_jpeg(&base)
+        .expect("decode SDR base")
+        .pixels;
+    for format in [ExportFormat::Png, ExportFormat::Webp] {
+        let options = ExportOptions {
+            lossless: true,
+            ..conversion_options(format)
+        };
+        assert_eq!(
+            run(&source, &options, &OptimizationPolicy::default())
+                .expect_err("HDR is opt-in")
+                .reason,
+            ReasonCode::UnsupportedHdrVariant
+        );
+        assert_eq!(
+            run(&motion, &options, &sdr)
+                .expect_err("motion photo")
+                .reason,
+            ReasonCode::UnsupportedMotionPhoto
+        );
+        let result = export(&source, &options, &sdr, &AtomicBool::new(false));
+        assert!(result.inspection.hdr_detected);
+        let ExportOutcome::Exported(output) = result.outcome else {
+            panic!("gain-map conversion failed: {:?}", result.outcome);
+        };
+        assert!(output.validation.checks.iter().any(|check| {
+            check.id == "hdr_discarded"
+                && check.status == svelpix_core::optimize::CheckStatus::Passed
+        }));
+        let samples = if format == ExportFormat::Png {
+            let png = Png::parse(&output.bytes).expect("parse PNG");
+            assert!(
+                png.conversion_metadata(false, 1 << 20)
+                    .expect("metadata")
+                    .xmp
+                    .is_none()
+            );
+            png.samples(64 << 20).expect("decode PNG").0
+        } else {
+            let webp = Webp::parse(&output.bytes).expect("parse WebP");
+            assert!(webp.xmp().is_none());
+            webp.samples().expect("decode WebP")
+        };
+        assert!(!svelpix_core::inspect::inspect(&output.bytes, &sdr.limits).hdr_detected);
+        assert_eq!(samples.metric_image().expect("SDR output").pixels, expected);
+    }
+}
+
+#[test]
+fn conversion_composites_in_linear_light_at_source_precision() {
+    for (depth, alpha, expected) in [(8, 128 * 257, 187 * 257), (16, 32768, 48191)] {
+        let source = svelpix_codecs::Samples {
+            width: 64,
+            height: 64,
+            channels: 4,
+            alpha: true,
+            data: [65535, 0, 0, alpha].repeat(64 * 64),
+        };
+        let png =
+            svelpix_codecs::lossless::png::encode(&source, depth, 0, &Metadata::default(), None)
+                .expect("RGBA PNG fixture");
+        let options = conversion_options(ExportFormat::Jpeg);
+        assert_eq!(
+            run(&png, &options, &OptimizationPolicy::default())
+                .expect_err("flattening is opt-in")
+                .reason,
+            ReasonCode::ConversionAlphaUnsupported
+        );
+        let options = ExportOptions {
+            background: Some([255; 3]),
+            ..options
+        };
+        let jpeg = exported(&png, &options);
+        let decoded = svelpix_codecs::decode_jpeg(&jpeg.bytes).expect("decode flattened JPEG");
+        assert!(decoded.pixels.as_chunks::<3>().0.iter().all(|p| {
+            p[0].abs_diff(255) <= 4 && p[1].abs_diff(187) <= 4 && p[2].abs_diff(187) <= 4
+        }));
+        let flattened = exported(
+            &png,
+            &ExportOptions {
+                format: ExportFormat::Png,
+                ..options
+            },
+        );
+        let (samples, actual_depth) = Png::parse(&flattened.bytes)
+            .expect("parse PNG")
+            .samples(64 << 20)
+            .expect("decode flattened PNG");
+        assert_eq!(depth, actual_depth);
+        assert!(!samples.alpha);
+        assert!(
+            samples
+                .data
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .all(|p| *p == [65535, expected, expected])
+        );
+        if depth == 8 {
+            for format in [
+                ExportFormat::Avif,
+                ExportFormat::Heic,
+                ExportFormat::Webp,
+                ExportFormat::Jxl,
+            ]
+            .into_iter()
+            .filter(|format| format.supported())
+            {
+                let result = exported(&png, &ExportOptions { format, ..options });
+                assert!(result.validation.all_required_passed());
+                if format == ExportFormat::Webp {
+                    let back = exported(
+                        &result.bytes,
+                        &ExportOptions {
+                            format: ExportFormat::Png,
+                            ..options
+                        },
+                    );
+                    assert!(
+                        !Png::parse(&back.bytes)
+                            .expect("parse PNG")
+                            .samples(64 << 20)
+                            .expect("decode PNG from opaque WebP")
+                            .0
+                            .alpha
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn conversion_resizes_in_display_orientation_and_carries_portable_metadata() {
     let cancel = AtomicBool::new(false);
     let bare = svelpix_codecs::lossless::jxl::encode(
@@ -332,6 +479,7 @@ fn legacy_export_settings_keep_source_format() {
     .expect("deserialize legacy settings");
     assert!(!options.is_conversion());
     assert!(!options.lossless);
+    assert_eq!(options.background, None);
 }
 
 fn options(long_edge: u32, min_score: f64) -> ExportOptions {

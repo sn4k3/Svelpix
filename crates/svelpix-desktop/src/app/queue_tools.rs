@@ -26,6 +26,9 @@ impl SvelpixApp {
     /// Recompute the visible rows; cheap enough to run every render.
     pub(super) fn refresh_view(&mut self) {
         self.visible = self.queue.view(self.filter, self.sort, &self.query);
+        self.convert_visible = self
+            .conversions
+            .view(QueueFilter::All, self.convert_sort, "");
         let pending_shown = matches!(self.filter, QueueFilter::All | QueueFilter::Active);
         self.visible_pending = if pending_shown {
             self.pending
@@ -215,8 +218,37 @@ impl SvelpixApp {
         })
     }
 
+    /// Order buttons for one list; each list keeps its own order.
+    pub(super) fn render_sort_buttons(&self, list: Worklist, cx: &Context<Self>) -> gpui_kit::Div {
+        let current = match list {
+            Worklist::Queue => self.sort,
+            Worklist::Convert => self.convert_sort,
+        };
+        h_flex()
+            .gap_1()
+            .child(
+                Icon::new(IconName::SortAscending)
+                    .xsmall()
+                    .text_color(cx.theme().muted_foreground),
+            )
+            .children(QueueSort::ALL.into_iter().map(|s| {
+                Button::new(SharedString::from(format!("{}-{}", list.id(), s.key())))
+                    .xsmall()
+                    .ghost()
+                    .label(self.t(s.key()))
+                    .selected(current == s)
+                    .toggled(current == s)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        match list {
+                            Worklist::Queue => this.sort = s,
+                            Worklist::Convert => this.convert_sort = s,
+                        }
+                        cx.notify();
+                    }))
+            }))
+    }
+
     pub(super) fn render_queue_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let filters = h_flex()
             .gap_1()
             .children(QueueFilter::ALL.into_iter().map(|f| {
@@ -231,25 +263,7 @@ impl SvelpixApp {
                         cx.notify();
                     }))
             }));
-        let sorts = h_flex()
-            .gap_1()
-            .child(
-                Icon::new(IconName::SortAscending)
-                    .xsmall()
-                    .text_color(theme.muted_foreground),
-            )
-            .children(QueueSort::ALL.into_iter().map(|s| {
-                Button::new(s.key())
-                    .xsmall()
-                    .ghost()
-                    .label(self.t(s.key()))
-                    .selected(self.sort == s)
-                    .toggled(self.sort == s)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.sort = s;
-                        cx.notify();
-                    }))
-            }));
+        let sorts = self.render_sort_buttons(Worklist::Queue, cx);
         h_flex()
             .px_4()
             .pb_2()

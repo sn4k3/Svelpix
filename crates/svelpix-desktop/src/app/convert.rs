@@ -1,10 +1,12 @@
 //! Settings and request construction for the Convert page.
 
 use super::*;
-use gpui_kit::AppContext as _;
+use gpui_kit::base::{ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::color_picker::ColorPicker;
 use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::{Radio, RadioGroup};
+use gpui_kit::{AppContext as _, Rgba};
 use svelpix_core::ExportFormat;
 use svelpix_runtime::settings::ConvertSettings;
 
@@ -69,6 +71,7 @@ impl SvelpixApp {
         }
         let mut options = ExportOptions::conversion(settings.format);
         options.lossless = lossless(settings);
+        options.background = settings.replace_transparency.then_some(settings.background);
         options.min_score = settings.profile.min_ssimulacra2().unwrap_or(95.);
         options.rules = self
             .settings
@@ -85,6 +88,7 @@ impl SvelpixApp {
                     quality_profile(settings.profile)
                 },
                 strip_metadata: settings.strip_metadata,
+                discard_hdr: settings.discard_hdr,
                 omit_comment: !settings.optimization_comment,
                 ..Default::default()
             },
@@ -113,36 +117,51 @@ impl SvelpixApp {
         self.add_to_list(Worklist::Convert, paths, cx);
     }
 
-    fn copy_queue_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn copy_queue_quality(&mut self, cx: &mut Context<Self>) {
         let profile = self.settings.selected_profile();
-        let copy_destination = if self.same_folder_copies() {
-            ConvertDestination::SameFolderSuffix
-        } else if self.settings.copy_destination == CopyDestination::Folder {
-            ConvertDestination::Folder
-        } else {
-            ConvertDestination::SameFolder
-        };
-        let copy_suffix = if copy_destination == ConvertDestination::SameFolderSuffix {
-            self.settings.copy_suffix.clone()
-        } else {
-            self.settings.convert.copy_suffix.clone()
-        };
-        self.settings.convert = ConvertSettings {
-            format: self.settings.convert.format,
-            profile: quality_profile(profile),
-            lossless: profile == Profile::Lossless,
-            active_resize: self.settings.active_resize.clone(),
-            strip_metadata: self.settings.strip_metadata,
-            optimization_comment: self.settings.optimization_comment,
-            copy_destination,
-            copy_suffix: copy_suffix.clone(),
-            output_dir: self.settings.output_dir.clone(),
-        };
-        self.convert_suffix
-            .update(cx, |state, cx| state.set_value(copy_suffix, window, cx));
+        let settings = &mut self.settings.convert;
+        settings.profile = quality_profile(profile);
+        settings.lossless = profile == Profile::Lossless && settings.format.supports_lossless();
         self.notice = None;
         self.save();
         cx.notify();
+    }
+
+    pub(super) fn retry_skipped_conversions(&mut self, cx: &mut Context<Self>) {
+        if self.running.is_none() {
+            let paths = self.conversions.take_skipped();
+            self.add_to_list(Worklist::Convert, paths, cx);
+        }
+    }
+
+    pub(super) fn convert_background_picker(
+        settings: &ConvertSettings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<ColorPickerState>, Subscription) {
+        let [red, green, blue] = settings.background;
+        let color = rgb(u32::from_be_bytes([0, red, green, blue]));
+        let picker = cx.new(|cx| ColorPickerState::new(window, cx).default_value(color));
+        let events = cx.subscribe_in(
+            &picker,
+            window,
+            |this, picker, event: &ColorPickerEvent, window, cx| {
+                if let ColorPickerEvent::Change(Some(mut color)) = *event {
+                    if color.a != 1.0 {
+                        color.a = 1.0;
+                        picker.update(cx, |picker, cx| picker.set_value(color, window, cx));
+                    }
+                    let Rgba { r, g, b, .. } = Rgba::from(color);
+                    let background = [r, g, b].map(|channel| (channel * 255.0).round() as u8);
+                    if background != this.settings.convert.background {
+                        this.settings.convert.background = background;
+                        this.save();
+                        cx.notify();
+                    }
+                }
+            },
+        );
+        (picker, events)
     }
 
     fn convert_picker<T: Copy + PartialEq + 'static>(
@@ -160,46 +179,36 @@ impl SvelpixApp {
             .map(|(_, name, _)| name.clone())
             .unwrap_or_default();
         let app = cx.entity().downgrade();
-        v_flex()
-            .gap_2()
+        Button::new(key)
+            .outline()
+            .w_full()
+            .accessibility_label(format!("{label}: {choice}"))
             .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(label.clone()),
-            )
-            .child(
-                Button::new(key)
-                    .outline()
+                h_flex()
                     .w_full()
-                    .accessibility_label(format!("{label}: {choice}"))
-                    .child(
-                        h_flex()
-                            .w_full()
-                            .gap_2()
-                            .child(div().flex_1().min_w_0().truncate().child(choice))
-                            .child(Icon::new(IconName::ChevronDown).small()),
-                    )
-                    .dropdown_menu(move |mut menu, _, _| {
-                        for (value, name, enabled) in &options {
-                            let app = app.clone();
-                            let value = *value;
-                            menu = menu.item(
-                                PopupMenuItem::new(name.clone())
-                                    .checked(value == selected)
-                                    .disabled(!*enabled)
-                                    .on_click(move |_, _, cx| {
-                                        _ = app.update(cx, |this, cx| {
-                                            update(&mut this.settings.convert, value);
-                                            this.save();
-                                            cx.notify();
-                                        });
-                                    }),
-                            );
-                        }
-                        menu
-                    }),
+                    .gap_2()
+                    .child(div().flex_1().min_w_0().truncate().child(choice))
+                    .child(Icon::new(IconName::ChevronDown).small()),
             )
+            .dropdown_menu(move |mut menu, _, _| {
+                for (value, name, enabled) in &options {
+                    let app = app.clone();
+                    let value = *value;
+                    menu = menu.item(
+                        PopupMenuItem::new(name.clone())
+                            .checked(value == selected)
+                            .disabled(!*enabled)
+                            .on_click(move |_, _, cx| {
+                                _ = app.update(cx, |this, cx| {
+                                    update(&mut this.settings.convert, value);
+                                    this.save();
+                                    cx.notify();
+                                });
+                            }),
+                    );
+                }
+                menu
+            })
     }
 
     fn conversion_quality(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -221,13 +230,38 @@ impl SvelpixApp {
                 (profile, format!("{} · {score}", self.t(name)).into(), true)
             })
             .collect();
-        self.convert_picker(
-            "profile-score",
-            selected,
-            options,
-            |settings, value| settings.profile = value,
-            cx,
-        )
+        let copy = self.t("convert-use-queue-quality");
+        v_flex()
+            .gap_2()
+            .child(
+                h_flex()
+                    .justify_between()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(self.t("profile-score")),
+                    )
+                    .child(
+                        Button::new("use-queue-quality")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Copy)
+                            .tooltip(copy.clone())
+                            .accessibility_label(copy)
+                            .on_click(cx.listener(|this, _, _, cx| this.copy_queue_quality(cx))),
+                    ),
+            )
+            .when(!lossless(&self.settings.convert), |row| {
+                row.child(self.convert_picker(
+                    "profile-score",
+                    selected,
+                    options,
+                    |settings, value| settings.profile = value,
+                    cx,
+                ))
+            })
     }
 
     fn conversion_destination(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -323,21 +357,22 @@ impl SvelpixApp {
                             .on_click(cx.listener(|this, _, _, cx| this.copy_queue_files(cx))),
                     )
                     .child(
-                        Button::new("copy-queue-settings")
-                            .outline()
-                            .w_full()
-                            .label(self.t("convert-copy-queue-settings"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.copy_queue_settings(window, cx);
-                            })),
+                        v_flex()
+                            .gap_2()
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(self.t("convert-target-format")),
+                            )
+                            .child(self.convert_picker(
+                                "convert-target-format",
+                                settings.format,
+                                formats,
+                                |settings, value| settings.format = value,
+                                cx,
+                            )),
                     )
-                    .child(self.convert_picker(
-                        "convert-target-format",
-                        settings.format,
-                        formats,
-                        |settings, value| settings.format = value,
-                        cx,
-                    ))
                     .when(!heic_available, |panel| {
                         panel.child(hint(self.t("convert-heic-unavailable")))
                     })
@@ -359,12 +394,44 @@ impl SvelpixApp {
                             ))
                         },
                     )
-                    .when(!lossless(settings), |panel| {
+                    .when(settings.format != ExportFormat::Png, |panel| {
                         panel.child(self.conversion_quality(cx))
                     })
-                    .when(!settings.format.supports_alpha(), |panel| {
-                        panel.child(hint(self.t("convert-alpha-hint")))
+                    .child(switch_row(
+                        self.t("convert-discard-hdr"),
+                        Switch::new("convert-discard-hdr")
+                            .checked(settings.discard_hdr)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.convert.discard_hdr = *checked;
+                                this.save();
+                                cx.notify();
+                            })),
+                    ))
+                    .child(switch_row(
+                        self.t("convert-replace-transparency"),
+                        Switch::new("convert-replace-transparency")
+                            .checked(settings.replace_transparency)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.convert.replace_transparency = *checked;
+                                if !checked {
+                                    this.convert_background
+                                        .update(cx, |picker, cx| picker.set_open(false, cx));
+                                }
+                                this.save();
+                                cx.notify();
+                            })),
+                    ))
+                    .when(settings.replace_transparency, |panel| {
+                        panel.child(
+                            ColorPicker::new(&self.convert_background)
+                                .small()
+                                .label(self.t("convert-background-colour")),
+                        )
                     })
+                    .when(
+                        !settings.replace_transparency && !settings.format.supports_alpha(),
+                        |panel| panel.child(hint(self.t("convert-alpha-hint"))),
+                    )
                     .child(divider())
                     .child(section("label-resize"))
                     .child(self.render_resize_picker(Worklist::Convert, cx))

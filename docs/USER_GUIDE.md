@@ -211,12 +211,13 @@ and use the metadata and optimization comment switches as needed.
 with suffix** lets you edit the suffix, which starts as `-converted`.
 **Another folder** keeps the source folder structure in a destination you
 choose. Existing names get a numbered copy. **Copy files from queue** adds the
-Queue's files and folders once to the Convert list. **Copy settings from
-queue** brings across the quality, resize, metadata, comment and destination
-settings, including the suffix for same-folder copies. Click **Convert** to
-start.
-The list shows progress and explains any skips. The Queue and Convert lists
-can both hold files, and the app runs one batch at a time.
+Queue's files and folders once to the Convert list. The **Use Queue quality**
+icon next to **Minimum SSIMULACRA2** copies the Queue profile. A lossless
+Queue profile selects lossless conversion when the target supports it and
+Maximum quality otherwise. Click **Convert** to start.
+The list explains any skips. **Retry skipped**, beside **Clear list**, moves
+skipped files back to pending so the next Convert batch uses your current
+settings. The app runs one batch at a time.
 
 The [CLI export command](CLI.md#svelpix-export-paths--o-dir-options) and
 [MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF,
@@ -226,14 +227,25 @@ shrink the copies in the same operation. The original files stay unchanged.
 
 PNG is always lossless. WebP and JPEG XL offer both lossless and quality-scored
 output. JPEG, AVIF and HEIC use the selected SSIMULACRA2 threshold. HEIC
-requires a working system codec, writes 8-bit RGB and skips sources carrying
-alpha. Transparency
-can be preserved in PNG, WebP and JPEG XL. Sources already in the target
-format, animated images, HDR gain maps and Motion Photos are skipped.
+requires a working system codec and writes 8-bit RGB. PNG, WebP and JPEG XL
+can preserve transparency. To get an opaque copy in any format, enable
+**Replace transparency with a colour** and pick a background. The default
+colour is white. Blending uses linear-light sRGB. With the switch off,
+inputs with unsupported transparency are skipped. A file already in the
+target format can be converted when the switch is on and the file has an
+alpha channel.
+
+Enable **Convert HDR to SDR** to use the SDR base of a supported Ultra HDR
+JPEG or Apple HEIF gain-map image. The output drops the gain map and the
+list shows **HDR → SDR**. The switch is off by default. HDR without a safe
+SDR path, including PQ and HLG sources, is skipped. Motion Photos and
+animated images are always skipped.
 
 Conversion carries ICC, EXIF and XMP in compatible layouts. It applies EXIF
 orientation to the pixels and normalizes the orientation tag. Metadata
 removal keeps the ICC profile and omits EXIF and XMP from the copy.
+When compositing requires rendering a source profile into sRGB, the copy
+uses sRGB in place of that profile.
 
 ## Camera Content Credentials
 

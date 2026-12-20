@@ -336,6 +336,12 @@ impl<'a> Webp<'a> {
         chunk.get(8..8 + len)
     }
 
+    /// Whether the container signals alpha. The decoder also synthesizes
+    /// opaque alpha samples for RGB images.
+    pub fn has_alpha(&self) -> bool {
+        self.alpha
+    }
+
     /// Decoded RGBA on the 16-bit scale.
     pub fn samples(&self) -> Result<Samples, Error> {
         Ok(Samples {

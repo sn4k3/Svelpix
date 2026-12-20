@@ -1202,6 +1202,7 @@ impl SvelpixServer {
             optimize_fallback: false,
             convert,
             lossless: req.lossless,
+            background: None,
         };
         if !options.is_valid() {
             return Err(ErrorData::invalid_params(

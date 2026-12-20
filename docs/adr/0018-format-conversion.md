@@ -8,10 +8,17 @@ settings retain their behavior.
 
 Conversion uses the existing decoders and geometry rules. The target extension
 is selected before the runtime's verified no-clobber write. A source already in
-the target format is skipped with `CONVERSION_SAME_FORMAT`. By default the
+the target format is skipped with `CONVERSION_SAME_FORMAT` unless replacing
+its alpha channel with a background colour. By default the
 desktop Convert page changes the extension beside the source. It can also
 append a user-defined suffix or write to another folder. Unsupported
-auxiliary data, animations, gain maps and Motion Photos are refused.
+auxiliary data, animations and Motion Photos are refused.
+
+HDR is refused by default. Conversion honors `OptimizationPolicy::discard_hdr`
+using the same verified JPEG gain-map removal and Apple HEIF SDR base paths
+as optimization. The source inspection still reports HDR and the exported
+copy records the `hdr_discarded` validation check. PQ, HLG and other HDR
+variants without an established SDR path keep their existing skip reasons.
 
 PNG always uses lossless coding. WebP and JPEG XL support both lossless and
 SSIMULACRA2-scored coding. JPEG and AVIF use scored coding. The bundled AVIF
@@ -22,7 +29,17 @@ requested score and reproduce the reference alpha exactly. HEIC uses the
 system codec with the same quality search. Both system encoding and decoding
 must be available. HEIC takes opaque RGB at 8 bits per channel, so 16-bit
 input is rounded to 8 bits and sources carrying alpha are skipped with
-`CONVERSION_ALPHA_UNSUPPORTED`.
+`CONVERSION_ALPHA_UNSUPPORTED` when no background is supplied.
+
+`ExportOptions::background` is an optional 8-bit sRGB triple, defaulting to
+absent. For an alpha source, conversion blends resized, unassociated alpha
+over the background in linear-light sRGB, using the same transfer curve as
+the alpha-aware resize pipeline. It emits RGB without an alpha channel.
+Blending retains 16-bit precision before the target's existing depth
+constraints. Supported non-sRGB ICC profiles are rendered into sRGB for the
+blend, and their source profiles are removed from the copy. Unsupported
+profiles still cause a skip. The Convert toggle defaults to off with white
+as the remembered colour. CLI and MCP export inputs are unchanged.
 
 Targets carry ICC, EXIF and XMP in their native metadata structures. For
 HEIC, the ICC profile is a primary image property and EXIF/XMP are metadata

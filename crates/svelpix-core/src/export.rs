@@ -143,6 +143,7 @@ impl ExportPreset {
             optimize_fallback: false,
             convert: false,
             lossless: false,
+            background: None,
         }
     }
 }
@@ -338,6 +339,9 @@ pub struct ExportOptions {
     /// uses lossless coding.
     #[serde(default)]
     pub lossless: bool,
+    /// Composite transparency over this sRGB colour during conversion.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<[u8; 3]>,
 }
 
 impl Default for ExportOptions {
@@ -357,7 +361,10 @@ impl ExportOptions {
     }
 
     pub fn is_conversion(&self) -> bool {
-        self.convert || self.format != ExportFormat::Jpeg || self.lossless
+        self.convert
+            || self.format != ExportFormat::Jpeg
+            || self.lossless
+            || self.background.is_some()
     }
 
     /// Custom export with `rules` and a quality target.

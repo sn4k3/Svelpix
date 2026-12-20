@@ -1,10 +1,10 @@
 //! GPUI-independent view model for the queue and batch summary.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use svelpix_core::ReasonCode;
 use svelpix_core::optimize::CheckStatus;
+use svelpix_core::{ImageFormat, ReasonCode};
 use svelpix_runtime::{BatchEvent, BatchSummary, FileResult, FileStatus};
 
 /// Display state of one queue row.
@@ -38,6 +38,20 @@ pub struct QueueRow {
     pub compression: Option<Compression>,
     /// The output is SDR: the HDR gain map was discarded on request.
     pub hdr_to_sdr: bool,
+    /// Source format: guessed from the extension until the file is
+    /// inspected, then the detected format.
+    pub format: Option<ImageFormat>,
+    /// Format of a written export, when it differs from the source.
+    pub output_format: Option<ImageFormat>,
+}
+
+/// The format a file name suggests, before its contents are inspected.
+pub fn format_from_extension(path: &Path) -> Option<ImageFormat> {
+    let ext = path.extension()?.to_str()?;
+    svelpix_runtime::discover::IMAGE_EXTENSION_GROUPS
+        .iter()
+        .find(|(_, extensions)| extensions.iter().any(|x| x.eq_ignore_ascii_case(ext)))
+        .map(|(format, _)| *format)
 }
 
 /// The compression level of an optimized or exported file.
@@ -122,6 +136,8 @@ impl QueueModel {
                 self.rows.push(QueueRow {
                     key,
                     name: display_name(&path),
+                    format: format_from_extension(&path),
+                    output_format: None,
                     path,
                     state: RowState::Waiting,
                     original_bytes: 0,
@@ -182,6 +198,10 @@ impl QueueModel {
             row.output_path = r.output_path;
             row.export_size = r.export_size;
             row.not_resized = r.not_resized;
+            if r.format != ImageFormat::Unknown {
+                row.format = Some(r.format);
+            }
+            row.output_format = r.output_format.filter(|f| Some(*f) != row.format);
             // After a replacement only the verified backup contains the original.
             if r.replaced_original {
                 if let Some(backup) = r.backup_path {
@@ -197,6 +217,27 @@ impl QueueModel {
     pub fn clear_finished(&mut self) {
         self.rows.retain(|r| !matches!(r.state, RowState::Done(_)));
         self.reindex();
+    }
+
+    /// Return skipped sources to pending and remove their previous results
+    /// from the session totals.
+    pub fn take_skipped(&mut self) -> Vec<PathBuf> {
+        let keys = self
+            .rows
+            .iter()
+            .filter(|row| row.state == RowState::Done(FileStatus::Skipped))
+            .map(|row| row.key)
+            .collect::<HashSet<_>>();
+        let mut paths = Vec::with_capacity(keys.len());
+        for row in self.remove(&keys) {
+            self.summary.discovered -= 1;
+            self.summary.processed -= 1;
+            self.summary.skipped -= 1;
+            self.summary.hdr_detected -= u64::from(row.hdr);
+            self.summary.motion_detected -= u64::from(row.motion);
+            paths.push(row.path);
+        }
+        paths
     }
 }
 /// Which rows the queue shows.
@@ -258,15 +299,24 @@ pub enum QueueSort {
     Size,
     /// Largest savings ratio first.
     Savings,
+    /// Grouped by source format name, then by file name; unknown last.
+    Format,
 }
 
 impl QueueSort {
-    pub const ALL: [Self; 4] = [Self::Added, Self::Name, Self::Size, Self::Savings];
+    pub const ALL: [Self; 5] = [
+        Self::Added,
+        Self::Name,
+        Self::Format,
+        Self::Size,
+        Self::Savings,
+    ];
 
     pub fn key(self) -> &'static str {
         match self {
             Self::Added => "queue-sort-added",
             Self::Name => "queue-sort-name",
+            Self::Format => "queue-sort-format",
             Self::Size => "queue-sort-size",
             Self::Savings => "queue-sort-savings",
         }
@@ -307,6 +357,10 @@ impl QueueModel {
             QueueSort::Savings => {
                 v.sort_by(|&a, &b| rows[b].savings_ratio().total_cmp(&rows[a].savings_ratio()))
             }
+            QueueSort::Format => v.sort_by_cached_key(|&i| {
+                let format = rows[i].format.map(ImageFormat::name);
+                (format.is_none(), format, rows[i].name.to_lowercase())
+            }),
         }
         v
     }
@@ -366,6 +420,33 @@ mod tests {
             not_resized: None,
             duration_ms: 0,
         }
+    }
+
+    #[test]
+    fn retry_moves_only_skipped_rows_and_updates_totals() {
+        let mut model = QueueModel::default();
+        let mut skipped = result(1, FileStatus::Skipped, 100, None);
+        skipped.hdr_detected = true;
+        skipped.motion_detected = true;
+        for result in [
+            skipped,
+            result(2, FileStatus::Failed, 100, None),
+            result(3, FileStatus::Cancelled, 100, None),
+            result(4, FileStatus::Exported, 100, Some(90)),
+        ] {
+            model.apply(1, BatchEvent::Finished(Box::new(result)));
+        }
+        assert_eq!(model.take_skipped(), [PathBuf::from("/p/1.jpg")]);
+        assert!(model.take_skipped().is_empty());
+        assert_eq!(model.finished(), 3);
+        assert_eq!(model.summary.discovered, 3);
+        assert_eq!(model.summary.processed, 3);
+        assert_eq!(model.summary.skipped, 0);
+        assert_eq!(model.summary.hdr_detected, 0);
+        assert_eq!(model.summary.motion_detected, 0);
+        assert_eq!(model.summary.failed, 1);
+        assert_eq!(model.summary.cancelled, 1);
+        assert_eq!(model.summary.exported, 1);
     }
 
     #[test]
@@ -476,6 +557,32 @@ mod tests {
             "a\u{FFFD}b.jpg"
         );
     }
+    #[test]
+    fn format_sort_groups_by_format_then_name_with_unknown_last() {
+        let mut m = QueueModel::default();
+        for (id, name) in [(1, "z.png"), (2, "b.jpg"), (3, "noext"), (4, "a.png")] {
+            m.apply(
+                1,
+                BatchEvent::Discovered {
+                    job_id: id,
+                    path: format!("/p/{name}").into(),
+                },
+            );
+        }
+        // Inspection overrides the extension guess: "b.jpg" is really a PNG.
+        let mut png = result(2, FileStatus::Exported, 1000, Some(400));
+        png.format = ImageFormat::Png;
+        png.output_format = Some(ImageFormat::Webp);
+        m.apply(1, BatchEvent::Finished(Box::new(png)));
+        assert_eq!(m.rows()[1].format, Some(ImageFormat::Png));
+        assert_eq!(m.rows()[1].output_format, Some(ImageFormat::Webp));
+        assert_eq!(m.rows()[2].format, None);
+        assert_eq!(
+            m.view(QueueFilter::All, QueueSort::Format, ""),
+            [3, 1, 0, 2]
+        );
+    }
+
     #[test]
     fn view_filters_searches_sorts_and_remove_keeps_active_rows() {
         let mut m = QueueModel::default();

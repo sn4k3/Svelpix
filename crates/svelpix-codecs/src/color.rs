@@ -20,7 +20,7 @@
 
 use thiserror::Error;
 
-use crate::{CodecError, DecodedImage, PixelLayout};
+use crate::{CodecError, DecodedImage, PixelLayout, Samples};
 
 /// Why an ICC profile cannot be used for scoring.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -193,6 +193,67 @@ impl ColorProfile {
 
 fn to_f32_lut(lut: [f64; 256]) -> [f32; 256] {
     lut.map(|v| v as f32)
+}
+
+/// Composite unassociated alpha in linear-light sRGB, using the same sRGB
+/// transfer curve as resizing. Embedded matrix/TRC profiles are rendered
+/// into sRGB before the blend. The result keeps 16-bit sample precision.
+pub fn composite_srgb(
+    mut samples: Samples,
+    background: [u8; 3],
+    profile: Option<&ColorProfile>,
+) -> Result<Samples, CodecError> {
+    let gray = samples.channels == 2;
+    if !samples.alpha
+        || !matches!(samples.channels, 2 | 4)
+        || profile.is_some_and(|p| p.is_gray() != gray)
+    {
+        return Err(CodecError::Metric(
+            "colour profile does not match the image channels".into(),
+        ));
+    }
+
+    // Interpolate the profile's linear-light LUT at the original sample
+    // position rather than quantizing the foreground to eight bits.
+    let lookup = |lut: &[f32; 256], code: u16| {
+        let low = usize::from(code / 257);
+        let fraction = f64::from(code % 257) / 257.0;
+        f64::from(lut[low]) * (1.0 - fraction) + f64::from(lut[(low + 1).min(255)]) * fraction
+    };
+    let linear = |code| srgb_eotf(f64::from(code) / 65535.0);
+    let background = background.map(|code| srgb_eotf(f64::from(code) / 255.0));
+    let profile = profile.filter(|p| !p.is_srgb_equivalent());
+    let mut opaque = Vec::with_capacity(samples.data.len() / samples.channels * 3);
+    for pixel in samples.data.chunks_exact(samples.channels) {
+        let alpha = f64::from(pixel[samples.channels - 1]) / 65535.0;
+        let foreground = match profile.map(|p| &p.kind) {
+            Some(Kind::Rgb { luts, matrix }) => {
+                let values = std::array::from_fn::<_, 3, _>(|c| lookup(&luts[c], pixel[c]));
+                matrix.map(|row| {
+                    row.into_iter()
+                        .zip(values)
+                        .map(|(m, v)| f64::from(m) * v)
+                        .sum()
+                })
+            }
+            Some(Kind::Gray { lut }) => [lookup(lut, pixel[0]); 3],
+            None if gray => [linear(pixel[0]); 3],
+            None => [linear(pixel[0]), linear(pixel[1]), linear(pixel[2])],
+        };
+        opaque.extend(foreground.into_iter().zip(background).map(|(fg, bg)| {
+            let value = (alpha * fg + (1.0 - alpha) * bg).clamp(0.0, 1.0);
+            let srgb = if value <= 0.003_130_8 {
+                12.92 * value
+            } else {
+                1.055 * value.powf(1.0 / 2.4) - 0.055
+            };
+            (srgb * 65535.0).round() as u16
+        }));
+    }
+    samples.data = opaque;
+    samples.channels = 3;
+    samples.alpha = false;
+    Ok(samples)
 }
 
 fn srgb_eotf(x: f64) -> f64 {
