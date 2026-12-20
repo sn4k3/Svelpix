@@ -17,7 +17,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use svelpix_core::{EngineInfo, Profile};
+use svelpix_core::{EngineInfo, ImageFormat, Profile};
 use thiserror::Error;
 
 use crate::batch::{FileResult, FileStatus};
@@ -105,6 +105,15 @@ pub struct HistoryInsights {
     /// The last `months` calendar months (UTC), oldest first, including
     /// months without entries.
     pub months: Vec<MonthSavings>,
+    /// Optimized files by source format (`ImageFormat::id`), most first.
+    pub formats: Vec<FormatCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FormatCount {
+    pub format: String,
+    pub optimized: u64,
+    pub saved_bytes: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -276,7 +285,40 @@ impl History {
                  COMMIT;",
             )?;
         }
+        Self::add_format_column(&conn)?;
         Ok(Self { conn })
+    }
+
+    /// The source format column, added in place so older versions can still
+    /// open the database (they leave it empty). Earlier rows get the format
+    /// their method or file name shows unambiguously; the rest stay empty.
+    fn add_format_column(conn: &Connection) -> Result<(), HistoryError> {
+        let present = conn
+            .prepare("SELECT 1 FROM pragma_table_info('files') WHERE name = 'format'")?
+            .exists([])?;
+        if !present {
+            conn.execute_batch(
+                "BEGIN;
+                 ALTER TABLE files ADD COLUMN format TEXT;
+                 UPDATE files SET format = CASE
+                     WHEN method IN ('reencode', 'lossless_transcode') THEN 'jpeg'
+                     WHEN method = 'webp_reencode' THEN 'webp'
+                     WHEN method = 'avif_reencode' THEN 'avif'
+                     WHEN method = 'jxl_reencode' THEN 'jxl'
+                     WHEN method = 'heif_reencode' THEN 'heif'
+                     WHEN lower(source_path) LIKE '%.jpg' OR lower(source_path) LIKE '%.jpeg' THEN 'jpeg'
+                     WHEN lower(source_path) LIKE '%.png' THEN 'png'
+                     WHEN lower(source_path) LIKE '%.gif' THEN 'gif'
+                     WHEN lower(source_path) LIKE '%.webp' THEN 'webp'
+                     WHEN lower(source_path) LIKE '%.tif' OR lower(source_path) LIKE '%.tiff' THEN 'tiff'
+                     WHEN lower(source_path) LIKE '%.avif' THEN 'avif'
+                     WHEN lower(source_path) LIKE '%.jxl' THEN 'jxl'
+                     WHEN lower(source_path) LIKE '%.heic' OR lower(source_path) LIKE '%.heif' THEN 'heif'
+                 END;
+                 COMMIT;",
+            )?;
+        }
+        Ok(())
     }
 
     /// Record a batch's results in one transaction. Dry-run results
@@ -295,9 +337,10 @@ impl History {
             let mut stmt = tx.prepare(
                 "INSERT INTO files (recorded_at, interface, profile, engine, source_path,
                      output_path, source_hash, output_hash, status, reason, detail, method,
-                     quality, score, original_bytes, output_bytes, saved_bytes, validation)
+                     quality, score, original_bytes, output_bytes, saved_bytes, validation,
+                     format)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                     ?16, ?17, ?18)",
+                     ?16, ?17, ?18, ?19)",
             )?;
             for r in results.iter().filter(|r| {
                 !matches!(
@@ -343,6 +386,7 @@ impl History {
                         r.saved_bytes
                     }),
                     validation,
+                    (r.format != ImageFormat::Unknown).then(|| r.format.id()),
                 ])?;
                 added += 1;
             }
@@ -437,6 +481,20 @@ impl History {
                 Ok(ReasonCount {
                     reason: r.get(0)?,
                     count: to_u64(r.get(1)?),
+                })
+            })?
+            .collect::<Result<_, _>>()?;
+        let mut stmt = self.conn.prepare(
+            "SELECT format, COUNT(*), COALESCE(SUM(saved_bytes), 0) FROM files
+             WHERE status = 'optimized' AND format IS NOT NULL
+             GROUP BY format ORDER BY COUNT(*) DESC, format",
+        )?;
+        insights.formats = stmt
+            .query_map([], |r| {
+                Ok(FormatCount {
+                    format: r.get(0)?,
+                    optimized: to_u64(r.get(1)?),
+                    saved_bytes: to_u64(r.get(2)?),
                 })
             })?
             .collect::<Result<_, _>>()?;
@@ -732,5 +790,81 @@ mod tests {
             History::open(&path),
             Err(HistoryError::NewerSchema(99))
         ));
+    }
+
+    #[test]
+    fn insights_count_optimized_files_by_format() {
+        let mut h = History::open_in_memory().expect("open");
+        let png = FileResult {
+            format: ImageFormat::Png,
+            method: Some("lossless_reencode"),
+            source_path: PathBuf::from("C:/photos/b.png"),
+            ..result(FileStatus::Optimized, Some("out2"))
+        };
+        let rows = [
+            result(FileStatus::Optimized, Some("out1")),
+            png.clone(),
+            png,
+            result(FileStatus::Skipped, None),
+        ];
+        h.record(&ctx(true), &rows, 1_000).expect("record");
+        let formats = h.insights(1_000, 1).expect("insights").formats;
+        assert_eq!(
+            formats,
+            [
+                FormatCount {
+                    format: "png".into(),
+                    optimized: 2,
+                    saved_bytes: 600
+                },
+                FormatCount {
+                    format: "jpeg".into(),
+                    optimized: 1,
+                    saved_bytes: 300
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn databases_without_formats_are_backfilled_where_unambiguous() {
+        let mut h = History::open_in_memory().expect("open");
+        let tiff = FileResult {
+            format: ImageFormat::Tiff,
+            method: Some("lossless_reencode"),
+            source_path: PathBuf::from("C:/photos/c.TIFF"),
+            ..result(FileStatus::Optimized, Some("out2"))
+        };
+        let gif_private = FileResult {
+            format: ImageFormat::Gif,
+            method: Some("lossless_reencode"),
+            ..result(FileStatus::Optimized, Some("out3"))
+        };
+        h.record(
+            &ctx(false),
+            &[result(FileStatus::Optimized, Some("out1")), tiff],
+            1_000,
+        )
+        .expect("record");
+        // Privacy mode stores no path, so a lossless GIF cannot be told apart.
+        h.record(&ctx(true), &[gif_private], 1_000).expect("record");
+        // A database written by a version before the format column.
+        h.conn
+            .execute_batch("ALTER TABLE files DROP COLUMN format")
+            .expect("old schema");
+        let h = History::init(h.conn).expect("reopen");
+        let formats: Vec<_> = h
+            .insights(1_000, 1)
+            .expect("insights")
+            .formats
+            .into_iter()
+            .map(|f| (f.format, f.optimized))
+            .collect();
+        assert_eq!(formats, [("jpeg".into(), 1), ("tiff".into(), 1)]);
+        let version: i64 = h
+            .conn
+            .pragma_query_value(None, "user_version", |r| r.get(0))
+            .expect("version");
+        assert_eq!(version, HISTORY_SCHEMA_VERSION);
     }
 }

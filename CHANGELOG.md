@@ -19,8 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Microsoft's HEIF and HEVC extensions on Windows, ImageIO on macOS, and the
   installed libheif with its libde265 and x265 plugins on Linux (the Linux
   packages recommend it). Without them, HEIC files are skipped with the new
-  reason `CODEC_UNAVAILABLE`. The macOS backend has not been tested on a Mac
-  yet.
+  reason `CODEC_UNAVAILABLE`. iPhone files with the standard data reference
+  and Samsung files whose trailer holds only capture info are accepted. The
+  macOS backend has not been tested on a Mac yet.
 - Every format, including plain JPEG, can be turned off in Settings, with
   `--disable-format <FORMAT>` or with `disabled_formats` in MCP. Turned-off
   formats are skipped with the new reason `FORMAT_DISABLED`.
@@ -31,6 +32,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Interface size, in (i) hints instead of text under the option.
 - The title bar shows the version next to the product name.
 - About lists the codecs behind every format.
+- Statistics shows optimized files by format, from the local history. The
+  history gains a format column; earlier entries get the format their method
+  or file name shows.
 
 ### Changed
 

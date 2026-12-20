@@ -161,6 +161,89 @@ impl SvelpixApp {
             ))
             .child(fact("statistics-since", since.unwrap_or_else(dash)));
 
+        // Optimized files by source format: which formats are used most.
+        let palette = [
+            theme.chart_1,
+            theme.chart_2,
+            theme.chart_3,
+            theme.chart_4,
+            theme.chart_5,
+            theme.primary,
+            theme.warning,
+            theme.info,
+        ];
+        let total = insights.formats.iter().map(|f| f.optimized).sum::<u64>();
+        let formats: Vec<(SharedString, u64, Hsla)> = insights
+            .formats
+            .iter()
+            .zip(palette.into_iter().cycle())
+            .map(|(f, color)| {
+                let name = svelpix_core::ImageFormat::SWITCHABLE
+                    .iter()
+                    .find(|format| format.id() == f.format)
+                    .map_or_else(|| f.format.to_uppercase(), |format| format.name().into());
+                (name.into(), f.optimized, color)
+            })
+            .collect();
+        let slices = if formats.is_empty() {
+            vec![(1., theme.muted)]
+        } else {
+            formats.iter().map(|f| (f.1 as f32, f.2)).collect()
+        };
+        let ring = div()
+            .relative()
+            .flex_shrink_0()
+            .size(rems(8.))
+            .child(
+                PieChart::new(slices)
+                    .value(|s| s.0)
+                    .color(|s| s.1)
+                    .inner_radius_ratio(0.82)
+                    .interactive(false)
+                    .appear(false),
+            )
+            .child(
+                v_flex()
+                    .absolute()
+                    .inset_0()
+                    .justify_center()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_xl()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(formats.len().to_string()),
+                    ),
+            );
+        let legend = v_flex()
+            .gap_2()
+            .flex_1()
+            .min_w_0()
+            .children(formats.iter().map(|(name, n, color)| {
+                h_flex()
+                    .gap_2()
+                    .text_sm()
+                    .child(div().size_2().rounded_full().bg(*color))
+                    .child(div().flex_1().child(name.clone()))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
+                        "{n} · {}",
+                        self.l10n.percent(*n as f64 / total.max(1) as f64)
+                    )))
+            }));
+        let by_format = card("statistics-formats", IconName::File).child(if formats.is_empty() {
+            div()
+                .text_sm()
+                .text_color(muted)
+                .child(self.t("statistics-formats-none"))
+                .into_any_element()
+        } else {
+            h_flex()
+                .gap_5()
+                .child(ring)
+                .child(legend)
+                .into_any_element()
+        });
+
         // Savings by calendar month (UTC), with the number of photos.
         let bar_color = theme.chart_2;
         let months: Vec<(SharedString, u64, u64)> = insights
@@ -257,7 +340,8 @@ impl SvelpixApp {
                         .items_stretch()
                         .gap_4()
                         .child(compression)
-                        .child(per_photo),
+                        .child(per_photo)
+                        .child(by_format),
                 )
                 .child(chart)
                 .child(reasons),
