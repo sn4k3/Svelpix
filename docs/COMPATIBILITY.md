@@ -40,7 +40,9 @@ ships yet.
 | Animated or extended WebP | Detected | Animation is skipped with `UNSUPPORTED_OPERATION` | Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
 | Classic TIFF | Yes | Single-image 8/16-bit unsigned grayscale, RGB, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
 | Other TIFF layouts | Detected | Multi-page, BigTIFF and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
-| AVIF, HEIF/HEIC, JPEG XL | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
+| Static AVIF | Yes | Scored profiles for supported SDR primary images | Keeps bit depth, subsampling, range, colour signalling and image transforms. Preserves EXIF, XMP and ICC by default. Stripping drops XMP and keeps only non-default EXIF orientation. |
+| Other AVIF layouts | Detected | Skipped | Alpha items, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
+| JPEG XL, HEIF/HEIC | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
 | Any disabled non-JPEG format | Format recognized | Skipped with `FORMAT_DISABLED` | The format switch takes precedence over codec availability. |
 | Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
 

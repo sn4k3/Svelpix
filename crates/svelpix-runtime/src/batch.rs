@@ -722,7 +722,11 @@ fn process_inner(
     if req.in_place.is_some()
         && matches!(
             header.format,
-            ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff
+            ImageFormat::Png
+                | ImageFormat::Gif
+                | ImageFormat::Webp
+                | ImageFormat::Tiff
+                | ImageFormat::Avif
         )
     {
         let mut r = fail(

@@ -107,9 +107,10 @@ first rule is to do no harm:
 | GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays and looping preserved. Unrecognized or unsupported extensions are skipped. |
 | Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are skipped. |
 | Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
-| AVIF, HEIF, JPEG XL | Recognized by signature and skipped |
+| Static AVIF | Same-format optimization for supported SDR images under scored profiles |
+| JPEG XL, HEIF/HEIC | Recognized by signature and skipped |
 
-Settings, CLI and MCP can disable individual non-JPEG formats. PNG, GIF, WebP and TIFF
+Settings, CLI and MCP can disable individual non-JPEG formats. PNG, GIF, WebP, TIFF and AVIF
 use the source extension and the same minimum-savings policy as JPEG.
 | Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, statistics, history, replacement with backups, About with copyable system details |
 | CLI | `inspect`, `optimize` (text, JSON, JSON Lines), `history`, `journal` |

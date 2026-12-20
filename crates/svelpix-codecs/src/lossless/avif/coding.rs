@@ -1,0 +1,369 @@
+//! Bounded AV1 decode and direct YUV re-encoding with rav1e.
+use av1oxide::{Config as DecodeConfig, Decoder, Packet, bitstream::seq_header as av1};
+use rav1e::prelude::*;
+
+use super::{Avif, Error, INVALID};
+use crate::{DecodedImage, PixelLayout};
+
+const COLOR: Error = Error::Color("unsupported AVIF colour signalling");
+const SPEED: u8 = 8;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Signal {
+    depth: usize,
+    sampling: ChromaSampling,
+    position: ChromaSamplePosition,
+    range: PixelRange,
+    primaries: ColorPrimaries,
+    transfer: TransferCharacteristics,
+    matrix: MatrixCoefficients,
+}
+
+#[derive(Debug)]
+pub struct Raster {
+    dimensions: (u16, u16),
+    pub signal: Signal,
+    planes: Vec<Vec<u16>>,
+    rgb_signal: [u16; 4],
+    use_icc: bool,
+}
+
+pub(super) fn check_obus(mut stream: &[u8]) -> Result<av1::SequenceHeader, Error> {
+    let (mut sequence, mut frame) = (None, false);
+    while let Some((&header, rest)) = stream.split_first() {
+        if header & 0x87 != 2 {
+            return Err(INVALID);
+        }
+        stream = rest;
+        let mut len = 0u64;
+        for shift in (0..56).step_by(7) {
+            let (&byte, rest) = stream.split_first().ok_or(INVALID)?;
+            stream = rest;
+            len |= u64::from(byte & 0x7f) << shift;
+            if byte & 0x80 == 0 {
+                break;
+            }
+            if shift == 49 {
+                return Err(INVALID);
+            }
+        }
+        let (body, rest) = stream
+            .split_at_checked(usize::try_from(len).map_err(|_| INVALID)?)
+            .ok_or(INVALID)?;
+        stream = rest;
+        match (header >> 3 & 15, sequence.is_some(), frame) {
+            (1, false, false) => {
+                sequence = Some(av1::SequenceHeader::parse(body).map_err(|_| INVALID)?)
+            }
+            (2, false, false) if body.is_empty() => {}
+            (3 | 6, true, false) => frame = true,
+            (4, true, true) => {}
+            (5, _, _) if matches!(body.first(), Some(1 | 2)) => {
+                return Err(Error::Hdr("HDR AV1 metadata"));
+            }
+            (15, _, _) => {}
+            _ => return Err(Error::Unsupported("AVIF frame or OBU layout")),
+        }
+    }
+    sequence.filter(|_| frame).ok_or(INVALID)
+}
+
+impl Avif<'_> {
+    /// Decode after the caller has checked file size and the parsed dimensions.
+    pub fn decode(&self) -> Result<Raster, Error> {
+        let dimensions = (
+            u16::try_from(self.dimensions.0).map_err(|_| INVALID)?,
+            u16::try_from(self.dimensions.1).map_err(|_| INVALID)?,
+        );
+        if dimensions.0 > 8192 || dimensions.1 > 8192 {
+            return Err(Error::Unsupported("AVIF encoder dimensions"));
+        }
+        let coded = &self.coded;
+        let sampling = match coded.layout {
+            av1::PixelLayout::I420 => ChromaSampling::Cs420,
+            av1::PixelLayout::I422 => ChromaSampling::Cs422,
+            av1::PixelLayout::I444 => ChromaSampling::Cs444,
+            av1::PixelLayout::I400 => ChromaSampling::Cs400,
+        };
+        let depth = usize::from(8 + 2 * coded.hbd);
+        let signal = Signal {
+            depth,
+            sampling,
+            position: match coded.chr {
+                av1::ChromaSamplePosition::Unknown => ChromaSamplePosition::Unknown,
+                av1::ChromaSamplePosition::Vertical => ChromaSamplePosition::Vertical,
+                av1::ChromaSamplePosition::Colocated => ChromaSamplePosition::Colocated,
+                _ => return Err(COLOR),
+            },
+            range: if coded.color_range == 1 {
+                PixelRange::Full
+            } else {
+                PixelRange::Limited
+            },
+            primaries: match coded.pri {
+                1 => ColorPrimaries::BT709,
+                2 => ColorPrimaries::Unspecified,
+                _ => return Err(COLOR),
+            },
+            transfer: match coded.trc {
+                13 => TransferCharacteristics::SRGB,
+                1 => TransferCharacteristics::BT709,
+                6 => TransferCharacteristics::BT601,
+                2 => TransferCharacteristics::Unspecified,
+                _ => return Err(COLOR),
+            },
+            matrix: match coded.mtrx {
+                0 => MatrixCoefficients::Identity,
+                1 => MatrixCoefficients::BT709,
+                5 => MatrixCoefficients::BT470BG,
+                6 => MatrixCoefficients::BT601,
+                2 => MatrixCoefficients::Unspecified,
+                _ => return Err(COLOR),
+            },
+        };
+        let bits = [
+            signal.primaries as u16,
+            signal.transfer as u16,
+            signal.matrix as u16,
+            u16::from(signal.range == PixelRange::Full),
+        ];
+        let rgb_signal = self.nclx.unwrap_or(bits);
+        if !matches!(rgb_signal[0], 1 | 2)
+            || !matches!(rgb_signal[1], 1 | 2 | 6 | 13)
+            || !matches!(rgb_signal[2], 0 | 1 | 2 | 5 | 6)
+            || rgb_signal[3] != bits[3]
+            || (rgb_signal[2] == 0 && (rgb_signal[3] != 1 || sampling != ChromaSampling::Cs444))
+            || rgb_signal[..3]
+                .iter()
+                .zip(&bits[..3])
+                .any(|(&nclx, &obu)| obu != 2 && nclx != 2 && nclx != obu)
+        {
+            return Err(COLOR);
+        }
+        let (width, height) = (usize::from(dimensions.0), usize::from(dimensions.1));
+        let pixels = width * height;
+        let error = |e: av1oxide::Error| Error::Decode(e.to_string());
+        let mut decoder = Decoder::new(DecodeConfig {
+            n_threads: 2,
+            max_frame_delay: 1,
+            frame_size_limit: pixels as u64,
+            allocation_limit: Some(pixels.saturating_mul(64).saturating_add(32 << 20)),
+            ..DecodeConfig::default()
+        })
+        .map_err(error)?;
+        decoder
+            .send_packet(&Packet::new(self.items[self.primary].bytes))
+            .map_err(error)?;
+        let frame = decoder.receive_frame().map_err(error)?.ok_or(INVALID)?;
+        let expected_planes = if sampling == ChromaSampling::Cs400 {
+            1
+        } else {
+            3
+        };
+        if (frame.width(), frame.height()) != (width, height)
+            || frame.bit_depth().bits() as usize != depth
+            || frame.planes().len() != expected_planes
+            || decoder.receive_frame().map_err(error)?.is_some()
+        {
+            return Err(INVALID);
+        }
+        let mut planes = Vec::new();
+        let (dx, dy) = subsampling(sampling);
+        for (i, plane) in frame.planes().iter().enumerate() {
+            let (w, h) = if i == 0 {
+                (width, height)
+            } else {
+                (width.div_ceil(dx), height.div_ceil(dy))
+            };
+            if (plane.width(), plane.height()) != (w, h) {
+                return Err(INVALID);
+            }
+            let mut samples = Vec::with_capacity(w * h);
+            for y in 0..h {
+                let row = plane.row(y).ok_or(INVALID)?;
+                if depth == 8 {
+                    samples.extend(row.iter().copied().map(u16::from));
+                } else {
+                    samples.extend(
+                        row.as_chunks::<2>()
+                            .0
+                            .iter()
+                            .copied()
+                            .map(u16::from_le_bytes),
+                    );
+                }
+            }
+            if samples.len() != w * h {
+                return Err(INVALID);
+            }
+            planes.push(samples);
+        }
+        Ok(Raster {
+            dimensions,
+            signal,
+            planes,
+            rgb_signal,
+            use_icc: self.icc.is_some(),
+        })
+    }
+}
+
+fn subsampling(sampling: ChromaSampling) -> (usize, usize) {
+    match sampling {
+        ChromaSampling::Cs420 => (2, 2),
+        ChromaSampling::Cs422 => (2, 1),
+        _ => (1, 1),
+    }
+}
+
+impl Raster {
+    pub fn rgb(&self) -> DecodedImage {
+        let (width, height) = self.dimensions;
+        let (w, h) = (usize::from(width), usize::from(height));
+        let gray = self.planes.len() == 1;
+        let mut pixels = Vec::with_capacity(w * h * if gray { 1 } else { 3 });
+        let (dx, dy) = subsampling(self.signal.sampling);
+        let cw = w.div_ceil(dx);
+        let (kr, kb) = if self.rgb_signal[2] == 1 {
+            (0.2126, 0.0722)
+        } else {
+            (0.299, 0.114)
+        };
+        let kg = 1.0 - kr - kb;
+        let scale = f64::from(1u16 << (self.signal.depth - 8));
+        let max = f64::from((1u16 << self.signal.depth) - 1);
+        let (black, yrange, crange) = if self.rgb_signal[3] == 1 {
+            (0.0, max, max)
+        } else {
+            (16.0 * scale, 219.0 * scale, 224.0 * scale)
+        };
+        let sample = |value: f64| {
+            let value = value.clamp(0.0, 1.0);
+            let value = if !self.use_icc && matches!(self.rgb_signal[1], 1 | 6) {
+                let linear = if value < 0.081 {
+                    value / 4.5
+                } else {
+                    ((value + 0.099) / 1.099).powf(1.0 / 0.45)
+                };
+                if linear <= 0.0031308 {
+                    12.92 * linear
+                } else {
+                    1.055 * linear.powf(1.0 / 2.4) - 0.055
+                }
+            } else {
+                value
+            };
+            (value * 255.0).round() as u8
+        };
+        for (i, &y) in self.planes[0].iter().enumerate() {
+            let y = (f64::from(y) - black) / yrange;
+            if gray {
+                pixels.push(sample(y));
+                continue;
+            }
+            let ci = i / w / dy * cw + (i % w) / dx;
+            let (u, v) = (f64::from(self.planes[1][ci]), f64::from(self.planes[2][ci]));
+            if self.rgb_signal[2] == 0 {
+                pixels.extend([sample(v / max), sample(y), sample(u / max)]);
+            } else {
+                let u = (u - 128.0 * scale) / crange;
+                let v = (v - 128.0 * scale) / crange;
+                let r = y + 2.0 * (1.0 - kr) * v;
+                let b = y + 2.0 * (1.0 - kb) * u;
+                pixels.extend([sample(r), sample((y - kr * r - kb * b) / kg), sample(b)]);
+            }
+        }
+        DecodedImage {
+            width,
+            height,
+            layout: if gray {
+                PixelLayout::Gray
+            } else {
+                PixelLayout::Rgb
+            },
+            pixels,
+        }
+    }
+
+    pub(super) fn encode(&self, quantizer: u8) -> Result<(Vec<u8>, Vec<u8>), Error> {
+        if self.signal.depth == 8 {
+            self.encode_samples::<u8>(quantizer)
+        } else {
+            self.encode_samples::<u16>(quantizer)
+        }
+    }
+
+    fn encode_samples<T: Pixel>(&self, quantizer: u8) -> Result<(Vec<u8>, Vec<u8>), Error> {
+        let (width, height) = (
+            usize::from(self.dimensions.0),
+            usize::from(self.dimensions.1),
+        );
+        let signal = self.signal;
+        let settings = EncoderConfig {
+            width,
+            height,
+            bit_depth: signal.depth,
+            chroma_sampling: signal.sampling,
+            chroma_sample_position: signal.position,
+            pixel_range: signal.range,
+            color_description: Some(ColorDescription {
+                color_primaries: signal.primaries,
+                transfer_characteristics: signal.transfer,
+                matrix_coefficients: signal.matrix,
+            }),
+            still_picture: true,
+            low_latency: true,
+            min_key_frame_interval: 0,
+            max_key_frame_interval: 1,
+            quantizer: usize::from(quantizer.max(1)),
+            ..EncoderConfig::with_speed_preset(SPEED)
+        };
+        let mut encoder = Config::new()
+            .with_threads(2)
+            .with_encoder_config(settings)
+            .new_context::<T>()
+            .map_err(|e| Error::Encode(e.to_string()))?;
+        let mut configuration = encoder.container_sequence_header();
+        let flags = configuration.get_mut(2).ok_or(INVALID)?;
+        *flags |= signal.position as u8;
+        if signal.sampling == ChromaSampling::Cs400 {
+            *flags |= 4;
+        }
+        let mut frame = encoder.new_frame();
+        let (dx, dy) = subsampling(signal.sampling);
+        for (index, (src, dst)) in self.planes.iter().zip(&mut frame.planes).enumerate() {
+            let w = if index == 0 {
+                width
+            } else {
+                width.div_ceil(dx)
+            };
+            let h = if index == 0 {
+                height
+            } else {
+                height.div_ceil(dy)
+            };
+            let stride = dst.cfg.stride;
+            for (s, d) in src
+                .chunks_exact(w)
+                .zip(dst.data_origin_mut().chunks_mut(stride))
+                .take(h)
+            {
+                for (&from, to) in s.iter().zip(d) {
+                    *to = T::cast_from(from);
+                }
+            }
+        }
+        encoder
+            .send_frame(frame)
+            .map_err(|e| Error::Encode(e.to_string()))?;
+        encoder.flush();
+        for _ in 0..4 {
+            match encoder.receive_packet() {
+                Ok(packet) => return Ok((packet.data, configuration)),
+                Err(EncoderStatus::Encoded) => {}
+                Err(error) => return Err(Error::Encode(error.to_string())),
+            }
+        }
+        Err(Error::Encode("AVIF encoder produced no packet".into()))
+    }
+}

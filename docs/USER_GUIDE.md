@@ -326,7 +326,7 @@ shown disabled.
     photos can then also be resized. HDR Motion Photos are skipped.
   - **Remove metadata** removes private metadata such as EXIF location,
     camera and date details, XMP, IPTC and comments where supported. The colour
-    profile and display orientation are kept. JPEG, PNG and WebP store
+    profile and display orientation are kept. JPEG, PNG, WebP and AVIF store
     non-default orientation in a one-tag EXIF. TIFF keeps its Orientation tag
     and removes EXIF and GPS directories and XMP, IPTC and Photoshop tags.
     JPEG also removes FlashPix data and keeps what an HDR gain map or Motion

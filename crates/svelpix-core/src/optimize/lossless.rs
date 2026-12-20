@@ -1,9 +1,12 @@
 //! Shared inspection and validation for raster codecs.
+mod avif;
 mod webp;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use svelpix_codecs::lossless::{Error, ExifRewrite, gif::Gif, png::Png, tiff::Tiff, webp::Webp};
+use svelpix_codecs::lossless::{
+    Error, ExifRewrite, avif::Avif, gif::Gif, png::Png, tiff::Tiff, webp::Webp,
+};
 
 use svelpix_container::exif;
 
@@ -29,6 +32,7 @@ enum Raster<'a> {
     Png(Png<'a>),
     Gif(Gif<'a>),
     Webp(Webp<'a>),
+    Avif(Box<Avif<'a>>),
     Tiff(Tiff<'a>),
 }
 
@@ -39,6 +43,7 @@ impl<'a> Raster<'a> {
             ImageFormat::Gif => Gif::parse(data).map(Self::Gif),
             ImageFormat::Tiff => Tiff::parse(data).map(Self::Tiff),
             ImageFormat::Webp => Webp::parse(data).map(Self::Webp),
+            ImageFormat::Avif => Avif::parse(data).map(Box::new).map(Self::Avif),
             _ => Err(Error::Unsupported("same-format lossless codec unavailable")),
         }
     }
@@ -48,6 +53,7 @@ impl<'a> Raster<'a> {
             Self::Png(p) => (p.width, p.height),
             Self::Tiff(t) => t.dimensions,
             Self::Webp(w) => w.dimensions,
+            Self::Avif(avif) => avif.dimensions,
             Self::Gif(g) => (u32::from(g.width), u32::from(g.height)),
         }
     }
@@ -58,6 +64,8 @@ fn reason(error: &Error) -> ReasonCode {
         Error::Invalid(_) => ReasonCode::InvalidContainer,
         Error::Layout(_) => ReasonCode::UnsupportedMetadataLayout,
         Error::Unsupported(_) => ReasonCode::UnsupportedOperation,
+        Error::Hdr(_) => ReasonCode::UnsupportedHdrVariant,
+        Error::Color(_) => ReasonCode::UnsupportedColorProfile,
         Error::Auxiliary(_) => ReasonCode::UnknownAuxiliaryData,
         Error::Decode(_) => ReasonCode::DecodeFailed,
         Error::Encode(_) => ReasonCode::EncodeFailed,
@@ -89,6 +97,11 @@ pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPol
                         ReasonCode::ResourceLimit,
                         "image exceeds working memory budget".into(),
                     ))
+                } else if format == ImageFormat::Avif && policy.profile == Profile::Lossless {
+                    Some((
+                        ReasonCode::UnsupportedOperation,
+                        "AVIF re-encoding requires a scored profile".into(),
+                    ))
                 } else if matches!(&raster, Raster::Webp(webp) if !webp.lossless && policy.profile == Profile::Lossless)
                 {
                     Some((
@@ -106,7 +119,9 @@ pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPol
         file_bytes: len,
         jpeg: None,
         dimensions,
-        hdr_detected: false,
+        hdr_detected: blocked
+            .as_ref()
+            .is_some_and(|(reason, _)| *reason == ReasonCode::UnsupportedHdrVariant),
         motion_detected: false,
         capability: Capability {
             inspect: true,
@@ -144,6 +159,9 @@ pub(super) fn optimize(
     {
         return webp::optimize(original, source, policy, cancel);
     }
+    if let Raster::Avif(source) = &raster {
+        return avif::optimize(original, source, policy, cancel);
+    }
     let encode = || {
         match raster {
             Raster::Png(png) => {
@@ -156,6 +174,7 @@ pub(super) fn optimize(
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
             }
+            Raster::Avif(_) => Err(Error::Unsupported("lossless encoder unavailable")),
         }
     };
     let bytes = match encode() {
@@ -233,6 +252,11 @@ pub(crate) fn checks(
 
     let format = out.original.format;
     let budget = policy.limits.memory_budget_bytes;
+    if format == ImageFormat::Avif {
+        avif::checks(original, candidate, policy, out, &mut checks);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
     if format == ImageFormat::Webp {
         webp::validate(original, candidate, policy, out, &mut checks);
         push_savings(policy, out, &mut checks);

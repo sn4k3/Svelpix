@@ -28,7 +28,7 @@ default-members = [
 [workspace.package]
 version = "0.1.1"
 edition = "2024"
-rust-version = "1.100"
+rust-version = "1.100.1"
 license = "Apache-2.0"
 publish = false
 
@@ -58,6 +58,9 @@ crc32fast = "=1.5.6"
 gif = "=0.14.2"
 flate2 = "=1.1.11"
 tiff = "=0.11.3"
+av1oxide = "=0.6.2"
+ravif = { version = "=0.13.0", default-features = false }
+rav1e = { version = "=0.8.1", default-features = false, features = ["asm", "threading"] }
 webp = { version = "=0.3.1", default-features = false }
 oxipng = { version = "=10.2.1", default-features = false }
 png = "=0.18.1"

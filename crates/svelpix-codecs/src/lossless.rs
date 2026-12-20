@@ -1,5 +1,7 @@
 //! Codecs for same-format optimizations that preserve all decoded samples.
 
+pub mod avif;
+mod bmff;
 pub mod gif;
 pub mod png;
 pub mod tiff;
@@ -15,6 +17,10 @@ pub enum Error {
     Invalid(&'static str),
     #[error("{0}")]
     Unsupported(&'static str),
+    #[error("{0}")]
+    Hdr(&'static str),
+    #[error("{0}")]
+    Color(&'static str),
     #[error("{0}")]
     Auxiliary(&'static str),
     #[error("{0}")]

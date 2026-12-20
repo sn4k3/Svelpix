@@ -57,7 +57,8 @@ impl PreviewImage {
 
 fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
-    let info = inspect(&data, &ResourceLimits::default());
+    let limits = ResourceLimits::default();
+    let info = inspect(&data, &limits);
     if matches!(
         info.format,
         ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff
@@ -72,6 +73,27 @@ fn load_one(path: &Path) -> Result<Arc<PreviewImage>, String> {
             .map_err(|error| error.to_string())?
             .into_rgba8();
         return Ok(Arc::new(prepare_rgba(rgba)));
+    }
+    if info.format == ImageFormat::Avif {
+        if let Some(detail) = info.capability.detail {
+            return Err(detail);
+        }
+        let source =
+            svelpix_codecs::lossless::avif::Avif::parse(&data).map_err(|e| e.to_string())?;
+        if source.transformed {
+            return Err("AVIF preview cannot apply image transforms".to_owned());
+        }
+        let image = source.decode().map_err(|e| e.to_string())?.rgb();
+        let color = source
+            .icc
+            .map(ColorProfile::from_icc)
+            .transpose()
+            .map_err(|e| e.to_string())?;
+        let orientation = source
+            .exif_tiff()
+            .and_then(svelpix_container::exif::orientation)
+            .unwrap_or(1);
+        return prepare(&image, orientation, color.as_ref()).map(Arc::new);
     }
     let jpeg = info
         .jpeg

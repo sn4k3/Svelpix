@@ -796,7 +796,7 @@ impl SvelpixServer {
                             "unsupported"
                         }
                         .into(),
-                        lossless: supported,
+                        lossless: supported && format != ImageFormat::Avif,
                     }
                 })
                 .collect(),
@@ -1643,11 +1643,15 @@ mod tests {
         assert!(!c.write_tools_enabled);
         assert_eq!(c.allowed_read_roots, 1);
         for format in c.formats {
+            if format.format == "avif" {
+                assert!(format.inspect);
+                assert!(!format.lossless);
+            }
             assert_eq!(
                 format.optimize_same_format,
                 matches!(
                     format.format.as_str(),
-                    "jpeg" | "png" | "gif" | "webp" | "tiff"
+                    "jpeg" | "png" | "gif" | "webp" | "tiff" | "avif"
                 )
             );
         }

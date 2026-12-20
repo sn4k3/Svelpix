@@ -51,7 +51,7 @@ impl ImageFormat {
     pub fn supports_optimization(self) -> bool {
         matches!(
             self,
-            Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff
+            Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff | Self::Avif
         )
     }
 
@@ -80,7 +80,7 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Png
     } else if at(0, b"RIFF") && at(8, b"WEBP") {
         ImageFormat::Webp
-    } else if at(4, b"ftypavif") || at(4, b"ftypavis") {
+    } else if at(4, b"ftypavif") || at(4, b"ftypavis") || has_avif_brand(data) {
         ImageFormat::Avif
     } else if at(4, b"ftypheic") || at(4, b"ftypheix") || at(4, b"ftypmif1") || at(4, b"ftyphevc") {
         ImageFormat::Heif
@@ -93,6 +93,36 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
     } else {
         ImageFormat::Unknown
     }
+}
+
+// ISO BMFF may advertise AVIF as a compatible brand after a generic major brand.
+fn has_avif_brand(data: &[u8]) -> bool {
+    let Some(header) = data.first_chunk::<8>() else {
+        return false;
+    };
+    if &header[4..] != b"ftyp" {
+        return false;
+    }
+    let Ok(size) = header[..4].try_into().map(u32::from_be_bytes) else {
+        return false;
+    };
+    let body = if size == 1 {
+        data.get(8..16)
+            .and_then(|bytes| bytes.try_into().ok())
+            .map(u64::from_be_bytes)
+            .and_then(|size| usize::try_from(size).ok())
+            .and_then(|size| data.get(16..size))
+    } else {
+        let size = if size == 0 { data.len() } else { size as usize };
+        data.get(8..size)
+    };
+    body.is_some_and(|body| {
+        let brands = body[..body.len().min(4096)].as_chunks::<4>().0;
+        brands
+            .iter()
+            .enumerate()
+            .any(|(i, brand)| i != 1 && matches!(brand, b"avif" | b"avis"))
+    })
 }
 
 /// Immutable description of a JPEG source.
@@ -145,6 +175,10 @@ impl Inspection {
             ImageFormat::Webp => base
                 .saturating_add(pixels.saturating_mul(72))
                 .saturating_add(bytes.saturating_mul(2)),
+            ImageFormat::Avif => base
+                .saturating_add(32 << 20)
+                .saturating_add(pixels.saturating_mul(160))
+                .saturating_add(bytes.saturating_mul(4)),
             ImageFormat::Tiff => base
                 .saturating_add(pixels.saturating_mul(16))
                 .saturating_add(bytes.saturating_mul(2)),
@@ -195,9 +229,11 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
     }
     match format {
         ImageFormat::Jpeg => inspect_jpeg(data, policy),
-        ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff => {
-            crate::optimize::lossless::inspect(format, data, policy)
-        }
+        ImageFormat::Png
+        | ImageFormat::Gif
+        | ImageFormat::Webp
+        | ImageFormat::Tiff
+        | ImageFormat::Avif => crate::optimize::lossless::inspect(format, data, policy),
         _ => Inspection::unsupported(
             format,
             data.len(),

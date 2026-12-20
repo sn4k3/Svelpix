@@ -207,8 +207,18 @@ and tiles, metadata relocation and refusal cases. Desktop previews have not
 been checked by hand. Animated WebP, multi-page TIFF, BigTIFF and RAW remain
 outside this phase.
 
-Future work includes AVIF, JPEG XL, HEIF, shell integration, other platforms
-and hardening.
+### Phase 3a — static AVIF
+
+Supported SDR AVIF still images use av1oxide decode and rav1e encode at speed 8
+with two encoder threads. The search uses the profile’s candidate budget and
+stops if the highest-quality candidate fails the score. Alpha, sequences, derived images and HDR are skipped. JPEG XL and HEIF are
+recognized and skipped.
+
+Verification uses generated fixtures. No GUI checks by hand or real camera
+samples were used for this phase.
+
+Future work includes JPEG XL support, shell integration, other platforms and
+hardening. HEIF optimization remains disabled by design.
 
 ## Owner-side items
 

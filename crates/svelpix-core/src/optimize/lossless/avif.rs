@@ -1,0 +1,272 @@
+//! Scored AVIF candidates with the same regional gate as JPEG.
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use svelpix_codecs::{
+    ColorProfile, MetricReference, Rect,
+    lossless::avif::{Avif, Raster},
+};
+
+use super::{
+    Candidate, CandidateSummary, CheckStatus, Checks, Error, OptimizationPolicy, OptimizeOutcome,
+    Optimized, Profile, ReasonCode, ValidationOutcome, check, exif_rewrite, reason, skip, validate,
+};
+use crate::regions::{REGION_MARGIN, select_regions};
+
+type Failure = (ReasonCode, String);
+
+fn failure(e: Error) -> Failure {
+    (reason(&e), e.to_string())
+}
+
+struct Reference {
+    global: MetricReference,
+    regions: Vec<(Rect, MetricReference)>,
+    threshold: f64,
+}
+
+impl Reference {
+    fn new(source: &Avif<'_>, raster: &Raster, profile: Profile) -> Result<Self, Failure> {
+        let threshold = profile.min_ssimulacra2().ok_or((
+            ReasonCode::UnsupportedOperation,
+            "AVIF requires a scored profile".into(),
+        ))?;
+        let color = source
+            .icc
+            .map(ColorProfile::from_icc)
+            .transpose()
+            .map_err(|e| (ReasonCode::UnsupportedColorProfile, e.to_string()))?;
+        let image = raster.rgb();
+        if color.as_ref().is_some_and(|profile| {
+            profile.is_gray() != (image.layout == svelpix_codecs::PixelLayout::Gray)
+        }) {
+            return Err((
+                ReasonCode::UnsupportedColorProfile,
+                "AVIF ICC channel mismatch".into(),
+            ));
+        }
+        let metric = |image| {
+            MetricReference::with_profile(image, color.as_ref())
+                .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))
+        };
+        let global = metric(&image)?;
+        let mut regions = Vec::new();
+        for rect in select_regions(&image) {
+            let tile = image
+                .crop(rect)
+                .ok_or((ReasonCode::DecodeFailed, "AVIF metric region".into()))?;
+            regions.push((
+                rect,
+                MetricReference::with_profile(&tile, color.as_ref())
+                    .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?,
+            ));
+        }
+        Ok(Self {
+            global,
+            regions,
+            threshold,
+        })
+    }
+
+    fn measure(&self, candidate: &Raster) -> Result<(f64, Option<f64>, bool), Failure> {
+        let image = candidate.rgb();
+        let metric = |reference: &MetricReference, image| {
+            reference
+                .ssimulacra2(image)
+                .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))
+        };
+        let score = metric(&self.global, &image)?;
+        let mut worst: Option<f64> = None;
+        if score >= self.threshold {
+            for (rect, reference) in &self.regions {
+                let tile = image
+                    .crop(*rect)
+                    .ok_or((ReasonCode::DecodeFailed, "AVIF metric region".into()))?;
+                let local = reference
+                    .ssimulacra2(&tile)
+                    .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?;
+                worst = Some(worst.map_or(local, |old| old.min(local)));
+            }
+        }
+        Ok((
+            score,
+            worst,
+            score >= self.threshold
+                && worst.is_none_or(|value| value >= self.threshold - REGION_MARGIN),
+        ))
+    }
+}
+
+pub(super) fn optimize(
+    original: &[u8],
+    source: &Avif<'_>,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> OptimizeOutcome {
+    let mut evaluated = Vec::new();
+    let mut search = || {
+        let raster = source.decode().map_err(failure)?;
+        let reference = Reference::new(source, &raster, policy.profile)?;
+        let (mut low, mut high) = match policy.profile {
+            Profile::Custom(p) if !p.is_valid() => {
+                return Err((
+                    ReasonCode::UnsupportedOperation,
+                    "invalid custom profile".into(),
+                ));
+            }
+            Profile::Custom(p) if p.adaptive => (p.min_quality.min(p.quality), p.quality),
+            Profile::Custom(p) => (p.quality, p.quality),
+            _ => (1, 100),
+        };
+        let mut best: Option<(Vec<u8>, CandidateSummary)> = None;
+        for trial in 0..policy.profile.candidate_budget() {
+            if cancel.load(Ordering::Relaxed) {
+                return Err((ReasonCode::Cancelled, "cancelled".into()));
+            }
+            if low > high {
+                break;
+            }
+            let quality = if trial == 0 {
+                high
+            } else {
+                low + (high - low) / 2
+            };
+            let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
+            let bytes = source
+                .encode(&raster, quantizer, exif_rewrite(policy.strip_metadata))
+                .map_err(failure)?;
+            let output = Avif::parse(&bytes).map_err(failure)?;
+            let candidate = output.decode().map_err(failure)?;
+            if raster.signal != candidate.signal {
+                return Err((
+                    ReasonCode::UnsupportedOperation,
+                    "AVIF encoder changed the sample format or colour signalling".into(),
+                ));
+            }
+            let (score, worst, passed) = reference.measure(&candidate)?;
+            let summary = CandidateSummary {
+                candidate: Candidate::AvifReencode { quality },
+                bytes: bytes.len() as u64,
+                score: Some(score),
+                worst_region_score: worst,
+                hdr_score: None,
+                pixel_exact: false,
+                passed,
+            };
+            evaluated.push(summary.clone());
+            if passed {
+                if best
+                    .as_ref()
+                    .is_none_or(|(current, _)| bytes.len() < current.len())
+                {
+                    best = Some((bytes, summary));
+                }
+                high = quality - 1;
+            } else if trial == 0 {
+                break;
+            } else {
+                low = quality + 1;
+            }
+        }
+        best.ok_or_else(|| {
+            (
+                ReasonCode::QualityThresholdNotMet,
+                "AVIF SSIMULACRA2".into(),
+            )
+        })
+    };
+    let (bytes, selected) = match search() {
+        Ok(result) => result,
+        Err((reason, detail)) => return skip(reason, detail, evaluated),
+    };
+    if cancel.load(Ordering::Relaxed) {
+        return skip(ReasonCode::Cancelled, "cancelled", evaluated);
+    }
+    let report = validate(original, &bytes, policy);
+    if cancel.load(Ordering::Relaxed) {
+        return skip(ReasonCode::Cancelled, "cancelled", evaluated);
+    }
+    if let Some(reason) = report.reason {
+        let detail = report
+            .report
+            .checks
+            .iter()
+            .find(|c| c.status == CheckStatus::Failed)
+            .and_then(|c| c.detail.clone())
+            .unwrap_or_default();
+        return skip(reason, detail, evaluated);
+    }
+    OptimizeOutcome::Optimized(Optimized {
+        original_bytes: original.len() as u64,
+        output_bytes: bytes.len() as u64,
+        threshold: report.threshold,
+        validation: report.report,
+        bytes,
+        selected,
+        evaluated,
+    })
+}
+
+pub(super) fn checks(
+    original: &[u8],
+    candidate: &[u8],
+    policy: &OptimizationPolicy,
+    out: &mut ValidationOutcome,
+    checks: &mut Checks,
+) {
+    let mut compare = || -> Result<(), Failure> {
+        let a = Avif::parse(original).map_err(failure)?;
+        let b = Avif::parse(candidate).map_err(failure)?;
+        let mut record = |id, passed, reason| {
+            checks.push((
+                check(
+                    id,
+                    if passed {
+                        CheckStatus::Passed
+                    } else {
+                        CheckStatus::Failed
+                    },
+                    None,
+                ),
+                reason,
+            ))
+        };
+        let metadata = a.metadata_equal(&b, exif_rewrite(policy.strip_metadata));
+        record(
+            "retained_items_and_properties",
+            metadata,
+            ReasonCode::MetadataIntegrityFailed,
+        );
+        record(
+            "avif_dimensions",
+            a.dimensions == b.dimensions,
+            ReasonCode::InvalidContainer,
+        );
+        if a.dimensions != b.dimensions || !metadata {
+            return Ok(());
+        }
+        let raster = a.decode().map_err(failure)?;
+        let other = b.decode().map_err(failure)?;
+        let identical_signal = raster.signal == other.signal;
+        record(
+            "avif_sample_format_and_colour",
+            identical_signal,
+            ReasonCode::UnsupportedOperation,
+        );
+        if !identical_signal {
+            return Ok(());
+        }
+        let reference = Reference::new(&a, &raster, policy.profile)?;
+        let (score, worst, passed) = reference.measure(&other)?;
+        out.threshold = Some(reference.threshold);
+        out.score = Some(score);
+        out.worst_region_score = worst;
+        record("ssimulacra2", passed, ReasonCode::QualityThresholdNotMet);
+        Ok(())
+    };
+    if let Err((reason, detail)) = compare() {
+        checks.push((
+            check("avif_fidelity", CheckStatus::Failed, Some(detail)),
+            reason,
+        ));
+    }
+}

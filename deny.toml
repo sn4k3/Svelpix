@@ -4,6 +4,15 @@
 [graph]
 all-features = false
 no-default-features = false
+# Audit every release target and the existing wasm32 dependency graph.
+# Evaluating actual cfg expressions excludes dependencies
+# conditional on custom cfgs such as rav1e's cfg(fuzzing).
+targets = [
+    "x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc",
+    "x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin", "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+]
 
 [advisories]
 # Fail on vulnerabilities and unmaintained/unsound notices unless reviewed.

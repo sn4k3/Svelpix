@@ -1,0 +1,682 @@
+//! Conservative single-image AVIF item parsing and replacement.
+mod coding;
+
+use std::ops::Range;
+
+use super::{
+    Error, ExifRewrite,
+    bmff::{self, BoxRef},
+};
+
+pub use coding::Raster;
+
+const INVALID: Error = Error::Invalid("AVIF");
+const ITEMS: Error = Error::Unsupported("AVIF item layout");
+const BOX: Error = Error::Auxiliary("unknown AVIF box or property");
+
+fn be(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0, |n, &b| (n << 8) | u64::from(b))
+}
+
+fn read(rest: &mut &[u8], len: usize) -> Result<u64, Error> {
+    let (word, tail) = rest.split_at_checked(len).ok_or(INVALID)?;
+    *rest = tail;
+    Ok(be(word))
+}
+
+fn unique<'a>(boxes: &[BoxRef<'a>], kind: &[u8; 4]) -> Result<Option<BoxRef<'a>>, Error> {
+    let mut matching = boxes.iter().copied().filter(|b| &b.kind == kind);
+    let first = matching.next();
+    if matching.next().is_some() {
+        return Err(INVALID);
+    }
+    Ok(first)
+}
+
+fn boxes(mut data: &[u8]) -> Result<Vec<BoxRef<'_>>, Error> {
+    let mut result = Vec::new();
+    while !data.is_empty() {
+        if result.len() >= 128 {
+            return Err(ITEMS);
+        }
+        result.push(bmff::take(&mut data).ok_or(INVALID)?);
+    }
+    Ok(result)
+}
+
+fn push(out: &mut Vec<u8>, kind: &[u8; 4], bytes: &[u8]) -> Result<(), Error> {
+    bmff::push(out, kind, bytes).ok_or(INVALID)
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    Image,
+    Exif,
+    Xmp,
+}
+
+#[derive(Debug)]
+struct Item<'a> {
+    id: u32,
+    kind: Kind,
+    info: &'a [u8],
+    storage: u8,
+    extent: Range<usize>,
+    bytes: &'a [u8],
+}
+
+#[derive(Debug)]
+pub struct Avif<'a> {
+    data: &'a [u8],
+    top: Vec<BoxRef<'a>>,
+    meta: Vec<BoxRef<'a>>,
+    items: Vec<Item<'a>>,
+    primary: usize,
+    properties: Vec<BoxRef<'a>>,
+    associations: BoxRef<'a>,
+    property_container: Vec<BoxRef<'a>>,
+    configuration: usize,
+    pub dimensions: (u32, u32),
+    pub icc: Option<&'a [u8]>,
+    pub nclx: Option<[u16; 4]>,
+    pub transformed: bool,
+    coded: av1oxide::bitstream::seq_header::SequenceHeader,
+}
+
+impl<'a> Avif<'a> {
+    pub fn parse(data: &'a [u8]) -> Result<Self, Error> {
+        let top = boxes(data)?;
+        let brands = unique(&top, b"ftyp")?.ok_or(INVALID)?.body;
+        if brands.len() < 8 || !brands.len().is_multiple_of(4) {
+            return Err(INVALID);
+        }
+        let brands = brands
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| *i != 1);
+        let mut avif = false;
+        for (_, brand) in brands {
+            match brand {
+                b"avis" | b"msf1" => return Err(Error::Unsupported("AVIF image sequence")),
+                b"avif" => avif = true,
+                _ => {}
+            }
+        }
+        if !avif {
+            return Err(INVALID);
+        }
+        if top
+            .iter()
+            .any(|b| !matches!(&b.kind, b"ftyp" | b"meta" | b"mdat" | b"free" | b"skip"))
+        {
+            return Err(BOX);
+        }
+        let meta = unique(&top, b"meta")?.ok_or(INVALID)?.body;
+        let meta = boxes(meta.strip_prefix(&[0; 4]).ok_or(INVALID)?)?;
+        if meta.iter().any(|b| {
+            !matches!(
+                &b.kind,
+                b"hdlr" | b"pitm" | b"iinf" | b"iloc" | b"iprp" | b"iref" | b"idat"
+            )
+        }) {
+            return Err(BOX);
+        }
+        let handler = unique(&meta, b"hdlr")?.ok_or(INVALID)?.body;
+        if handler.get(..12) != Some(b"\0\0\0\0\0\0\0\0pict") {
+            return Err(ITEMS);
+        }
+        let primary_data = unique(&meta, b"pitm")?.ok_or(INVALID)?.body;
+        let primary_id = match primary_data {
+            [0, 0, 0, 0, a, b] => u32::from(u16::from_be_bytes([*a, *b])),
+            [1, 0, 0, 0, a, b, c, d] => u32::from_be_bytes([*a, *b, *c, *d]),
+            _ => return Err(INVALID),
+        };
+        let mut info = unique(&meta, b"iinf")?.ok_or(INVALID)?.body;
+        let version = read(&mut info, 4)?;
+        let count = match version {
+            0 => read(&mut info, 2)?,
+            1 => read(&mut info, 4)?,
+            _ => return Err(ITEMS),
+        };
+        let entries = boxes(info)?;
+        if entries.len() as u64 != count {
+            return Err(INVALID);
+        }
+        // Gain maps also carry additional images. Classify them before the
+        // single-image gate regardless of their ordering in iinf.
+        if entries.iter().any(|entry| {
+            entry.kind == *b"infe"
+                && match entry.body.first() {
+                    Some(2) => entry.body.get(8..12) == Some(b"tmap"),
+                    Some(3) => entry.body.get(10..14) == Some(b"tmap"),
+                    _ => false,
+                }
+        }) {
+            return Err(Error::Hdr("AVIF gain map"));
+        }
+        if !(1..=3).contains(&count) {
+            return Err(ITEMS);
+        }
+        let mut infos = Vec::new();
+        for entry in entries {
+            if entry.kind != *b"infe" {
+                return Err(BOX);
+            }
+            let mut fields = entry.body;
+            let id_len = match read(&mut fields, 4)? {
+                0x0200_0000 | 0x0200_0001 => 2,
+                0x0300_0000 | 0x0300_0001 => 4,
+                _ => return Err(ITEMS),
+            };
+            let id = read(&mut fields, id_len)? as u32;
+            if id == 0
+                || infos.iter().any(|&(other, _, _)| id == other)
+                || read(&mut fields, 2)? != 0
+            {
+                return Err(ITEMS);
+            }
+            let (kind, name) = fields.split_first_chunk::<4>().ok_or(INVALID)?;
+            let (_, mime) = name
+                .split_at_checked(name.iter().position(|&b| b == 0).ok_or(INVALID)? + 1)
+                .ok_or(INVALID)?;
+            let kind = match kind {
+                b"grid" | b"iden" | b"iovl" => {
+                    return Err(Error::Unsupported("AVIF derived image"));
+                }
+                b"av01" if id == primary_id => Kind::Image,
+                b"av01" => return Err(Error::Unsupported("AVIF auxiliary or additional image")),
+                b"Exif" if mime.is_empty() => Kind::Exif,
+                b"mime"
+                    if matches!(mime, b"application/rdf+xml\0" | b"application/rdf+xml\0\0") =>
+                {
+                    Kind::Xmp
+                }
+                _ => return Err(ITEMS),
+            };
+            if infos.iter().any(|&(_, other, _)| kind == other) {
+                return Err(ITEMS);
+            }
+            infos.push((id, kind, entry.raw));
+        }
+        let primary = infos
+            .iter()
+            .position(|(_, k, _)| *k == Kind::Image)
+            .ok_or(INVALID)?;
+        let mdat = unique(&top, b"mdat")?;
+        let idat = unique(&meta, b"idat")?;
+        let items = locations(
+            unique(&meta, b"iloc")?.ok_or(INVALID)?.body,
+            infos,
+            mdat,
+            idat,
+            data,
+        )?;
+        let primary_id = items[primary].id;
+        if let Some(iref) = unique(&meta, b"iref")? {
+            references(iref, &items, primary_id)?;
+        }
+
+        let property_container = boxes(unique(&meta, b"iprp")?.ok_or(INVALID)?.body)?;
+        if property_container.len() != 2 {
+            return Err(BOX);
+        }
+        let properties = boxes(unique(&property_container, b"ipco")?.ok_or(INVALID)?.body)?;
+        let associations = unique(&property_container, b"ipma")?.ok_or(INVALID)?;
+        let associated = associated_properties(associations.body, primary_id, properties.len())?;
+        if associated.len() != properties.len() {
+            return Err(ITEMS);
+        }
+        let ispe = unique(&properties, b"ispe")?.ok_or(INVALID)?.body;
+        if ispe.len() != 12 || ispe[..4] != [0; 4] {
+            return Err(INVALID);
+        }
+        let dimensions = (be(&ispe[4..8]) as u32, be(&ispe[8..]) as u32);
+        if dimensions.0 == 0 || dimensions.1 == 0 {
+            return Err(INVALID);
+        }
+
+        let mut icc = None;
+        let mut nclx = None;
+        let mut configuration = None;
+        let mut transformed = false;
+        for (index, property) in properties.iter().enumerate() {
+            match &property.kind {
+                b"ispe" => {}
+                b"pixi" if property.body.starts_with(&[0; 4]) => {}
+                b"av1C" if property.body.len() == 4 && property.body[0] == 0x81 => {
+                    if configuration.replace(index).is_some() {
+                        return Err(INVALID);
+                    }
+                }
+                b"colr" => {
+                    let (kind, color) = property.body.split_first_chunk::<4>().ok_or(INVALID)?;
+                    match kind {
+                        b"nclx" if color.len() == 7 && color[6] & 0x7f == 0 && nclx.is_none() => {
+                            let transfer = be(&color[2..4]) as u16;
+                            if matches!(transfer, 16 | 18) {
+                                return Err(Error::Hdr("HDR AVIF"));
+                            }
+                            nclx = Some([
+                                be(&color[..2]) as u16,
+                                transfer,
+                                be(&color[4..6]) as u16,
+                                u16::from(color[6] >> 7),
+                            ]);
+                        }
+                        b"prof" | b"rICC" if !color.is_empty() && icc.is_none() => {
+                            icc = Some(color)
+                        }
+                        _ => return Err(BOX),
+                    }
+                }
+                b"auxC" => return Err(Error::Unsupported("AVIF auxiliary image")),
+                b"clli" | b"mdcv" => return Err(Error::Hdr("HDR AVIF properties")),
+                b"irot" | b"imir" if property.body.len() == 1 => transformed = true,
+                b"clap" if property.body.len() == 32 => transformed = true,
+                b"pasp" if property.body.len() == 8 => transformed = true,
+                _ => return Err(BOX),
+            }
+        }
+        let configuration = configuration.ok_or(INVALID)?;
+        let item = &items[primary];
+        let coded = coding::check_obus(item.bytes)?;
+        if matches!(coded.trc, 16 | 18) {
+            return Err(Error::Hdr("HDR AV1 transfer function"));
+        }
+        if coded.film_grain_present {
+            return Err(Error::Unsupported("AVIF film grain signalling"));
+        }
+        if (coded.max_width as u32, coded.max_height as u32) != dimensions || !coded.still_picture {
+            return Err(Error::Unsupported(
+                "AVIF coded dimensions or picture sequence",
+            ));
+        }
+        if let Some(pixi) = unique(&properties, b"pixi")? {
+            let count = if coded.monochrome { 1 } else { 3 };
+            if pixi.body.len() != 5 + count
+                || pixi.body[4] as usize != count
+                || pixi.body[5..]
+                    .iter()
+                    .any(|&depth| depth != 8 + 2 * coded.hbd)
+            {
+                return Err(ITEMS);
+            }
+        }
+
+        for (method, storage) in [(0, mdat), (1, idat)] {
+            if let Some(storage) = storage {
+                let mut ranges: Vec<_> =
+                    items.iter().filter(|item| item.storage == method).collect();
+                ranges.sort_by_key(|item| item.extent.start);
+                let mut end = 0;
+                for item in ranges {
+                    if item.extent.start < end
+                        || storage.body[end..item.extent.start]
+                            .iter()
+                            .any(|&byte| byte != 0)
+                    {
+                        return Err(ITEMS);
+                    }
+                    end = item.extent.end;
+                }
+                if storage.body[end..].iter().any(|&byte| byte != 0) {
+                    return Err(ITEMS);
+                }
+            }
+        }
+        Ok(Self {
+            data,
+            top,
+            meta,
+            items,
+            primary,
+            properties,
+            associations,
+            property_container,
+            configuration,
+            dimensions,
+            icc,
+            nclx,
+            transformed,
+            coded,
+        })
+    }
+
+    pub fn exif_tiff(&self) -> Option<&'a [u8]> {
+        self.items
+            .iter()
+            .find(|item| item.kind == Kind::Exif)
+            .and_then(|item| exif_tiff(item.bytes))
+    }
+
+    pub fn encode(
+        &self,
+        raster: &Raster,
+        quantizer: u8,
+        rewrite: Option<ExifRewrite>,
+    ) -> Result<Vec<u8>, Error> {
+        let (payload, configuration) = raster.encode(quantizer)?;
+        self.rebuild(&payload, &configuration, rewrite)
+    }
+
+    pub fn metadata_equal(&self, other: &Self, rewrite: Option<ExifRewrite>) -> bool {
+        self.rebuild(
+            other.items[other.primary].bytes,
+            other.properties[other.configuration].body,
+            rewrite,
+        )
+        .is_ok_and(|bytes| bytes == other.data)
+    }
+
+    fn rebuild(
+        &self,
+        payload: &[u8],
+        configuration: &[u8],
+        rewrite: Option<ExifRewrite>,
+    ) -> Result<Vec<u8>, Error> {
+        let mut locations: Vec<Option<(u64, u64)>> = vec![None; self.items.len()];
+        let mut storage = [Vec::new(), Vec::new()];
+        for (method, body) in storage.iter_mut().enumerate() {
+            let container = if method == 0 {
+                unique(&self.top, b"mdat")?
+            } else {
+                unique(&self.meta, b"idat")?
+            };
+            let Some(container) = container else { continue };
+            let mut items: Vec<_> = self
+                .items
+                .iter()
+                .enumerate()
+                .filter(|(_, item)| item.storage as usize == method)
+                .collect();
+            items.sort_by_key(|(_, item)| item.extent.start);
+            let mut end = 0;
+            for (index, item) in items {
+                body.extend_from_slice(&container.body[end..item.extent.start]);
+                end = item.extent.end;
+                let minimal;
+                let bytes = match (item.kind, rewrite) {
+                    (Kind::Image, _) => payload,
+                    (Kind::Xmp, Some(_)) => continue,
+                    (Kind::Exif, Some(rewrite)) => {
+                        let Some(tiff) = exif_tiff(item.bytes).and_then(rewrite) else {
+                            continue;
+                        };
+                        minimal = [&[0; 4], tiff.as_slice()].concat();
+                        &minimal
+                    }
+                    (_, None) => item.bytes,
+                };
+                locations[index] = Some((body.len() as u64, bytes.len() as u64));
+                body.extend_from_slice(bytes);
+            }
+            body.extend_from_slice(&container.body[end..]);
+        }
+
+        let mut ipco = Vec::new();
+        for (index, prop) in self.properties.iter().enumerate() {
+            if index == self.configuration {
+                push(&mut ipco, b"av1C", configuration)?;
+            } else {
+                ipco.extend_from_slice(prop.raw);
+            }
+        }
+        let mut iprp = Vec::new();
+        for b in &self.property_container {
+            if b.kind == *b"ipco" {
+                push(&mut iprp, b"ipco", &ipco)?;
+            } else {
+                iprp.extend_from_slice(self.associations.raw);
+            }
+        }
+        let mut iinf = vec![0; 4];
+        iinf.extend((locations.iter().flatten().count() as u16).to_be_bytes());
+        for (item, slot) in self.items.iter().zip(&locations) {
+            if slot.is_some() {
+                iinf.extend_from_slice(item.info);
+            }
+        }
+
+        let make_meta = |mdat_base: u64| -> Result<Vec<u8>, Error> {
+            // Fixed-width iloc keeps meta's size independent of mdat's position.
+            let mut iloc = vec![2, 0, 0, 0, 0x88, 0];
+            iloc.extend((locations.iter().flatten().count() as u32).to_be_bytes());
+            for (item, slot) in self.items.iter().zip(&locations) {
+                let Some((offset, len)) = slot else { continue };
+                iloc.extend(item.id.to_be_bytes());
+                iloc.extend([0, item.storage, 0, 0, 0, 1]);
+                iloc.extend((offset + if item.storage == 0 { mdat_base } else { 0 }).to_be_bytes());
+                iloc.extend(len.to_be_bytes());
+            }
+            let mut meta = vec![0; 4];
+            for b in &self.meta {
+                match &b.kind {
+                    b"iinf" if locations.iter().any(Option::is_none) => {
+                        push(&mut meta, &b.kind, &iinf)?
+                    }
+                    b"iprp" => push(&mut meta, &b.kind, &iprp)?,
+                    b"iloc" => push(&mut meta, &b.kind, &iloc)?,
+                    b"idat" => push(&mut meta, &b.kind, &storage[1])?,
+                    b"iref" if locations.iter().any(Option::is_none) => {
+                        let id_len = if b.body[0] == 0 { 2 } else { 4 };
+                        let mut body = b.body[..4].to_vec();
+                        for relation in boxes(&b.body[4..])? {
+                            let from = be(&relation.body[..id_len]) as u32;
+                            if self
+                                .items
+                                .iter()
+                                .zip(&locations)
+                                .any(|(item, slot)| item.id == from && slot.is_some())
+                            {
+                                body.extend_from_slice(relation.raw);
+                            }
+                        }
+                        if body.len() > 4 {
+                            push(&mut meta, &b.kind, &body)?;
+                        }
+                    }
+                    _ => meta.extend_from_slice(b.raw),
+                }
+            }
+            Ok(meta)
+        };
+
+        let meta_len = make_meta(0)?.len() + 8;
+        let mut position = 0;
+        let mut mdat_base = 0;
+        for b in &self.top {
+            match &b.kind {
+                b"mdat" => {
+                    mdat_base = position + 8;
+                    break;
+                }
+                b"meta" => position += meta_len,
+                _ => position += b.raw.len(),
+            }
+        }
+        let meta = make_meta(mdat_base as u64)?;
+        let mut out = Vec::new();
+        for b in &self.top {
+            match &b.kind {
+                b"meta" => push(&mut out, &b.kind, &meta)?,
+                b"mdat" => push(&mut out, &b.kind, &storage[0])?,
+                _ => out.extend_from_slice(b.raw),
+            }
+        }
+        Ok(out)
+    }
+}
+
+fn locations<'a>(
+    mut data: &[u8],
+    infos: Vec<(u32, Kind, &'a [u8])>,
+    mdat: Option<BoxRef<'a>>,
+    idat: Option<BoxRef<'a>>,
+    file: &'a [u8],
+) -> Result<Vec<Item<'a>>, Error> {
+    let version = read(&mut data, 4)?;
+    let id_len = match version {
+        0 | 0x0100_0000 => 2,
+        0x0200_0000 => 4,
+        _ => return Err(ITEMS),
+    };
+    let sizes = read(&mut data, 2)?;
+    let [offset_size, length_size, base_size, index_size] =
+        [12, 8, 4, 0].map(|shift| (sizes >> shift & 15) as usize);
+    if index_size != 0
+        || [offset_size, length_size, base_size]
+            .iter()
+            .any(|&width| !matches!(width, 0 | 4 | 8))
+        || length_size == 0
+    {
+        return Err(ITEMS);
+    }
+    if read(&mut data, id_len)? as usize != infos.len() {
+        return Err(INVALID);
+    }
+    let mut found = Vec::new();
+    for _ in &infos {
+        let id = read(&mut data, id_len)? as u32;
+        let storage = if version != 0 { read(&mut data, 2)? } else { 0 };
+        let Some(container) = (match storage {
+            0 => mdat,
+            1 => idat,
+            _ => return Err(ITEMS),
+        }) else {
+            return Err(INVALID);
+        };
+        if read(&mut data, 2)? != 0 {
+            return Err(ITEMS);
+        }
+        let base = read(&mut data, base_size)?;
+        let count = read(&mut data, 2)?;
+        if !(1..=16).contains(&count) {
+            return Err(ITEMS);
+        }
+        let origin = if storage == 0 {
+            (container.body.as_ptr() as usize)
+                .checked_sub(file.as_ptr() as usize)
+                .ok_or(INVALID)?
+        } else {
+            0
+        };
+        let mut extent: Option<Range<usize>> = None;
+        for _ in 0..count {
+            let offset = base
+                .checked_add(read(&mut data, offset_size)?)
+                .ok_or(INVALID)?;
+            let len = usize::try_from(read(&mut data, length_size)?).map_err(|_| INVALID)?;
+            let start = usize::try_from(offset)
+                .map_err(|_| INVALID)?
+                .checked_sub(origin)
+                .ok_or(INVALID)?;
+            let end = start.checked_add(len).ok_or(INVALID)?;
+            if let Some(extent) = &mut extent {
+                if extent.end != start {
+                    return Err(ITEMS);
+                }
+                extent.end = end;
+            } else {
+                extent = Some(start..end);
+            }
+        }
+        let extent = extent.ok_or(INVALID)?;
+        let bytes = container
+            .body
+            .get(extent.clone())
+            .filter(|b| !b.is_empty())
+            .ok_or(INVALID)?;
+        if found.iter().any(|(other, _, _, _)| *other == id) {
+            return Err(INVALID);
+        }
+        found.push((id, storage as u8, extent, bytes));
+    }
+    if !data.is_empty() {
+        return Err(INVALID);
+    }
+    infos
+        .into_iter()
+        .map(|(id, kind, info)| {
+            let (_, storage, extent, bytes) = found.iter().find(|f| f.0 == id).ok_or(INVALID)?;
+            Ok(Item {
+                id,
+                kind,
+                info,
+                storage: *storage,
+                extent: extent.clone(),
+                bytes,
+            })
+        })
+        .collect()
+}
+
+fn exif_tiff(bytes: &[u8]) -> Option<&[u8]> {
+    let (offset, rest) = bytes.split_first_chunk::<4>()?;
+    rest.get(u32::from_be_bytes(*offset) as usize..)
+}
+
+fn references(reference: BoxRef<'_>, items: &[Item<'_>], primary: u32) -> Result<(), Error> {
+    let (version, rest) = reference.body.split_first_chunk::<4>().ok_or(INVALID)?;
+    let id_len = match version {
+        [0, 0, 0, 0] => 2,
+        [1, 0, 0, 0] => 4,
+        _ => return Err(ITEMS),
+    };
+    let mut seen = Vec::new();
+    for relation in boxes(rest)? {
+        if relation.kind == *b"dimg" {
+            return Err(Error::Unsupported("AVIF derived image"));
+        }
+        if relation.kind != *b"cdsc" {
+            return Err(ITEMS);
+        }
+        let mut fields = relation.body;
+        let from = read(&mut fields, id_len)? as u32;
+        if read(&mut fields, 2)? != 1
+            || read(&mut fields, id_len)? as u32 != primary
+            || !fields.is_empty()
+            || from == primary
+            || seen.contains(&from)
+            || !items.iter().any(|i| i.id == from)
+        {
+            return Err(ITEMS);
+        }
+        seen.push(from);
+    }
+    Ok(())
+}
+
+fn associated_properties(
+    mut fields: &[u8],
+    primary: u32,
+    property_count: usize,
+) -> Result<Vec<usize>, Error> {
+    let (header, rest) = fields.split_first_chunk::<4>().ok_or(INVALID)?;
+    fields = rest;
+    if header[0] > 1 || header[1..3] != [0, 0] || header[3] > 1 || read(&mut fields, 4)? != 1 {
+        return Err(ITEMS);
+    }
+    if read(&mut fields, if header[0] == 0 { 2 } else { 4 })? as u32 != primary {
+        return Err(ITEMS);
+    }
+    let count = read(&mut fields, 1)?;
+    let (width, mask) = if header[3] == 1 {
+        (2, 0x7fff)
+    } else {
+        (1, 0x7f)
+    };
+    let mut indices = Vec::new();
+    for _ in 0..count {
+        let index = (read(&mut fields, width)? & mask) as usize;
+        if index == 0 || index > property_count || indices.contains(&index) {
+            return Err(ITEMS);
+        }
+        indices.push(index);
+    }
+    if !fields.is_empty() {
+        return Err(INVALID);
+    }
+    Ok(indices)
+}

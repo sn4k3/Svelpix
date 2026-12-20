@@ -108,6 +108,7 @@ pub fn validate(
             | crate::ImageFormat::Gif
             | crate::ImageFormat::Webp
             | crate::ImageFormat::Tiff
+            | crate::ImageFormat::Avif
     );
     let threshold = if lossless_format {
         None
