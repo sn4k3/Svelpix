@@ -53,8 +53,11 @@ impl ColourSignal {
         })
     }
 
+    /// Colours the score can compare as sRGB-like RGB. The BT.601 primaries
+    /// (5 and 6, which Samsung cameras declare) lie within a few thousandths
+    /// of BT.709 in chromaticity.
     pub(super) fn metric_supported(self) -> bool {
-        matches!(self.primaries, 1 | 2)
+        matches!(self.primaries, 1 | 2 | 5 | 6)
             && matches!(self.transfer, 1 | 2 | 6 | 13)
             && matches!(self.matrix, 1 | 2 | 5 | 6)
     }
@@ -191,7 +194,21 @@ impl Signal {
     }
 }
 
-fn sps(nal: &[u8], dimensions: (u32, u32), chroma: u8, depth: u8) -> Result<Signal, Error> {
+/// RBSP bit positions of the VUI range flag and colour description, where
+/// the SPS has them.
+#[derive(Default)]
+struct Fields {
+    range: Option<usize>,
+    colour: Option<usize>,
+}
+
+fn sps(
+    nal: &[u8],
+    dimensions: (u32, u32),
+    chroma: u8,
+    depth: u8,
+) -> Result<(Signal, Fields), Error> {
+    let mut fields = Fields::default();
     let mut bits = Bits::new(nal)?;
     bits.skip(4)?;
     let sublayers = bits.bits(3)? as usize;
@@ -271,8 +288,10 @@ fn sps(nal: &[u8], dimensions: (u32, u32), chroma: u8, depth: u8) -> Result<Sign
         }
         if bits.flag()? {
             bits.skip(3)?;
+            fields.range = Some(bits.pos);
             signal.colour.full_range = Some(bits.flag()?);
             if bits.flag()? {
+                fields.colour = Some(bits.pos);
                 signal.colour.primaries = bits.bits(8)? as u16;
                 signal.colour.transfer = bits.bits(8)? as u16;
                 signal.colour.matrix = bits.bits(8)? as u16;
@@ -285,7 +304,7 @@ fn sps(nal: &[u8], dimensions: (u32, u32), chroma: u8, depth: u8) -> Result<Sign
     if matches!(signal.colour.transfer, 16 | 18) {
         return Err(Error::Hdr("HEVC HDR transfer function"));
     }
-    Ok(signal)
+    Ok((signal, fields))
 }
 
 pub(super) fn read(configuration: &[u8], dimensions: (u32, u32)) -> Result<Signal, Error> {
@@ -311,7 +330,7 @@ pub(super) fn read(configuration: &[u8], dimensions: (u32, u32)) -> Result<Signa
         }
         if kind == 33
             && result
-                .replace(sps(bytes, dimensions, chroma, depth)?)
+                .replace(sps(bytes, dimensions, chroma, depth)?.0)
                 .is_some()
         {
             return Err(UNSUPPORTED);
@@ -325,6 +344,107 @@ pub(super) fn read(configuration: &[u8], dimensions: (u32, u32)) -> Result<Signa
     Ok(result)
 }
 
+/// Re-escape an RBSP: an emulation prevention byte goes after two zero bytes
+/// when the next byte is 0 to 3.
+fn escape(rbsp: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(rbsp.len() + rbsp.len() / 64 + 1);
+    let mut zeros = 0;
+    for &byte in rbsp {
+        if zeros == 2 && byte <= 3 {
+            out.push(3);
+            zeros = 0;
+        }
+        out.push(byte);
+        zeros = if byte == 0 { zeros + 1 } else { 0 };
+    }
+    out
+}
+
+fn set_bits(rbsp: &mut [u8], at: usize, width: usize, value: u32) -> Result<(), Error> {
+    for i in 0..width {
+        let bit = at + i;
+        let byte = rbsp.get_mut(bit / 8).ok_or(INVALID)?;
+        let mask = 0x80 >> (bit % 8);
+        if (value >> (width - 1 - i)) & 1 == 1 {
+            *byte |= mask;
+        } else {
+            *byte &= !mask;
+        }
+    }
+    Ok(())
+}
+
+/// The same `hvcC` with the SPS declaring `colour` instead of what it
+/// declares now. Only bits that already exist are rewritten: the range flag
+/// and, when present, the colour description. Every other field must read
+/// back unchanged.
+pub(super) fn declare(
+    configuration: &[u8],
+    dimensions: (u32, u32),
+    colour: ColourSignal,
+) -> Result<Vec<u8>, Error> {
+    let before = read(configuration, dimensions)?;
+    let (head, mut tail) = configuration.split_first_chunk::<23>().ok_or(INVALID)?;
+    let chroma = head[16] & 3;
+    let depth = 8 + (head[17] & 7);
+    let mut out = head.to_vec();
+    for _ in 0..head[22] {
+        let kind = word(&mut tail, 1)? as u8;
+        let count = word(&mut tail, 2)?;
+        let size = word(&mut tail, 2)? as usize;
+        let (nal, remaining) = tail.split_at_checked(size).ok_or(INVALID)?;
+        tail = remaining;
+        let nal = if kind & 63 == 33 {
+            let (header, bytes) = nal.split_first_chunk::<2>().ok_or(INVALID)?;
+            let (_, fields) = sps(bytes, dimensions, chroma, depth)?;
+            let mut rbsp = Bits::new(bytes)?.rbsp;
+            let range = colour.full_range.ok_or(UNSUPPORTED)?;
+            set_bits(
+                &mut rbsp,
+                fields.range.ok_or(UNSUPPORTED)?,
+                1,
+                u32::from(range),
+            )?;
+            match fields.colour {
+                Some(at) => {
+                    set_bits(&mut rbsp, at, 8, u32::from(colour.primaries))?;
+                    set_bits(&mut rbsp, at + 8, 8, u32::from(colour.transfer))?;
+                    set_bits(&mut rbsp, at + 16, 8, u32::from(colour.matrix))?;
+                }
+                None if (colour.primaries, colour.transfer, colour.matrix) == (2, 2, 2) => {}
+                None => return Err(UNSUPPORTED),
+            }
+            [header.as_slice(), &escape(&rbsp)].concat()
+        } else {
+            nal.to_vec()
+        };
+        out.push(kind);
+        out.extend_from_slice(&u16::try_from(count).map_err(|_| INVALID)?.to_be_bytes());
+        out.extend_from_slice(
+            &u16::try_from(nal.len())
+                .map_err(|_| UNSUPPORTED)?
+                .to_be_bytes(),
+        );
+        out.extend_from_slice(&nal);
+    }
+    let after = read(&out, dimensions)?;
+    if after.colour != colour
+        || (
+            after.chroma,
+            after.depth,
+            after.chroma_location,
+            after.nal_width,
+        ) != (
+            before.chroma,
+            before.depth,
+            before.chroma_location,
+            before.nal_width,
+        )
+    {
+        return Err(UNSUPPORTED);
+    }
+    Ok(out)
+}
 pub(super) fn payload(mut bytes: &[u8], width: usize) -> Result<(), Error> {
     let mut slices = 0;
     while !bytes.is_empty() {
@@ -345,4 +465,24 @@ pub(super) fn payload(mut bytes: &[u8], width: usize) -> Result<(), Error> {
         return Err(INVALID);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Bits, escape};
+
+    #[test]
+    fn escape_inverts_emulation_prevention() {
+        assert_eq!(
+            escape(&[0, 0, 0, 0, 0, 1, 0, 0, 4]),
+            [0, 0, 3, 0, 0, 3, 0, 1, 0, 0, 4]
+        );
+        for rbsp in [
+            vec![0x42, 0, 0, 2, 0, 0, 3, 0x80],
+            vec![1, 0, 0, 0, 0, 0, 0, 0x80],
+            vec![0x80],
+        ] {
+            assert_eq!(Bits::new(&escape(&rbsp)).expect("escaped NAL").rbsp, rbsp);
+        }
+    }
 }

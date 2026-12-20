@@ -213,7 +213,14 @@ fn heic_requires_matching_effective_matrix_and_range() {
         let actual =
             signal.effective_colour(item.property(&raw.properties, b"colr").expect("colr"));
         let result = source.encode(&decoded, 95, None, || false);
-        if actual.matrix == matrix && actual.full_range == Some(full_range) {
+        // Where the codec keeps the coded values, a full-range output takes
+        // the source's declarations.
+        let kept = svelpix_syscodec::keeps_coded_values()
+            && full_range
+            && vui.colour.full_range == Some(true)
+            && signal.colour.full_range == Some(true)
+            && actual.full_range == Some(true);
+        if kept || (actual.matrix == matrix && actual.full_range == Some(full_range)) {
             result.expect("system codec declared the matching matrix and range");
         } else {
             assert!(
@@ -225,6 +232,109 @@ fn heic_requires_matching_effective_matrix_and_range() {
                 ),
                 "{result:?}"
             );
+        }
+    }
+}
+
+/// The fixture with its tile's SPS declaring `colour`, as a camera would.
+fn declared(native: &Heif<'_>, colour: signal::ColourSignal) -> Option<Vec<u8>> {
+    let tile = &native.items[&native.primary];
+    let index = tile.configuration.expect("hvcC");
+    let configuration = native.properties[index].body;
+    let body = match signal::declare(configuration, native.dimensions, colour) {
+        Ok(body) => body,
+        Err(error) => {
+            eprintln!("fixture SPS cannot declare {colour:?}: {error:?}");
+            return None;
+        }
+    };
+    let hvcc = boxed(b"hvcC", &body);
+    let mut properties = native.properties.clone();
+    properties[index] = bmff::take(&mut hvcc.as_slice()).expect("hvcC box");
+    Some(tile_file(&properties, tile, None).expect("declared fixture"))
+}
+
+#[test]
+fn declare_rewrites_only_the_colour_fields() {
+    let Some(encoded) = fixture() else { return };
+    let native = Heif::parse(&encoded, false).expect("system codec source");
+    let tile = &native.items[&native.primary];
+    let configuration = native.properties[tile.configuration.expect("hvcC")].body;
+    let before = signal::read(configuration, native.dimensions).expect("fixture VUI");
+    assert_eq!(
+        signal::declare(configuration, native.dimensions, before.colour).expect("same colour"),
+        configuration,
+        "declaring the current colour keeps every byte"
+    );
+    for colour in [(5, 1, 5, true), (1, 13, 6, false), (2, 2, 2, true)] {
+        let colour = signal::ColourSignal {
+            primaries: colour.0,
+            transfer: colour.1,
+            matrix: colour.2,
+            full_range: Some(colour.3),
+        };
+        let Ok(body) = signal::declare(configuration, native.dimensions, colour) else {
+            // Only an SPS without a colour description refuses, and only colours it cannot hold.
+            assert_ne!(
+                (colour.primaries, colour.transfer, colour.matrix),
+                (2, 2, 2)
+            );
+            continue;
+        };
+        let after = signal::read(&body, native.dimensions).expect("declared VUI");
+        assert_eq!(after.colour, colour);
+        assert_eq!(after.nal_width, before.nal_width);
+    }
+    let undeclared = signal::ColourSignal {
+        full_range: None,
+        ..before.colour
+    };
+    assert!(signal::declare(configuration, native.dimensions, undeclared).is_err());
+}
+
+#[test]
+fn heic_full_range_camera_colour_is_kept_or_refused() {
+    let Some(encoded) = fixture() else { return };
+    let native = Heif::parse(&encoded, false).expect("system codec source");
+    for full_range in [true, false] {
+        // BT.601 primaries and matrix with the BT.709 transfer, as Samsung cameras declare.
+        let colour = signal::ColourSignal {
+            primaries: 5,
+            transfer: 1,
+            matrix: 5,
+            full_range: Some(full_range),
+        };
+        assert!(colour.metric_supported());
+        let Some(data) = declared(&native, colour) else {
+            return;
+        };
+        let source = Heif::parse(&data, false).expect("camera colour fixture");
+        let decoded = source
+            .decode(|| false)
+            .expect("decode camera colour fixture");
+        let results = [
+            source.encode(&decoded, 90, None, || false),
+            source.resized(&decoded.image, 90, None, || false),
+        ];
+        for result in results {
+            match result {
+                Ok(output) => {
+                    let output = Heif::parse(&output, false).expect("output container");
+                    let item = &output.items[&output.primary];
+                    let configuration = output.properties[item.configuration.expect("hvcC")].body;
+                    let signal = signal::read(configuration, output.dimensions).expect("VUI");
+                    assert_eq!(signal.colour, colour, "output declares the source colour");
+                    output.decode(|| false).expect("output decodes");
+                }
+                Err(Error::Color(_)) => {
+                    // A codec that converts with another matrix or range is refused, never relabelled.
+                    assert!(
+                        !(svelpix_syscodec::keeps_coded_values() && full_range),
+                        "full range is kept where the codec keeps coded values"
+                    );
+                }
+                Err(error) => panic!("{error:?}"),
+            }
         }
     }
 }

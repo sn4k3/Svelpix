@@ -20,8 +20,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   installed libheif with its libde265 and x265 plugins on Linux (the Linux
   packages recommend it). Without them, HEIC files are skipped with the new
   reason `CODEC_UNAVAILABLE`. iPhone files with the standard data reference
-  and Samsung files whose trailer holds only capture info are accepted. The
-  macOS backend has not been tested on a Mac yet.
+  and Samsung files whose trailer holds only capture info are accepted. On
+  Windows, copies of full-range photos declare the source's colour matrix,
+  because WIC keeps the coded values while declaring an unspecified one, and
+  Samsung's BT.601 primaries are accepted for scoring. The macOS backend has
+  not been tested on a Mac yet.
 - Every format, including plain JPEG, can be turned off in Settings, with
   `--disable-format <FORMAT>` or with `disabled_formats` in MCP. Turned-off
   formats are skipped with the new reason `FORMAT_DISABLED`.

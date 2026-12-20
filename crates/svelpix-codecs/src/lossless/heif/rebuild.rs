@@ -9,10 +9,47 @@ pub struct Decoded {
     tiles: Vec<RgbImage>,
 }
 
-#[derive(Clone, Copy)]
+use std::borrow::Cow;
+
+use signal::{ColourSignal, Signal};
+
 struct Replacement<'a> {
     payload: &'a [u8],
+    configuration: Cow<'a, [u8]>,
+}
+
+/// The system encoder's `hvcC` declaring the source's colour instead of its
+/// own, where the codec keeps the coded values across a decode and an encode
+/// ([`svelpix_syscodec::keeps_coded_values`]). The output then describes its
+/// samples the way the source described the same samples, through the
+/// source's VUI and `colr`. Only full-range source and output qualify,
+/// because the range changes the coded values. `None` leaves the encoder's
+/// declarations to be compared with the source's.
+fn relabel<'a>(
+    source: &Signal,
+    source_colour: ColourSignal,
     configuration: &'a [u8],
+    encoded_colr: Option<BoxRef<'_>>,
+    size: (u32, u32),
+) -> Result<Option<Cow<'a, [u8]>>, Error> {
+    let encoded = signal::read(configuration, size)?;
+    let full = |colour: ColourSignal| colour.full_range == Some(true);
+    if !svelpix_syscodec::keeps_coded_values()
+        || ![
+            source.colour,
+            source_colour,
+            encoded.colour,
+            encoded.effective_colour(encoded_colr),
+        ]
+        .into_iter()
+        .all(full)
+    {
+        return Ok(None);
+    }
+    if encoded.colour == source.colour {
+        return Ok(Some(Cow::Borrowed(configuration)));
+    }
+    signal::declare(configuration, size, source.colour).map(|c| Some(Cow::Owned(c)))
 }
 
 pub(super) fn info(out: &mut Vec<u8>, entries: &[&[u8]]) -> Result<(), Error> {
@@ -254,11 +291,28 @@ impl Heif<'_> {
                 let configuration = output.properties[candidate.configuration.ok_or(INVALID)?].body;
                 let old = self.properties[original.configuration.ok_or(INVALID)?].body;
                 let source_signal = signal::read(old, size)?;
-                let encoded_signal = signal::read(configuration, size)?;
                 let source_color = original.property(&self.properties, b"colr")?.or(main_color);
-                let encoded_color = candidate.property(&output.properties, b"colr")?;
                 let source_color = source_signal.effective_colour(source_color);
-                let encoded_color = encoded_signal.effective_colour(encoded_color);
+                let encoded_colr = candidate.property(&output.properties, b"colr")?;
+                let relabelled = relabel(
+                    &source_signal,
+                    source_color,
+                    configuration,
+                    encoded_colr,
+                    size,
+                )?;
+                // A relabelled tile takes the source's declarations and colr.
+                let (configuration, encoded_signal, encoded_color) = match relabelled {
+                    Some(configuration) => {
+                        let encoded = signal::read(&configuration, size)?;
+                        (configuration, encoded, source_color)
+                    }
+                    None => {
+                        let encoded = signal::read(configuration, size)?;
+                        let colour = encoded.effective_colour(encoded_colr);
+                        (Cow::Borrowed(configuration), encoded, colour)
+                    }
+                };
                 // Compare the encoder's declarations before rebuilding with the source colr.
                 if source_color.matrix != encoded_color.matrix
                     || source_color.full_range != encoded_color.full_range
@@ -346,13 +400,34 @@ impl Heif<'_> {
         let main_color = main.property(&self.properties, b"colr")?;
         let tile_color = tile.property(&self.properties, b"colr")?;
         let source_colour = source_signal.effective_colour(tile_color.or(main_color));
+        let mut relabelled = BTreeMap::new();
         for id in &output.tiles {
             let item = output.items.get(id).ok_or(INVALID)?;
-            let encoded = signal::read(
-                output.properties[item.configuration.ok_or(INVALID)?].body,
-                item.dimensions.ok_or(INVALID)?,
-            )?;
-            let colour = encoded.effective_colour(item.property(&output.properties, b"colr")?);
+            let index = item.configuration.ok_or(INVALID)?;
+            let size = item.dimensions.ok_or(INVALID)?;
+            let encoded_colr = item.property(&output.properties, b"colr")?;
+            let configuration = output.properties[index].body;
+            // A relabelled tile takes the source's declarations and colr.
+            let (encoded, colour) = match relabel(
+                &source_signal,
+                source_colour,
+                configuration,
+                encoded_colr,
+                size,
+            )? {
+                Some(configuration) => {
+                    let encoded = signal::read(&configuration, size)?;
+                    if let Cow::Owned(configuration) = configuration {
+                        relabelled.insert(index, configuration);
+                    }
+                    (encoded, source_colour)
+                }
+                None => {
+                    let encoded = signal::read(configuration, size)?;
+                    let colour = encoded.effective_colour(encoded_colr);
+                    (encoded, colour)
+                }
+            };
             if colour.matrix != source_colour.matrix
                 || colour.full_range != source_colour.full_range
             {
@@ -372,7 +447,7 @@ impl Heif<'_> {
         let mut remap = vec![0u16; output.properties.len()];
         for (index, property) in output.properties.iter().enumerate() {
             if property.kind != *b"colr" {
-                properties.push((*property, None));
+                properties.push((*property, relabelled.get(&index).map(Vec::as_slice)));
                 remap[index] = u16::try_from(properties.len()).map_err(|_| LAYOUT)?;
             }
         }
@@ -540,7 +615,7 @@ impl Heif<'_> {
                     id,
                     Replacement {
                         payload: item.bytes,
-                        configuration: new,
+                        configuration: Cow::Borrowed(new),
                     },
                 ))
             })
@@ -650,26 +725,24 @@ impl Heif<'_> {
         }
         let mut overrides = BTreeMap::new();
         for (&id, replacement) in replacements {
+            let configuration: &[u8] = &replacement.configuration;
             let index = kept
                 .get(&id)
                 .and_then(|item| item.configuration)
                 .ok_or(INVALID)?;
             let variants = configurations.entry(index).or_default();
-            if let Some((_, position)) = variants
-                .iter()
-                .find(|(body, _)| *body == replacement.configuration)
-            {
+            if let Some((_, position)) = variants.iter().find(|(body, _)| *body == configuration) {
                 overrides.insert(id, *position);
             } else {
                 let position = if variants.is_empty() {
                     let position = remap[index];
-                    properties[usize::from(position) - 1].1 = Some(replacement.configuration);
+                    properties[usize::from(position) - 1].1 = Some(configuration);
                     position
                 } else {
-                    properties.push((self.properties[index], Some(replacement.configuration)));
+                    properties.push((self.properties[index], Some(configuration)));
                     u16::try_from(properties.len()).map_err(|_| LAYOUT)?
                 };
-                variants.push((replacement.configuration, position));
+                variants.push((configuration, position));
                 overrides.insert(id, position);
             }
         }

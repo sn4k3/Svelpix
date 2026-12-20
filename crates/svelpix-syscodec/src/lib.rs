@@ -124,6 +124,18 @@ pub fn availability() -> Result<(), Error> {
     backend::availability()
 }
 
+/// Whether a decode followed by an encode keeps the coded YCbCr values
+/// whatever colour matrix the source declares, so the output may carry the
+/// source's declaration in place of the encoder's.
+///
+/// True for WIC: measured, its HEVC encoder converts with BT.709 full range
+/// while declaring an unspecified matrix, and its decoder converts with
+/// BT.709 whatever matrix the stream declares (it follows only the range).
+/// The other backends honour the declared matrix in both directions.
+pub fn keeps_coded_values() -> bool {
+    cfg!(windows)
+}
+
 /// Decode the first image as packed RGB, with a bound on decoded pixels.
 pub fn decode_heic(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
     backend::decode(data, max_pixels)
