@@ -107,14 +107,14 @@ struct InspectArgs {
 #[derive(Args, Debug)]
 pub(crate) struct FormatOpts {
     /// Skip sources in this format. May be repeated.
-    #[arg(long, value_name = "FORMAT", value_parser = clap::builder::PossibleValuesParser::new(ImageFormat::OPTIONAL.map(ImageFormat::id)))]
+    #[arg(long, value_name = "FORMAT", value_parser = clap::builder::PossibleValuesParser::new(ImageFormat::SWITCHABLE.map(ImageFormat::id)))]
     disable_format: Vec<String>,
 }
 
 impl FormatOpts {
     fn enabled(&self) -> FormatSet {
         let mut formats = FormatSet::default();
-        for format in ImageFormat::OPTIONAL {
+        for format in ImageFormat::SWITCHABLE {
             if self.disable_format.iter().any(|id| id == format.id()) {
                 formats.set(format, false);
             }

@@ -34,6 +34,18 @@ impl ImageFormat {
         Self::Gif,
     ];
 
+    /// Recognized formats that the processing policy can disable.
+    pub const SWITCHABLE: [Self; 8] = [
+        Self::Jpeg,
+        Self::Png,
+        Self::Webp,
+        Self::Avif,
+        Self::Heif,
+        Self::Jxl,
+        Self::Tiff,
+        Self::Gif,
+    ];
+
     pub fn id(self) -> &'static str {
         match self {
             Self::Jpeg => "jpeg",

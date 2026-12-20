@@ -128,10 +128,11 @@ fn default_wait() -> u32 {
     DEFAULT_WAIT_SECONDS
 }
 
-/// Formats that a request can disable. JPEG is always enabled.
+/// Source formats that a request can disable.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum OptionalFormat {
+    Jpeg,
     Png,
     Webp,
     Avif,
@@ -145,6 +146,7 @@ fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
     let mut formats = FormatSet::default();
     for format in disabled {
         let format = match format {
+            OptionalFormat::Jpeg => ImageFormat::Jpeg,
             OptionalFormat::Png => ImageFormat::Png,
             OptionalFormat::Webp => ImageFormat::Webp,
             OptionalFormat::Avif => ImageFormat::Avif,
@@ -284,6 +286,8 @@ pub struct InspectResponse {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct FormatCapability {
     pub format: String,
+    /// Whether this source format can be included in `disabled_formats`.
+    pub can_disable: bool,
     pub inspect: bool,
     pub optimize_same_format: bool,
     /// `ultra_hdr_v1`: Ultra HDR v1 gain maps are kept byte-exact with a
@@ -780,13 +784,14 @@ impl SvelpixServer {
             decoder: engine.decoder.into(),
             metric: engine.metric.into(),
             metric_version: engine.metric_version.into(),
-            formats: std::iter::once(ImageFormat::Jpeg)
-                .chain(ImageFormat::OPTIONAL)
+            formats: ImageFormat::SWITCHABLE
+                .into_iter()
                 .map(|format| {
                     let supported = format.supports_optimization();
                     let jpeg = format == ImageFormat::Jpeg;
                     FormatCapability {
                         format: format.id().into(),
+                        can_disable: true,
                         inspect: supported,
                         optimize_same_format: supported,
                         hdr_gain_map: if jpeg { "ultra_hdr_v1" } else { "unsupported" }.into(),
@@ -1642,7 +1647,12 @@ mod tests {
         assert!(!text.contains(&dir.path().display().to_string()));
         assert!(!c.write_tools_enabled);
         assert_eq!(c.allowed_read_roots, 1);
+        assert_eq!(
+            c.formats.first().map(|format| format.format.as_str()),
+            Some("jpeg")
+        );
         for format in c.formats {
+            assert!(format.can_disable);
             if format.format == "avif" {
                 assert!(format.inspect);
                 assert!(!format.lossless);
@@ -1665,28 +1675,25 @@ mod tests {
     async fn plan_accepts_typed_format_disables() {
         let dir = tempfile::tempdir().expect("tmp");
         std::fs::write(dir.path().join("a.gif"), b"GIF89a").expect("GIF signature");
+        std::fs::write(dir.path().join("b.jpg"), b"\xff\xd8\xff").expect("JPEG signature");
         let server = server_with_root(dir.path());
         let request = serde_json::from_value(serde_json::json!({
-            "paths": ["a.gif"],
-            "disabled_formats": ["gif"]
+            "paths": ["a.gif", "b.jpg"],
+            "disabled_formats": ["gif", "jpeg"]
         }))
         .expect("typed request");
         let Json(plan) = server.plan_t(Parameters(request)).await.expect("plan");
         let results = server
             .job(&plan.job_id)
             .expect("job")
-            .results_page(None, 1)
+            .results_page(None, 2)
             .expect("results page");
-        assert_eq!(
-            results.results[0].reason.as_deref(),
-            Some("FORMAT_DISABLED")
-        );
+        assert_eq!(results.results.len(), 2);
         assert!(
-            serde_json::from_value::<PlanRequest>(serde_json::json!({
-                "paths": ["a.gif"],
-                "disabled_formats": ["jpeg"]
-            }))
-            .is_err()
+            results
+                .results
+                .iter()
+                .all(|result| result.reason.as_deref() == Some("FORMAT_DISABLED"))
         );
     }
 

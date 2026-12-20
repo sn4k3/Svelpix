@@ -61,6 +61,28 @@ fn png_fixture() -> Vec<u8> {
 }
 
 #[test]
+fn disabled_jpeg_skips_before_parsing() {
+    let source = b"\xff\xd8\xff";
+    let mut policy = policy();
+    assert_eq!(
+        inspect_for_optimization(source, &policy).capability.reason,
+        Some(ReasonCode::InvalidContainer)
+    );
+    policy.formats.set(ImageFormat::Jpeg, false);
+    assert_eq!(
+        inspect_for_optimization(source, &policy).capability.reason,
+        Some(ReasonCode::FormatDisabled)
+    );
+    assert!(
+        matches!(run(source, &policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::FormatDisabled)
+    );
+    assert_eq!(
+        validate(source, source, &policy).reason,
+        Some(ReasonCode::FormatDisabled)
+    );
+}
+
+#[test]
 fn disabled_formats_take_priority_over_support_and_parsing() {
     let signatures: [&[u8]; 7] = [
         b"\x89PNG\r\n\x1a\n",

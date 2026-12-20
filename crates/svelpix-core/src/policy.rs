@@ -217,6 +217,7 @@ pub fn estimate_job_memory(
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FormatSet {
+    pub jpeg: bool,
     pub png: bool,
     pub webp: bool,
     pub avif: bool,
@@ -229,6 +230,7 @@ pub struct FormatSet {
 impl Default for FormatSet {
     fn default() -> Self {
         Self {
+            jpeg: true,
             png: true,
             webp: true,
             avif: true,
@@ -248,6 +250,7 @@ impl FormatSet {
     fn switch(&self, format: crate::ImageFormat) -> Option<&bool> {
         use crate::ImageFormat as F;
         match format {
+            F::Jpeg => Some(&self.jpeg),
             F::Png => Some(&self.png),
             F::Webp => Some(&self.webp),
             F::Avif => Some(&self.avif),
@@ -255,7 +258,7 @@ impl FormatSet {
             F::Jxl => Some(&self.jxl),
             F::Tiff => Some(&self.tiff),
             F::Gif => Some(&self.gif),
-            F::Jpeg | F::Unknown => None,
+            F::Unknown => None,
         }
     }
 
@@ -266,6 +269,7 @@ impl FormatSet {
     pub fn set(&mut self, format: crate::ImageFormat, enabled: bool) {
         use crate::ImageFormat as F;
         match format {
+            F::Jpeg => self.jpeg = enabled,
             F::Png => self.png = enabled,
             F::Webp => self.webp = enabled,
             F::Avif => self.avif = enabled,
@@ -273,7 +277,7 @@ impl FormatSet {
             F::Jxl => self.jxl = enabled,
             F::Tiff => self.tiff = enabled,
             F::Gif => self.gif = enabled,
-            F::Jpeg | F::Unknown => {}
+            F::Unknown => {}
         }
     }
 }

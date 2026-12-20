@@ -718,6 +718,7 @@ mod tests {
         assert!(warning.is_none());
         assert!(!legacy.recursive);
         assert_eq!(legacy.formats, FormatSet::default());
+        assert!(legacy.formats.jpeg);
         let (mut settings, warning) = parse("schema_version = 2\n[formats]\ngif = false");
         assert!(warning.is_none());
         assert_eq!(
@@ -727,6 +728,8 @@ mod tests {
                 ..Default::default()
             }
         );
+        assert!(settings.formats.jpeg);
+        settings.formats.jpeg = false;
         let dir = tempfile::tempdir().expect("tmp");
         let path = dir.path().join("export.toml");
         export_settings(&settings, &path).expect("export");

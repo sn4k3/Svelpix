@@ -66,8 +66,10 @@ fn disable_format_is_repeatable_and_beats_unsupported() {
     let dir = tempfile::tempdir().expect("tmp");
     let png = dir.path().join("a.png");
     let heif = dir.path().join("b.heic");
+    let jpeg = dir.path().join("c.jpg");
     std::fs::write(&png, b"\x89PNG\r\n\x1a\n").expect("PNG signature");
     std::fs::write(&heif, b"\0\0\0\0ftypheic").expect("HEIF signature");
+    std::fs::write(&jpeg, b"\xff\xd8\xff").expect("JPEG signature");
     let out = run(
         &dir.path().join("cfg"),
         &[
@@ -79,6 +81,9 @@ fn disable_format_is_repeatable_and_beats_unsupported() {
             "png",
             "--disable-format",
             "heif",
+            "--disable-format",
+            "jpeg",
+            jpeg.to_str().expect("path"),
             png.to_str().expect("path"),
             heif.to_str().expect("path"),
         ],
@@ -90,7 +95,7 @@ fn disable_format_is_repeatable_and_beats_unsupported() {
     );
     let value: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json");
     let results = value["results"].as_array().expect("results");
-    assert_eq!(results.len(), 2);
+    assert_eq!(results.len(), 3);
     assert!(
         results
             .iter()

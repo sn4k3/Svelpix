@@ -45,12 +45,12 @@ ships yet.
 | Static JPEG XL | Yes | Exact modular or scored VarDCT, in bare or boxed form | Keeps ICC, EXIF and XMP by default. Stripping removes XMP and keeps only non-default EXIF orientation. JUMBF requires an unsigned-copy opt-in. |
 | Other JPEG XL layouts | Detected | Skipped | JPEG reconstruction, animation, HDR, preview frames, patches, layered frames, unsupported extra channels, floating-point samples, and codestream orientation or intrinsic size are refused. Unknown boxes are skipped. |
 | HEIF/HEIC | Format recognized | Skipped with `UNSUPPORTED_FORMAT` | |
+| Any disabled format, including JPEG | Format recognized | Skipped with `FORMAT_DISABLED` | Format switches default to on and take precedence over container and codec checks. |
+| Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
 
 JPEG XL files are processed one at a time. Each briefly uses every processor,
 even in Quiet mode. Other formats can continue processing during a JPEG XL job.
 JPEG XL output is written as a copy.
-| Any disabled non-JPEG format | Format recognized | Skipped with `FORMAT_DISABLED` | The format switch takes precedence over codec availability. |
-| Files larger than 512 MiB or above 268 megapixels | Yes | Skipped: `RESOURCE_LIMIT` | Default limits |
 
 ## Tested devices
 

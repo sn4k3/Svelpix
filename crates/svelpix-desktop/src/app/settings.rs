@@ -113,7 +113,7 @@ impl SvelpixApp {
     }
 
     /// A label with an (i) button beside it that opens `{key}-hint`.
-    pub(super) fn info_label(&self, key: &'static str) -> gpui_kit::Div {
+    pub(super) fn info_label(&self, key: &str) -> gpui_kit::Div {
         let label = self.t(key);
         let hint = self.t(&format!("{key}-hint"));
         let (title, body) = (label.clone(), hint.clone());
@@ -145,7 +145,7 @@ impl SvelpixApp {
             .child(info)
     }
 
-    pub(super) fn info_switch_row(&self, key: &'static str, switch: Switch) -> gpui_kit::Div {
+    pub(super) fn info_switch_row(&self, key: &str, switch: Switch) -> gpui_kit::Div {
         let label = self.t(key);
         h_flex()
             .gap_3()

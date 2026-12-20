@@ -93,7 +93,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF supported static AVIF and supported static JPEG XL. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -116,9 +116,9 @@ IPTC, plus the EXIF orientation value).
 ### `plan_optimization`
 
 `plan_optimization`, `optimize_images`, `validate_image` and `export_images`
-accept the optional `disabled_formats` array. Allowed values are `png`,
+accept the optional `disabled_formats` array. Allowed values are `jpeg`, `png`,
 `webp`, `avif`, `heif`, `jxl`, `tiff` and `gif`. A disabled source
-reports `FORMAT_DISABLED` before codec availability is checked. An omitted or
+reports `FORMAT_DISABLED` before container validation or codec availability is checked. An omitted or
 empty array leaves all formats enabled. PNG, GIF, TIFF and VP8L WebP produce
 same-format lossless copies. VP8 WebP uses the selected profile's JPEG score
 threshold and candidate budget. Supported AVIF also uses scored profiles. The
@@ -126,7 +126,7 @@ lossless profile skips VP8, AVIF and lossy JPEG XL. Export and in-place replacem
 JPEG operations.
 
 ```json
-{ "paths": ["Trip"], "recursive": true, "profile": "balanced", "disabled_formats": ["gif"], "wait_seconds": 30 }
+{ "paths": ["Trip"], "recursive": true, "profile": "balanced", "disabled_formats": ["jpeg", "gif"], "wait_seconds": 30 }
 ```
 
 `profile`: `lossless`, `maximum_quality`, `balanced` (default),

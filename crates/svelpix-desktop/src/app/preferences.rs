@@ -411,9 +411,9 @@ impl SvelpixApp {
                 compact,
                 cx,
             )
-            .children(svelpix_core::ImageFormat::OPTIONAL.map(|format| {
-                switch_row(
-                    format.name().into(),
+            .children(svelpix_core::ImageFormat::SWITCHABLE.map(|format| {
+                self.info_switch_row(
+                    &format!("settings-format-{}", format.id()),
                     Switch::new(ElementId::from(format!("format-{}", format.id())))
                         .checked(self.settings.formats.enabled(format))
                         .on_change(cx.listener(move |this, checked: &bool, _, cx| {

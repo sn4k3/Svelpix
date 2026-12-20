@@ -111,7 +111,7 @@ first rule is to do no harm:
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
 | HEIF/HEIC | Recognized by signature and skipped |
 
-Settings, CLI and MCP can disable individual non-JPEG formats. PNG, GIF, WebP, TIFF, AVIF and JPEG XL
+Settings, CLI and MCP can disable individual formats, including JPEG. PNG, GIF, WebP, TIFF, AVIF and JPEG XL
 use the source extension and the same minimum-savings policy as JPEG.
 | Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, statistics, history, replacement with backups, About with copyable system details |
 | CLI | `inspect`, `optimize` (text, JSON, JSON Lines), `history`, `journal` |

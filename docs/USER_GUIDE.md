@@ -254,8 +254,9 @@ Skips are a safety feature, not errors. Common reasons:
 - **Already optimized**: the file is an optimized copy that Svelpix made
   earlier (recognized by its content in the local history), so it is not
   compressed again.
-- **Format disabled** (`FORMAT_DISABLED`). Enable the format in the Formats
-  section in Settings to let the app process it when its codec is available.
+- **Format disabled** (`FORMAT_DISABLED`). The switches in **Settings → Formats**
+  start on, including JPEG. Turn a format off to skip those source files before
+  checking whether they can be processed.
 - **Content credentials** (`CONTENT_CREDENTIALS`). JPEG XL files with JUMBF
   are skipped unless you allow unsigned copies.
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
