@@ -211,6 +211,7 @@ cli-help-export-arg-fixed_orientation = --aspect와 크기 상자를 사진에 �
 cli-help-common-arg-strip_metadata = 출력에서 메타데이터(EXIF, XMP, IPTC, 주석)를 제거합니다. ICC 프로필, 방향, HDR 게인 맵 또는 Motion Photo 구조는 유지됩니다.
 cli-help-common-arg-keep_debug_data = 카메라 디버그 데이터(예: Qualcomm 디버그 기록)를 유지합니다. 기본적으로는 제거됩니다. --strip-metadata와 함께 쓰면 무시됩니다. ({ settings-jpeg-only })
 cli-help-common-arg-include_externally_optimized = 다른 최적화 도구(JPEGmini, jpeg-recompress)로 이미 압축된 사진도 처리합니다. 기본적으로는 건너뜁니다. ({ settings-jpeg-only })
+cli-help-common-arg-no_comment = JPEG, PNG, GIF 사본에 최적화 주석({ $app }, 버전, 프로필)을 추가하지 않습니다.
 cli-help-common-arg-discard_hdr = Ultra HDR JPEG와 Apple HEIC 사본에서 지원되는 게인 맵을 제거합니다. HDR 모션 포토는 건너뜁니다.
 
 ## update

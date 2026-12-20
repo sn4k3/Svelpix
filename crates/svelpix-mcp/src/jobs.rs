@@ -54,6 +54,8 @@ pub struct JobSpec {
     pub replacement_store: Option<svelpix_runtime::SettingsStore>,
     pub roots: Vec<PathBuf>,
     pub recursive: bool,
+    /// Leave out the "Optimized by" comment in JPEG, PNG and GIF copies.
+    pub omit_comment: bool,
     pub output_dir: Option<PathBuf>,
     pub profile: Profile,
     pub formats: FormatSet,
@@ -300,6 +302,7 @@ impl JobManager {
                 profile: spec.profile,
                 formats: spec.formats,
                 codecs: spec.codecs,
+                omit_comment: spec.omit_comment,
                 ..Default::default()
             },
             dry_run: spec.dry_run,

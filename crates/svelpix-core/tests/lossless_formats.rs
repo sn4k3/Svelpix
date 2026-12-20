@@ -407,6 +407,34 @@ fn gif_comments_are_kept_or_stripped_and_stamped() {
 }
 
 #[test]
+fn omit_comment_leaves_copies_unstamped() {
+    let policy = OptimizationPolicy {
+        omit_comment: true,
+        ..policy()
+    };
+    let stamped = |bytes: &[u8]| bytes.windows(13).any(|w| w == b"Optimized by ");
+    let jpeg = svelpix_codecs::encode_jpeg(
+        &svelpix_codecs::synthetic::photo_like(256, 192),
+        &svelpix_codecs::JpegEncodeParams {
+            quality: 98,
+            sampling: svelpix_codecs::ChromaSampling { h: 1, v: 1 },
+            tables: svelpix_codecs::QuantTables::AnnexK,
+            progressive: false,
+        },
+    )
+    .expect("JPEG fixture");
+    for source in [png_fixture(), gif_fixture(), jpeg] {
+        for (policy, comment) in [(policy, false), (self::policy(), true)] {
+            let OptimizeOutcome::Optimized(output) = run(&source, &policy) else {
+                panic!("fixture should optimize");
+            };
+            assert_eq!(stamped(&output.bytes), comment);
+            let verified = validate(&source, &output.bytes, &policy);
+            assert!(verified.passed, "{verified:?}");
+        }
+    }
+}
+#[test]
 fn gif_refuses_extensions_and_corruption() {
     let source = gif_fixture();
     for extension in [

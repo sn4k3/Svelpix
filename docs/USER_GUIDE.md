@@ -364,6 +364,13 @@ shown disabled.
     unless the unsigned option is enabled.
   The output is always checked like any other: the prepared file must pass
   the same inspection before it is encoded.
+- **Add optimization comment** (on by default) adds a short comment to JPEG,
+  PNG and GIF copies: "Optimized by Svelpix", its version and the profile. It
+  helps identify and skip photos that are already optimized, including in
+  other tools, and costs about 60 bytes. It is added even when metadata is
+  removed. Turn it off (`--no-comment` in the CLI) to leave the copies
+  without it. Svelpix itself recognizes its earlier copies through
+  [History](#history).
 - **History**: see [History](#history).
 - **Accessibility**: **Interface size** (75% to 200%, on top of the display
   scale; also Ctrl+= / Ctrl+- / Ctrl+0), **High contrast** and **Reduce

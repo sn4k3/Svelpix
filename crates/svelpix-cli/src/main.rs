@@ -926,6 +926,10 @@ pub(crate) struct BatchOpts {
     /// jpeg-recompress) already compressed; skipped by default.
     #[arg(long)]
     include_externally_optimized: bool,
+    /// Leave out the "Optimized by" comment that JPEG, PNG and GIF copies
+    /// otherwise carry.
+    #[arg(long)]
+    no_comment: bool,
     /// Write HDR gain-map photos as SDR only (the gain map is dropped).
     #[arg(long)]
     discard_hdr: bool,
@@ -987,6 +991,7 @@ impl BatchOpts {
             strip_metadata: self.strip_metadata,
             keep_debug_data: self.keep_debug_data,
             include_externally_optimized: self.include_externally_optimized,
+            omit_comment: self.no_comment,
             discard_hdr: self.discard_hdr,
             profile,
             min_savings: MinSavings {

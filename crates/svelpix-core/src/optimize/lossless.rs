@@ -223,11 +223,13 @@ pub(super) fn optimize(
         return jxl::optimize(original, source, policy, cancel);
     }
     let comment = optimization_comment(policy.profile);
-    let stamped = match &raster {
-        Raster::Png(_) => true,
-        Raster::Gif(gif) => gif.takes_comments(),
-        _ => false,
-    };
+    let stamped = !policy.omit_comment
+        && match &raster {
+            Raster::Png(_) => true,
+            Raster::Gif(gif) => gif.takes_comments(),
+            _ => false,
+        };
+    let stamp = stamped.then_some(comment.as_str());
     let encode = || {
         match raster {
             Raster::Png(png) => {
@@ -236,12 +238,10 @@ pub(super) fn optimize(
                 png.optimize_with_level(
                     exif_rewrite(policy.strip_metadata),
                     policy.codecs.png_level,
-                    Some(&comment),
+                    stamp,
                 )
             }
-            Raster::Gif(gif) => {
-                gif.optimize(budget, policy.strip_metadata, Some(&comment), cancelled)
-            }
+            Raster::Gif(gif) => gif.optimize(budget, policy.strip_metadata, stamp, cancelled),
             Raster::Tiff(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
@@ -287,7 +287,7 @@ pub(super) fn optimize(
         .iter()
         .find(|c| c.id == "optimization_comment")
         .and_then(|c| c.detail.as_deref());
-    if found != stamped.then_some(comment.as_str()) {
+    if found != stamp {
         return skip(
             ReasonCode::MetadataIntegrityFailed,
             "optimization comment",

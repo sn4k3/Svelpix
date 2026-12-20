@@ -191,6 +191,7 @@ cli-help-export-arg-fixed_orientation = Applica --aspect e il riquadro così com
 cli-help-common-arg-strip_metadata = Rimuove i metadati dai file generati (EXIF, XMP, IPTC, commenti); profilo ICC, orientamento e struttura della gain map HDR o del Motion Photo vengono mantenuti.
 cli-help-common-arg-keep_debug_data = Mantiene i dati di debug della fotocamera (come i record di debug Qualcomm), rimossi per impostazione predefinita; ignorato con --strip-metadata. ({ settings-jpeg-only })
 cli-help-common-arg-include_externally_optimized = Elabora anche le foto già compresse da un altro ottimizzatore (JPEGmini, jpeg-recompress); per impostazione predefinita vengono saltate. ({ settings-jpeg-only })
+cli-help-common-arg-no_comment = Non aggiunge il commento di ottimizzazione ({ $app }, versione e profilo) alle copie JPEG, PNG e GIF.
 cli-help-common-arg-discard_hdr = Rimuove le mappe di guadagno supportate dalle copie Ultra HDR JPEG e Apple HEIC. Le foto in movimento HDR vengono ignorate.
 
 ## update

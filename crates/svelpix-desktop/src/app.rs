@@ -691,6 +691,7 @@ impl SvelpixApp {
                 strip_metadata: self.settings.strip_metadata,
                 keep_debug_data: !self.settings.strip_debug_data,
                 include_externally_optimized: !self.settings.skip_externally_optimized,
+                omit_comment: !self.settings.optimization_comment,
                 discard_hdr: self.settings.discard_hdr,
                 ..Default::default()
             },

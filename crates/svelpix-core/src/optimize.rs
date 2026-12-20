@@ -806,7 +806,12 @@ fn run(
     };
 
     let mut search = Search {
-        comment: optimization_comment(policy.profile),
+        // An empty comment adds no COM marker.
+        comment: if policy.omit_comment {
+            String::new()
+        } else {
+            optimization_comment(policy.profile)
+        },
         original: data,
         moved: match &ultra_hdr {
             Some(u) => u.relocate.clone(),
@@ -1000,11 +1005,19 @@ fn run(
     let mut validation = ValidationReport {
         checks: vec![
             check("container_reparse", CheckStatus::Passed, None),
-            check(
-                "optimization_comment",
-                CheckStatus::Passed,
-                Some(search.comment.clone()),
-            ),
+            if search.comment.is_empty() {
+                check(
+                    "optimization_comment",
+                    CheckStatus::NotApplicable,
+                    Some("omitted by policy".into()),
+                )
+            } else {
+                check(
+                    "optimization_comment",
+                    CheckStatus::Passed,
+                    Some(search.comment.clone()),
+                )
+            },
             check(
                 if omitted {
                     "retained_metadata_byte_exact"

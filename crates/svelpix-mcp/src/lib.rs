@@ -251,6 +251,11 @@ pub struct OptimizeRequest {
     pub recursive: bool,
     #[serde(default)]
     pub profile: ProfileId,
+    /// Add the "Optimized by" comment (application, version, profile) to
+    /// JPEG, PNG and GIF copies, so they can be recognized as already
+    /// optimized. On by default.
+    #[serde(default = "default_true")]
+    pub optimization_comment: bool,
     /// Seconds to wait for completion before returning a running job (0 to 120).
     #[serde(default = "default_wait")]
     pub wait_seconds: u32,
@@ -946,6 +951,7 @@ impl SvelpixServer {
             formats: enabled_formats(&req.disabled_formats),
             codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
+            omit_comment: false,
             output_dir: None,
             profile: req.profile.into(),
             dry_run: true,
@@ -1022,6 +1028,7 @@ impl SvelpixServer {
             formats: enabled_formats(&req.disabled_formats),
             codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
+            omit_comment: !req.optimization_comment,
             output_dir,
             profile: req.profile.into(),
             dry_run: false,
@@ -1193,6 +1200,7 @@ impl SvelpixServer {
             formats: enabled_formats(&req.disabled_formats),
             codecs: Default::default(),
             recursive: req.recursive,
+            omit_comment: false,
             output_dir: Some(output_dir),
             profile: Profile::Balanced,
             dry_run: req.dry_run,
@@ -1445,6 +1453,7 @@ mod tests {
             replace_originals: false,
             recursive: true,
             profile: ProfileId::Balanced,
+            optimization_comment: true,
             wait_seconds: MAX_WAIT_SECONDS,
             idempotency_key: None,
         }

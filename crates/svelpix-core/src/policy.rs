@@ -343,6 +343,10 @@ pub struct OptimizationPolicy {
     /// are skipped with `OPTIMIZED_BY_OTHER_TOOL`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_externally_optimized: bool,
+    /// Leave out the "Optimized by" comment that JPEG, PNG and GIF89a copies
+    /// otherwise carry (application, engine version and profile).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub omit_comment: bool,
     /// Write HDR gain-map photos as SDR only: the gain map, its index and
     /// the HDR XMP packet are dropped. Motion Photos with a gain map are
     /// skipped.

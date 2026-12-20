@@ -233,6 +233,9 @@ pub struct Settings {
     /// Skip photos that another optimizer already compressed (recognized by
     /// its signature comment). On by default.
     pub skip_externally_optimized: bool,
+    /// Add the "Optimized by" comment to JPEG, PNG and GIF copies. On by
+    /// default; files saved before this setting existed keep it on.
+    pub optimization_comment: bool,
     /// Write HDR gain-map photos as SDR only. Off by default.
     pub discard_hdr: bool,
     pub recursive: bool,
@@ -288,6 +291,7 @@ impl Default for Settings {
             strip_metadata: false,
             strip_debug_data: true,
             skip_externally_optimized: true,
+            optimization_comment: true,
             discard_hdr: false,
             recursive: true,
             onboarding_complete: false,

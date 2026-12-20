@@ -44,6 +44,8 @@ Optimized PNGs carry the same text in a `Comment` text chunk before `IEND`, and
 optimized GIF89a files in a comment extension before the trailer (GIF87a has
 no extensions, so those copies have none). Existing comments are retained
 unless metadata is stripped. The marker counts towards the output size.
+It can be turned off with **Add optimization comment** in Settings,
+`--no-comment` in the CLI or `optimization_comment: false` in MCP.
 
 ## In-place replacement (explicit)
 

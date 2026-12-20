@@ -168,6 +168,9 @@ The default is to create copies.
   name is kept under `output_dir` (`Trip-optimized/Trip/...`).
 - `wait_seconds` (0–120, default 30): small requests return the finished job;
   larger ones return `state: "running"` to poll.
+- `optimization_comment` (default `true`): add the "Optimized by" comment
+  (application, version and profile) to JPEG, PNG and GIF89a copies, so they
+  can be recognized as already optimized. Set `false` to leave it out.
 - `idempotency_key` (optional, 1–128 characters): retrying with the same key
   and the same arguments returns the existing job instead of starting another;
   the same key with different arguments is rejected.
