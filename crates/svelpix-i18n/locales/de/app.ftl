@@ -129,9 +129,9 @@ about-display-current = dieses Fenster
 about-data-folder = Datenordner
 about-data-folder-none = Nicht verfügbar
 about-ui = Oberfläche
-about-decoder = Decoder
-about-encoder = Encoder
-about-transcoder = Verlustfreier Transcoder
+about-decoder = JPEG-Decoder
+about-encoder = JPEG-Encoder
+about-transcoder = Verlustfreier JPEG-Transcoder
 about-metric = Qualitätsmetrik
 about-schema = Ergebnisschema
 about-copy = Informationen kopieren
@@ -275,4 +275,6 @@ update-error-checksum = Der Download konnte nicht überprüft werden und wurde d
 update-error-not-writable = In { $path } kann nicht geschrieben werden. { $app } in einen beschreibbaren Ordner verschieben oder über die Release-Seite aktualisieren.
 update-error-elevation = Administratorrechte sind nötig, aber keine Passwortabfrage ist verfügbar. Das Paket bitte über die Release-Seite installieren.
 update-error-install = Die Installation ist fehlgeschlagen ({ $detail }). Die aktuelle Version bleibt unverändert.
-profile-formats = Qualität und adaptive Suche gelten für JPEG, verlustbehaftete WebP und JPEG XL, AVIF und HEIC. PNG, GIF, TIFF und verlustfreie WebP und JPEG XL bleiben verlustfrei.
+profile-formats =
+    Qualität und adaptive Suche gelten für JPEG, verlustbehaftete WebP und JPEG XL, AVIF und HEIC.
+    PNG, GIF, TIFF und verlustfreie WebP und JPEG XL bleiben verlustfrei.

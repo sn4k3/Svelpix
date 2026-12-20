@@ -20,6 +20,14 @@ fn next_scale(current: u16, direction: i8) -> u16 {
         .clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1)
 }
 
+/// The format switches sorted by format name (names are the same in every
+/// language).
+fn alphabetical_formats() -> [svelpix_core::ImageFormat; 8] {
+    let mut formats = svelpix_core::ImageFormat::SWITCHABLE;
+    formats.sort_by_key(|format| format.name());
+    formats
+}
+
 /// Patterns typed one per line or separated by commas.
 fn parse_patterns(text: &str) -> Vec<String> {
     text.split([',', '\n'])
@@ -411,7 +419,7 @@ impl SvelpixApp {
                 compact,
                 cx,
             )
-            .children(svelpix_core::ImageFormat::SWITCHABLE.map(|format| {
+            .children(alphabetical_formats().map(|format| {
                 let enabled = self.settings.formats.enabled(format);
                 let toggle = self.info_switch_row(
                     &format!("settings-format-{}", format.id()),

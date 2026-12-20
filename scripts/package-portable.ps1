@@ -46,7 +46,13 @@ $triple = @{ x64 = 'x86_64-pc-windows-msvc'; arm64 = 'aarch64-pc-windows-msvc' }
 # Keep in sync with THIRD_PARTY_NOTICES.md.
 $native = @(
     @{ name = 'libjpeg-turbo'; version = '3.1.0'; license = 'IJG AND BSD-3-Clause AND Zlib'; via = 'turbojpeg-sys' },
-    @{ name = 'SQLite'; version = '3.55.0'; license = 'blessing'; via = 'libsqlite3-sys' }
+    @{ name = 'SQLite'; version = '3.55.0'; license = 'blessing'; via = 'libsqlite3-sys' },
+    # libwebp-sys 0.9.6 vendors 1.3.1 with the CVE-2023-4863 Huffman table fix.
+    @{ name = 'libwebp'; version = '1.3.1'; license = 'BSD-3-Clause'; via = 'libwebp-sys' },
+    @{ name = 'libjxl'; version = '0.13.0'; license = 'BSD-3-Clause'; via = 'jxl-codec-sys' },
+    @{ name = 'Highway'; version = '1.2.0'; license = 'Apache-2.0 OR BSD-3-Clause'; via = 'jxl-codec-sys' },
+    @{ name = 'Brotli'; version = '1.2.1'; license = 'MIT'; via = 'jxl-codec-sys' },
+    @{ name = 'skcms'; version = 'bundled with libjxl 0.13.0'; license = 'BSD-3-Clause'; via = 'jxl-codec-sys' }
 )
 
 Push-Location $root

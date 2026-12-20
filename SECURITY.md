@@ -6,7 +6,8 @@ Security fixes go to the `main` branch and to the latest release.
 
 | Version | Supported |
 | --- | --- |
-| 0.1.x (latest) | Yes |
+| 0.2.x (latest) | Yes |
+| 0.1.x | No |
 | `main` | Yes |
 
 ## Reporting a vulnerability

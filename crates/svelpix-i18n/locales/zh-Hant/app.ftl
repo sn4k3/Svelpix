@@ -141,9 +141,9 @@ about-display-current = 此視窗
 about-data-folder = 資料資料夾
 about-data-folder-none = 無法使用
 about-ui = 介面
-about-decoder = 解碼器
-about-encoder = 編碼器
-about-transcoder = 無損轉碼器
+about-decoder = JPEG 解碼器
+about-encoder = JPEG 編碼器
+about-transcoder = JPEG 無損轉碼器
 about-metric = 品質指標
 about-schema = 結果結構描述
 about-copy = 複製資訊
@@ -287,4 +287,6 @@ update-error-checksum = 無法驗證下載的檔案，因此未安裝。
 update-error-not-writable = 無法寫入 { $path }。請將 { $app } 移至可寫入的資料夾，或從發行頁面更新。
 update-error-elevation = 需要系統管理員權限，但沒有可用的密碼提示。請從發行頁面安裝套件。
 update-error-install = 安裝失敗（{ $detail }）。目前版本未變更。
-profile-formats = 品質與自適應搜尋適用於 JPEG、有損 WebP 和 JPEG XL、AVIF 及 HEIC。PNG、GIF、TIFF 和無損 WebP、JPEG XL 維持無損。
+profile-formats =
+    品質與自適應搜尋適用於 JPEG、有損 WebP 和 JPEG XL、AVIF 及 HEIC。
+    PNG、GIF、TIFF 和無損 WebP、JPEG XL 維持無損。

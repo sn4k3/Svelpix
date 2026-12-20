@@ -53,7 +53,7 @@ The same engine runs in a desktop app, a command line tool and a local
 [MCP](https://modelcontextprotocol.io) server for AI agents.
 
 > [!NOTE]
-> Svelpix 0.1 is an early release. The builds are not code-signed yet, so
+> Svelpix 0.2.x is an early release. The builds are not code-signed yet, so
 > Windows SmartScreen and macOS Gatekeeper may warn on first launch (see
 > [Install](#install)). See [docs/ROADMAP.md](docs/ROADMAP.md) for what is
 > planned next.

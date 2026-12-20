@@ -129,9 +129,9 @@ about-display-current = このウィンドウ
 about-data-folder = データフォルダー
 about-data-folder-none = 利用できません
 about-ui = インターフェイス
-about-decoder = デコーダー
-about-encoder = エンコーダー
-about-transcoder = ロスレス トランスコーダー
+about-decoder = JPEG デコーダー
+about-encoder = JPEG エンコーダー
+about-transcoder = JPEG ロスレス トランスコーダー
 about-metric = 品質指標
 about-schema = 結果スキーマ
 about-copy = 情報をコピー
@@ -275,4 +275,6 @@ update-error-checksum = ダウンロードを検証できなかったため、�
 update-error-not-writable = { $path } に書き込めません。{ $app } を書き込み可能なフォルダーに移動するか、リリースページから更新してください。
 update-error-elevation = 管理者権限が必要ですが、パスワードを求める手段がありません。リリースページからパッケージをインストールしてください。
 update-error-install = インストールに失敗しました（{ $detail }）。現在のバージョンは変更されていません。
-profile-formats = 画質と適応探索は JPEG、非可逆の WebP と JPEG XL、AVIF、HEIC に適用されます。PNG、GIF、TIFF、可逆の WebP と JPEG XL は可逆のままです。
+profile-formats =
+    画質と適応探索は JPEG、非可逆の WebP と JPEG XL、AVIF、HEIC に適用されます。
+    PNG、GIF、TIFF、可逆の WebP と JPEG XL は可逆のままです。

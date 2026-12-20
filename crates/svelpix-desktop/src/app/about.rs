@@ -2,7 +2,7 @@
 //! plain-text copy for support requests.
 use super::*;
 use gpui_kit::ClipboardItem;
-use svelpix_codecs::{DECODER_ID, ENCODER_ID, METRIC_VERSION, TRANSCODER_ID};
+use svelpix_codecs::{DECODER_ID, ENCODER_ID, FORMAT_CODECS, METRIC_VERSION, TRANSCODER_ID};
 use svelpix_core::RESULT_SCHEMA_VERSION;
 use svelpix_core::identity::ENGINE_VERSION;
 
@@ -240,9 +240,18 @@ impl SvelpixApp {
             self.fact("about-decoder", DECODER_ID),
             self.fact("about-encoder", ENCODER_ID),
             self.fact("about-transcoder", TRANSCODER_ID),
+        ]
+        .into_iter()
+        // Format names are proper nouns, the same in every language.
+        .chain(FORMAT_CODECS.iter().map(|&(format, codecs)| Fact {
+            label: format.into(),
+            value: codecs.into(),
+        }))
+        .chain([
             self.fact("about-metric", METRIC_VERSION),
             self.fact("about-schema", RESULT_SCHEMA_VERSION),
-        ]
+        ])
+        .collect()
     }
 
     fn about_groups(&self, window: &Window, cx: &App) -> [(SharedString, Vec<Fact>); 2] {

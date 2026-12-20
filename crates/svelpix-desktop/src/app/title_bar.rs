@@ -52,6 +52,12 @@ impl SvelpixApp {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(id.display_name.clone()),
                     )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(svelpix_core::identity::ENGINE_VERSION),
+                    )
                     .when(id.provisional && !compact, |el| {
                         el.child(
                             div()

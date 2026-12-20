@@ -5,7 +5,7 @@ components below keep their own licenses. This file is maintained by hand for
 the components that need specific attribution, and it is backed by a generated
 Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
 
-Status: reviewed for 0.1.0 (2026-12-17) on every shipped target (Windows,
+Status: reviewed for 0.2.0 (2026-12-20) on every shipped target (Windows,
 Linux, macOS). This file ships in every package. Review it again when
 dependencies change, before each release.
 
@@ -280,7 +280,7 @@ THE SOFTWARE.
 ### WebP and TIFF codecs
 
 - `webp` 0.3.1 (MIT OR Apache-2.0) provides safe bindings through
-  `libwebp-sys` 0.9.6 (MIT), which builds Google's libwebp (BSD-3-Clause).
+  `libwebp-sys` 0.9.6 (MIT), which builds Google's libwebp 1.3.1 (BSD-3-Clause) from bundled source.
 - `tiff` 0.11.3 (MIT) decodes TIFF samples.
 - `flate2` 1.1.11 (MIT OR Apache-2.0) compresses TIFF strips.
 

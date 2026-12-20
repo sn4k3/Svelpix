@@ -148,9 +148,9 @@ about-display-current = dit venster
 about-data-folder = Gegevensmap
 about-data-folder-none = Niet beschikbaar
 about-ui = Interface
-about-decoder = Decoder
-about-encoder = Encoder
-about-transcoder = Verliesvrije transcoder
+about-decoder = JPEG-decoder
+about-encoder = JPEG-encoder
+about-transcoder = Verliesvrije JPEG-transcoder
 about-metric = Kwaliteitsmetriek
 about-schema = Resultaatschema
 about-copy = Informatie kopiëren
@@ -303,4 +303,6 @@ update-error-checksum = De download kon niet worden gecontroleerd en is daarom n
 update-error-not-writable = Kan niet schrijven naar { $path }. Verplaats { $app } naar een map waarin je kunt schrijven, of werk bij via de releasepagina.
 update-error-elevation = Beheerdersrechten zijn nodig en er is geen wachtwoordvenster beschikbaar. Installeer het pakket via de releasepagina.
 update-error-install = De installatie is mislukt ({ $detail }). De huidige versie is niet gewijzigd.
-profile-formats = Kwaliteit en adaptief zoeken gelden voor JPEG, WebP en JPEG XL met verlies, AVIF en HEIC. PNG, GIF, TIFF en verliesvrije WebP en JPEG XL blijven verliesvrij.
+profile-formats =
+    Kwaliteit en adaptief zoeken gelden voor JPEG, WebP en JPEG XL met verlies, AVIF en HEIC.
+    PNG, GIF, TIFF en verliesvrije WebP en JPEG XL blijven verliesvrij.

@@ -148,9 +148,9 @@ about-display-current = this window
 about-data-folder = Data folder
 about-data-folder-none = Not available
 about-ui = Interface
-about-decoder = Decoder
-about-encoder = Encoder
-about-transcoder = Lossless transcoder
+about-decoder = JPEG decoder
+about-encoder = JPEG encoder
+about-transcoder = JPEG lossless transcoder
 about-metric = Quality metric
 about-schema = Result schema
 about-copy = Copy information
@@ -303,4 +303,6 @@ update-error-checksum = The download could not be verified, so it was not instal
 update-error-not-writable = Cannot write to { $path }. Move { $app } to a folder you can write to, or update from the release page.
 update-error-elevation = Administrator rights are needed and no password prompt is available. Install the package from the release page.
 update-error-install = The installation failed ({ $detail }). The current version is unchanged.
-profile-formats = Quality and adaptive search apply to JPEG, lossy WebP and JPEG XL, AVIF, and HEIC. PNG, GIF, TIFF and lossless WebP and JPEG XL remain lossless.
+profile-formats =
+    Quality and adaptive search apply to JPEG, lossy WebP and JPEG XL, AVIF, and HEIC.
+    PNG, GIF, TIFF and lossless WebP and JPEG XL remain lossless.

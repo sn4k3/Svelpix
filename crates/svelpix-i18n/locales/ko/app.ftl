@@ -146,9 +146,9 @@ about-display-current = 현재 창
 about-data-folder = 데이터 폴더
 about-data-folder-none = 사용할 수 없음
 about-ui = 인터페이스
-about-decoder = 디코더
-about-encoder = 인코더
-about-transcoder = 무손실 트랜스코더
+about-decoder = JPEG 디코더
+about-encoder = JPEG 인코더
+about-transcoder = JPEG 무손실 트랜스코더
 about-metric = 품질 지표
 about-schema = 결과 스키마
 about-copy = 정보 복사
@@ -298,4 +298,6 @@ update-error-checksum = 다운로드를 확인할 수 없어 설치하지 않았
 update-error-not-writable = { $path }에 쓸 수 없습니다. { $app }을(를) 쓰기 가능한 폴더로 옮기거나 릴리스 페이지에서 업데이트하세요.
 update-error-elevation = 관리자 권한이 필요하지만 암호를 요청할 방법이 없습니다. 릴리스 페이지에서 패키지를 설치하세요.
 update-error-install = 설치에 실패했습니다({ $detail }). 현재 버전은 변경되지 않았습니다.
-profile-formats = 품질과 적응형 탐색은 JPEG, 손실 WebP 및 JPEG XL, AVIF, HEIC에 적용됩니다. PNG, GIF, TIFF와 무손실 WebP 및 JPEG XL은 무손실로 유지됩니다.
+profile-formats =
+    품질과 적응형 탐색은 JPEG, 손실 WebP 및 JPEG XL, AVIF, HEIC에 적용됩니다.
+    PNG, GIF, TIFF와 무손실 WebP 및 JPEG XL은 무손실로 유지됩니다.

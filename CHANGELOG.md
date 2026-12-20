@@ -7,6 +7,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-20
+
+### Added
+
+- **More formats.** Besides JPEG, Svelpix now optimizes PNG (oxipng), GIF,
+  WebP, TIFF, AVIF and JPEG XL, and HEIC on Windows through the system HEIF
+  and HEVC codecs. Lossless formats are recompressed without changing a
+  pixel; lossy formats go through the same SSIMULACRA2 quality search as
+  JPEG. On macOS and Linux HEIC is skipped with the new reason
+  `CODEC_UNAVAILABLE`.
+- Every format, including plain JPEG, can be turned off in Settings, with
+  `--disable-format <FORMAT>` or with `disabled_formats` in MCP. Turned-off
+  formats are skipped with the new reason `FORMAT_DISABLED`.
+- Format settings: PNG compression level (`--png-level`, `png_level`),
+  AVIF encoder speed (`--avif-speed`, `avif_speed`) and JPEG XL effort
+  (`--jxl-effort`, `jxl_effort`).
+- Settings explain each format, and Computer use, Most photos at once and
+  Interface size, in (i) hints instead of text under the option.
+- The title bar shows the version next to the product name.
+- About lists the codecs behind every format.
+
+### Changed
+
+- Replace originals and resized copies work in every supported format, not
+  only JPEG. Resizing uses Lanczos-3 in linear light and keeps colour
+  profiles, orientation and metadata.
+- Documentation, README and app text describe a multi-format optimizer.
+- Settings list the formats in alphabetical order, and the profile hint
+  shows lossy and lossless formats on separate lines.
+
 ### Fixed
 
 - Linux: the window stayed black on machines without a GPU (virtual

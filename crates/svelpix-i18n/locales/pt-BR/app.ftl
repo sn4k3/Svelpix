@@ -136,9 +136,9 @@ about-display-current = esta janela
 about-data-folder = Pasta de dados
 about-data-folder-none = Indisponível
 about-ui = Interface
-about-decoder = Decodificador
-about-encoder = Codificador
-about-transcoder = Transcodificador sem perdas
+about-decoder = Decodificador JPEG
+about-encoder = Codificador JPEG
+about-transcoder = Transcodificador JPEG sem perdas
 about-metric = Métrica de qualidade
 about-schema = Esquema de resultados
 about-copy = Copiar informações
@@ -294,4 +294,6 @@ update-error-checksum = Não foi possível verificar o download, então ele não
 update-error-not-writable = Não é possível gravar em { $path }. Mova o { $app } para uma pasta com permissão de gravação, ou atualize pela página da versão.
 update-error-elevation = São necessários direitos de administrador e não há como pedir a senha. Instale o pacote pela página da versão.
 update-error-install = A instalação falhou ({ $detail }). A versão atual não foi alterada.
-profile-formats = A qualidade e a busca adaptativa se aplicam a JPEG, WebP e JPEG XL com perdas, AVIF e HEIC. PNG, GIF, TIFF e WebP e JPEG XL sem perdas continuam sem perdas.
+profile-formats =
+    A qualidade e a busca adaptativa se aplicam a JPEG, WebP e JPEG XL com perdas, AVIF e HEIC.
+    PNG, GIF, TIFF e WebP e JPEG XL sem perdas continuam sem perdas.
