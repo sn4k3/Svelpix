@@ -105,7 +105,7 @@ thread per job for decoding and encoding, with the selected resource mode
 controlling concurrent jobs. JPEG XL uses exact modular encoding or scored
 VarDCT distance search with exact alpha. Lossless skips VP8, AVIF and lossy
 JPEG XL or HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
-On Windows, HEIC uses WIC with Microsoft's HEIF and HEVC Store extensions.
+HEIC uses the system codecs: WIC with Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, and libheif with its libde265 and x265 plugins on Linux.
 It scores supported stills and tile grids as composed images. Use `--discard-hdr`
 to allow dropping a supported Apple gain map. The original SDR base is scored.
 In-place replacement and resizing work for every enabled format. Resized copies

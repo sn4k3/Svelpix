@@ -7,7 +7,7 @@ const UNSUPPORTED: Error = Error::Unsupported("HEIF coded sample format or param
 pub(super) struct Signal {
     chroma: u8,
     depth: u8,
-    colour: ColourSignal,
+    pub(super) colour: ColourSignal,
     chroma_location: [u32; 2],
     pub(super) nal_width: usize,
 }
@@ -41,6 +41,17 @@ impl ColourSignal {
         matrix: 2,
         full_range: None,
     };
+
+    /// The signalling to request from the system encoder: the source's own,
+    /// or nothing when its range is not declared.
+    pub(super) fn request(self) -> Option<svelpix_syscodec::Colour> {
+        Some(svelpix_syscodec::Colour {
+            primaries: self.primaries,
+            transfer: self.transfer,
+            matrix: self.matrix,
+            full_range: self.full_range?,
+        })
+    }
 
     pub(super) fn metric_supported(self) -> bool {
         matches!(self.primaries, 1 | 2)

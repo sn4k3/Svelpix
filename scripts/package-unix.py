@@ -194,7 +194,7 @@ Priority: optional
 Architecture: {arch}
 Maintainer: {MAINTAINER}
 Depends: libc6 (>= 2.35), libgcc-s1, libxcb1, libxkbcommon0, libxkbcommon-x11-0, libvulkan1, libwayland-client0, libfontconfig1
-Recommends: xdg-desktop-portal
+Recommends: xdg-desktop-portal, libheif1, libheif-plugin-libde265, libheif-plugin-x265
 Homepage: {HOMEPAGE}
 Description: {LABEL}
 """)
@@ -218,6 +218,9 @@ Vendor: {PUBLISHER}
 Packager: {MAINTAINER}
 Requires: vulkan-loader, libwayland-client.so.0()(64bit), fontconfig
 Recommends: xdg-desktop-portal
+# HEIC uses the system libheif when installed (ADR 0017); HEVC may need a
+# distribution-specific build such as RPM Fusion's libheif-freeworld.
+Recommends: libheif.so.1()(64bit)
 
 %description
 {LABEL}
@@ -270,6 +273,7 @@ depend = vulkan-icd-loader
 depend = wayland
 depend = fontconfig
 optdepend = xdg-desktop-portal: desktop file picker
+optdepend = libheif: HEIC optimization
 """)
     owner = ["--uid", "0", "--gid", "0", "--uname", "root", "--gname", "root"]
     run("bsdtar", "-czf", ".MTREE", "--format=mtree",

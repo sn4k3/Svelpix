@@ -98,11 +98,7 @@ fn inspect_with_probe(
     let len = data.len() as u64;
     let mut dimensions = None;
     let mut hdr_detected = false;
-    let blocked = if !cfg!(windows) && format == ImageFormat::Heif {
-        probe()
-            .err()
-            .map(|detail| (ReasonCode::CodecUnavailable, detail))
-    } else if len > limits.max_file_bytes {
+    let blocked = if len > limits.max_file_bytes {
         Some((ReasonCode::ResourceLimit, "file too large".into()))
     } else {
         match Raster::parse(format, data, policy.discard_hdr) {
@@ -415,12 +411,12 @@ pub(crate) fn checks(
     checks
 }
 
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn heic_wic_unavailable_probe_and_resource_gate() {
+    fn heic_unavailable_probe_and_resource_gate() {
         if let Err(error) = svelpix_syscodec::availability() {
             assert!(
                 std::env::var_os("SVELPIX_REQUIRE_HEIC").is_none(),
@@ -436,8 +432,9 @@ mod tests {
                 pixels: vec![128; 64 * 64 * 3],
             },
             0.9,
+            None,
         )
-        .expect("WIC fixture");
+        .expect("HEIC fixture");
         let mut policy = OptimizationPolicy::default();
         let unavailable = inspect_with_probe(ImageFormat::Heif, &data, &policy, || {
             Err("Microsoft HEVC Video Extensions".into())

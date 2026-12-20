@@ -7680,6 +7680,7 @@ dependencies = [
 name = "svelpix-syscodec"
 version = "0.2.0"
 dependencies = [
+ "libloading",
  "windows 0.62.2",
 ]
 

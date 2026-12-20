@@ -31,7 +31,7 @@
   <a href="docs/COMPATIBILITY.md#format-tiff"><img alt="TIFF: lossless" src="https://img.shields.io/badge/TIFF-lossless-2ea44f"></a>
   <a href="docs/COMPATIBILITY.md#format-avif"><img alt="AVIF: quality" src="https://img.shields.io/badge/AVIF-quality-2ea44f"></a>
   <a href="docs/COMPATIBILITY.md#format-jpeg-xl"><img alt="JPEG XL: lossless + quality" src="https://img.shields.io/badge/JPEG%20XL-lossless%20%2B%20quality-2ea44f"></a>
-  <a href="docs/COMPATIBILITY.md#format-heic"><img alt="HEIC: Windows only" src="https://img.shields.io/badge/HEIC-Windows%20only-dfb317"></a>
+  <a href="docs/COMPATIBILITY.md#format-heic"><img alt="HEIC: system codecs" src="https://img.shields.io/badge/HEIC-system%20codecs-dfb317"></a>
 </p>
 
 <p align="center">
@@ -44,7 +44,7 @@
 
 Svelpix is an open-source, offline image optimizer for Windows 11, Linux and
 macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF, WebP, TIFF,
-AVIF, JPEG XL and, on Windows with the system codecs, HEIC. Supported lossless
+AVIF, JPEG XL and, with the system codecs, HEIC. Supported lossless
 paths preserve pixels. Scored paths measure perceptual quality before accepting
 a smaller file. Copies retain their source format. If the file cannot be
 processed safely or the savings fall short, the app explains why it skipped it.
@@ -118,7 +118,7 @@ first rule is to do no harm:
 | Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
-| HEIF/HEIC | Scored optimization of supported HEVC stills and grids on Windows with Microsoft's HEIF and HEVC Store extensions |
+| HEIF/HEIC | Scored optimization of supported HEVC stills and grids through the system codecs: Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its libde265 and x265 plugins on Linux |
 
 Settings, CLI and MCP can disable individual formats, including JPEG. Every same-format copy uses the source extension and the same minimum-savings policy.
 See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits and encoder defaults.

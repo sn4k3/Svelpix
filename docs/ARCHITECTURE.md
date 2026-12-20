@@ -26,7 +26,7 @@ flowchart TD
 | --- | --- |
 | `svelpix-container` | Bounds-checked JPEG marker inventory (segments, frame, scans, entropy data, trailing bytes). Detects HDR, motion and unknown auxiliary data. Verifies the Motion Photo 1.0 layout. Splices new codestreams after the original metadata prefix (keeping a verified motion video after EOI) and verifies the splice. No codecs, no I/O. |
 | `svelpix-codecs` | Format-specific decoding and encoding, SSIMULACRA2 references and synthetic test images. |
-| `svelpix-syscodec` | Safe in-memory access to Windows WIC for HEIC. |
+| `svelpix-syscodec` | Safe in-memory access to the system HEIC codecs: WIC on Windows, ImageIO on macOS, libheif loaded at run time on Linux. |
 | `svelpix-core` | Identity from `branding.toml`, `Profile` and `OptimizationPolicy`, `inspect` (format sniffing, capability decision with a `ReasonCode`) and `optimize` (adaptive search). Pure functions over byte slices. |
 | `svelpix-runtime` | `discover` (no link following, depth limit, output-folder exclusion), `run_batch` (bounded workers, events, pause/cancel, shared working-memory budget reserved per file before decoding), `write_output` (the only writer), settings storage, local history (SQLite, `history`; fingerprints and results, used to skip earlier outputs). |
 | `svelpix-i18n` | Fluent catalogs, `Localizer`, language negotiation, byte/percent formatting. |

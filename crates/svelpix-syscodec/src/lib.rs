@@ -1,13 +1,44 @@
 //! In-memory access to optional operating-system image codecs.
+//!
+//! HEIC uses the codecs of the operating system, so no HEVC codec ships
+//! with the application:
+//!
+//! * Windows: Windows Imaging Component with Microsoft's HEIF and HEVC
+//!   extensions.
+//! * macOS: ImageIO.
+//! * Linux and other Unix systems: the installed `libheif`, loaded at run
+//!   time, with its HEVC decoder and encoder plugins.
 
+#[cfg(target_vendor = "apple")]
+mod imageio;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+mod libheif;
 #[cfg(windows)]
 mod wic;
+
+#[cfg(target_vendor = "apple")]
+use imageio as backend;
+#[cfg(all(unix, not(target_vendor = "apple")))]
+use libheif as backend;
+#[cfg(windows)]
+use wic as backend;
 
 #[derive(Debug)]
 pub struct RgbImage {
     pub width: u32,
     pub height: u32,
     pub pixels: Vec<u8>,
+}
+
+/// The colour signalling an encoded HEVC stream should declare (ITU-T H.273
+/// code points). Backends that cannot choose it ignore it; callers compare
+/// the encoded stream against the source either way.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Colour {
+    pub primaries: u16,
+    pub transfer: u16,
+    pub matrix: u16,
+    pub full_range: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -21,43 +52,104 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-#[cfg(not(windows))]
-const UNSUPPORTED: &str = "HEIC system codec not supported on this platform yet";
+#[cfg(not(any(windows, unix)))]
+mod backend {
+    use super::{Colour, Error, RgbImage};
+
+    const UNSUPPORTED: &str = "HEIC system codec not supported on this platform";
+
+    pub(super) fn availability() -> Result<(), Error> {
+        Err(Error(UNSUPPORTED.into()))
+    }
+
+    pub(super) fn decode(_: &[u8], _: u64) -> Result<RgbImage, Error> {
+        Err(Error(UNSUPPORTED.into()))
+    }
+
+    pub(super) fn encode(_: &RgbImage, _: f32, _: Option<Colour>) -> Result<Vec<u8>, Error> {
+        Err(Error(UNSUPPORTED.into()))
+    }
+}
+
+/// Byte length of a packed image, refusing empty or oversized images.
+fn dimensions(
+    width: u32,
+    height: u32,
+    channels: u32,
+    max_pixels: u64,
+) -> Result<(u32, usize), Error> {
+    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > max_pixels {
+        return Err(Error("HEIC dimensions exceed the pixel limit".into()));
+    }
+    let stride = width.checked_mul(channels);
+    stride
+        .and_then(|stride| Some((stride, usize::try_from(stride.checked_mul(height)?).ok()?)))
+        .ok_or_else(|| Error("HEIC dimensions exceed the codec's buffer size".into()))
+}
+
+/// A zeroed buffer, failing instead of aborting when memory is short.
+fn buffer(length: usize) -> Result<Vec<u8>, Error> {
+    let mut bytes = Vec::new();
+    bytes
+        .try_reserve_exact(length)
+        .map_err(|error| Error(error.to_string()))?;
+    bytes.resize(length, 0);
+    Ok(bytes)
+}
+
+fn check_encode_input(image: &RgbImage, quality: f32) -> Result<(), Error> {
+    let (_, length) = dimensions(image.width, image.height, 3, u64::MAX)?;
+    if image.pixels.len() != length || !(0.0..=1.0).contains(&quality) {
+        return Err(Error("Invalid HEIC encode input".into()));
+    }
+    Ok(())
+}
+
+/// A cached encode and decode round trip, so a missing encoder or decoder is
+/// reported once, before any file is processed.
+fn probe(advice: &str) -> Result<(), Error> {
+    let image = RgbImage {
+        width: 64,
+        height: 64,
+        pixels: vec![128; 64 * 64 * 3],
+    };
+    backend::encode(&image, 0.9, None)
+        .and_then(|data| backend::decode(&data, 64 * 64))
+        .map(|_| ())
+        .map_err(|error| Error(format!("{advice}: {error}")))
+}
 
 /// Probe encode and decode through the installed system HEIC codec.
 pub fn availability() -> Result<(), Error> {
-    #[cfg(windows)]
-    {
-        wic::availability()
-    }
-    #[cfg(not(windows))]
-    {
-        Err(Error(UNSUPPORTED.into()))
-    }
+    backend::availability()
 }
 
 /// Decode the first image as packed RGB, with a bound on decoded pixels.
 pub fn decode_heic(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
-    #[cfg(windows)]
-    {
-        wic::decode(data, max_pixels)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (data, max_pixels);
-        Err(Error(UNSUPPORTED.into()))
-    }
+    backend::decode(data, max_pixels)
 }
 
-/// Encode packed RGB in memory using HEVC and a quality from 0 to 1.
-pub fn encode_heic(image: &RgbImage, quality: f32) -> Result<Vec<u8>, Error> {
-    #[cfg(windows)]
-    {
-        wic::encode(image, quality)
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = (image, quality);
-        Err(Error(UNSUPPORTED.into()))
+/// Encode packed RGB in memory using HEVC and a quality from 0 to 1,
+/// declaring `colour` where the backend supports it.
+pub fn encode_heic(
+    image: &RgbImage,
+    quality: f32,
+    colour: Option<Colour>,
+) -> Result<Vec<u8>, Error> {
+    check_encode_input(image, quality)?;
+    backend::encode(image, quality, colour)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn heic_encode_decode_probe() {
+        if let Err(error) = super::availability() {
+            assert!(
+                std::env::var_os("SVELPIX_REQUIRE_HEIC").is_none(),
+                "{error}"
+            );
+            eprintln!("HEIC fixture skipped: {error}");
+        }
     }
 }

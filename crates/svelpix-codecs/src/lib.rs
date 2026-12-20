@@ -81,6 +81,10 @@ pub const FORMAT_CODECS: &[(&str, &str)] = &[
     ("GIF", "gif 0.14.2"),
     #[cfg(windows)]
     ("HEIC", "Windows Imaging Component (HEIF, HEVC)"),
+    #[cfg(target_vendor = "apple")]
+    ("HEIC", "ImageIO (system)"),
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    ("HEIC", "libheif (system, loaded at run time)"),
     (
         "JPEG XL",
         "libjxl 0.13.0 (jxl-codec 0.2.1) · jxl-oxide 0.12.6",

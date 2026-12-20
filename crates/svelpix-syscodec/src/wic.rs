@@ -21,7 +21,7 @@ use windows::Win32::System::Variant::{
 };
 use windows::core::w;
 
-use crate::{Error, RgbImage};
+use crate::{Colour, Error, RgbImage, buffer, dimensions};
 
 impl From<windows::core::Error> for Error {
     fn from(error: windows::core::Error) -> Self {
@@ -50,30 +50,6 @@ impl Drop for Apartment {
             unsafe { CoUninitialize() };
         }
     }
-}
-
-fn dimensions(
-    width: u32,
-    height: u32,
-    channels: u32,
-    max_pixels: u64,
-) -> Result<(u32, usize), Error> {
-    if width == 0 || height == 0 || u64::from(width) * u64::from(height) > max_pixels {
-        return Err(Error("HEIC dimensions exceed the pixel limit".into()));
-    }
-    let stride = width.checked_mul(channels);
-    stride
-        .and_then(|stride| Some((stride, stride.checked_mul(height)? as usize)))
-        .ok_or_else(|| Error("HEIC dimensions exceed WIC's buffer size".into()))
-}
-
-fn buffer(length: usize) -> Result<Vec<u8>, Error> {
-    let mut bytes = Vec::new();
-    bytes
-        .try_reserve_exact(length)
-        .map_err(|error| Error(error.to_string()))?;
-    bytes.resize(length, 0);
-    Ok(bytes)
 }
 
 fn stream() -> Result<IStream, Error> {
@@ -164,11 +140,12 @@ fn quality_options(quality: f32) -> ([PROPBAG2; 2], [VARIANT; 2]) {
     (options, values)
 }
 
-pub(super) fn encode(image: &RgbImage, quality: f32) -> Result<Vec<u8>, Error> {
-    let (_, length) = dimensions(image.width, image.height, 3, u64::MAX)?;
-    if image.pixels.len() != length || !(0.0..=1.0).contains(&quality) {
-        return Err(Error("Invalid HEIC encode input".into()));
-    }
+/// WIC chooses the colour signalling itself, so `_colour` is not used.
+pub(super) fn encode(
+    image: &RgbImage,
+    quality: f32,
+    _colour: Option<Colour>,
+) -> Result<Vec<u8>, Error> {
     let _apartment = Apartment::enter()?;
     let stream = stream()?;
     let factory = factory()?;
@@ -233,25 +210,11 @@ pub(super) fn encode(image: &RgbImage, quality: f32) -> Result<Vec<u8>, Error> {
 
 pub(super) fn availability() -> Result<(), Error> {
     static STATUS: OnceLock<Result<(), Error>> = OnceLock::new();
-    STATUS.get_or_init(|| {
-        let image = RgbImage { width: 64, height: 64, pixels: vec![128; 64 * 64 * 3] };
-        let result = encode(&image, 0.9).and_then(|data| decode(&data, 64 * 64));
-        result.map(|_| ()).map_err(|error| Error(format!(
-            "Windows HEIC requires Microsoft HEIF Image Extensions and an HEVC encoder from Microsoft HEVC Video Extensions: {error}"
-        )))
-    }).clone()
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn wic_heic_encode_decode_probe() {
-        if let Err(error) = super::availability() {
-            assert!(
-                std::env::var_os("SVELPIX_REQUIRE_HEIC").is_none(),
-                "{error}"
-            );
-            eprintln!("HEIC fixture skipped: {error}");
-        }
-    }
+    STATUS
+        .get_or_init(|| {
+            crate::probe(
+                "Windows HEIC requires Microsoft HEIF Image Extensions and an HEVC encoder from Microsoft HEVC Video Extensions",
+            )
+        })
+        .clone()
 }

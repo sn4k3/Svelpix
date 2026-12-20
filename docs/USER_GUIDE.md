@@ -269,9 +269,12 @@ Skips are a safety feature, not errors. Common reasons:
 - **Format disabled** (`FORMAT_DISABLED`). The switches in **Settings → Formats**
   start on, including JPEG. Turn a format off to skip those source files before
   checking whether they can be processed.
-- **System codec unavailable** (`CODEC_UNAVAILABLE`). On Windows, HEIC needs
-  Microsoft’s HEIF Image Extensions and HEVC Video Extensions, available in the
-  Microsoft Store. HEIC optimization is unavailable on macOS and Linux.
+- **System codec unavailable** (`CODEC_UNAVAILABLE`). HEIC uses the codecs
+  installed on the system. On Windows, it needs Microsoft’s HEIF Image
+  Extensions and HEVC Video Extensions, available in the Microsoft Store. On
+  macOS, the built-in codecs are used. On Linux, it needs libheif with its HEVC
+  plugins, for example the `libheif1`, `libheif-plugin-libde265` and
+  `libheif-plugin-x265` packages on Debian and Ubuntu.
 - **Content credentials** (`CONTENT_CREDENTIALS`). JPEG XL or HEIC files with JUMBF
   are skipped unless you allow unsigned copies.
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
@@ -284,7 +287,7 @@ Skips are a safety feature, not errors. Common reasons:
 JPEG XL files are processed one at a time. Each briefly uses every processor,
 even in Quiet mode. Other formats can continue processing during a JPEG XL job.
 
-HEIC uses the quality profile for supported Windows stills and tile grids.
+HEIC uses the quality profile for supported stills and tile grids.
 Depth and other unsupported auxiliary images are skipped. **Compress as SDR
 (discard HDR)** allows HEIC files with supported Apple HDR gain maps to be
 optimized as SDR copies, with the gain map and its linked metadata removed.

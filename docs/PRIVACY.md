@@ -1,7 +1,7 @@
 # Privacy
 
-JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL and supported Windows HEIC files
-are processed locally. HEIC uses the installed Windows system codecs. See
+JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL and supported HEIC files
+are processed locally. HEIC uses the codecs installed on the system. See
 [format capabilities](COMPATIBILITY.md#format-capabilities).
 
 - **One network request: the update check.** The desktop app asks the

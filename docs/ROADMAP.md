@@ -232,8 +232,15 @@ HEIF and HEVC. It supports scored copies of compatible still images and grids.
 Automated coverage uses WIC-generated fixtures. The GUI has not been checked by
 hand, and no real iPhone camera samples were used.
 
-Future work includes shell integration, other platforms and hardening. HEIC
-optimization remains unavailable on macOS and Linux.
+### Phase 4c — HEIC on macOS and Linux
+
+The same safe HEIF layer runs on macOS through ImageIO and on Linux through
+the installed libheif, loaded at run time with its libde265 and x265 plugins.
+No HEVC codec ships with the application. The Linux backend is covered by the
+HEIF tests in a Debian container with libheif. The macOS backend is compiled
+and checked by clippy but has not run on a Mac yet.
+
+Future work includes shell integration and hardening.
 
 ### Phase 5 — multi-format interface
 

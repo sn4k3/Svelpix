@@ -28,8 +28,9 @@ fn fixture() -> Option<Vec<u8>> {
                 pixels,
             },
             0.95,
+            None,
         )
-        .expect("WIC fixture"),
+        .expect("HEIC fixture"),
     )
 }
 
@@ -46,8 +47,11 @@ fn reference(out: &mut Vec<u8>, kind: &[u8; 4], from: u8, to: &[u8]) {
 }
 
 fn derived(encoded: &[u8], auxiliary: Option<&[u8]>, metadata: bool, credential: bool) -> Vec<u8> {
-    let source = Heif::parse(encoded, false).expect("WIC source");
-    let tile = source.items.get(&source.primary).expect("WIC tile");
+    let source = Heif::parse(encoded, false).expect("system codec source");
+    let tile = source
+        .items
+        .get(&source.primary)
+        .expect("system codec tile");
     let mut entries = vec![boxed(b"infe", b"\x02\0\0\0\0\x01\0\0grid\0")];
     let mut extents: Vec<&[u8]> = vec![b"\0\0\x01\x01\0\x80\0\x80"];
     let mut props = source
@@ -153,21 +157,21 @@ fn derived(encoded: &[u8], auxiliary: Option<&[u8]>, metadata: bool, credential:
 }
 
 #[test]
-fn heic_wic_requires_matching_effective_matrix_and_range() {
+fn heic_requires_matching_effective_matrix_and_range() {
     let Some(encoded) = fixture() else { return };
-    let native = Heif::parse(&encoded, false).expect("WIC source");
+    let native = Heif::parse(&encoded, false).expect("system codec source");
     let tile = &native.items[&native.primary];
-    let pixels = native.decode(|| false).expect("WIC native decode");
+    let pixels = native.decode(|| false).expect("system codec native decode");
     native
         .encode(&pixels, 95, None, || false)
-        .expect("matching WIC signal");
+        .expect("matching signal");
 
     let hdr = native.properties[tile.configuration.expect("hvcC")].body;
-    let vui = signal::read(hdr, native.dimensions).expect("WIC VUI");
+    let vui = signal::read(hdr, native.dimensions).expect("system codec VUI");
     let property = tile.property(&native.properties, b"colr").expect("colr");
     let declared = vui.effective_colour(property);
     eprintln!(
-        "WIC HEIC effective colour {declared:?}, VUI {:?}, nclx present {}",
+        "HEIC effective colour {declared:?}, VUI {:?}, nclx present {}",
         vui.effective_colour(None),
         property.is_some_and(|p| p.body.starts_with(b"nclx"))
     );
@@ -199,8 +203,10 @@ fn heic_wic_requires_matching_effective_matrix_and_range() {
             .expect("nclx fixture");
         let source = Heif::parse(&source, false).expect("source with nclx");
         let decoded = source.decode(|| false).expect("decode nclx fixture");
-        let raw = encode_heic(&decoded.image, 0.95).expect("WIC replacement reference");
-        let raw = Heif::parse(&raw, false).expect("WIC replacement container");
+        // The same request the replacement makes, from the tile's VUI.
+        let raw =
+            encode_heic(&decoded.image, 0.95, vui.colour.request()).expect("replacement reference");
+        let raw = Heif::parse(&raw, false).expect("system codec replacement container");
         let item = &raw.items[&raw.primary];
         let configuration = raw.properties[item.configuration.expect("hvcC")].body;
         let signal = signal::read(configuration, raw.dimensions).expect("replacement VUI");
@@ -208,13 +214,13 @@ fn heic_wic_requires_matching_effective_matrix_and_range() {
             signal.effective_colour(item.property(&raw.properties, b"colr").expect("colr"));
         let result = source.encode(&decoded, 95, None, || false);
         if actual.matrix == matrix && actual.full_range == Some(full_range) {
-            result.expect("WIC declared the matching matrix and range");
+            result.expect("system codec declared the matching matrix and range");
         } else {
             assert!(
                 matches!(
                     result,
                     Err(Error::Color(
-                        "WIC encoder colour matrix differs from the source"
+                        "HEVC encoder colour matrix differs from the source"
                     ))
                 ),
                 "{result:?}"
@@ -226,11 +232,11 @@ fn heic_wic_requires_matching_effective_matrix_and_range() {
 const GAIN_MAP: &[u8] = b"urn:com:apple:photo:2020:aux:hdrgainmap\0";
 
 #[test]
-fn heic_wic_grid_and_metadata_round_trip() {
+fn heic_grid_and_metadata_round_trip() {
     let Some(encoded) = fixture() else { return };
     let data = derived(&encoded, None, true, false);
     let source = Heif::parse(&data, false).expect("source grid");
-    let decoded = source.decode(|| false).expect("WIC tiles");
+    let decoded = source.decode(|| false).expect("system codec tiles");
     assert_eq!((decoded.image.width, decoded.image.height), (128, 128));
     for rewrite in [
         None,
@@ -243,7 +249,7 @@ fn heic_wic_grid_and_metadata_round_trip() {
     ] {
         let output = source
             .encode(&decoded, 95, rewrite, || false)
-            .expect("WIC grid encode");
+            .expect("system codec grid encode");
         let candidate = Heif::parse(&output, false).expect("rebuilt grid iloc");
         assert_eq!(candidate.tiles, [2, 3, 4, 5]);
         assert!(source.metadata_equal(&candidate, rewrite));
@@ -270,7 +276,7 @@ fn heic_wic_grid_and_metadata_round_trip() {
 }
 
 #[test]
-fn heic_wic_apple_gain_map_discard_and_credentials_inventory() {
+fn heic_apple_gain_map_discard_and_credentials_inventory() {
     let Some(encoded) = fixture() else { return };
     let data = derived(&encoded, Some(GAIN_MAP), true, true);
     assert!(matches!(Heif::parse(&data, false), Err(Error::Hdr(_))));
@@ -298,7 +304,7 @@ fn heic_wic_apple_gain_map_discard_and_credentials_inventory() {
 }
 
 #[test]
-fn heic_wic_auxiliary_sequence_hdr_unknown_and_corrupt_skip() {
+fn heic_auxiliary_sequence_hdr_unknown_and_corrupt_skip() {
     let Some(encoded) = fixture() else { return };
     let depth = derived(
         &encoded,

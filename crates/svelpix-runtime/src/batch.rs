@@ -159,7 +159,7 @@ pub struct BatchSummary {
     pub skipped: u64,
     pub failed: u64,
     pub cancelled: u64,
-    /// Exported (or would-export) files; their sizes are in xported_*,
+    /// Exported (or would-export) files; their sizes are in `exported_*`,
     /// never in the savings totals.
     #[serde(default)]
     pub exported: u64,

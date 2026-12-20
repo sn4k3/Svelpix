@@ -95,7 +95,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. HEIF support is set by the runtime Windows WIC encode/decode probe. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -127,7 +127,7 @@ threshold and candidate budget. Supported AVIF also uses scored profiles. For `p
 `avif_speed` (0–10) and `jxl_effort` (1–10) are optional integers. Omit them to
 use level 2, speed 8 and effort 9 for lossless or 7 for lossy JPEG XL.
 
-The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported Windows HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires Microsoft's HEIF and HEVC Store extensions and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
+The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires the system codecs (Microsoft's HEIF and HEVC Store extensions on Windows, libheif with its HEVC plugins on Linux) and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
 enabled format; exported copies keep the source format.
 
 ```json

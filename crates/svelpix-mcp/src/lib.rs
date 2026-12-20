@@ -364,7 +364,7 @@ pub struct CapabilitiesResponse {
     pub metric: String,
     pub metric_version: String,
     pub formats: Vec<FormatCapability>,
-    /// Explicit export operations (xport_images).
+    /// Explicit export operations (`export_images`).
     pub exports: Vec<ExportCapability>,
     pub profiles: Vec<ProfileInfo>,
     pub tools: Vec<String>,

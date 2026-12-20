@@ -12,4 +12,6 @@ apt-get install -y --no-install-recommends \
     libdbus-1-dev libsqlite3-dev libglib2.0-dev libgtk-3-dev \
     ca-certificates curl python3 rpm desktop-file-utils zstd squashfs-tools \
     libarchive-tools librsvg2-bin pacman-package-manager \
-    xvfb xauth xdotool imagemagick appstream mesa-vulkan-drivers fonts-dejavu-core dbus-x11
+    xvfb xauth xdotool imagemagick appstream mesa-vulkan-drivers fonts-dejavu-core dbus-x11 \
+    libheif1
+# libheif1 lets the HEIC tests run; Debian 12 builds its HEVC codecs in.

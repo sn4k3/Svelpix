@@ -212,6 +212,14 @@ impl Heif<'_> {
         rewrite: Option<ExifRewrite>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Vec<u8>, Error> {
+        let request = self.tiles.first().and_then(|id| {
+            let item = &self.items[id];
+            let configuration = self.properties[item.configuration?].body;
+            signal::read(configuration, item.dimensions?)
+                .ok()?
+                .colour
+                .request()
+        });
         let encoded = source
             .tiles
             .iter()
@@ -219,7 +227,7 @@ impl Heif<'_> {
                 if cancelled() {
                     return Err(Error::Cancelled);
                 }
-                svelpix_syscodec::encode_heic(tile, f32::from(quality) / 100.0)
+                svelpix_syscodec::encode_heic(tile, f32::from(quality) / 100.0, request)
                     .map_err(|e| Error::Encode(e.to_string()))
             })
             .collect::<Result<Vec<_>, _>>()?;
@@ -251,17 +259,17 @@ impl Heif<'_> {
                 let encoded_color = candidate.property(&output.properties, b"colr")?;
                 let source_color = source_signal.effective_colour(source_color);
                 let encoded_color = encoded_signal.effective_colour(encoded_color);
-                // Compare WIC's declarations before rebuilding with the source colr.
+                // Compare the encoder's declarations before rebuilding with the source colr.
                 if source_color.matrix != encoded_color.matrix
                     || source_color.full_range != encoded_color.full_range
                 {
                     return Err(Error::Color(
-                        "WIC encoder colour matrix differs from the source",
+                        "HEVC encoder colour matrix differs from the source",
                     ));
                 }
                 if source_signal != encoded_signal {
                     return Err(Error::Unsupported(
-                        "WIC changed HEVC bit depth, chroma or colour signalling",
+                        "HEVC encoder changed bit depth, chroma or colour signalling",
                     ));
                 }
                 Ok((
@@ -287,7 +295,7 @@ impl Heif<'_> {
         })
     }
 
-    /// A HEIF of `image` encoded by WIC, carrying this file's colour
+    /// A HEIF of `image` encoded by the system codec, carrying this file's colour
     /// property, rotation, mirroring and EXIF/XMP. Thumbnails, gain maps and
     /// credentials describe the old picture and are left out.
     pub fn resized(
@@ -309,8 +317,21 @@ impl Heif<'_> {
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        let file = svelpix_syscodec::encode_heic(image, f32::from(quality) / 100.0)
-            .map_err(|e| Error::Encode(e.to_string()))?;
+        let tile = self
+            .tiles
+            .first()
+            .and_then(|id| self.items.get(id))
+            .ok_or(INVALID)?;
+        let source_signal = signal::read(
+            self.properties[tile.configuration.ok_or(INVALID)?].body,
+            tile.dimensions.ok_or(INVALID)?,
+        )?;
+        let file = svelpix_syscodec::encode_heic(
+            image,
+            f32::from(quality) / 100.0,
+            source_signal.colour.request(),
+        )
+        .map_err(|e| Error::Encode(e.to_string()))?;
         let output = Heif::parse(&file, false)?;
         if output.credentials
             || output.transformed
@@ -323,16 +344,7 @@ impl Heif<'_> {
             return Err(LAYOUT);
         }
         let main_color = main.property(&self.properties, b"colr")?;
-        let tile = self
-            .tiles
-            .first()
-            .and_then(|id| self.items.get(id))
-            .ok_or(INVALID)?;
         let tile_color = tile.property(&self.properties, b"colr")?;
-        let source_signal = signal::read(
-            self.properties[tile.configuration.ok_or(INVALID)?].body,
-            tile.dimensions.ok_or(INVALID)?,
-        )?;
         let source_colour = source_signal.effective_colour(tile_color.or(main_color));
         for id in &output.tiles {
             let item = output.items.get(id).ok_or(INVALID)?;
@@ -345,17 +357,17 @@ impl Heif<'_> {
                 || colour.full_range != source_colour.full_range
             {
                 return Err(Error::Color(
-                    "WIC encoder colour matrix differs from the source",
+                    "HEVC encoder colour matrix differs from the source",
                 ));
             }
             if !source_signal.same_coding(&encoded) {
                 return Err(Error::Unsupported(
-                    "WIC changed HEVC bit depth, chroma or colour signalling",
+                    "HEVC encoder changed bit depth, chroma or colour signalling",
                 ));
             }
         }
 
-        // Properties: WIC's own minus its colour, then the source's.
+        // Properties: the encoder's own minus its colour, then the source's.
         let mut properties: Vec<(BoxRef<'_>, Option<&[u8]>)> = Vec::new();
         let mut remap = vec![0u16; output.properties.len()];
         for (index, property) in output.properties.iter().enumerate() {
@@ -400,7 +412,7 @@ impl Heif<'_> {
             associations.push((id, list));
         }
 
-        // Items: WIC's images, then the source's metadata described by them.
+        // Items: the encoder's images, then the source's metadata described by them.
         let mut next = output.items.keys().max().copied().unwrap_or(0) + 1;
         let mut entries: Vec<Vec<u8>> = Vec::new();
         let mut payloads: Vec<(u32, Vec<u8>)> = Vec::new();
@@ -624,7 +636,7 @@ impl Heif<'_> {
             })
             .collect::<Vec<_>>();
 
-        // A shared hvcC may need separate entries once WIC has encoded each tile
+        // A shared hvcC may need separate entries once the system encoder has encoded each tile
         // independently. Keep the original value at its slot for unmodified images.
         let mut configurations: BTreeMap<usize, Vec<(&[u8], u16)>> = BTreeMap::new();
         for (&id, item) in &kept {

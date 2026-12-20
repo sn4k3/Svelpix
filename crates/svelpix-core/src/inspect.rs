@@ -505,12 +505,8 @@ mod tests {
     fn truncated_heif_is_rejected() {
         let i = inspect(b"\0\0\0\x20ftypheic", &ResourceLimits::default());
         assert_eq!(i.format, ImageFormat::Heif);
-        let reason = if cfg!(windows) {
-            ReasonCode::InvalidContainer
-        } else {
-            ReasonCode::CodecUnavailable
-        };
-        assert_eq!(i.capability.reason, Some(reason));
+        // The container is checked before the system codec, on every platform.
+        assert_eq!(i.capability.reason, Some(ReasonCode::InvalidContainer));
         assert!(!i.capability.optimize_same_format);
     }
 

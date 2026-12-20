@@ -69,7 +69,7 @@ cargo clean -p jxl-codec-sys --release
 ```
 
 The same build includes the codecs listed in [Compatibility](COMPATIBILITY.md#format-capabilities).
-Windows HEIC support uses the installed Microsoft Store codecs at runtime.
+HEIC support uses the system codecs at run time and needs nothing at build time: the Microsoft Store codecs on Windows, ImageIO on macOS, and libheif (`libheif.so.1`) with its libde265 and x265 plugins on Linux.
 
 - `.cargo/config.toml` links the C runtime statically on MSVC
   ([ADR 0004](adr/0004-static-msvc-crt.md)). libjxl also uses the static CRT.

@@ -1,7 +1,7 @@
-//! HEIF item inventory and in-memory replacement for the Windows HEVC backend.
+//! HEIF item inventory and in-memory replacement through the system HEVC codec.
 mod rebuild;
 mod signal;
-#[cfg(all(test, windows))]
+#[cfg(test)]
 mod tests;
 
 use std::collections::{BTreeMap, BTreeSet};

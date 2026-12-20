@@ -12,11 +12,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **More formats.** Besides JPEG, Svelpix now optimizes PNG (oxipng), GIF,
-  WebP, TIFF, AVIF and JPEG XL, and HEIC on Windows through the system HEIF
-  and HEVC codecs. Lossless formats are recompressed without changing a
-  pixel; lossy formats go through the same SSIMULACRA2 quality search as
-  JPEG. On macOS and Linux HEIC is skipped with the new reason
-  `CODEC_UNAVAILABLE`.
+  WebP, TIFF, AVIF and JPEG XL. Lossless formats are recompressed without
+  changing a pixel; lossy formats go through the same SSIMULACRA2 quality
+  search as JPEG.
+- **HEIC through the system codecs**, so no HEVC codec ships with Svelpix:
+  Microsoft's HEIF and HEVC extensions on Windows, ImageIO on macOS, and the
+  installed libheif with its libde265 and x265 plugins on Linux (the Linux
+  packages recommend it). Without them, HEIC files are skipped with the new
+  reason `CODEC_UNAVAILABLE`. The macOS backend has not been tested on a Mac
+  yet.
 - Every format, including plain JPEG, can be turned off in Settings, with
   `--disable-format <FORMAT>` or with `disabled_formats` in MCP. Turned-off
   formats are skipped with the new reason `FORMAT_DISABLED`.

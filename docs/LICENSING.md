@@ -41,9 +41,12 @@ The security workflow checks that the libjpeg-turbo entry stays in sync with
 
 ## Codec patents
 
-JPEG baseline and progressive (Huffman) coding are the only codecs in this
-build. HEVC/HEIF and other patent-encumbered codecs are not included. Any
-future codec gets its own license and patent review and a feature gate.
+The build includes the JPEG, PNG, GIF, WebP, TIFF, AVIF and JPEG XL codecs
+listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). No HEVC codec is
+included. HEIC uses codecs already installed on the system: Microsoft's Store
+extensions on Windows, ImageIO on macOS, and libheif with its plugins on
+Linux, loaded at run time only if present. Any future codec gets its own
+license and patent review.
 
 ## Assets
 

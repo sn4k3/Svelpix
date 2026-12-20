@@ -323,9 +323,8 @@ fn a_lossless_profile_does_not_block_scored_formats() {
     assert_eq!((e.width, e.height), (32, 24));
 }
 
-#[cfg(windows)]
 #[test]
-fn heic_is_resized_through_wic() {
+fn heic_is_resized_through_the_system_codec() {
     use svelpix_codecs::lossless::heif::Heif;
     if let Err(error) = svelpix_syscodec::availability() {
         assert!(
@@ -343,8 +342,9 @@ fn heic_is_resized_through_wic() {
             pixels,
         },
         0.95,
+        None,
     )
-    .expect("WIC fixture");
+    .expect("HEIC fixture");
     let e = exported(&source, &options(256, 60.0));
     assert_eq!((e.width, e.height), (256, 192));
     let heif = Heif::parse(&e.bytes, false).expect("HEIF");

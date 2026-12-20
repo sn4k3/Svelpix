@@ -1,5 +1,3 @@
-#![cfg(windows)]
-
 use std::sync::atomic::AtomicBool;
 
 use svelpix_core::{
@@ -31,8 +29,9 @@ fn fixture() -> Option<Vec<u8>> {
             pixels,
         },
         1.0,
+        None,
     )
-    .expect("WIC fixture");
+    .expect("HEIC fixture");
     // Reserve room for container overhead independently of driver-specific compression sizes.
     image.extend_from_slice(&4096u32.to_be_bytes());
     image.extend_from_slice(b"free");
@@ -41,7 +40,7 @@ fn fixture() -> Option<Vec<u8>> {
 }
 
 #[test]
-fn heic_wic_scored_reencode_and_lossless_skip() {
+fn heic_scored_reencode_and_lossless_skip() {
     let Some(image) = fixture() else { return };
     let cancel = AtomicBool::new(false);
     let policy = OptimizationPolicy {
@@ -53,12 +52,24 @@ fn heic_wic_scored_reencode_and_lossless_skip() {
         matches!(result.outcome, OptimizeOutcome::Skipped(ref skip) if skip.reason == ReasonCode::UnsupportedOperation),
         "{result:?}"
     );
-    let strict = optimize(&image, &OptimizationPolicy::default(), &cancel);
-    assert!(
-        matches!(strict.outcome, OptimizeOutcome::Skipped(ref skip)
-        if skip.reason == ReasonCode::QualityThresholdNotMet && skip.evaluated.len() == 1),
-        "{strict:?}"
-    );
+    // Whether the default profile finds a smaller copy depends on the system
+    // encoder (WIC misses the target here, libheif with x265 meets it). Either
+    // way the quality bar and validation hold.
+    let default = OptimizationPolicy::default();
+    let strict = optimize(&image, &default, &cancel);
+    match &strict.outcome {
+        OptimizeOutcome::Skipped(skip) => {
+            assert_eq!(
+                skip.reason,
+                ReasonCode::QualityThresholdNotMet,
+                "{strict:?}"
+            );
+        }
+        OptimizeOutcome::Optimized(output) => {
+            assert!(output.selected.score >= default.profile.min_ssimulacra2());
+            assert!(output.validation.all_required_passed());
+        }
+    }
     let policy = OptimizationPolicy {
         profile: Profile::MaximumCompression,
         ..OptimizationPolicy::default()
@@ -72,7 +83,7 @@ fn heic_wic_scored_reencode_and_lossless_skip() {
 }
 
 #[test]
-fn heic_wic_content_credentials_require_unsigned_copy() {
+fn heic_content_credentials_require_unsigned_copy() {
     let Some(mut image) = fixture() else { return };
     image.extend_from_slice(b"\0\0\0\x08jumb");
     let policy = OptimizationPolicy {

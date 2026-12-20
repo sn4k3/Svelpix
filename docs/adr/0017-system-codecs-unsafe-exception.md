@@ -1,29 +1,56 @@
-# ADR 0017 — System codecs and the WIC unsafe exception
+# ADR 0017 — System codecs and their unsafe exception
 
 ## Decision
 
-HEIC optimization uses the HEIF and HEVC codecs installed on Windows, accessed
-through Windows Imaging Component (WIC). The application does not ship an HEVC
-codec. The backend reports that HEIC is unavailable on macOS and Linux.
+HEIC optimization uses the HEIF and HEVC codecs installed on the system. The
+application does not ship an HEVC codec.
 
-The workspace denies unsafe Rust. The Windows-only module of
-`svelpix-syscodec` is the sole exception. It uses Microsoft's `windows` crate
-for COM bindings. Every unsafe block documents the requirements for its calls.
-The public API exposes byte buffers, RGB pixels with dimensions, and errors.
-It exposes no COM handles or filesystem operations.
+- **Windows:** Windows Imaging Component (WIC) with Microsoft's HEIF Image
+  Extensions and HEVC Video Extensions.
+- **macOS:** ImageIO and CoreGraphics, which are part of the operating system.
+- **Linux and other Unix systems:** the installed `libheif`, loaded at run time
+  with `libloading`, and its HEVC plugins (libde265 to decode, x265 to
+  encode). Nothing is linked at build time, so a missing library or plugin is
+  a run-time skip, not a build or start-up failure.
 
-COM initialization is balanced on the calling thread, including when
-`CoInitializeEx` returns `S_FALSE`. A thread with an existing incompatible
-apartment uses that apartment without uninitializing it. Interface values
-release their references before the apartment guard drops. WIC receives bounded
-buffers and its HRESULT errors reach the caller. A cached round-trip probe
-checks that the installed extensions support both encoding and decoding.
+The workspace denies unsafe Rust. The three backend modules of
+`svelpix-syscodec` (`wic`, `imageio`, `libheif`) are the only exception, each
+compiled only on its platform. Every unsafe block documents the requirements
+for its calls. The public API exposes byte buffers, RGB pixels with
+dimensions, an optional colour-signalling request and errors. It exposes no
+COM handles, Core Foundation objects, libheif pointers or filesystem
+operations.
+
+Shared rules for the backends:
+
+- Buffers are bounded: decoded pixel counts are checked against the caller's
+  limit before allocation, and allocation failures are errors, not aborts.
+- Every native object has exactly one owner that releases it, and borrowed
+  pointers (planes, data) are copied out before their owner is released.
+- Errors from the system codec reach the caller as text.
+- A cached round-trip probe checks that both encoding and decoding work
+  before any file is processed.
+
+Windows specifics: COM initialization is balanced on the calling thread,
+including when `CoInitializeEx` returns `S_FALSE`. A thread with an existing
+incompatible apartment uses that apartment without uninitializing it.
+Interface values release their references before the apartment guard drops.
+
+macOS specifics: decoding draws into an 8-bit RGB bitmap in the image's own
+colour space, so no colour conversion is applied.
+
+Linux specifics: `heif_init` is called once when present (libheif 1.13 and
+later) and never paired with `heif_deinit`, so plugins stay loaded. Callback
+code that libheif calls never panics.
 
 ## Consequences
 
 The safe codec layer owns the HEIF parser, resource checks and container
-rewrites. The runtime still owns verified writes. A future platform backend
-can provide the same safe API with its own audited implementation. Windows CI
-without the Store extensions reports a skip for tests needing actual WIC
-encoding. Set `SVELPIX_REQUIRE_HEIC=1` to treat codec unavailability as a test
-failure on a machine configured for HEIC.
+rewrites. The runtime still owns verified writes. Each encoder's output must
+match the source's HEVC sample format and colour signalling, otherwise the
+file is skipped. The Linux backend can request the source's signalling;
+WIC and ImageIO choose their own.
+
+Machines without the system codecs, including CI runners, report a skip for
+tests that need real HEIC encoding. Set `SVELPIX_REQUIRE_HEIC=1` to treat
+codec unavailability as a test failure on a machine configured for HEIC.

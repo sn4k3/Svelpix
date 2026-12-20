@@ -72,6 +72,10 @@ ship unaltered with any distribution that includes libjpeg-turbo source.
 - `windows` 0.62.2 (MIT OR Apache-2.0) provides Microsoft’s WIC and COM bindings.
 - The Windows HEIF and HEVC codecs are installed separately through the
   Microsoft Store. No HEVC codec is bundled with the application.
+- On macOS, HEIC uses the system ImageIO framework. On Linux, HEIC uses the
+  system libheif (LGPL-3.0) and its plugins, loaded at run time through
+  `libloading` 0.8.9 (ISC) when installed. They are not distributed with
+  the application.
 
 ### AVIF codecs
 
