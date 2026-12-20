@@ -100,6 +100,7 @@ profile-tip-custom = Calidad fija · { $quality }
     Tablas · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regiones ≥ { $region }
 profile-tip-savings = Ahorro mínimo · { $percent }% y { $kib } KiB
+profile-tip-savings-percent = Ahorro mínimo · { $percent }%
 summary-files = Archivos: { $count }
 onboarding-title = Te damos la bienvenida a { $app }
 onboarding-body = Elige dónde guardar las copias optimizadas. { $app } conserva la estructura de carpetas.

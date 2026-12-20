@@ -249,6 +249,43 @@ fn optimization_comment_prefix() -> String {
     format!("Optimized by {} ", crate::identity().display_name)
 }
 
+/// How hard a built-in profile compresses, from lossless upwards.
+fn strength(id: &str) -> Option<u8> {
+    match Profile::from_id(id)? {
+        Profile::Lossless => Some(0),
+        Profile::MaximumQuality => Some(1),
+        Profile::Balanced => Some(2),
+        Profile::MaximumCompression => Some(3),
+        Profile::Custom(_) => None,
+    }
+}
+
+/// The detail for `ALREADY_OPTIMIZED` when the last of `comments` written by
+/// this application records a profile that compresses at least as hard as
+/// `profile`. A custom profile matches only the same parameters. A stronger
+/// profile than the recorded one processes the file again.
+pub(crate) fn already_optimized<'a>(
+    comments: impl IntoIterator<Item = &'a str>,
+    profile: Profile,
+) -> Option<String> {
+    let prefix = optimization_comment_prefix();
+    let stamp = comments
+        .into_iter()
+        .filter(|text| text.starts_with(&prefix))
+        .last()?;
+    let recorded = stamp.split_once(" | profile=")?.1;
+    let current = optimization_comment(profile);
+    let wanted = current.split_once(" | profile=")?.1;
+    fn id(settings: &str) -> &str {
+        settings.split(' ').next().unwrap_or_default()
+    }
+    let covered = match (strength(id(recorded)), strength(id(wanted))) {
+        (Some(recorded), Some(wanted)) => recorded >= wanted,
+        _ => recorded == wanted,
+    };
+    covered.then(|| format!("marked \"{stamp}\""))
+}
+
 fn optimization_comment(profile: Profile) -> String {
     let mut text = format!(
         "{}{} | profile={}",
@@ -1157,6 +1194,45 @@ mod tests {
     use super::*;
     use crate::policy::CustomProfile;
     use svelpix_codecs::{PixelLayout, synthetic::photo_like};
+
+    #[test]
+    fn own_comment_skips_unless_the_profile_is_stronger() {
+        let stamp = |p| optimization_comment(p);
+        let skipped = |text: &str, p| already_optimized([text], p).is_some();
+        // Recorded profile at least as strong as the requested one: skip.
+        for (recorded, requested, skip) in [
+            (Profile::Balanced, Profile::Balanced, true),
+            (Profile::Balanced, Profile::MaximumQuality, true),
+            (Profile::Balanced, Profile::Lossless, true),
+            (Profile::MaximumCompression, Profile::Balanced, true),
+            (Profile::Balanced, Profile::MaximumCompression, false),
+            (Profile::Lossless, Profile::MaximumQuality, false),
+        ] {
+            assert_eq!(
+                skipped(&stamp(recorded), requested),
+                skip,
+                "{recorded:?} then {requested:?}"
+            );
+        }
+        // Custom profiles match only identical parameters.
+        let custom = Profile::Custom(CustomProfile::default());
+        let other = Profile::Custom(CustomProfile {
+            quality: CustomProfile::default().quality - 5,
+            ..CustomProfile::default()
+        });
+        assert!(skipped(&stamp(custom), custom));
+        assert!(!skipped(&stamp(custom), other));
+        assert!(!skipped(&stamp(custom), Profile::Balanced));
+        assert!(!skipped(&stamp(Profile::Balanced), custom));
+        // Other comments never count; the last own comment decides.
+        assert!(!skipped("Optimized by JPEGmini 3.18", Profile::Lossless));
+        assert!(!skipped("a remark", Profile::Lossless));
+        let both = [stamp(Profile::MaximumCompression), stamp(Profile::Lossless)];
+        assert!(already_optimized(both.iter().map(String::as_str), Profile::Balanced).is_none());
+        // Any version of the application counts.
+        let older = stamp(Profile::Balanced).replace(crate::identity::ENGINE_VERSION, "0.1.0");
+        assert!(skipped(&older, Profile::Balanced));
+    }
 
     fn source_jpeg(quality: u8) -> Vec<u8> {
         let img = photo_like(256, 192);

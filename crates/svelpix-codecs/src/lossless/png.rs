@@ -197,6 +197,11 @@ impl<'a> Png<'a> {
             .map(|chunk| Cow::Borrowed(chunk.raw)))
     }
 
+    /// The text of every uncompressed `Comment` chunk, in file order.
+    pub fn comments(self) -> Vec<String> {
+        self.chunks().filter_map(comment_text).collect()
+    }
+
     /// The text of the `Comment` chunk right before `IEND`, where an
     /// optimizer stamp goes.
     pub fn last_comment(self) -> Option<String> {

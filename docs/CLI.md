@@ -74,7 +74,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--avif-speed <N>` | rav1e speed, 0–10 (default 8). Lower is slower. Also available on `watch` and `benchmark`. |
 | `--jxl-effort <N>` | libjxl effort, 1–10 (default 9 for lossless, 7 for lossy). Also available on `watch` and `benchmark`. |
 | `--csv <FILE>` | Also write one CSV row per file (see [CSV report](#csv-report)). |
-| `--no-history` | Do not read or write the local history for this run (no `ALREADY_OPTIMIZED` skips, nothing recorded). |
+| `--no-history` | Do not read or write the local history for this run (no history-based `ALREADY_OPTIMIZED` skips, nothing recorded; optimization comments still count). |
 | `--unsigned-copies` | Omit the supported vivo camera C2PA manifest from separate copies for this run. Off by default. Works with `--dry-run` and conflicts with `--replace`. |
 | `--unsigned-in-place` | JPEG only. With `--replace`: also omit that manifest from the replaced originals. Off by default. The signed photo then survives only in the backup (none with `--no-backup`). |
 | `--replace` | Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
@@ -228,7 +228,9 @@ Local history (see [PRIVACY.md](PRIVACY.md) and
 [ADR 0010](adr/0010-local-history.md)). Real runs of `optimize`, the desktop
 app and MCP jobs record one entry per file when history is enabled; dry runs
 are not recorded. A source whose content matches an output recorded as
-written is skipped with `ALREADY_OPTIMIZED`.
+written is skipped with `ALREADY_OPTIMIZED`. So is a JPEG, PNG or GIF whose
+optimization comment records a profile at least as strong as the requested
+one (a custom profile: the same settings), with or without history.
 
 | Command | Output |
 | --- | --- |

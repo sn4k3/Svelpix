@@ -110,6 +110,7 @@ profile-tip-custom = 고정 품질 · { $quality }
     테이블 · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 영역 ≥ { $region }
 profile-tip-savings = 최소 절감량 · { $percent }% 및 { $kib } KiB
+profile-tip-savings-percent = 최소 절감량 · { $percent }%
 
 summary-files =
     { $count ->

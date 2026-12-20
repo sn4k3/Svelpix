@@ -100,6 +100,7 @@ profile-tip-custom = 固定 质量 · { $quality }
     量化表 · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 局部 ≥ { $region }
 profile-tip-savings = 至少节省 · { $percent }% 且 { $kib } KiB
+profile-tip-savings-percent = 至少节省 · { $percent }%
 summary-files = { $count } 个文件
 onboarding-title = 欢迎使用 { $app }
 onboarding-body = 选择优化副本的保存位置。{ $app } 会保留文件夹结构。

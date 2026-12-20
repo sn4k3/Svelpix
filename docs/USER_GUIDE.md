@@ -151,7 +151,8 @@ delete it. An active batch keeps its original settings.
 
 Without adaptive compression, a custom profile tests a single encode. In
 both modes the output must pass the same-format validation and minimum savings
-(default 1% and 4 KiB). The savings thresholds apply to every supported format.
+(default 1% and, in the app, any size; the CLI and MCP default to 1% and
+4 KiB). The savings thresholds apply to every supported format.
 
 ### Format settings
 
@@ -263,9 +264,13 @@ Skips are a safety feature, not errors. Common reasons:
   Svelpix allows itself by default, so they are skipped with
   `RESOURCE_LIMIT`. Raise the budget with `--memory-budget-mib` in the CLI.
   The Lossless profile needs far less memory.
-- **Already optimized**: the file is an optimized copy that Svelpix made
-  earlier (recognized by its content in the local history), so it is not
-  compressed again.
+- **Already optimized** (`ALREADY_OPTIMIZED`): the file is an optimized copy
+  that Svelpix made earlier, so it is not compressed again. Svelpix recognizes
+  it by its content in the local history, or by its optimization comment in
+  JPEG, PNG and GIF files. The comment records the profile: a copy made with
+  Balanced is skipped by Balanced, Maximum quality and Lossless, but
+  processed again by Maximum compression. A custom profile skips only copies
+  made with exactly the same settings.
 - **Format disabled** (`FORMAT_DISABLED`). The switches in **Settings → Formats**
   start on, including JPEG. Turn a format off to skip those source files before
   checking whether they can be processed.
@@ -368,9 +373,10 @@ shown disabled.
   PNG and GIF copies: "Optimized by Svelpix", its version and the profile. It
   helps identify and skip photos that are already optimized, including in
   other tools, and costs about 60 bytes. It is added even when metadata is
-  removed. Turn it off (`--no-comment` in the CLI) to leave the copies
-  without it. Svelpix itself recognizes its earlier copies through
-  [History](#history).
+  removed. Svelpix also reads it to skip its own copies, even with history
+  off or on another computer (see **Already optimized** under
+  [Why was a file skipped?](#why-was-a-file-skipped)). Turn it off
+  (`--no-comment` in the CLI) to leave the copies without it.
 - **History**: see [History](#history).
 - **Accessibility**: **Interface size** (75% to 200%, on top of the display
   scale; also Ctrl+= / Ctrl+- / Ctrl+0), **High contrast** and **Reduce

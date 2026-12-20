@@ -80,7 +80,8 @@ tested** with a specific client yet (see [Verification](#verification)).
   with `stop_reason: RESOURCE_LIMIT`), 2 running jobs per server, 32 finished
   jobs kept, result pages of at most 200.
 - Local history: when history is enabled in the settings, jobs skip sources
-  that are byte-identical to an output recorded earlier (`ALREADY_OPTIMIZED`)
+  that are byte-identical to an output recorded earlier (`ALREADY_OPTIMIZED`;
+  JPEG, PNG and GIF copies are also recognized by their optimization comment)
   and record what they wrote, in the same database as the app and CLI
   ([ADR 0010](adr/0010-local-history.md)). Dry runs are not recorded. No tool
   reads or returns history, so one client cannot see another's entries

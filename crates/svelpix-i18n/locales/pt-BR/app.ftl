@@ -103,6 +103,7 @@ profile-tip-custom = Qualidade fixa · { $quality }
     Tabelas · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regiões ≥ { $region }
 profile-tip-savings = Economia mínima · { $percent }% e { $kib } KiB
+profile-tip-savings-percent = Economia mínima · { $percent }%
 summary-files =
     { $count ->
         [one] { $count } arquivo

@@ -111,6 +111,7 @@ profile-tip-custom = Fixed quality · { $quality }
     Tables · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regions ≥ { $region }
 profile-tip-savings = Minimum savings · { $percent }% and { $kib } KiB
+profile-tip-savings-percent = Minimum savings · { $percent }%
 
 summary-files =
     { $count ->

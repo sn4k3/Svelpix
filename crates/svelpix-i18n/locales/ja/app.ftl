@@ -100,6 +100,7 @@ profile-tip-custom = 固定 画質 · { $quality }
     テーブル · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 領域 ≥ { $region }
 profile-tip-savings = 最低削減量 · { $percent }% かつ { $kib } KiB
+profile-tip-savings-percent = 最低削減量 · { $percent }%
 summary-files = { $count } ファイル
 onboarding-title = { $app } へようこそ
 onboarding-body = 最適化したコピーの保存先を選択してください。{ $app } はフォルダー構成を保持します。

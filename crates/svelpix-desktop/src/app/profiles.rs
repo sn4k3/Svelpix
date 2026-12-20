@@ -260,7 +260,7 @@ impl SvelpixApp {
         };
         let encoding = self.encoding_details(profile);
         let formats = self.t("profile-formats");
-        let savings = OptimizationPolicy::default().min_savings;
+        let savings = self.settings.min_savings;
         let score = profile.min_ssimulacra2().map(|score| {
             self.t_args(
                 "profile-tip-score",
@@ -274,7 +274,11 @@ impl SvelpixApp {
             )
         });
         let minimum = self.t_args(
-            "profile-tip-savings",
+            if savings.bytes == 0 {
+                "profile-tip-savings-percent"
+            } else {
+                "profile-tip-savings"
+            },
             &[
                 ("percent", Arg::from(savings.percent.to_string())),
                 ("kib", Arg::from(savings.bytes / 1024)),

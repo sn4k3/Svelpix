@@ -344,6 +344,7 @@ fn decide(
             format!("already optimized by {tool}"),
         ));
     }
+
     // An Ultra HDR v1 file with a verified layout keeps its gain map
     // byte-exact after the re-encoded image (docs/adr/0016); any other
     // gain-map or multi-picture signal blocks optimization.
@@ -486,7 +487,14 @@ fn decide(
             "recompression invalidates the camera C2PA credential".into(),
         ));
     }
-    None
+    // Last, so that only a file that passes every other rule reports it.
+    let comments = inv
+        .segments
+        .iter()
+        .filter(|s| s.kind == svelpix_container::jpeg::SegmentKind::Comment)
+        .filter_map(|s| std::str::from_utf8(data.get(s.payload.clone())?).ok());
+    crate::optimize::already_optimized(comments, policy.profile)
+        .map(|detail| (R::AlreadyOptimized, detail))
 }
 
 #[cfg(test)]

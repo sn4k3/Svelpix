@@ -145,8 +145,9 @@ Lossless candidates rebuild only the JPEG's entropy coding (optimized Huffman
 tables, progressive scans); the image data is untouched. The lossy profiles
 also try them and keep whichever valid result is smallest.
 
-A result is kept only if it is at least 1% **and** at least 4 KiB smaller than
-the original.
+A result is kept only if it is at least 1% smaller than the original and, in
+the CLI and MCP by default, at least 4 KiB smaller (the app's default is any
+size).
 
 ## Install
 

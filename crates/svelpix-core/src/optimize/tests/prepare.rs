@@ -240,7 +240,12 @@ fn discarding_hdr_writes_a_plain_sdr_jpeg() {
     );
     assert!(found.contains(&SegmentKind::Exif), "other metadata kept");
     let again = inspect(&out.bytes, &Default::default());
-    assert!(!again.hdr_detected && again.capability.optimize_same_format);
+    // A plain JPEG that passes every rule; only its own comment stops a rerun.
+    assert!(!again.hdr_detected);
+    assert_eq!(
+        again.capability.reason,
+        Some(crate::ReasonCode::AlreadyOptimized)
+    );
     assert!(
         out.validation
             .checks

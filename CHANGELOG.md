@@ -40,12 +40,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   instead of skipped. **Add optimization comment** in Settings (on by
   default), `--no-comment` in the CLI and `optimization_comment` in MCP
   turn the comment on or off for every format.
+- Svelpix skips its own copies (`ALREADY_OPTIMIZED`) by their optimization
+  comment too, also with history off or on another computer, unless the
+  requested profile compresses harder than the recorded one.
 - Statistics shows optimized files by format, from the local history. The
   history gains a format column; earlier entries get the format their method
   or file name shows.
 
 ### Changed
 
+- The app's minimum savings default to 1% at any size (**and at least**
+  **Any size**); the CLI and MCP keep 1% and 4 KiB. Existing settings are
+  kept as saved.
 - Replace originals and resized copies work in every supported format, not
   only JPEG. Resizing uses Lanczos-3 in linear light and keeps colour
   profiles, orientation and metadata.

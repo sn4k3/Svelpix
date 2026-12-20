@@ -345,8 +345,19 @@ fn gif_round_trip_preserves_frames_controls_and_palettes() {
         .expect("GCE");
     changed[control + 4] += 1;
     assert!(!validate(&source, &changed, &policy()).passed);
+    // The copy's own comment stops a rerun with a profile that is no stronger.
     assert!(
-        matches!(run(&output.bytes, &policy()), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::InsufficientSavings)
+        matches!(run(&output.bytes, &policy()), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized)
+    );
+    let unstamped = OptimizationPolicy {
+        omit_comment: true,
+        ..policy()
+    };
+    let OptimizeOutcome::Optimized(plain) = run(&source, &unstamped) else {
+        panic!("GIF should optimize");
+    };
+    assert!(
+        matches!(run(&plain.bytes, &policy()), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::InsufficientSavings)
     );
 }
 
@@ -432,6 +443,32 @@ fn omit_comment_leaves_copies_unstamped() {
             let verified = validate(&source, &output.bytes, &policy);
             assert!(verified.passed, "{verified:?}");
         }
+    }
+}
+#[test]
+fn png_stamp_skips_reruns_unless_the_profile_is_stronger() {
+    let balanced = OptimizationPolicy {
+        profile: Profile::Balanced,
+        ..policy()
+    };
+    let OptimizeOutcome::Optimized(output) = run(&png_fixture(), &balanced) else {
+        panic!("PNG should optimize");
+    };
+    for (profile, skipped) in [
+        (Profile::Lossless, true),
+        (Profile::Balanced, true),
+        (Profile::MaximumCompression, false),
+    ] {
+        let policy = OptimizationPolicy {
+            profile,
+            ..balanced
+        };
+        let inspection = inspect_for_optimization(&output.bytes, &policy);
+        assert_eq!(
+            inspection.capability.reason == Some(ReasonCode::AlreadyOptimized),
+            skipped,
+            "{profile:?}: {inspection:?}"
+        );
     }
 }
 #[test]

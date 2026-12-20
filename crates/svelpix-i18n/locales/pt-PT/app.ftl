@@ -111,6 +111,7 @@ profile-tip-custom = Qualidade fixa · { $quality }
     Tabelas · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regiões ≥ { $region }
 profile-tip-savings = Poupança mínima · { $percent }% e { $kib } KiB
+profile-tip-savings-percent = Poupança mínima · { $percent }%
 
 summary-files =
     { $count ->

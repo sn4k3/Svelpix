@@ -108,6 +108,7 @@ profile-tip-custom = 固定 品質 · { $quality }
     量化表 · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 區域 ≥ { $region }
 profile-tip-savings = 最低節省 · { $percent }% 且 { $kib } KiB
+profile-tip-savings-percent = 最低節省 · { $percent }%
 
 summary-files = { $count } 個檔案
 

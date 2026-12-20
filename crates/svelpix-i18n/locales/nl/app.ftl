@@ -111,6 +111,7 @@ profile-tip-custom = Vaste-kwaliteit · { $quality }
     Tabellen · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Regio’s ≥ { $region }
 profile-tip-savings = Minimale besparing · { $percent }% en { $kib } KiB
+profile-tip-savings-percent = Minimale besparing · { $percent }%
 
 summary-files =
     { $count ->

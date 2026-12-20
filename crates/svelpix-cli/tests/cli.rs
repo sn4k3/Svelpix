@@ -343,7 +343,18 @@ fn history_dedupes_outputs_and_reports() {
     let out2 = dir.path().join("out2");
     let s = |p: &Path| p.to_str().expect("utf8").to_owned();
 
-    let first = run(&cfg, &["optimize", &s(&src), "-o", &s(&out1), "--json"]);
+    // Without the optimization comment only the history recognizes the output.
+    let first = run(
+        &cfg,
+        &[
+            "optimize",
+            &s(&src),
+            "-o",
+            &s(&out1),
+            "--json",
+            "--no-comment",
+        ],
+    );
     assert_eq!(
         first.status.code(),
         Some(0),

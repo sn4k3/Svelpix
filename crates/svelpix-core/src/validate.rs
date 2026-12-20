@@ -99,20 +99,33 @@ pub fn validate(
     validate_with_cancel(original, candidate, policy, &AtomicBool::new(false))
 }
 
+/// `ALREADY_OPTIMIZED` is decided after every other rule, so clearing it
+/// leaves the inspection as if the file carried no optimization comment.
+fn without_own_stamp(mut inspection: Inspection) -> Inspection {
+    if inspection.capability.reason == Some(ReasonCode::AlreadyOptimized) {
+        inspection.capability.reason = None;
+        inspection.capability.detail = None;
+        inspection.capability.optimize_same_format = true;
+    }
+    inspection
+}
+
 pub(crate) fn validate_with_cancel(
     original: &[u8],
     candidate: &[u8],
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> ValidationOutcome {
-    let orig_insp = inspect_for_optimization(original, policy);
-    let cand_insp = inspect_for_optimization(
+    // Validation asks whether the files are sound, not whether they need
+    // optimizing: an optimization comment is expected on the candidate.
+    let orig_insp = without_own_stamp(inspect_for_optimization(original, policy));
+    let cand_insp = without_own_stamp(inspect_for_optimization(
         candidate,
         &OptimizationPolicy {
             unsigned_copies: true,
             ..*policy
         },
-    );
+    ));
     let lossless_format = matches!(
         orig_insp.format,
         crate::ImageFormat::Png

@@ -109,6 +109,22 @@ fn inspect_with_probe(
                 dimensions = Some((w, h));
                 hdr_detected = matches!(&raster, Raster::Heif(heif) if heif.hdr_discarded);
                 let pixels = u64::from(w) * u64::from(h);
+                // Only PNG and GIF copies carry the optimization comment.
+                let comments: Vec<String> = match &raster {
+                    Raster::Png(png) => png.comments(),
+                    Raster::Gif(gif) => gif
+                        .comments()
+                        .map(|all| {
+                            all.into_iter()
+                                .filter_map(|text| String::from_utf8(text).ok())
+                                .collect()
+                        })
+                        .unwrap_or_default(),
+                    _ => Vec::new(),
+                };
+                let stamped =
+                    super::already_optimized(comments.iter().map(String::as_str), policy.profile);
+                let stamped = stamped.map(|detail| (ReasonCode::AlreadyOptimized, detail));
                 if pixels > limits.max_pixels {
                     Some((
                         ReasonCode::ResourceLimit,
@@ -162,7 +178,8 @@ fn inspect_with_probe(
                         "lossy WebP requires re-encoding with a scored profile".into(),
                     ))
                 } else {
-                    None
+                    // Last, so that only a file that passes every other rule reports it.
+                    stamped
                 }
             }
         }

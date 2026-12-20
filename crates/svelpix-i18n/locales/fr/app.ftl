@@ -100,6 +100,7 @@ profile-tip-custom = Qualité fixe · { $quality }
     Tables · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · Zones ≥ { $region }
 profile-tip-savings = Gain minimal · { $percent } % et { $kib } KiB
+profile-tip-savings-percent = Gain minimal · { $percent } %
 summary-files = Fichiers : { $count }
 onboarding-title = Bienvenue dans { $app }
 onboarding-body = Choisissez où enregistrer les copies optimisées. { $app } conserve l’arborescence.
