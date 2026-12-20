@@ -1,5 +1,6 @@
 //! Validate the RIFF envelope independently of the libwebp bitstream decoder.
 use super::{Error, ExifRewrite};
+use crate::resize::{Samples, from8, to8};
 use crate::{DecodedImage, PixelLayout};
 use webp::{Decoder, Encoder, WebPConfig};
 
@@ -13,6 +14,7 @@ pub struct Webp<'a> {
     pub dimensions: (u32, u32),
     pub lossless: bool,
     pub icc: Option<&'a [u8]>,
+    alpha: bool,
 }
 
 fn le24(bytes: &[u8]) -> u32 {
@@ -128,6 +130,7 @@ impl<'a> Webp<'a> {
             dimensions,
             lossless,
             icc,
+            alpha,
         })
     }
 
@@ -228,6 +231,115 @@ impl<'a> Webp<'a> {
     pub fn metadata_equal(&self, other: &Webp<'_>, rewrite: Option<ExifRewrite>) -> bool {
         self.rebuild(other, rewrite)
             .is_ok_and(|bytes| bytes == other.data)
+    }
+
+    /// The EXIF chunk payload, if any.
+    pub fn exif(&self) -> Option<&'a [u8]> {
+        let chunk = self.chunks.iter().find(|c| &c[..4] == b"EXIF")?;
+        let len = le32(&chunk[4..8]).ok()? as usize;
+        chunk.get(8..8 + len)
+    }
+
+    /// Decoded RGBA on the 16-bit scale.
+    pub fn samples(&self) -> Result<Samples, Error> {
+        Ok(Samples {
+            width: self.dimensions.0,
+            height: self.dimensions.1,
+            channels: 4,
+            alpha: true,
+            data: self.decode()?.iter().map(|&v| from8(v)).collect(),
+        })
+    }
+
+    /// Encode `image` (RGBA) with this file's coding (lossy or lossless) and
+    /// carry its colour profile and metadata into a canvas of the new size.
+    pub fn resized(
+        &self,
+        image: &Samples,
+        quality: u8,
+        rewrite: Option<ExifRewrite>,
+    ) -> Result<Vec<u8>, Error> {
+        let (width, height) = (image.width, image.height);
+        if image.channels != 4 || image.data.len() != (width * height * 4) as usize {
+            return Err(INVALID);
+        }
+        if width > 16383 || height > 16383 {
+            return Err(Error::Unsupported("libwebp dimension limit"));
+        }
+        let rgba: Vec<u8> = image.data.iter().map(|&v| to8(v)).collect();
+        let mut config =
+            WebPConfig::new().map_err(|_| Error::Encode("WebP configuration".into()))?;
+        config.lossless = i32::from(self.lossless);
+        config.method = 6;
+        config.exact = 1;
+        config.alpha_quality = 100;
+        config.quality = if self.lossless {
+            100.0
+        } else {
+            f32::from(quality)
+        };
+        let bytes = Encoder::from_rgba(&rgba, width, height)
+            .encode_advanced(&config)
+            .map_err(|e| Error::Encode(format!("{e:?}")))?;
+        let encoded = Webp::parse(&bytes)?;
+        if encoded.dimensions != (width, height) || encoded.lossless != self.lossless {
+            return Err(INVALID);
+        }
+        // Without VP8X the source has no colour profile or metadata to carry.
+        if !self.chunks.iter().any(|c| &c[..4] == b"VP8X") {
+            return Ok(bytes.to_vec());
+        }
+        let exif = match (rewrite, self.chunks.iter().find(|c| &c[..4] == b"EXIF")) {
+            (Some(rewrite), Some(chunk)) => {
+                let len = le32(&chunk[4..8])? as usize;
+                rewrite(&chunk[8..8 + len])
+            }
+            _ => None,
+        };
+        let mut result = self.data[..12].to_vec();
+        for chunk in &self.chunks {
+            match &chunk[..4] {
+                b"VP8X" => {
+                    let offset = result.len();
+                    result.extend_from_slice(chunk);
+                    let flags = &mut result[offset + 8];
+                    *flags &= !0x10;
+                    if encoded.alpha {
+                        *flags |= 0x10;
+                    }
+                    if rewrite.is_some() {
+                        *flags = (*flags & !12) | if exif.is_some() { 8 } else { 0 };
+                    }
+                    let w = (width - 1).to_le_bytes();
+                    let h = (height - 1).to_le_bytes();
+                    result[offset + 12..offset + 15].copy_from_slice(&w[..3]);
+                    result[offset + 15..offset + 18].copy_from_slice(&h[..3]);
+                }
+                b"EXIF" if rewrite.is_some() => {
+                    if let Some(tiff) = &exif {
+                        let len = u32::try_from(tiff.len()).map_err(|_| INVALID)?;
+                        result.extend_from_slice(b"EXIF");
+                        result.extend_from_slice(&len.to_le_bytes());
+                        result.extend_from_slice(tiff);
+                        if !len.is_multiple_of(2) {
+                            result.push(0);
+                        }
+                    }
+                }
+                b"XMP " if rewrite.is_some() => {}
+                b"ALPH" => {}
+                b"VP8 " | b"VP8L" => {
+                    for image in encoded.image_chunks() {
+                        result.extend_from_slice(image)
+                    }
+                }
+                _ => result.extend_from_slice(chunk),
+            }
+        }
+        let size = u32::try_from(result.len() - 8).map_err(|_| INVALID)?;
+        result[4..8].copy_from_slice(&size.to_le_bytes());
+        Webp::parse(&result)?;
+        Ok(result)
     }
 
     pub fn encode(

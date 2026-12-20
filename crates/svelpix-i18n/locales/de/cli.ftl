@@ -76,8 +76,8 @@ cli-help-mcp-serve-arg-allow_replace = Explizites Ersetzen freigegebener Eingabe
 cli-help-mcp-serve-arg-stdio = stdio verwenden (erforderlich, kein Netzwerkdienst).
 cli-help-mcp-serve-arg-allow_read = Leseordner (mehrfach möglich). Standard: keiner.
 cli-help-mcp-serve-arg-allow_write = Zielordner für optimierte Kopien (mehrfach möglich). Standard: keiner.
-cli-help-optimize-arg-replace = Originale ersetzen (erfordert --yes). Geprüfte Sicherungen außer bei --no-backup. ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = Bei --replace keine Sicherungen behalten. ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = Originale ersetzen (erfordert --yes). Geprüfte Sicherungen außer bei --no-backup.
+cli-help-optimize-arg-no_backup = Bei --replace keine Sicherungen behalten.
 cli-help-optimize-arg-yes = --replace für diesen Lauf bestätigen.
 cli-help-journal = Ersetzungsjournal: Auflisten, Wiederherstellen und Bereinigen von Sicherungen.
 cli-help-journal-list = Letzte Ersetzungen, neueste zuerst.
@@ -123,11 +123,11 @@ cli-help-common-arg-min_savings_percent = Mindestersparnis in Prozent, damit ein
 cli-help-common-arg-min_savings_kib = Mindestersparnis in KiB, damit eine Datei behalten wird (Standard 4).
 cli-help-common-arg-csv = Zusätzlich einen CSV-Bericht aller Dateien an diesen Pfad schreiben.
 cli-help-common-arg-quiet = Nur die Zusammenfassung ausgeben.
-cli-help-export = Verkleinerte Kopien (Web, E-Mail oder eigene Größen) in einen separaten Ordner schreiben. HDR- und Bewegungsfotos werden abgelehnt. ({ settings-jpeg-only })
+cli-help-export = Verkleinerte Kopien (Web, E-Mail oder eigene Größen) in einen separaten Ordner schreiben. HDR- und Bewegungsfotos werden abgelehnt.
 cli-help-export-arg-paths = Dateien und/oder Ordner.
 cli-help-export-arg-output = Ausgabeordner (erforderlich). Die relative Ordnerstruktur bleibt erhalten.
 cli-help-export-arg-preset = Exportvorgabe: web (2560 px), email (1600 px), original-size oder custom.
-cli-help-export-arg-format = Ausgabeformat. Diese Version schreibt nur JPEG; andere Formate werden abgelehnt.
+cli-help-export-arg-format = Ausgabeformat für JPEG-Fotos. Diese Version schreibt nur JPEG; andere Ausgabeformate werden abgelehnt. Andere Dateien behalten ihr eigenes Format.
 cli-help-export-arg-max_width = Maximale Breite in Pixeln (0 = unbegrenzt). Vergrößert nie.
 cli-help-export-arg-max_height = Maximale Höhe in Pixeln (0 = unbegrenzt). Vergrößert nie.
 cli-help-export-arg-min_score = Minimaler SSIMULACRA2-Wert der Kodierung gegenüber dem verkleinerten Bild (50–100).

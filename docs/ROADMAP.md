@@ -169,7 +169,7 @@ limited to the tested files.
 Built and covered by automated tests; none was checked by hand in the GUI
 unless stated.
 
-- [x] CLI `export` (web/email/original-size/custom presets, JPEG only,
+- [x] CLI `export` (web/email/original-size/custom presets, source format,
       HDR/motion refused), `validate` (exit code 3), `benchmark`
       (`benchmark.json` + `.csv`), `watch` (settle time, temporary names,
       history dedup), `--exclude`, `--min-savings-*`, `--resource-mode`,

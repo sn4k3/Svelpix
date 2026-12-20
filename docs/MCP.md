@@ -100,7 +100,7 @@ Unknown input fields are rejected.
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
 | `validate_image` | read-only | Compare a candidate with its original under a profile; per-check results. |
-| `export_images` | writes | Resized, re-encoded JPEG copies (web, e-mail, custom) into a write grant. Requires `confirm_transform`. Returns a job. |
+| `export_images` | writes | Resized, re-encoded copies in the source format (web, e-mail, custom) into a write grant. Requires `confirm_transform`. Returns a job. |
 | `get_job_status` | read-only | State and totals of a job. |
 | `get_job_results` | read-only | Paged per-file results. |
 | `cancel_job` | control | Request cancellation. |
@@ -127,8 +127,8 @@ threshold and candidate budget. Supported AVIF also uses scored profiles. For `p
 `avif_speed` (0–10) and `jxl_effort` (1–10) are optional integers. Omit them to
 use level 2, speed 8 and effort 9 for lossless or 7 for lossy JPEG XL.
 
-The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported Windows HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires Microsoft's HEIF and HEVC Store extensions and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement are
-JPEG operations.
+The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported Windows HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires Microsoft's HEIF and HEVC Store extensions and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
+enabled format; exported copies keep the source format.
 
 ```json
 { "paths": ["Trip"], "recursive": true, "profile": "balanced", "disabled_formats": ["jpeg", "gif"], "wait_seconds": 30 }

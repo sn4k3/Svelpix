@@ -5,6 +5,7 @@ use std::io::{Cursor, Write};
 use std::ops::Range;
 
 use super::Error;
+use crate::resize::{Samples, from8, to8};
 use flate2::{Compression, write::ZlibEncoder};
 use tiff::decoder::{Decoder, Limits};
 
@@ -387,13 +388,9 @@ impl<'a> Tiff<'a> {
         Ok(samples)
     }
 
-    fn predict(&self, bytes: &mut [u8]) -> Result<(), Error> {
-        let stride = if self.planar {
-            1
-        } else {
-            self.samples as usize
-        };
-        let row = self.dimensions.0 as usize * stride * (self.depth as usize / 8);
+    fn predict(&self, bytes: &mut [u8], width: u32, planar: bool) -> Result<(), Error> {
+        let stride = if planar { 1 } else { self.samples as usize };
+        let row = width as usize * stride * (self.depth as usize / 8);
         for line in bytes.chunks_exact_mut(row) {
             if self.depth == 8 {
                 for i in (stride..line.len()).rev() {
@@ -418,13 +415,25 @@ impl<'a> Tiff<'a> {
         strip: bool,
         cancelled: impl Fn() -> bool,
     ) -> Result<Vec<u8>, Error> {
-        let mut samples = self.decode(budget)?;
-        let plain = self.encode(&samples, 1, strip)?;
+        let samples = self.decode(budget)?;
+        self.smallest(samples, self.dimensions, self.planar, strip, cancelled)
+    }
+
+    /// Deflate with and without the horizontal predictor; keep the smaller.
+    fn smallest(
+        &self,
+        mut samples: Vec<u8>,
+        size: (u32, u32),
+        planar: bool,
+        strip: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        let plain = self.encode(&samples, size, planar, 1, strip)?;
         if cancelled() {
             return Err(Error::Cancelled);
         }
-        self.predict(&mut samples)?;
-        let predicted = self.encode(&samples, 2, strip)?;
+        self.predict(&mut samples, size.0, planar)?;
+        let predicted = self.encode(&samples, size, planar, 2, strip)?;
         Ok(if predicted.len() < plain.len() {
             predicted
         } else {
@@ -432,10 +441,102 @@ impl<'a> Tiff<'a> {
         })
     }
 
-    fn encode(&self, samples: &[u8], predictor: u16, strip: bool) -> Result<Vec<u8>, Error> {
+    /// The Orientation tag (274), if present.
+    pub fn orientation(&self) -> Option<u16> {
+        let field = self.retained.get(&274)?;
+        (field.count == 1)
+            .then(|| field.number(self.order, 0).ok())
+            .flatten()
+            .and_then(|v| u16::try_from(v).ok())
+    }
+
+    fn stored_photometric(&self) -> Result<u16, Error> {
+        self.order
+            .short(self.data.get(self.photo..).ok_or(INVALID)?)
+    }
+
+    /// Interleaved samples on the 16-bit scale and the stored depth. Palette
+    /// and white-is-zero images, and premultiplied alpha, are not resampled.
+    pub fn samples(&self, budget: u64) -> Result<(Samples, u32), Error> {
+        if matches!(self.stored_photometric()?, 0 | 3) {
+            return Err(Error::Unsupported(
+                "palette or white-is-zero TIFF cannot be resized",
+            ));
+        }
+        if let Some(extra) = self.retained.get(&338)
+            && extra.number(self.order, 0)? == 1
+        {
+            return Err(Error::Unsupported(
+                "TIFF with premultiplied alpha cannot be resized",
+            ));
+        }
+        let bytes = self.decode(budget)?;
+        let values: Vec<u16> = if self.depth == 8 {
+            bytes.iter().map(|&v| from8(v)).collect()
+        } else {
+            bytes
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|b| self.order.short(b))
+                .collect::<Result<_, _>>()?
+        };
+        let channels = self.samples as usize;
+        let data = if self.planar {
+            let plane = values.len() / channels;
+            (0..plane)
+                .flat_map(|i| (0..channels).map(move |c| (c, i)))
+                .map(|(c, i)| values[c * plane + i])
+                .collect()
+        } else {
+            values
+        };
+        Ok((
+            Samples {
+                width: self.dimensions.0,
+                height: self.dimensions.1,
+                channels,
+                alpha: channels == 4,
+                data,
+            },
+            self.depth,
+        ))
+    }
+
+    /// A TIFF of `image` (interleaved, already at this file's depth) with
+    /// this file's tags and EXIF/GPS directories.
+    pub fn resized(
+        &self,
+        image: &Samples,
+        strip: bool,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        if image.channels != self.samples as usize {
+            return Err(INVALID);
+        }
+        let bytes = if self.depth == 8 {
+            image.data.iter().map(|&v| to8(v)).collect()
+        } else {
+            image
+                .data
+                .iter()
+                .flat_map(|&v| self.order.put16(v))
+                .collect()
+        };
+        self.smallest(bytes, (image.width, image.height), false, strip, cancelled)
+    }
+
+    fn encode(
+        &self,
+        samples: &[u8],
+        size: (u32, u32),
+        planar: bool,
+        predictor: u16,
+        strip: bool,
+    ) -> Result<Vec<u8>, Error> {
         let order = self.order;
         let mut out = self.data[..8].to_vec();
-        let planes = if self.planar { self.samples } else { 1 };
+        let planes = if planar { self.samples } else { 1 };
         let mut offsets = Vec::new();
         let mut counts = Vec::new();
         for plane in samples.chunks_exact(samples.len() / planes as usize) {
@@ -455,7 +556,37 @@ impl<'a> Tiff<'a> {
             .collect();
         let compression = order.put16(8);
         let prediction = order.put16(predictor);
-        let rows = order.put32(self.dimensions.1);
+        let rows = order.put32(size.1);
+        let width = order.put32(size.0);
+        let chunky = order.put16(1);
+        if size != self.dimensions {
+            fields.insert(
+                256,
+                Field {
+                    kind: 4,
+                    count: 1,
+                    bytes: &width,
+                },
+            );
+            fields.insert(
+                257,
+                Field {
+                    kind: 4,
+                    count: 1,
+                    bytes: &rows,
+                },
+            );
+        }
+        if !planar && fields.contains_key(&284) {
+            fields.insert(
+                284,
+                Field {
+                    kind: 3,
+                    count: 1,
+                    bytes: &chunky,
+                },
+            );
+        }
         for (tag, kind, count, bytes) in [
             (259, 3, 1, &compression[..]),
             (273, 4, planes, &offsets),

@@ -109,8 +109,8 @@ cli-help-mcp-serve-arg-allow_read = Pasta que o servidor pode ler (repetível). 
 cli-help-mcp-serve-arg-allow_write = Pasta onde as cópias otimizadas podem ser escritas (repetível). Predefinição: nenhuma.
 
 ## Substituição no local e respetivo diário.
-cli-help-optimize-arg-replace = Substituir os originais no local (requer --yes). É guardada uma cópia de segurança verificada de cada original, exceto com --no-backup. ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = Com --replace: não guardar cópias de segurança dos originais. ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = Substituir os originais no local (requer --yes). É guardada uma cópia de segurança verificada de cada original, exceto com --no-backup.
+cli-help-optimize-arg-no_backup = Com --replace: não guardar cópias de segurança dos originais.
 cli-help-optimize-arg-yes = Confirmar --replace nesta execução.
 cli-help-journal = Diário das substituições no local: listar, recuperar, repor, limpar cópias de segurança.
 cli-help-journal-list = Substituições no local mais recentes, primeiro as mais novas.
@@ -168,11 +168,11 @@ cli-help-common-arg-min_savings_percent = Poupança mínima, em percentagem, par
 cli-help-common-arg-min_savings_kib = Poupança mínima, em KiB, para manter um ficheiro (predefinição 4).
 cli-help-common-arg-csv = Escrever também um relatório CSV de todos os ficheiros neste caminho.
 cli-help-common-arg-quiet = Mostrar apenas o resumo.
-cli-help-export = Escrever cópias redimensionadas (web, e-mail ou tamanhos personalizados) numa pasta separada. Fotografias HDR e com movimento são recusadas. ({ settings-jpeg-only })
+cli-help-export = Escrever cópias redimensionadas (web, e-mail ou tamanhos personalizados) numa pasta separada. Fotografias HDR e com movimento são recusadas.
 cli-help-export-arg-paths = Ficheiros e/ou pastas.
 cli-help-export-arg-output = Pasta de saída (obrigatória). A estrutura relativa de pastas é mantida.
 cli-help-export-arg-preset = Predefinição de exportação: web (2560 px), email (1600 px), original-size ou custom.
-cli-help-export-arg-format = Formato de saída. Esta versão escreve apenas JPEG; os outros formatos são recusados.
+cli-help-export-arg-format = Formato de saída das fotografias JPEG. Esta versão escreve apenas JPEG; os outros formatos de saída são recusados. Os outros ficheiros mantêm o seu próprio formato.
 cli-help-export-arg-max_width = Largura máxima em píxeis (0 = sem limite). Nunca amplia.
 cli-help-export-arg-max_height = Altura máxima em píxeis (0 = sem limite). Nunca amplia.
 cli-help-export-arg-min_score = Pontuação SSIMULACRA2 mínima da codificação face à imagem redimensionada (50–100).

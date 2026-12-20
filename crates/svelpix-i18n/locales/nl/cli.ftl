@@ -94,8 +94,8 @@ cli-help-mcp-serve-arg-allow_read = Map waaruit de server mag lezen (herhaalbaar
 cli-help-mcp-serve-arg-allow_write = Map waarin geoptimaliseerde kopieën mogen worden geschreven (herhaalbaar). Standaard: geen.
 
 ## In-place replacement and its journal.
-cli-help-optimize-arg-replace = De originelen ter plaatse vervangen (vereist --yes). Van elk origineel blijft een geverifieerde back-up bewaard, tenzij --no-backup is opgegeven. ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = Met --replace: geen back-ups van de originelen bewaren. ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = De originelen ter plaatse vervangen (vereist --yes). Van elk origineel blijft een geverifieerde back-up bewaard, tenzij --no-backup is opgegeven.
+cli-help-optimize-arg-no_backup = Met --replace: geen back-ups van de originelen bewaren.
 cli-help-optimize-arg-yes = --replace voor deze uitvoering bevestigen.
 cli-help-journal = Journaal van vervangingen ter plaatse: weergeven, herstellen, terugzetten, back-ups opschonen.
 cli-help-journal-list = Meest recente vervangingen ter plaatse, nieuwste eerst.
@@ -153,11 +153,11 @@ cli-help-common-arg-min_savings_percent = Minimale besparing in procenten om een
 cli-help-common-arg-min_savings_kib = Minimale besparing in KiB om een bestand te behouden (standaard 4).
 cli-help-common-arg-csv = Ook een CSV-rapport van elk bestand naar dit pad schrijven.
 cli-help-common-arg-quiet = Alleen de samenvatting weergeven.
-cli-help-export = Verkleinde kopieën (web, e-mail of eigen formaten) naar een aparte map schrijven. HDR- en bewegingsfoto’s worden geweigerd. ({ settings-jpeg-only })
+cli-help-export = Verkleinde kopieën (web, e-mail of eigen formaten) naar een aparte map schrijven. HDR- en bewegingsfoto’s worden geweigerd.
 cli-help-export-arg-paths = Bestanden en/of mappen.
 cli-help-export-arg-output = Uitvoermap (vereist). De relatieve maplay-out blijft behouden.
 cli-help-export-arg-preset = Exportvoorinstelling: web (2560 px), email (1600 px), original-size of custom.
-cli-help-export-arg-format = Uitvoerindeling. Deze build schrijft alleen JPEG; andere indelingen worden geweigerd.
+cli-help-export-arg-format = Uitvoerindeling voor JPEG-foto’s. Deze build schrijft alleen JPEG; andere uitvoerindelingen worden geweigerd. Andere bestanden behouden hun eigen indeling.
 cli-help-export-arg-max_width = Maximale breedte in pixels (0 = onbeperkt). Vergroot nooit.
 cli-help-export-arg-max_height = Maximale hoogte in pixels (0 = onbeperkt). Vergroot nooit.
 cli-help-export-arg-min_score = Minimale SSIMULACRA2-score van de codering ten opzichte van de verkleinde afbeelding (50–100).

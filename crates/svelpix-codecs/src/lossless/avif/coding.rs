@@ -3,7 +3,7 @@ use av1oxide::{Config as DecodeConfig, Decoder, Packet, bitstream::seq_header as
 use rav1e::prelude::*;
 
 use super::{Avif, Error, INVALID};
-use crate::{DecodedImage, PixelLayout};
+use crate::{DecodedImage, PixelLayout, Rect, resample_plane};
 
 const COLOR: Error = Error::Color("unsupported AVIF colour signalling");
 
@@ -216,6 +216,51 @@ fn subsampling(sampling: ChromaSampling) -> (usize, usize) {
 }
 
 impl Raster {
+    pub(super) fn size(&self) -> (u16, u16) {
+        self.dimensions
+    }
+
+    /// Crop to `crop` (luma pixels) and resample every plane to `width` x
+    /// `height` in its coded values; chroma keeps its subsampling.
+    pub fn resampled(&self, crop: Rect, width: u16, height: u16) -> Result<Raster, Error> {
+        let (dx, dy) = subsampling(self.signal.sampling);
+        let max = ((1u32 << self.signal.depth) - 1) as u16;
+        let (sw, sh) = (
+            usize::from(self.dimensions.0),
+            usize::from(self.dimensions.1),
+        );
+        let planes = self
+            .planes
+            .iter()
+            .enumerate()
+            .map(|(i, plane)| {
+                let (fx, fy) = if i == 0 { (1, 1) } else { (dx, dy) };
+                let region = (
+                    f64::from(crop.x) / fx as f64,
+                    f64::from(crop.y) / fy as f64,
+                    f64::from(crop.width) / fx as f64,
+                    f64::from(crop.height) / fy as f64,
+                );
+                resample_plane(
+                    plane,
+                    sw.div_ceil(fx),
+                    sh.div_ceil(fy),
+                    region,
+                    usize::from(width).div_ceil(fx),
+                    usize::from(height).div_ceil(fy),
+                    max,
+                )
+                .map_err(|e| Error::Encode(e.to_string()))
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(Raster {
+            dimensions: (width, height),
+            signal: self.signal,
+            planes,
+            rgb_signal: self.rgb_signal,
+            use_icc: self.use_icc,
+        })
+    }
     pub fn rgb(&self) -> DecodedImage {
         let (width, height) = self.dimensions;
         let (w, h) = (usize::from(width), usize::from(height));

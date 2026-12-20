@@ -90,8 +90,8 @@ cli-help-mcp-serve-arg-allow_read = 서버가 읽을 수 있는 폴더(반복 �
 cli-help-mcp-serve-arg-allow_write = 최적화한 사본을 쓸 수 있는 폴더(반복 지정 가능). 기본값: 없음.
 
 ## 제자리 교체와 저널.
-cli-help-optimize-arg-replace = 원본을 제자리에서 교체합니다(--yes 필요). --no-backup을 지정하지 않으면 각 원본의 검증된 백업이 유지됩니다. ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = --replace와 함께 사용하면 원본 백업을 남기지 않습니다. ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = 원본을 제자리에서 교체합니다(--yes 필요). --no-backup을 지정하지 않으면 각 원본의 검증된 백업이 유지됩니다.
+cli-help-optimize-arg-no_backup = --replace와 함께 사용하면 원본 백업을 남기지 않습니다.
 cli-help-optimize-arg-yes = 이번 실행의 --replace를 확인합니다.
 cli-help-journal = 제자리 교체 저널: 목록, 복구, 복원, 백업 정리.
 cli-help-journal-list = 최근 제자리 교체를 최신순으로 표시합니다.
@@ -146,11 +146,11 @@ cli-help-common-arg-min_savings_percent = 파일을 유지하기 위한 최소 �
 cli-help-common-arg-min_savings_kib = 파일을 유지하기 위한 최소 절감량(KiB, 기본값 4).
 cli-help-common-arg-csv = 모든 파일의 CSV 보고서도 이 경로에 씁니다.
 cli-help-common-arg-quiet = 요약만 출력합니다.
-cli-help-export = 크기를 조정한 사본(웹, 이메일 또는 사용자 지정 크기)을 별도 폴더에 씁니다. HDR 및 모션 포토는 거부됩니다. ({ settings-jpeg-only })
+cli-help-export = 크기를 조정한 사본(웹, 이메일 또는 사용자 지정 크기)을 별도 폴더에 씁니다. HDR 및 모션 포토는 거부됩니다.
 cli-help-export-arg-paths = 파일 및/또는 폴더.
 cli-help-export-arg-output = 출력 폴더(필수). 상대 폴더 구조가 유지됩니다.
 cli-help-export-arg-preset = 내보내기 프리셋: web(2560 px), email(1600 px), original-size 또는 custom.
-cli-help-export-arg-format = 출력 형식. 이 빌드는 JPEG만 쓰며 다른 형식은 거부됩니다.
+cli-help-export-arg-format = JPEG 사진의 출력 형식. 이 빌드는 JPEG만 쓰며 다른 출력 형식은 거부됩니다. 다른 파일은 원래 형식을 유지합니다.
 cli-help-export-arg-max_width = 최대 너비(픽셀, 0 = 제한 없음). 확대하지 않습니다.
 cli-help-export-arg-max_height = 최대 높이(픽셀, 0 = 제한 없음). 확대하지 않습니다.
 cli-help-export-arg-min_score = 크기를 조정한 이미지 대비 인코딩 결과의 최소 SSIMULACRA2 점수(50–100).

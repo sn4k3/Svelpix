@@ -164,8 +164,9 @@ supported ranges.
 
 ## Resizing copies
 
-**Resize** (JPEG only), below the profiles, applies size and aspect-ratio rules
-to copies. Other supported formats are optimized at their original dimensions. It is unavailable while **Replace originals** is on:
+**Resize**, below the profiles, applies size and aspect-ratio rules to copies.
+Each copy keeps its format; see [Resizing](COMPATIBILITY.md#resizing) for what
+each format keeps. It is unavailable while **Replace originals** is on:
 originals are never resized. Choose **No resizing** or one of the built-in
 rules:
 

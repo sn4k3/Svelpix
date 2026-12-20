@@ -1107,7 +1107,7 @@ struct ExportArgs {
     /// Export preset: web (2560 px), email (1600 px), original-size or custom.
     #[arg(long, value_enum, default_value = "web")]
     preset: PresetArg,
-    /// Output format. This build writes JPEG only; others are refused.
+    /// Output format for JPEG photos (JPEG only in this build). Other files keep their format.
     #[arg(long, value_enum, default_value = "jpeg")]
     format: FormatArg,
     /// Maximum width in pixels (0 = unlimited). Never upscales.

@@ -67,7 +67,7 @@ when an RGB ICC profile is present. A mismatch reports `UNSUPPORTED_COLOR_PROFIL
 
 | Format | Lossless path | Scored path | Important limits |
 | --- | --- | --- | --- |
-| <a name="format-jpeg"></a>JPEG | Yes | Yes | Compatible 8-bit JPEG. Supports specific Ultra HDR and Motion Photo layouts. Resizing and in-place replacement are JPEG only. |
+| <a name="format-jpeg"></a>JPEG | Yes | Yes | Compatible 8-bit JPEG. Supports specific Ultra HDR and Motion Photo layouts. |
 | <a name="format-png"></a>PNG | Yes | | Still images. Optimization level 2 by default (0–6). |
 | <a name="format-gif"></a>GIF | Yes | | Frames, timing and palettes are preserved. Comments and unknown extensions are skipped. |
 | <a name="format-webp"></a>WebP | VP8L | VP8 | Still images. Encoder method is fixed at 6. |
@@ -79,6 +79,28 @@ when an RGB ICC profile is present. A mismatch reports `UNSUPPORTED_COLOR_PROFIL
 See the detailed rows above for variant handling, metadata guarantees and
 skip reasons. Format settings affect the encoder only. Preservation, quality
 and minimum-savings checks still apply.
+
+## Resizing
+
+Resized copies keep the source format. Crops and size limits are applied in
+the displayed orientation (EXIF orientation, or irot for HEIC), and images
+are never enlarged. Pixels are resampled with Lanczos-3 in linear light, with
+colour weighted by alpha so transparent areas never bleed into edges. AVIF
+planes are resampled in their coded YCbCr values.
+
+| Format | Resized copy |
+| --- | --- |
+| JPEG | Re-encoded at the lowest quality that meets the SSIMULACRA2 target. The metadata prefix is kept byte for byte. Ultra HDR and Motion Photos are skipped. |
+| PNG | Lossless at the source depth (8 or 16 bits). Colour, text, time, density and XIf chunks are kept. KGD, sBIT and hIST describe the old layout and are dropped. |
+| TIFF | Lossless at the source depth, with the same tags and EXIF/GPS directories. Palette, white-is-zero and premultiplied-alpha images are skipped. |
+| WebP | VP8L stays lossless and exact; VP8 meets the SSIMULACRA2 target with exact alpha. The colour profile and metadata are kept. |
+| GIF | Single-frame images only. The copy gets a new palette of up to 256 colours and must meet the SSIMULACRA2 target. Animations are skipped. |
+| AVIF | Meets the SSIMULACRA2 target with the source's colour signalling and metadata. Images with irot, imir, clap or pasp are skipped. |
+| JPEG XL | Lossless sources stay exact at their depth; lossy ones meet the SSIMULACRA2 target. Boxes are kept. |
+| HEIC | Windows only. WIC encodes the copy; the colour property, rotation, mirroring and EXIF/XMP are kept. Thumbnails and gain maps are left out. Images with clap or pasp are skipped. |
+
+With **Strip metadata**, resized copies keep only the colour profile and the
+display orientation. EXIF dimension tags still describe the source.
 
 ## Tested devices
 

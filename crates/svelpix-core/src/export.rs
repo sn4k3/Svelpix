@@ -1,4 +1,7 @@
-//! Explicit export: resized JPEG copies (web, e-mail, custom sizes).
+//! Explicit export: resized copies (web, e-mail, custom sizes).
+//!
+//! JPEG is handled here; the other formats are resized in their own format by
+//! [`raster`].
 //!
 //! Exports are a separate, opt-in operation, never the optimizer default.
 //! They change the pixel dimensions, so files whose auxiliary data depends
@@ -26,6 +29,8 @@ use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, Skipped, ValidationCheck, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
+
+mod raster;
 
 /// Output formats. Only JPEG is implemented; the others are reported as
 /// unsupported by capability discovery instead of being faked.
@@ -428,15 +433,17 @@ pub fn plan_geometry(
     }
 }
 
-/// Geometry `options` would give `data`, or `None` when it is not a JPEG the
-/// export would read. Cheap: parses the container only.
+/// Geometry `options` would give `data`, or `None` when it is not an image
+/// the export would read. Cheap: parses the container only.
 pub fn planned_geometry(
     data: &[u8],
     options: &ExportOptions,
     policy: &OptimizationPolicy,
 ) -> Option<(ExportGeometry, u16, u16)> {
     let inspection = inspect_for_optimization(data, policy);
-    let desc = inspection.jpeg.as_ref()?;
+    let Some(desc) = inspection.jpeg.as_ref() else {
+        return raster::planned(inspection.format, data, options, policy).ok();
+    };
     let geometry = plan_geometry(desc.width, desc.height, desc.signals.orientation, options);
     Some((geometry, desc.width, desc.height))
 }
@@ -492,6 +499,9 @@ pub fn export(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> ExportResult {
+    if crate::inspect::sniff_format(data) != ImageFormat::Jpeg {
+        return export_raster(data, options, policy, cancel);
+    }
     // An export keeps the metadata prefix byte for byte, so a camera
     // credential can only go when preparation removes it.
     let policy = OptimizationPolicy {
@@ -528,6 +538,51 @@ pub fn export(
             }
             outcome
         }
+    };
+    ExportResult {
+        inspection,
+        outcome,
+    }
+}
+
+/// Resize a non-JPEG image in its own format. The quality target comes from
+/// the export, so a lossless optimizer profile does not block scored formats.
+fn export_raster(
+    data: &[u8],
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> ExportResult {
+    let scored = OptimizationPolicy {
+        profile: if policy.profile == crate::policy::Profile::Lossless {
+            crate::policy::Profile::Balanced
+        } else {
+            policy.profile
+        },
+        ..*policy
+    };
+    let inspection = inspect_for_optimization(data, &scored);
+    let outcome = if let Some(reason) = inspection.capability.reason {
+        skip(
+            reason,
+            inspection
+                .capability
+                .detail
+                .clone()
+                .unwrap_or_else(|| inspection.format.name().into()),
+        )
+    } else if !options.format.supported() {
+        skip(
+            ReasonCode::UnsupportedOperation,
+            format!(
+                "export to {} is not available in this build",
+                options.format.id()
+            ),
+        )
+    } else if !options.is_valid() {
+        skip(ReasonCode::UnsupportedOperation, "invalid export settings")
+    } else {
+        raster::run(inspection.format, data, options, &scored, cancel)
     };
     ExportResult {
         inspection,

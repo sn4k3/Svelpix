@@ -76,8 +76,8 @@ cli-help-mcp-serve-arg-allow_replace = 允许明确请求时备份并替换已�
 cli-help-mcp-serve-arg-stdio = 使用 stdio（必需，无网络监听）。
 cli-help-mcp-serve-arg-allow_read = 允许读取的文件夹（可重复）。默认无。
 cli-help-mcp-serve-arg-allow_write = 允许写入优化副本的文件夹（可重复）。默认无。
-cli-help-optimize-arg-replace = 替换原文件（需 --yes）。除非指定 --no-backup，否则保留已验证的备份。 ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = 使用 --replace 时不保留备份。 ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = 替换原文件（需 --yes）。除非指定 --no-backup，否则保留已验证的备份。
+cli-help-optimize-arg-no_backup = 使用 --replace 时不保留备份。
 cli-help-optimize-arg-yes = 本次确认 --replace。
 cli-help-journal = 替换日志：列出、恢复、还原和清理备份。
 cli-help-journal-list = 最近替换，从新到旧。
@@ -123,11 +123,11 @@ cli-help-common-arg-min_savings_percent = 保留文件所需的最小节省百�
 cli-help-common-arg-min_savings_kib = 保留文件所需的最小节省量，单位 KiB（默认 4）。
 cli-help-common-arg-csv = 同时将所有文件的 CSV 报告写入此路径。
 cli-help-common-arg-quiet = 只显示摘要。
-cli-help-export = 将缩小后的副本（网页、电子邮件或自定义尺寸）写入单独的文件夹。HDR 照片和动态照片将被拒绝。 ({ settings-jpeg-only })
+cli-help-export = 将缩小后的副本（网页、电子邮件或自定义尺寸）写入单独的文件夹。HDR 照片和动态照片将被拒绝。
 cli-help-export-arg-paths = 文件和/或文件夹。
 cli-help-export-arg-output = 输出文件夹（必需）。保留相对文件夹结构。
 cli-help-export-arg-preset = 导出预设：web（2560 px）、email（1600 px）、original-size 或 custom。
-cli-help-export-arg-format = 输出格式。此版本只写入 JPEG；其他格式将被拒绝。
+cli-help-export-arg-format = JPEG 照片的输出格式。此版本只写入 JPEG；其他输出格式将被拒绝。其他文件保持各自的格式。
 cli-help-export-arg-max_width = 最大宽度，单位像素（0 = 不限）。从不放大。
 cli-help-export-arg-max_height = 最大高度，单位像素（0 = 不限）。从不放大。
 cli-help-export-arg-min_score = 编码结果相对于缩小后图像的最低 SSIMULACRA2 分数（50–100）。

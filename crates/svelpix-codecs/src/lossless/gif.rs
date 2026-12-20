@@ -8,6 +8,7 @@ use gif::streaming_decoder::FrameDecoder;
 use gif::{DecodeOptions, Frame, MemoryLimit};
 
 use super::Error;
+use crate::resize::{Samples, from8, to8};
 
 const INVALID: Error = Error::Invalid("GIF");
 const UNKNOWN: Error = Error::Auxiliary("GIF extension cannot be preserved");
@@ -39,6 +40,7 @@ fn table_entries(flags: u8) -> usize {
 
 #[derive(Debug, Clone, Copy)]
 pub struct Gif<'a> {
+    data: &'a [u8],
     header: &'a [u8],
     body: &'a [u8],
     global_entries: usize,
@@ -75,6 +77,7 @@ impl<'a> Gif<'a> {
         }
         take(&mut body, 3 * global_entries)?;
         let gif = Self {
+            data,
             header: &data[..data.len() - body.len()],
             body,
             global_entries,
@@ -184,6 +187,70 @@ impl<'a> Gif<'a> {
             }
             _ => Err(INVALID),
         }
+    }
+
+    /// RGBA of a single-image GIF whose frame fills the screen. Animations
+    /// and partial frames are refused.
+    pub fn single_frame(self, budget: u64) -> Result<Samples, Error> {
+        let mut options = DecodeOptions::new();
+        options.check_lzw_end_code(true);
+        options.set_color_output(gif::ColorOutput::RGBA);
+        options.set_memory_limit(MemoryLimit::Bytes(
+            NonZeroU64::new(budget).unwrap_or(NonZeroU64::MIN),
+        ));
+        let error = |e: gif::DecodingError| Error::Decode(e.to_string());
+        let mut decoder = options.read_info(self.data).map_err(error)?;
+        let frame = decoder.read_next_frame().map_err(error)?.ok_or(INVALID)?;
+        if (frame.left, frame.top, frame.width, frame.height) != (0, 0, self.width, self.height) {
+            return Err(Error::Unsupported("GIF frame smaller than its screen"));
+        }
+        let data = frame.buffer.iter().map(|&v| from8(v)).collect();
+        if decoder.read_next_frame().map_err(error)?.is_some() {
+            return Err(Error::Unsupported("animated GIF cannot be resized"));
+        }
+        Ok(Samples {
+            width: u32::from(self.width),
+            height: u32::from(self.height),
+            channels: 4,
+            alpha: true,
+            data,
+        })
+    }
+
+    /// A single-image GIF of `image` (RGBA): at most 256 colours, alpha
+    /// below one half becomes transparent.
+    pub fn encode_rgba(image: &Samples) -> Result<Vec<u8>, Error> {
+        let (Ok(width), Ok(height)) = (u16::try_from(image.width), u16::try_from(image.height))
+        else {
+            return Err(INVALID);
+        };
+        if image.channels != 4
+            || width == 0
+            || height == 0
+            || image.data.len() != usize::from(width) * usize::from(height) * 4
+        {
+            return Err(INVALID);
+        }
+        let mut rgba: Vec<u8> = image
+            .data
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                if to8(p[3]) < 128 {
+                    [0, 0, 0, 0]
+                } else {
+                    [to8(p[0]), to8(p[1]), to8(p[2]), 255]
+                }
+            })
+            .collect();
+        let frame = Frame::from_rgba_speed(width, height, &mut rgba, 10);
+        let encode = |e: gif::EncodingError| Error::Encode(e.to_string());
+        let mut encoder = gif::Encoder::new(Vec::new(), width, height, &[]).map_err(encode)?;
+        encoder.write_frame(&frame).map_err(encode)?;
+        encoder
+            .into_inner()
+            .map_err(|e| Error::Encode(e.to_string()))
     }
 
     pub fn optimize(self, budget: u64, cancelled: impl Fn() -> bool) -> Result<Vec<u8>, Error> {

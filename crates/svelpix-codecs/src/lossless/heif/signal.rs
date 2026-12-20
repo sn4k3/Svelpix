@@ -12,6 +12,19 @@ pub(super) struct Signal {
     pub(super) nal_width: usize,
 }
 
+impl Signal {
+    /// Same sample format and colour signalling, at any picture width.
+    pub(super) fn same_coding(&self, other: &Self) -> bool {
+        (self.chroma, self.depth, self.colour, self.chroma_location)
+            == (
+                other.chroma,
+                other.depth,
+                other.colour,
+                other.chroma_location,
+            )
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct ColourSignal {
     pub primaries: u16,

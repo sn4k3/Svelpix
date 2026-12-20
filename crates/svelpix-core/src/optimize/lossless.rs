@@ -21,7 +21,7 @@ use super::{
     Candidate, CandidateSummary, CheckStatus, OptimizeOutcome, Optimized, ReasonCode, check, skip,
 };
 
-fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
+pub(crate) fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
     strip.then_some(|bytes| {
         let tiff = bytes.strip_prefix(b"Exif\0\0").unwrap_or(bytes);
         let orientation = exif::orientation(tiff).filter(|value| (2..=8).contains(value))?;
@@ -68,7 +68,7 @@ impl<'a> Raster<'a> {
     }
 }
 
-fn reason(error: &Error) -> ReasonCode {
+pub(crate) fn reason(error: &Error) -> ReasonCode {
     match error {
         Error::Invalid(_) => ReasonCode::InvalidContainer,
         Error::Layout(_) => ReasonCode::UnsupportedMetadataLayout,

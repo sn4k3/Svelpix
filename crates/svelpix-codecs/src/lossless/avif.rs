@@ -369,7 +369,31 @@ impl<'a> Avif<'a> {
         speed: u8,
     ) -> Result<Vec<u8>, Error> {
         let (payload, configuration) = raster.encode(quantizer, speed)?;
-        self.rebuild(&payload, &configuration, rewrite)
+        self.rebuild(&payload, &configuration, rewrite, None)
+    }
+
+    /// Encode a resampled raster (see [Raster::resampled]) and declare its
+    /// new size. Rotated, mirrored, cropped or stretched images are refused.
+    pub fn encode_resized(
+        &self,
+        raster: &Raster,
+        quantizer: u8,
+        rewrite: Option<ExifRewrite>,
+        speed: u8,
+    ) -> Result<Vec<u8>, Error> {
+        if self.transformed {
+            return Err(Error::Unsupported(
+                "AVIF with rotation, mirroring, crop or aspect properties cannot be resized",
+            ));
+        }
+        let (payload, configuration) = raster.encode(quantizer, speed)?;
+        let (width, height) = raster.size();
+        self.rebuild(
+            &payload,
+            &configuration,
+            rewrite,
+            Some((u32::from(width), u32::from(height))),
+        )
     }
 
     pub fn metadata_equal(&self, other: &Self, rewrite: Option<ExifRewrite>) -> bool {
@@ -377,6 +401,7 @@ impl<'a> Avif<'a> {
             other.items[other.primary].bytes,
             other.properties[other.configuration].body,
             rewrite,
+            None,
         )
         .is_ok_and(|bytes| bytes == other.data)
     }
@@ -386,6 +411,7 @@ impl<'a> Avif<'a> {
         payload: &[u8],
         configuration: &[u8],
         rewrite: Option<ExifRewrite>,
+        size: Option<(u32, u32)>,
     ) -> Result<Vec<u8>, Error> {
         let mut locations: Vec<Option<(u64, u64)>> = vec![None; self.items.len()];
         let mut storage = [Vec::new(), Vec::new()];
@@ -430,6 +456,9 @@ impl<'a> Avif<'a> {
         for (index, prop) in self.properties.iter().enumerate() {
             if index == self.configuration {
                 push(&mut ipco, b"av1C", configuration)?;
+            } else if let (b"ispe", Some((width, height))) = (&prop.kind, size) {
+                let body = [[0; 4], width.to_be_bytes(), height.to_be_bytes()].concat();
+                push(&mut ipco, b"ispe", &body)?;
             } else {
                 ipco.extend_from_slice(prop.raw);
             }

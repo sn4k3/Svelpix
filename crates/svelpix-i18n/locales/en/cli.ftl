@@ -94,8 +94,8 @@ cli-help-mcp-serve-arg-allow_read = Folder the server may read from (repeatable)
 cli-help-mcp-serve-arg-allow_write = Folder optimized copies may be written into (repeatable). Default: none.
 
 ## In-place replacement and its journal.
-cli-help-optimize-arg-replace = Replace the originals in place (requires --yes). A verified backup of each original is kept unless --no-backup is given. ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = With --replace: keep no backups of the originals. ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = Replace the originals in place (requires --yes). A verified backup of each original is kept unless --no-backup is given.
+cli-help-optimize-arg-no_backup = With --replace: keep no backups of the originals.
 cli-help-optimize-arg-yes = Confirm --replace for this run.
 cli-help-journal = In-place replacement journal: list, recover, restore, prune backups.
 cli-help-journal-list = Most recent in-place replacements, newest first.
@@ -153,11 +153,11 @@ cli-help-common-arg-min_savings_percent = Minimum savings in percent for a file 
 cli-help-common-arg-min_savings_kib = Minimum savings in KiB for a file to be kept (default 4).
 cli-help-common-arg-csv = Also write a CSV report of every file to this path.
 cli-help-common-arg-quiet = Print only the summary.
-cli-help-export = Write resized copies (web, e-mail or custom sizes) into a separate folder. HDR and motion photos are refused. ({ settings-jpeg-only })
+cli-help-export = Write resized copies (web, e-mail or custom sizes) into a separate folder. HDR and motion photos are refused.
 cli-help-export-arg-paths = Files and/or folders.
 cli-help-export-arg-output = Output folder (required). Relative folder layout is preserved.
 cli-help-export-arg-preset = Export preset: web (2560 px), email (1600 px), original-size or custom.
-cli-help-export-arg-format = Output format. This build writes JPEG only; other formats are refused.
+cli-help-export-arg-format = Output format for JPEG photos. This build writes JPEG only; other output formats are refused. Other files keep their own format.
 cli-help-export-arg-max_width = Maximum width in pixels (0 = unlimited). Never upscales.
 cli-help-export-arg-max_height = Maximum height in pixels (0 = unlimited). Never upscales.
 cli-help-export-arg-min_score = Minimum SSIMULACRA2 score of the encode against the resized image (50–100).

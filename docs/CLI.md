@@ -76,8 +76,8 @@ including the marker inventory summary and `capability`) or `error`.
 | `--no-history` | Do not read or write the local history for this run (no `ALREADY_OPTIMIZED` skips, nothing recorded). |
 | `--unsigned-copies` | Omit the supported vivo camera C2PA manifest from separate copies for this run. Off by default. Works with `--dry-run` and conflicts with `--replace`. |
 | `--unsigned-in-place` | JPEG only. With `--replace`: also omit that manifest from the replaced originals. Off by default. The signed photo then survives only in the backup (none with `--no-backup`). |
-| `--replace` | JPEG only. Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
-| `--no-backup` | JPEG only. With `--replace`: keep no verified backup of each original (default: backups in the settings folder under `backups`). |
+| `--replace` | Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
+| `--no-backup` | With `--replace`: keep no verified backup of each original (default: backups in the settings folder under `backups`). |
 | `--yes` | Confirms `--replace` for this run. |
 
 Inspection always reports the strict decision. A photo with a recognized
@@ -108,7 +108,9 @@ JPEG XL or HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
 On Windows, HEIC uses WIC with Microsoft's HEIF and HEVC Store extensions.
 It scores supported stills and tile grids as composed images. Use `--discard-hdr`
 to allow dropping a supported Apple gain map. The original SDR base is scored.
-In-place replacement and resizing are JPEG operations. Disabled formats report
+In-place replacement and resizing work for every enabled format. Resized copies
+keep the source format (see [COMPATIBILITY.md](COMPATIBILITY.md#resizing)).
+Disabled formats report
 `FORMAT_DISABLED`. Enabled HEIC reports `CODEC_UNAVAILABLE` when the required
 Windows codecs are unavailable or the platform is macOS or Linux.
 
@@ -150,7 +152,7 @@ temporary file and renamed, never appended.
 
 ## `svelpix export <PATHS>... -o <DIR> [options]`
 
-Writes resized, re-encoded JPEG copies for sharing. This is an explicit
+Writes resized, re-encoded copies for sharing, each in its source format. This is an explicit
 transformation, separate from optimization: pixels change by design, so the
 copy is scored against the *resized* image, not the original.
 
@@ -164,7 +166,7 @@ copy is scored against the *resized* image, not the original.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | `jpeg` only in this version; `avif`, `jxl` and `webp` are refused with exit code 2. |
+| `--format <F>` | Output format for JPEG photos: `jpeg` only in this version; `avif`, `jxl` and `webp` are refused with exit code 2. Other formats keep their own format. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
 
 Rules work in the displayed orientation (EXIF rotation included): crop

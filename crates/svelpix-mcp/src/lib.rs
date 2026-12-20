@@ -957,7 +957,7 @@ impl SvelpixServer {
     /// Optimize copies or explicitly request authorized replacement.
     #[tool(
         name = "optimize_images",
-        description = "Optimize authorized images or folders. Supply output_dir within a write root for separate copies. Only when get_capabilities allows replacement and the user explicitly requests it, set replace_originals=true and omit output_dir to replace eligible JPEG originals with verified backups. Returns a job.",
+        description = "Optimize authorized images or folders. Supply output_dir within a write root for separate copies. Only when get_capabilities allows replacement and the user explicitly requests it, set replace_originals=true and omit output_dir to replace eligible originals with verified backups. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1102,7 +1102,7 @@ impl SvelpixServer {
     /// Explicit resized/re-encoded copies into a write root.
     #[tool(
         name = "export_images",
-        description = "Explicitly opt-in transformation: write resized, re-encoded JPEG copies (presets web, email, original_size or custom) of authorized files into output_dir inside a write root. Requires confirm_transform=true. Never in place, never upscales; HDR gain-map and Motion Photo files are refused (their auxiliary data cannot survive a resize). Only format 'jpeg' is available. Returns a job.",
+        description = "Explicitly opt-in transformation: write resized, re-encoded copies in each file's own format (presets web, email, original_size or custom) of authorized files into output_dir inside a write root. Requires confirm_transform=true. Never in place, never upscales; HDR gain-map and Motion Photo files are refused (their auxiliary data cannot survive a resize). Only format 'jpeg' is available for JPEG files. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,

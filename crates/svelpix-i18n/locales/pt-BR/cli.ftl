@@ -104,8 +104,8 @@ cli-help-mcp-serve-arg-allow_replace = Permitir a substituição explícita de o
 cli-help-mcp-serve-arg-stdio = Usar o transporte stdio (obrigatório; não existe nenhum servidor de rede).
 cli-help-mcp-serve-arg-allow_read = Pasta que o servidor pode ler (repetível). Padrão: nenhuma (tudo negado).
 cli-help-mcp-serve-arg-allow_write = Pasta onde as cópias otimizadas podem ser salvas (repetível). Padrão: nenhuma.
-cli-help-optimize-arg-replace = Substituir os originais no local (requer --yes). É salva uma cópia de segurança verificada de cada original, exceto com --no-backup. ({ settings-jpeg-only })
-cli-help-optimize-arg-no_backup = Com --replace: não salvar cópias de segurança dos originais. ({ settings-jpeg-only })
+cli-help-optimize-arg-replace = Substituir os originais no local (requer --yes). É salva uma cópia de segurança verificada de cada original, exceto com --no-backup.
+cli-help-optimize-arg-no_backup = Com --replace: não salvar cópias de segurança dos originais.
 cli-help-optimize-arg-yes = Confirmar --replace nesta execução.
 cli-help-journal = Diário das substituições no local: listar, recuperar, restaurar, limpar cópias de segurança.
 cli-help-journal-list = Substituições no local mais recentes, primeiro as mais novas.
@@ -163,11 +163,11 @@ cli-help-common-arg-min_savings_percent = Economia mínima, em porcentagem, para
 cli-help-common-arg-min_savings_kib = Economia mínima, em KiB, para manter um arquivo (padrão 4).
 cli-help-common-arg-csv = Gravar também um relatório CSV de todos os arquivos neste caminho.
 cli-help-common-arg-quiet = Mostrar apenas o resumo.
-cli-help-export = Gravar cópias redimensionadas (web, e-mail ou tamanhos personalizados) em uma pasta separada. Fotos HDR e com movimento são recusadas. ({ settings-jpeg-only })
+cli-help-export = Gravar cópias redimensionadas (web, e-mail ou tamanhos personalizados) em uma pasta separada. Fotos HDR e com movimento são recusadas.
 cli-help-export-arg-paths = Arquivos e/ou pastas.
 cli-help-export-arg-output = Pasta de saída (obrigatória). A estrutura relativa de pastas é mantida.
 cli-help-export-arg-preset = Predefinição de exportação: web (2560 px), email (1600 px), original-size ou custom.
-cli-help-export-arg-format = Formato de saída. Esta versão grava apenas JPEG; os outros formatos são recusados.
+cli-help-export-arg-format = Formato de saída das fotos JPEG. Esta versão grava apenas JPEG; os outros formatos de saída são recusados. Os outros arquivos mantêm o próprio formato.
 cli-help-export-arg-max_width = Largura máxima em pixels (0 = sem limite). Nunca amplia.
 cli-help-export-arg-max_height = Altura máxima em pixels (0 = sem limite). Nunca amplia.
 cli-help-export-arg-min_score = Pontuação SSIMULACRA2 mínima da codificação em relação à imagem redimensionada (50–100).

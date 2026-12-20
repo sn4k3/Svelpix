@@ -1138,7 +1138,7 @@ impl SvelpixApp {
                     .child(divider())
                     .child(section("settings-output"))
                     .child(switch_row(
-                        self.jpeg_only_label("replace-originals"),
+                        self.t("replace-originals"),
                         Switch::new("replace-originals")
                             .checked(self.settings.replace_originals)
                             .disabled(self.running.is_some())

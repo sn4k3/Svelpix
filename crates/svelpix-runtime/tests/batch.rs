@@ -156,6 +156,79 @@ fn png_batch_preserves_extension_original_and_history_identity() {
     assert_eq!(run(&again)[0].reason, Some(ReasonCode::AlreadyOptimized));
 }
 
+fn uncompressed_png(width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, width, height);
+    encoder.set_compression(png::Compression::NoCompression);
+    let mut writer = encoder.write_header().expect("header");
+    let pixels: Vec<u8> = (0..width * height).map(|i| (i % 7 * 30) as u8).collect();
+    writer.write_image_data(&pixels).expect("pixels");
+    writer.finish().expect("end");
+    bytes
+}
+
+/// Replacement is not limited to JPEG: a PNG is replaced in place with a
+/// verified backup.
+#[test]
+fn in_place_replaces_a_png_with_a_backup() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let photo = dir.path().join("photos").join("a.png");
+    std::fs::create_dir_all(photo.parent().expect("p")).expect("mkdir");
+    let original = uncompressed_png(80, 60);
+    std::fs::write(&photo, &original).expect("w");
+    let cfg = dir.path().join("cfg");
+    let journal = svelpix_runtime::Journal::open(&cfg.join("journal.sqlite3")).expect("journal");
+    let mut req = request(vec![dir.path().join("photos")], Path::new("unused"), false);
+    req.output_dir = None;
+    req.in_place = Some(Arc::new(svelpix_runtime::InPlace {
+        journal,
+        backup_dir: Some(cfg.join("backups")),
+    }));
+    let results = Mutex::new(Vec::new());
+    let summary = run_batch(&req, &BatchControl::default(), &|e| {
+        if let BatchEvent::Finished(r) = e {
+            results.lock().expect("lock").push(*r);
+        }
+    });
+    let results = results.into_inner().expect("results");
+    assert_eq!(summary.optimized, 1, "{results:#?}");
+    let result = &results[0];
+    assert!(result.replaced_original);
+    let replaced = std::fs::read(&photo).expect("replaced");
+    assert!(replaced.len() < original.len());
+    assert!(replaced.starts_with(b"\x89PNG"));
+    let backup = result.backup_path.as_ref().expect("backup");
+    assert_eq!(std::fs::read(backup).expect("backup"), original);
+}
+
+/// Resizing is not limited to JPEG: a PNG copy keeps its format and name.
+#[test]
+fn export_resizes_a_png_into_a_png() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let source = dir.path().join("big.png");
+    std::fs::write(&source, uncompressed_png(200, 100)).expect("w");
+    let out = dir.path().join("out");
+    let mut req = request(vec![source.clone()], &out, false);
+    let mut options = ExportPreset::Custom.options();
+    options.max_width = 50;
+    req.operation = Operation::Export(options);
+    let results = Mutex::new(Vec::new());
+    run_batch(&req, &BatchControl::default(), &|e| {
+        if let BatchEvent::Finished(r) = e {
+            results.lock().expect("lock").push(*r);
+        }
+    });
+    let results = results.into_inner().expect("results");
+    let result = &results[0];
+    assert_eq!(result.status, FileStatus::Exported, "{result:?}");
+    assert_eq!(result.export_size, Some((50, 25)));
+    assert_eq!(result.progressive, None);
+    let written = std::fs::read(result.output_path.as_ref().expect("path")).expect("out");
+    let decoder = png::Decoder::new(std::io::Cursor::new(written));
+    let reader = decoder.read_info().expect("png");
+    assert_eq!((reader.info().width, reader.info().height), (50, 25));
+}
+
 #[test]
 fn cancelled_batch_writes_nothing() {
     let dir = tempfile::tempdir().expect("tmp");

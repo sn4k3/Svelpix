@@ -11,7 +11,7 @@ use jxl_codec::{Channels, Color, ColorEncoding, EncodeOptions, Image, Quality, S
 use jxl_oxide::{AllocTracker, JxlImage, color::ColourEncoding, frame::Encoding};
 
 use super::{Error, INVALID, Jxl};
-use crate::{DecodedImage, PixelLayout};
+use crate::{DecodedImage, PixelLayout, Rect, resize_interleaved};
 
 // libjxl's safe wrapper uses a machine-sized pool. Serialize JPEG XL codec
 // calls across batch, validation and preview. No guard is held between calls,
@@ -211,6 +211,39 @@ pub(super) fn encode(
 }
 
 impl Raster {
+    /// Crop and resample (linear light, alpha-weighted), then round to the
+    /// stored depth so a lossless encode keeps every sample.
+    pub fn resized(&self, crop: Rect, width: u32, height: u32) -> Result<Raster, Error> {
+        let channels = self.channels.count() as usize;
+        let data = resize_interleaved(
+            &self.samples,
+            self.dimensions,
+            channels,
+            self.channels.has_alpha(),
+            crop,
+            (width, height),
+        )
+        .map_err(|e| Error::Encode(e.to_string()))?;
+        let mut samples = crate::Samples {
+            width,
+            height,
+            channels,
+            alpha: self.channels.has_alpha(),
+            data,
+        };
+        samples.quantize(self.depth);
+        Ok(Raster {
+            dimensions: (width, height),
+            depth: self.depth,
+            channels: self.channels,
+            samples: samples.data,
+            lossless: self.lossless,
+            original_icc: self.original_icc.clone(),
+            rendered_icc: self.rendered_icc.clone(),
+            encoding: self.encoding,
+        })
+    }
+
     pub fn metric_image(&self) -> Result<DecodedImage, Error> {
         let width = u16::try_from(self.dimensions.0).map_err(|_| INVALID)?;
         let height = u16::try_from(self.dimensions.1).map_err(|_| INVALID)?;

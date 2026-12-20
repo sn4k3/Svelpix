@@ -5,6 +5,7 @@ use std::{borrow::Cow, io::Cursor};
 pub const DEFAULT_LEVEL: u8 = 2;
 
 use super::{Error, ExifRewrite};
+use crate::resize::{Samples, from8, to8};
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const INVALID: Error = Error::Invalid("PNG");
@@ -34,6 +35,28 @@ impl<'a> Chunk<'a> {
         }
         Some(Cow::Borrowed(self.raw))
     }
+}
+
+/// Chunks a resized copy keeps: known colour, text, time and density
+/// chunks, and unknown chunks marked safe to copy.
+fn carried(kind: &[u8; 4]) -> bool {
+    matches!(
+        kind,
+        b"cHRM"
+            | b"gAMA"
+            | b"iCCP"
+            | b"sRGB"
+            | b"cICP"
+            | b"mDCV"
+            | b"cLLI"
+            | b"tIME"
+            | b"pHYs"
+            | b"sPLT"
+            | b"eXIf"
+            | b"tEXt"
+            | b"zTXt"
+            | b"iTXt"
+    ) || (kind[0] & 0x20 != 0 && kind[3] & 0x20 != 0)
 }
 
 fn next_chunk<'a>(rest: &mut &'a [u8]) -> Result<Chunk<'a>, Error> {
@@ -137,6 +160,122 @@ impl<'a> Png<'a> {
         pixels.truncate(info.buffer_size());
         reader.finish().map_err(decode_err)?;
         Ok((info, pixels))
+    }
+
+    /// The eXIf payload (a TIFF structure), if any.
+    pub fn exif(self) -> Option<&'a [u8]> {
+        self.chunks()
+            .find(|c| c.kind == *b"eXIf")
+            .and_then(|c| c.raw.get(8..c.raw.len() - 4))
+    }
+
+    /// Decoded samples on the 16-bit scale and the stored depth (8 or 16).
+    /// Palettes and transparency keys are expanded to colour and alpha.
+    pub fn samples(self, budget: u64) -> Result<(Samples, u32), Error> {
+        let (info, pixels) = self.decode(budget)?;
+        let (channels, alpha) = match info.color_type {
+            png::ColorType::Grayscale => (1, false),
+            png::ColorType::GrayscaleAlpha => (2, true),
+            png::ColorType::Rgb => (3, false),
+            png::ColorType::Rgba => (4, true),
+            png::ColorType::Indexed => return Err(INVALID),
+        };
+        let (depth, data) = match info.bit_depth {
+            png::BitDepth::Eight => (8, pixels.iter().map(|&v| from8(v)).collect()),
+            png::BitDepth::Sixteen => (
+                16,
+                pixels
+                    .as_chunks::<2>()
+                    .0
+                    .iter()
+                    .map(|&b| u16::from_be_bytes(b))
+                    .collect(),
+            ),
+            _ => return Err(Error::Unsupported("PNG sample depth")),
+        };
+        let samples = Samples {
+            width: info.width,
+            height: info.height,
+            channels,
+            alpha,
+            data,
+        };
+        Ok((samples, depth))
+    }
+
+    /// A PNG of `image` (already at `depth`) that carries this file's colour
+    /// and metadata chunks. Chunks that describe the old palette, sample
+    /// layout or unknown image data are dropped.
+    pub fn resized(
+        self,
+        image: &Samples,
+        depth: u32,
+        level: u8,
+        rewrite: Option<ExifRewrite>,
+    ) -> Result<Vec<u8>, Error> {
+        let color_type = match (image.channels, image.alpha) {
+            (1, false) => oxipng::ColorType::Grayscale {
+                transparent_shade: None,
+            },
+            (2, true) => oxipng::ColorType::GrayscaleAlpha,
+            (3, false) => oxipng::ColorType::RGB {
+                transparent_color: None,
+            },
+            (4, true) => oxipng::ColorType::RGBA,
+            _ => return Err(INVALID),
+        };
+        let (bit_depth, data) = if depth == 16 {
+            (
+                oxipng::BitDepth::Sixteen,
+                image.data.iter().flat_map(|v| v.to_be_bytes()).collect(),
+            )
+        } else {
+            (
+                oxipng::BitDepth::Eight,
+                image.data.iter().map(|&v| to8(v)).collect(),
+            )
+        };
+        let raw = oxipng::RawImage::new(image.width, image.height, color_type, bit_depth, data)
+            .map_err(|e| Error::Encode(e.to_string()))?;
+        let options = oxipng::Options {
+            optimize_alpha: false,
+            ..oxipng::Options::from_preset(level.min(6))
+        };
+        let encoded = raw
+            .create_optimized_png(&options)
+            .map_err(|e| Error::Encode(e.to_string()))?;
+        let encoded = Png::parse(&encoded)?;
+        let coding: Vec<Chunk<'_>> = encoded
+            .chunks()
+            .filter(|c| matches!(&c.kind, b"PLTE" | b"tRNS" | b"IDAT"))
+            .collect();
+        let header = encoded.chunks().next().ok_or(INVALID)?;
+        let mut output = SIGNATURE.to_vec();
+        output.extend_from_slice(header.raw);
+        let mut wrote_image = false;
+        for chunk in self.chunks() {
+            match &chunk.kind {
+                b"IHDR" | b"PLTE" | b"tRNS" | b"bKGD" | b"hIST" | b"sBIT" => {}
+                b"IDAT" | b"IEND" if !wrote_image => {
+                    for c in &coding {
+                        output.extend_from_slice(c.raw);
+                    }
+                    wrote_image = true;
+                    if chunk.kind == *b"IEND" {
+                        output.extend_from_slice(chunk.raw);
+                    }
+                }
+                b"IDAT" => {}
+                b"IEND" => output.extend_from_slice(chunk.raw),
+                kind if carried(kind) => {
+                    if let Some(raw) = chunk.retained(rewrite) {
+                        output.extend_from_slice(&raw);
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(output)
     }
 
     pub fn optimize(self, rewrite: Option<ExifRewrite>) -> Result<Vec<u8>, Error> {

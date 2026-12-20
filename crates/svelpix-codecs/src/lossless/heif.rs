@@ -11,7 +11,7 @@ use super::{
     bmff::{self, BoxRef},
 };
 pub use rebuild::Decoded;
-use svelpix_syscodec::RgbImage;
+pub use svelpix_syscodec::RgbImage;
 pub use svelpix_syscodec::availability;
 
 const INVALID: Error = Error::Invalid("HEIF");

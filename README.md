@@ -82,7 +82,7 @@ first rule is to do no harm:
 
 - **Originals are never modified by default.** Copies are saved next to each
   photo with a suffix, or in a folder you choose. Explicit replacement
-  for JPEG (desktop switch, CLI `--replace --yes` or authorized MCP request) defaults
+  (desktop switch, CLI `--replace --yes` or authorized MCP request) defaults
   to a verified backup and a recovery journal
   ([ADR 0012](docs/adr/0012-in-place-replacement.md)).
 - **HDR is never silently downgraded.** Supported Ultra HDR JPEGs are optimized with

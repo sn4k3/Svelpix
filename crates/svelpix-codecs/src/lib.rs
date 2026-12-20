@@ -18,7 +18,7 @@ mod metric;
 pub mod resize;
 
 pub use hdr::{GainCurve, GainMapApply};
-pub use resize::{fit_within, resize};
+pub use resize::{Samples, fit_within, resample_plane, resize, resize_interleaved, resize_samples};
 
 /// Identifier of the secondary (informational) perceptual metric.
 pub const SECONDARY_METRIC_ID: &str = "butteraugli";

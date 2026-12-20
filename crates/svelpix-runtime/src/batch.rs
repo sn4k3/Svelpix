@@ -719,34 +719,6 @@ fn process_inner(
         .map(|j| (u32::from(j.width), u32::from(j.height)))
         .or(header.dimensions)
         .unwrap_or_default();
-    if req.in_place.is_some()
-        && matches!(
-            header.format,
-            ImageFormat::Png
-                | ImageFormat::Gif
-                | ImageFormat::Webp
-                | ImageFormat::Tiff
-                | ImageFormat::Avif
-                | ImageFormat::Heif
-                | ImageFormat::Jxl
-        )
-    {
-        let mut r = fail(
-            FileStatus::Skipped,
-            header
-                .capability
-                .reason
-                .unwrap_or(ReasonCode::UnsupportedOperation),
-            header
-                .capability
-                .detail
-                .unwrap_or_else(|| header.format.name().into()),
-        );
-        r.format = header.format;
-        r.original_bytes = data.len() as u64;
-        r.source_hash = Some(source_hash);
-        return r;
-    }
     let need = if header.dimensions.is_some() {
         svelpix_core::Inspection::raster_memory(header.format, width, height, data.len() as u64)
     } else {
@@ -974,7 +946,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     r.method = Some("export");
     r.score = Some(e.score);
     r.quality = Some(e.quality);
-    r.progressive = Some(true);
+    r.progressive = (r.format == ImageFormat::Jpeg).then_some(true);
     r.candidates_evaluated = e.candidates_evaluated;
     r.validation = Some(e.validation);
     r.output_hash = Some(blake3::hash(&e.bytes).to_hex().to_string());

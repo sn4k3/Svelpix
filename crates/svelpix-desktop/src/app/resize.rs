@@ -296,7 +296,7 @@ impl SvelpixApp {
             .outline()
             .w_full()
             .disabled(replacing)
-            .accessibility_label(format!("{}: {label}", self.jpeg_only_label("label-resize")))
+            .accessibility_label(format!("{}: {label}", self.t("label-resize")))
             .child(
                 h_flex()
                     .w_full()
@@ -337,7 +337,7 @@ impl SvelpixApp {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.jpeg_only_label("label-resize")),
+                            .child(self.t("label-resize")),
                     )
                     .child(
                         Button::new("new-resize")
@@ -438,7 +438,7 @@ impl SvelpixApp {
                 div()
                     .text_xl()
                     .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.jpeg_only_label("resize-editor")),
+                    .child(self.t("resize-editor")),
             )
             .child(
                 div()
