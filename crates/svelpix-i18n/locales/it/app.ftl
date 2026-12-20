@@ -279,3 +279,15 @@ update-error-install = Installazione non riuscita ({ $detail }). La versione att
 profile-formats =
     La qualità e la ricerca adattiva si applicano a JPEG, WebP e JPEG XL con perdita, AVIF e HEIC.
     PNG, GIF, TIFF e WebP e JPEG XL senza perdita restano senza perdita.
+
+nav-convert = Converti
+convert-files = File da convertire
+convert-drop-hint = Converti le immagini in un altro formato e conserva gli originali.
+convert-status-running = Conversione in corso…
+convert-status-done = Convertita
+convert-output-required = Scegli una cartella di destinazione prima di convertire.
+convert-custom-quality = Obiettivo personalizzato
+convert-copy-from-queue = Copia dalla coda
+convert-target-format = Formato di destinazione
+convert-png-lossless = Il PNG è sempre senza perdita.
+convert-alpha-hint = Le immagini con trasparenza verranno saltate.

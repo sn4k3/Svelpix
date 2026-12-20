@@ -123,11 +123,12 @@ cli-help-common-arg-min_savings_percent = ファイルを保持するための�
 cli-help-common-arg-min_savings_kib = ファイルを保持するための最小削減量（KiB、既定 0）。
 cli-help-common-arg-csv = すべてのファイルの CSV レポートもこのパスに書き込みます。
 cli-help-common-arg-quiet = 概要のみを表示します。
-cli-help-export = 縮小コピー（Web、メール、カスタムサイズ）を別のフォルダーに書き出します。HDR 写真とモーションフォトは拒否されます。
+cli-help-export = サイズ変更または形式変換したコピーを別のフォルダーに保存します。
 cli-help-export-arg-paths = ファイルまたはフォルダー。
 cli-help-export-arg-output = 出力フォルダー（必須）。相対的なフォルダー構成は保持されます。
 cli-help-export-arg-preset = 書き出しプリセット: web（2560 px）、email（1600 px）、original-size、custom。
-cli-help-export-arg-format = JPEG 写真の出力形式。このバージョンは JPEG のみを書き出し、その他の出力形式は拒否します。その他のファイルは元の形式のままです。
+cli-help-export-arg-format = JPEG、PNG、WebP、AVIF、JPEG XL のいずれかに変換します。省略すると元の形式を保持します。
+cli-help-export-arg-lossless = 可逆変換を行います。PNG、WebP、JPEG XL で利用できます。
 cli-help-export-arg-max_width = 最大幅（ピクセル、0 = 無制限）。拡大はしません。
 cli-help-export-arg-max_height = 最大高さ（ピクセル、0 = 無制限）。拡大はしません。
 cli-help-export-arg-min_score = 縮小後の画像に対するエンコードの最小 SSIMULACRA2 スコア（50–100）。

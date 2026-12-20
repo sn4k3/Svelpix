@@ -279,3 +279,15 @@ update-error-install = L’installation a échoué ({ $detail }). La version act
 profile-formats =
     La qualité et la recherche adaptative s’appliquent aux JPEG, WebP et JPEG XL avec pertes, AVIF et HEIC.
     PNG, GIF, TIFF et WebP et JPEG XL sans perte restent sans perte.
+
+nav-convert = Convertir
+convert-files = Fichiers à convertir
+convert-drop-hint = Convertissez des images dans un autre format et conservez les originaux.
+convert-status-running = Conversion en cours…
+convert-status-done = Convertie
+convert-output-required = Choisissez un dossier de destination avant de convertir.
+convert-custom-quality = Seuil personnalisé
+convert-copy-from-queue = Copier depuis la file d’attente
+convert-target-format = Format cible
+convert-png-lossless = Le PNG est toujours sans perte.
+convert-alpha-hint = Les images avec transparence seront ignorées.

@@ -199,6 +199,35 @@ untouched are optimized as usual. Photos that cannot be resized safely
 also optimized at their original size; the queue marks them **Not resized**
 and the tooltip gives the reason. Resized copies show their new size.
 
+## Converting image formats
+
+In the desktop app, open **Convert** next to **Queue** and drop images or
+folders into its own file list. Pick a target format, then choose a quality
+target or enable lossless conversion where available. Copies keep their
+original size by default. Choose a resize preset to change their dimensions
+and use the metadata and optimization comment switches as needed.
+
+Choose a destination folder or save copies next to the sources with a
+`-converted` suffix. **Copy from Queue** brings across the current quality,
+resize, metadata, comment and destination settings. Click **Convert** to start.
+The list shows progress and explains any skips. The Queue and Convert lists
+can both hold files, and the app runs one batch at a time.
+
+The [CLI export command](CLI.md#svelpix-export-paths--o-dir-options) and
+[MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF or
+JPEG XL copies. For example, `svelpix export Trip -o Trip-png --format png`
+creates PNG copies at the original dimensions. Add resize rules to crop or
+shrink the copies in the same operation. The original files stay unchanged.
+
+PNG is always lossless. WebP and JPEG XL offer both lossless and quality-scored
+output. JPEG and AVIF use the selected SSIMULACRA2 threshold. Transparency
+can be preserved in PNG, WebP and JPEG XL. Sources already in the target
+format, animated images, HDR gain maps and Motion Photos are skipped.
+
+Conversion carries ICC, EXIF and XMP in compatible layouts. It applies EXIF
+orientation to the pixels and normalizes the orientation tag. Metadata
+removal keeps the ICC profile and omits EXIF and XMP from the copy.
+
 ## Camera Content Credentials
 
 The app skips supported vivo X200 Ultra photos with a C2PA manifest by

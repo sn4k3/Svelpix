@@ -211,6 +211,42 @@ pub(super) fn encode(
 }
 
 impl Raster {
+    pub(super) fn from_samples(
+        image: &crate::Samples,
+        depth: u32,
+        icc: Option<&[u8]>,
+    ) -> Result<Self, Error> {
+        let channels = match (image.channels, image.alpha) {
+            (1, false) => Channels::Gray,
+            (2, true) => Channels::GrayAlpha,
+            (3, false) => Channels::Rgb,
+            (4, true) => Channels::Rgba,
+            _ => return Err(INVALID),
+        };
+        Ok(Self {
+            dimensions: (image.width, image.height),
+            depth,
+            channels,
+            samples: image.data.clone(),
+            lossless: true,
+            original_icc: None,
+            rendered_icc: icc.unwrap_or_default().to_vec(),
+            encoding: icc
+                .is_none()
+                .then(|| ColorEncoding::srgb(channels.is_gray())),
+        })
+    }
+
+    pub fn into_samples(self) -> crate::Samples {
+        crate::Samples {
+            width: self.dimensions.0,
+            height: self.dimensions.1,
+            channels: self.channels.count() as usize,
+            alpha: self.channels.has_alpha(),
+            data: self.samples,
+        }
+    }
+
     /// Crop and resample (linear light, alpha-weighted), then round to the
     /// stored depth so a lossless encode keeps every sample.
     pub fn resized(&self, crop: Rect, width: u32, height: u32) -> Result<Raster, Error> {

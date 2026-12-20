@@ -5,11 +5,109 @@ pub const DEFAULT_SPEED: u8 = 8;
 use std::ops::Range;
 
 use super::{
-    Error, ExifRewrite,
+    Error, ExifRewrite, Metadata,
     bmff::{self, BoxRef},
 };
 
 pub use coding::Raster;
+
+/// Encode a still opaque AVIF with the existing scored AV1 encoder.
+pub fn encode(
+    image: &crate::DecodedImage,
+    quantizer: u8,
+    speed: u8,
+    metadata: &Metadata,
+) -> Result<Vec<u8>, Error> {
+    let raster = Raster::from_rgb(image, metadata.icc.is_some())?;
+    let (payload, configuration) = raster.encode(quantizer, speed)?;
+    let exif = metadata
+        .exif
+        .as_ref()
+        .map(|bytes| [&[0; 4], bytes.as_slice()].concat());
+    let mut items: Vec<(&[u8; 4], &[u8], &[u8])> = vec![(b"av01", b"Color\0", &payload)];
+    if let Some(bytes) = &exif {
+        items.push((b"Exif", b"Exif\0", bytes));
+    }
+    if let Some(bytes) = &metadata.xmp {
+        items.push((b"mime", b"XMP\0application/rdf+xml\0", bytes));
+    }
+
+    let mut properties = Vec::new();
+    let width = u32::from(image.width).to_be_bytes();
+    let height = u32::from(image.height).to_be_bytes();
+    push(&mut properties, b"ispe", &[[0; 4], width, height].concat())?;
+    push(&mut properties, b"av1C", &configuration)?;
+    let (pixi, matrix): (&[u8], u8) = if image.layout == crate::PixelLayout::Gray {
+        (b"\0\0\0\0\x01\x08", 1)
+    } else {
+        (b"\0\0\0\0\x03\x08\x08\x08", 0)
+    };
+    push(&mut properties, b"pixi", pixi)?;
+    push(
+        &mut properties,
+        b"colr",
+        &[b'n', b'c', b'l', b'x', 0, 1, 0, 13, 0, matrix, 128],
+    )?;
+    let mut ipma = vec![0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 4, 1, 0x82, 3, 4];
+    if let Some(icc) = &metadata.icc {
+        push(
+            &mut properties,
+            b"colr",
+            &[b"prof", icc.as_slice()].concat(),
+        )?;
+        ipma[10] += 1;
+        ipma.push(5);
+    }
+    let mut iprp = Vec::new();
+    push(&mut iprp, b"ipco", &properties)?;
+    push(&mut iprp, b"ipma", &ipma)?;
+
+    let mut iinf = vec![0, 0, 0, 0, 0, items.len() as u8];
+    let mut iref = vec![0; 4];
+    for (index, (kind, name, _)) in items.iter().enumerate() {
+        let id = (index as u16 + 1).to_be_bytes();
+        let info = [b"\x02\0\0\0".as_slice(), &id, &[0; 2], *kind, name].concat();
+        push(&mut iinf, b"infe", &info)?;
+        if index > 0 {
+            push(&mut iref, b"cdsc", &[id, [0, 1], [0, 1]].concat())?;
+        }
+    }
+    let make_meta = |mut offset: u64| -> Result<Vec<u8>, Error> {
+        // Use fixed-width absolute offsets so the meta size stays constant.
+        let mut iloc = vec![0, 0, 0, 0, 0x88, 0, 0, items.len() as u8];
+        for (index, (_, _, bytes)) in items.iter().enumerate() {
+            iloc.extend((index as u16 + 1).to_be_bytes());
+            iloc.extend([0, 0, 0, 1]); // data reference index and extent count
+            iloc.extend(offset.to_be_bytes());
+            iloc.extend((bytes.len() as u64).to_be_bytes());
+            offset += bytes.len() as u64;
+        }
+        let mut meta = vec![0; 4];
+        push(
+            &mut meta,
+            b"hdlr",
+            b"\0\0\0\0\0\0\0\0pict\0\0\0\0\0\0\0\0\0\0\0\0\0",
+        )?;
+        push(&mut meta, b"pitm", &[0, 0, 0, 0, 0, 1])?;
+        push(&mut meta, b"iloc", &iloc)?;
+        push(&mut meta, b"iinf", &iinf)?;
+        if items.len() > 1 {
+            push(&mut meta, b"iref", &iref)?;
+        }
+        push(&mut meta, b"iprp", &iprp)?;
+        Ok(meta)
+    };
+    let mut output = Vec::new();
+    push(&mut output, b"ftyp", b"avif\0\0\0\0avifmif1miaf")?;
+    let offset = output.len() + make_meta(0)?.len() + 16; // meta and mdat box headers
+    push(&mut output, b"meta", &make_meta(offset as u64)?)?;
+    let data: Vec<u8> = items
+        .iter()
+        .flat_map(|(_, _, bytes)| bytes.iter().copied())
+        .collect();
+    push(&mut output, b"mdat", &data)?;
+    Ok(output)
+}
 
 const INVALID: Error = Error::Invalid("AVIF");
 const ITEMS: Error = Error::Unsupported("AVIF item layout");
@@ -350,6 +448,13 @@ impl<'a> Avif<'a> {
             .iter()
             .find(|item| item.kind == Kind::Exif)
             .and_then(|item| exif_tiff(item.bytes))
+    }
+
+    pub fn xmp(&self) -> Option<&'a [u8]> {
+        self.items
+            .iter()
+            .find(|item| item.kind == Kind::Xmp)
+            .map(|item| item.bytes)
     }
 
     pub fn encode(

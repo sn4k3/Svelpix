@@ -279,3 +279,15 @@ update-error-install = インストールに失敗しました（{ $detail }）�
 profile-formats =
     画質と適応探索は JPEG、非可逆の WebP と JPEG XL、AVIF、HEIC に適用されます。
     PNG、GIF、TIFF、可逆の WebP と JPEG XL は可逆のままです。
+
+nav-convert = 変換
+convert-files = 変換するファイル
+convert-drop-hint = 元の画像を残したまま、別の形式に変換します。
+convert-status-running = 変換中…
+convert-status-done = 変換済み
+convert-output-required = 変換する前に出力フォルダーを選択してください。
+convert-custom-quality = カスタム目標値
+convert-copy-from-queue = キューからコピー
+convert-target-format = 変換先の形式
+convert-png-lossless = PNG は常に可逆圧縮です。
+convert-alpha-hint = 透過部分のある画像はスキップされます。

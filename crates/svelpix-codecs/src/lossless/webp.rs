@@ -1,11 +1,99 @@
 //! Validate the RIFF envelope independently of the libwebp bitstream decoder.
-use super::{Error, ExifRewrite};
+use super::{Error, ExifRewrite, Metadata};
 use crate::resize::{Samples, from8, to8};
 use crate::{DecodedImage, PixelLayout};
 use webp::{Decoder, Encoder, WebPConfig};
 
 const INVALID: Error = Error::Invalid("WebP");
 const ANIMATION: Error = Error::Unsupported("animated WebP");
+
+fn encode_pixels(
+    image: &Samples,
+    lossless: bool,
+    quality: u8,
+    sharp_yuv: bool,
+) -> Result<Vec<u8>, Error> {
+    let (width, height) = (image.width, image.height);
+    if !(1..=16383).contains(&width) || !(1..=16383).contains(&height) {
+        return Err(Error::Unsupported("libwebp dimension limit"));
+    }
+    if !matches!(
+        (image.channels, image.alpha),
+        (1, false) | (2, true) | (3, false) | (4, true)
+    ) || image.data.len() != (width * height) as usize * image.channels
+    {
+        return Err(INVALID);
+    }
+    let rgba: Vec<u8> = image
+        .data
+        .chunks_exact(image.channels)
+        .flat_map(|p| match p {
+            [gray] => [to8(*gray), to8(*gray), to8(*gray), 255],
+            [gray, a] => [to8(*gray), to8(*gray), to8(*gray), to8(*a)],
+            [r, g, b] => [to8(*r), to8(*g), to8(*b), 255],
+            [r, g, b, a] => [to8(*r), to8(*g), to8(*b), to8(*a)],
+            _ => unreachable!("validated sample layout"),
+        })
+        .collect();
+    let mut config = WebPConfig::new().map_err(|_| Error::Encode("WebP configuration".into()))?;
+    config.lossless = i32::from(lossless);
+    config.method = 6;
+    config.exact = 1;
+    config.alpha_quality = 100;
+    config.use_sharp_yuv = i32::from(sharp_yuv && !lossless);
+    config.quality = if lossless { 100.0 } else { f32::from(quality) };
+    Encoder::from_rgba(&rgba, width, height)
+        .encode_advanced(&config)
+        .map(|bytes| bytes.to_vec())
+        .map_err(|e| Error::Encode(format!("{e:?}")))
+}
+
+pub fn encode(
+    image: &Samples,
+    lossless: bool,
+    quality: u8,
+    metadata: &Metadata,
+) -> Result<Vec<u8>, Error> {
+    let bytes = encode_pixels(image, lossless, quality, true)?;
+    let encoded = Webp::parse(&bytes)?;
+    if metadata == &Metadata::default() {
+        return Ok(bytes);
+    }
+    let fields = [
+        (b"ICCP", 32, &metadata.icc),
+        (b"EXIF", 8, &metadata.exif),
+        (b"XMP ", 4, &metadata.xmp),
+    ];
+    let flags = fields
+        .iter()
+        .filter(|(_, _, bytes)| bytes.is_some())
+        .fold(u8::from(encoded.alpha) * 16, |flags, (_, bit, _)| {
+            flags | bit
+        });
+    let mut result = b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0".to_vec();
+    result.extend([flags, 0, 0, 0]);
+    result.extend_from_slice(&(image.width - 1).to_le_bytes()[..3]);
+    result.extend_from_slice(&(image.height - 1).to_le_bytes()[..3]);
+    for (kind, bit, data) in fields {
+        if bit == 8 {
+            for chunk in encoded.image_chunks() {
+                result.extend_from_slice(chunk);
+            }
+        }
+        if let Some(data) = data {
+            let len = u32::try_from(data.len()).map_err(|_| INVALID)?;
+            result.extend_from_slice(kind);
+            result.extend_from_slice(&len.to_le_bytes());
+            result.extend_from_slice(data);
+            if len % 2 != 0 {
+                result.push(0);
+            }
+        }
+    }
+    let size = u32::try_from(result.len() - 8).map_err(|_| INVALID)?;
+    result[4..8].copy_from_slice(&size.to_le_bytes());
+    Ok(result)
+}
 
 #[derive(Debug)]
 pub struct Webp<'a> {
@@ -235,7 +323,15 @@ impl<'a> Webp<'a> {
 
     /// The EXIF chunk payload, if any.
     pub fn exif(&self) -> Option<&'a [u8]> {
-        let chunk = self.chunks.iter().find(|c| &c[..4] == b"EXIF")?;
+        self.metadata_chunk(b"EXIF")
+    }
+
+    pub fn xmp(&self) -> Option<&'a [u8]> {
+        self.metadata_chunk(b"XMP ")
+    }
+
+    fn metadata_chunk(&self, kind: &[u8; 4]) -> Option<&'a [u8]> {
+        let chunk = self.chunks.iter().find(|c| &c[..4] == kind)?;
         let len = le32(&chunk[4..8]).ok()? as usize;
         chunk.get(8..8 + len)
     }
@@ -260,34 +356,14 @@ impl<'a> Webp<'a> {
         rewrite: Option<ExifRewrite>,
     ) -> Result<Vec<u8>, Error> {
         let (width, height) = (image.width, image.height);
-        if image.channels != 4 || image.data.len() != (width * height * 4) as usize {
-            return Err(INVALID);
-        }
-        if width > 16383 || height > 16383 {
-            return Err(Error::Unsupported("libwebp dimension limit"));
-        }
-        let rgba: Vec<u8> = image.data.iter().map(|&v| to8(v)).collect();
-        let mut config =
-            WebPConfig::new().map_err(|_| Error::Encode("WebP configuration".into()))?;
-        config.lossless = i32::from(self.lossless);
-        config.method = 6;
-        config.exact = 1;
-        config.alpha_quality = 100;
-        config.quality = if self.lossless {
-            100.0
-        } else {
-            f32::from(quality)
-        };
-        let bytes = Encoder::from_rgba(&rgba, width, height)
-            .encode_advanced(&config)
-            .map_err(|e| Error::Encode(format!("{e:?}")))?;
+        let bytes = encode_pixels(image, self.lossless, quality, false)?;
         let encoded = Webp::parse(&bytes)?;
         if encoded.dimensions != (width, height) || encoded.lossless != self.lossless {
             return Err(INVALID);
         }
         // Without VP8X the source has no colour profile or metadata to carry.
         if !self.chunks.iter().any(|c| &c[..4] == b"VP8X") {
-            return Ok(bytes.to_vec());
+            return Ok(bytes);
         }
         let exif = match (rewrite, self.chunks.iter().find(|c| &c[..4] == b"EXIF")) {
             (Some(rewrite), Some(chunk)) => {

@@ -11,7 +11,7 @@ use jxl_oxide::{ExtraChannelType, ImageHeader, color::ColourEncoding, image::Bit
 use jxl_oxide_common::Bundle;
 
 use super::{
-    Error, ExifRewrite,
+    Error, ExifRewrite, Metadata,
     bmff::{self, BoxRef},
 };
 pub use coding::Raster;
@@ -20,6 +20,35 @@ const INVALID: Error = Error::Invalid("JPEG XL");
 const SIGNATURE: &[u8] = b"\0\0\0\x0cJXL \r\n\x87\n";
 const MAX_BOXES: usize = 4096;
 const MAX_EXIF: u64 = 4 << 20;
+
+pub fn encode(
+    image: &crate::Samples,
+    depth: u32,
+    distance: Option<f32>,
+    metadata: &Metadata,
+    cancel: &std::sync::atomic::AtomicBool,
+    effort: Option<u8>,
+) -> Result<Vec<u8>, Error> {
+    let raster = Raster::from_samples(image, depth, metadata.icc.as_deref())?;
+    let encoded = coding::encode(&raster, distance, cancel, effort)?;
+    if metadata.exif.is_none() && metadata.xmp.is_none() {
+        return Ok(encoded);
+    }
+    let parsed = Jxl::parse(&encoded)?;
+    let mut output = SIGNATURE.to_vec();
+    bmff::push(&mut output, b"ftyp", b"jxl \0\0\0\0jxl ").ok_or(INVALID)?;
+    if parsed.level > 5 {
+        bmff::push(&mut output, b"jxll", &[parsed.level]).ok_or(INVALID)?;
+    }
+    bmff::push(&mut output, b"jxlc", &parsed.codestream).ok_or(INVALID)?;
+    if let Some(exif) = &metadata.exif {
+        bmff::push(&mut output, b"Exif", &[&[0; 4], exif.as_slice()].concat()).ok_or(INVALID)?;
+    }
+    if let Some(xmp) = &metadata.xmp {
+        bmff::push(&mut output, b"xml ", xmp).ok_or(INVALID)?;
+    }
+    Ok(output)
+}
 
 #[derive(Debug)]
 struct BoxEntry<'a> {
@@ -224,6 +253,23 @@ impl<'a> Jxl<'a> {
         Ok(None)
     }
 
+    pub fn conversion_metadata(&self, strip: bool) -> Result<Metadata, Error> {
+        let mut metadata = Metadata::default();
+        for entry in &self.boxes {
+            let (field, bytes) = match &entry.kind {
+                b"Exif" => (&mut metadata.exif, entry.exif()?.ok_or(INVALID)?),
+                b"xml " if !strip => (&mut metadata.xmp, entry.payload()?),
+                _ => continue,
+            };
+            if field.replace(bytes.into_owned()).is_some() {
+                return Err(Error::Layout(
+                    "multiple JPEG XL metadata boxes of the same kind",
+                ));
+            }
+        }
+        Ok(metadata)
+    }
+
     fn rebuild(
         &self,
         stream: &[u8],
@@ -272,20 +318,24 @@ impl<'a> Jxl<'a> {
 }
 
 impl BoxEntry<'_> {
-    fn exif(&self) -> Result<Option<Cow<'_, [u8]>>, Error> {
-        let bytes = if self.frame.kind == *b"brob" {
+    fn payload(&self) -> Result<Cow<'_, [u8]>, Error> {
+        Ok(if self.frame.kind == *b"brob" {
             let mut decoded = Vec::new();
             brotli_decompressor::Decompressor::new(Cursor::new(&self.frame.body[4..]), 4096)
                 .take(MAX_EXIF + 1)
                 .read_to_end(&mut decoded)
-                .map_err(|_| Error::Layout("invalid compressed JPEG XL EXIF"))?;
+                .map_err(|_| Error::Layout("invalid compressed JPEG XL metadata"))?;
             if decoded.len() as u64 > MAX_EXIF {
-                return Err(Error::Layout("compressed JPEG XL EXIF exceeds limit"));
+                return Err(Error::Layout("compressed JPEG XL metadata exceeds limit"));
             }
             Cow::Owned(decoded)
         } else {
             Cow::Borrowed(self.frame.body)
-        };
+        })
+    }
+
+    fn exif(&self) -> Result<Option<Cow<'_, [u8]>>, Error> {
+        let bytes = self.payload()?;
         let Some(offset) = bytes
             .first_chunk::<4>()
             .and_then(|b| 4usize.checked_add(u32::from_be_bytes(*b) as usize))

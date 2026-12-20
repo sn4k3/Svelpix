@@ -19,6 +19,7 @@
 | [0015](0015-motion-photos.md) | Motion Photo 1.0 with byte-exact video | Accepted |
 | [0016](0016-ultra-hdr-gain-maps.md) | Ultra HDR gain maps kept byte-exact, HDR rendition checked | Accepted |
 | [0017](0017-system-codecs-unsafe-exception.md) | System codecs and their unsafe exception | Accepted |
+| [0018](0018-format-conversion.md) | Opt-in format conversion through export | Accepted |
 
 Template: context, decision, consequences, and the evidence or verification
 that supports the decision. Supersede an ADR with a new one instead of

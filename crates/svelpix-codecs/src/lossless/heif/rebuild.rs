@@ -194,6 +194,83 @@ fn compose(dimensions: (u32, u32), columns: u32, tiles: &[RgbImage]) -> Result<R
     })
 }
 
+/// Attach portable metadata to a fresh system-encoded HEIC still.
+pub fn attach_metadata(file: Vec<u8>, metadata: &super::Metadata) -> Result<Vec<u8>, Error> {
+    if *metadata == super::Metadata::default() {
+        return Ok(file);
+    }
+
+    let image = Heif::parse(&file, false)?;
+    if image.credentials
+        || image.transformed
+        || image
+            .items
+            .values()
+            .any(|item| !matches!(item.kind, Kind::Image | Kind::Grid))
+    {
+        return Err(LAYOUT);
+    }
+
+    let mut entries = Vec::new();
+    let mut payloads = Vec::new();
+    let mut links: Vec<_> = image
+        .references
+        .iter()
+        .map(|r| (r.kind, r.from, r.to.clone()))
+        .collect();
+    for (&id, item) in &image.items {
+        entries.push(item.entry.to_vec());
+        payloads.push((id, item.bytes.to_vec()));
+    }
+    let mut last_id = image.items.keys().max().copied().ok_or(INVALID)?;
+    let mut add_item = |kind: &[u8; 4], name: &[u8], bytes| {
+        let id = last_id.checked_add(1).ok_or(LAYOUT)?;
+        let short = u16::try_from(id).map_err(|_| LAYOUT)?;
+        let mut body = vec![2, 0, 0, 0];
+        body.extend_from_slice(&short.to_be_bytes());
+        body.extend_from_slice(&[0, 0]);
+        body.extend_from_slice(kind);
+        body.extend_from_slice(name);
+        let mut entry = Vec::new();
+        push(&mut entry, b"infe", &body)?;
+        entries.push(entry);
+        payloads.push((id, bytes));
+        links.push((*b"cdsc", id, vec![image.primary]));
+        last_id = id;
+        Ok(())
+    };
+    if let Some(exif) = &metadata.exif {
+        add_item(b"Exif", b"\0", [&[0; 4], exif.as_slice()].concat())?;
+    }
+    if let Some(xmp) = &metadata.xmp {
+        add_item(b"mime", b"\0application/rdf+xml\0", xmp.clone())?;
+    }
+
+    let mut properties: Vec<_> = image.properties.iter().map(|&p| (p, None)).collect();
+    let mut icc_box = Vec::new();
+    let icc_index = if let Some(icc) = &metadata.icc {
+        push(&mut icc_box, b"colr", &[b"prof", icc.as_slice()].concat())?;
+        let property = super::boxes(&icc_box)?.into_iter().next().ok_or(INVALID)?;
+        properties.push((property, None));
+        Some(u16::try_from(properties.len()).map_err(|_| LAYOUT)?)
+    } else {
+        None
+    };
+    let associations = image.items.iter().map(|(&id, item)| {
+        let mut list = item.associations.clone();
+        if let Some(icc) = icc_index.filter(|_| id == image.primary) {
+            // Keep the encoder's bitstream and tile colour declarations.
+            list.retain(|&association| {
+                image.properties[usize::from(association & 0x7fff) - 1].kind != *b"colr"
+            });
+            list.push(icc);
+        }
+        (id, list)
+    });
+    let iprp = property_box(associations, properties)?;
+    image.pack(&entries, &payloads, &links, &iprp)
+}
+
 impl Heif<'_> {
     pub fn decode(&self, cancelled: impl Fn() -> bool) -> Result<Decoded, Error> {
         let mut tiles = Vec::new();
@@ -532,6 +609,17 @@ impl Heif<'_> {
             links.push((*b"cdsc", id, vec![output.primary]));
         }
 
+        let iprp = property_box(associations, properties)?;
+        output.pack(&entries, &payloads, &links, &iprp)
+    }
+
+    fn pack(
+        &self,
+        entries: &[Vec<u8>],
+        payloads: &[(u32, Vec<u8>)],
+        links: &[([u8; 4], u32, Vec<u32>)],
+        iprp: &[u8],
+    ) -> Result<Vec<u8>, Error> {
         let wide = links
             .iter()
             .flat_map(|(_, from, to)| std::iter::once(from).chain(to))
@@ -544,7 +632,7 @@ impl Heif<'_> {
                 body.extend_from_slice(&(value as u16).to_be_bytes());
             }
         };
-        for (kind, from, to) in &links {
+        for (kind, from, to) in links {
             let mut body = Vec::new();
             put(&mut body, *from);
             let count = u16::try_from(to.len()).map_err(|_| LAYOUT)?;
@@ -554,7 +642,6 @@ impl Heif<'_> {
             }
             push(&mut refs, kind, &body)?;
         }
-        let iprp = property_box(associations, properties)?;
         let entry_slices: Vec<&[u8]> = entries.iter().map(Vec::as_slice).collect();
         let hdlr = super::one(&self.meta, b"hdlr")?.ok_or(INVALID)?;
         let ftyp = super::one(&self.top, b"ftyp")?.ok_or(INVALID)?;
@@ -562,13 +649,13 @@ impl Heif<'_> {
             let mut meta = vec![0; 4];
             meta.extend_from_slice(hdlr.raw);
             let mut pitm = vec![1, 0, 0, 0];
-            pitm.extend_from_slice(&output.primary.to_be_bytes());
+            pitm.extend_from_slice(&self.primary.to_be_bytes());
             push(&mut meta, b"pitm", &pitm)?;
             info(&mut meta, &entry_slices)?;
             if refs.len() > 4 {
                 push(&mut meta, b"iref", &refs)?;
             }
-            push(&mut meta, b"iprp", &iprp)?;
+            push(&mut meta, b"iprp", iprp)?;
             let mut offset = base;
             let list: Vec<(u32, u16, u64, u64)> = payloads
                 .iter()

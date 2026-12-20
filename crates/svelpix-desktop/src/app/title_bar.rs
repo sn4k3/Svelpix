@@ -10,6 +10,7 @@ impl SvelpixApp {
         let theme = cx.theme();
         let pages = [
             (Page::Queue, "nav-queue", Symbol::Images),
+            (Page::Convert, "nav-convert", Symbol::File),
             (Page::Statistics, "nav-statistics", Symbol::ChartColumn),
             (Page::History, "settings-section-history", Symbol::Calendar),
         ];

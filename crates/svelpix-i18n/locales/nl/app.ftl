@@ -307,3 +307,15 @@ update-error-install = De installatie is mislukt ({ $detail }). De huidige versi
 profile-formats =
     Kwaliteit en adaptief zoeken gelden voor JPEG, WebP en JPEG XL met verlies, AVIF en HEIC.
     PNG, GIF, TIFF en verliesvrije WebP en JPEG XL blijven verliesvrij.
+
+nav-convert = Converteren
+convert-files = Te converteren bestanden
+convert-drop-hint = Converteer afbeeldingen naar een ander formaat en behoud de originelen.
+convert-status-running = Bezig met converteren…
+convert-status-done = Geconverteerd
+convert-output-required = Kies een doelmap voordat je converteert.
+convert-custom-quality = Aangepaste doelwaarde
+convert-copy-from-queue = Kopiëren uit wachtrij
+convert-target-format = Doelformaat
+convert-png-lossless = PNG is altijd verliesvrij.
+convert-alpha-hint = Afbeeldingen met transparantie worden overgeslagen.

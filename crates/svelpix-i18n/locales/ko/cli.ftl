@@ -146,11 +146,12 @@ cli-help-common-arg-min_savings_percent = 파일을 유지하기 위한 최소 �
 cli-help-common-arg-min_savings_kib = 파일을 유지하기 위한 최소 절감량(KiB, 기본값 0).
 cli-help-common-arg-csv = 모든 파일의 CSV 보고서도 이 경로에 씁니다.
 cli-help-common-arg-quiet = 요약만 출력합니다.
-cli-help-export = 크기를 조정한 사본(웹, 이메일 또는 사용자 지정 크기)을 별도 폴더에 씁니다. HDR 및 모션 포토는 거부됩니다.
+cli-help-export = 크기나 형식을 변경한 복사본을 별도 폴더에 저장합니다.
 cli-help-export-arg-paths = 파일 및/또는 폴더.
 cli-help-export-arg-output = 출력 폴더(필수). 상대 폴더 구조가 유지됩니다.
 cli-help-export-arg-preset = 내보내기 프리셋: web(2560 px), email(1600 px), original-size 또는 custom.
-cli-help-export-arg-format = JPEG 사진의 출력 형식. 이 빌드는 JPEG만 쓰며 다른 출력 형식은 거부됩니다. 다른 파일은 원래 형식을 유지합니다.
+cli-help-export-arg-format = JPEG, PNG, WebP, AVIF 또는 JPEG XL로 변환합니다. 생략하면 원본 형식을 유지합니다.
+cli-help-export-arg-lossless = 무손실 변환을 사용합니다. PNG, WebP, JPEG XL에서 사용할 수 있습니다.
 cli-help-export-arg-max_width = 최대 너비(픽셀, 0 = 제한 없음). 확대하지 않습니다.
 cli-help-export-arg-max_height = 최대 높이(픽셀, 0 = 제한 없음). 확대하지 않습니다.
 cli-help-export-arg-min_score = 크기를 조정한 이미지 대비 인코딩 결과의 최소 SSIMULACRA2 점수(50–100).

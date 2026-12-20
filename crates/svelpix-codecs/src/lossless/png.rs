@@ -1,10 +1,14 @@
 //! PNG recompresses the IDAT run and applies the requested metadata policy.
 
-use std::{borrow::Cow, io::Cursor};
+use std::{
+    borrow::Cow,
+    io::{Cursor, Read, Write},
+};
 
+use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
 pub const DEFAULT_LEVEL: u8 = 2;
 
-use super::{Error, ExifRewrite};
+use super::{Error, ExifRewrite, Metadata};
 use crate::resize::{Samples, from8, to8};
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
@@ -60,6 +64,33 @@ fn carried(kind: &[u8; 4]) -> bool {
 }
 
 const COMMENT: &[u8] = b"Comment\0";
+const XMP: &[u8] = b"XML:com.adobe.xmp\0";
+
+fn chunk_bytes(kind: &[u8; 4], body: &[u8]) -> Result<Vec<u8>, Error> {
+    let len = u32::try_from(body.len()).map_err(|_| INVALID)?;
+    let mut raw = len.to_be_bytes().to_vec();
+    raw.extend_from_slice(kind);
+    raw.extend_from_slice(body);
+    raw.extend_from_slice(&crc32fast::hash(&raw[4..]).to_be_bytes());
+    Ok(raw)
+}
+
+fn inflate_metadata(data: &[u8], budget: u64) -> Result<Vec<u8>, Error> {
+    let mut decoded = Vec::new();
+    ZlibDecoder::new(data)
+        .take(budget.saturating_add(1))
+        .read_to_end(&mut decoded)
+        .map_err(|_| INVALID)?;
+    if decoded.len() as u64 > budget {
+        return Err(Error::Layout("PNG compressed metadata exceeds limit"));
+    }
+    Ok(decoded)
+}
+
+fn after_nul(data: &[u8]) -> Result<&[u8], Error> {
+    let end = data.iter().position(|&byte| byte == 0).ok_or(INVALID)?;
+    Ok(&data[end + 1..])
+}
 
 /// A `Comment` text chunk: `tEXt` for ASCII, uncompressed `iTXt` otherwise.
 fn comment_chunk(text: &str) -> Result<Vec<u8>, Error> {
@@ -71,12 +102,7 @@ fn comment_chunk(text: &str) -> Result<Vec<u8>, Error> {
     if text.contains('\0') {
         return Err(Error::Encode("PNG comment contains NUL".into()));
     }
-    let len = u32::try_from(body.len()).map_err(|_| Error::Encode("PNG comment".into()))?;
-    let mut raw = len.to_be_bytes().to_vec();
-    raw.extend_from_slice(kind);
-    raw.extend_from_slice(&body);
-    raw.extend_from_slice(&crc32fast::hash(&raw[4..]).to_be_bytes());
-    Ok(raw)
+    chunk_bytes(kind, &body)
 }
 
 /// The text of an uncompressed `Comment` chunk.
@@ -237,6 +263,50 @@ impl<'a> Png<'a> {
             .and_then(|c| c.raw.get(8..c.raw.len() - 4))
     }
 
+    pub fn conversion_metadata(self, strip: bool, budget: u64) -> Result<Metadata, Error> {
+        let mut metadata = Metadata {
+            exif: self.exif().map(<[u8]>::to_vec),
+            ..Metadata::default()
+        };
+        for chunk in self.chunks() {
+            let body = &chunk.raw[8..chunk.raw.len() - 4];
+            match &chunk.kind {
+                b"mDCV" | b"cLLI" => return Err(Error::Hdr("PNG HDR metadata")),
+                b"cICP" if matches!(body.get(1), Some(16 | 18)) => {
+                    return Err(Error::Hdr("PNG HDR transfer function"));
+                }
+                b"iCCP" => {
+                    let compressed = after_nul(body)?;
+                    let compressed = compressed.strip_prefix(&[0]).ok_or(INVALID)?;
+                    if metadata
+                        .icc
+                        .replace(inflate_metadata(compressed, budget)?)
+                        .is_some()
+                    {
+                        return Err(Error::Layout("multiple PNG ICC profiles"));
+                    }
+                }
+                b"iTXt" if !strip => {
+                    let Some(rest) = body.strip_prefix(XMP) else {
+                        continue;
+                    };
+                    let (flags, fields) = rest.split_first_chunk::<2>().ok_or(INVALID)?;
+                    let text = after_nul(after_nul(fields)?)?;
+                    let xmp = match flags {
+                        [0, 0] => text.to_vec(),
+                        [1, 0] => inflate_metadata(text, budget)?,
+                        _ => return Err(INVALID),
+                    };
+                    if metadata.xmp.replace(xmp).is_some() {
+                        return Err(Error::Layout("multiple PNG XMP packets"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok(metadata)
+    }
+
     /// Decoded samples on the 16-bit scale and the stored depth (8 or 16).
     /// Palettes and transparency keys are expanded to colour and alpha.
     pub fn samples(self, budget: u64) -> Result<(Samples, u32), Error> {
@@ -281,37 +351,7 @@ impl<'a> Png<'a> {
         level: u8,
         rewrite: Option<ExifRewrite>,
     ) -> Result<Vec<u8>, Error> {
-        let color_type = match (image.channels, image.alpha) {
-            (1, false) => oxipng::ColorType::Grayscale {
-                transparent_shade: None,
-            },
-            (2, true) => oxipng::ColorType::GrayscaleAlpha,
-            (3, false) => oxipng::ColorType::RGB {
-                transparent_color: None,
-            },
-            (4, true) => oxipng::ColorType::RGBA,
-            _ => return Err(INVALID),
-        };
-        let (bit_depth, data) = if depth == 16 {
-            (
-                oxipng::BitDepth::Sixteen,
-                image.data.iter().flat_map(|v| v.to_be_bytes()).collect(),
-            )
-        } else {
-            (
-                oxipng::BitDepth::Eight,
-                image.data.iter().map(|&v| to8(v)).collect(),
-            )
-        };
-        let raw = oxipng::RawImage::new(image.width, image.height, color_type, bit_depth, data)
-            .map_err(|e| Error::Encode(e.to_string()))?;
-        let options = oxipng::Options {
-            optimize_alpha: false,
-            ..oxipng::Options::from_preset(level.min(6))
-        };
-        let encoded = raw
-            .create_optimized_png(&options)
-            .map_err(|e| Error::Encode(e.to_string()))?;
+        let encoded = encode_samples(image, depth, level, false)?;
         let encoded = Png::parse(&encoded)?;
         let coding: Vec<Chunk<'_>> = encoded
             .chunks()
@@ -345,7 +385,87 @@ impl<'a> Png<'a> {
         }
         Ok(output)
     }
+}
 
+fn encode_samples(
+    image: &Samples,
+    depth: u32,
+    level: u8,
+    keep_color_type: bool,
+) -> Result<Vec<u8>, Error> {
+    let color_type = match (image.channels, image.alpha) {
+        (1, false) => oxipng::ColorType::Grayscale {
+            transparent_shade: None,
+        },
+        (2, true) => oxipng::ColorType::GrayscaleAlpha,
+        (3, false) => oxipng::ColorType::RGB {
+            transparent_color: None,
+        },
+        (4, true) => oxipng::ColorType::RGBA,
+        _ => return Err(INVALID),
+    };
+    let (bit_depth, data) = if depth == 16 {
+        (
+            oxipng::BitDepth::Sixteen,
+            image.data.iter().flat_map(|v| v.to_be_bytes()).collect(),
+        )
+    } else {
+        (
+            oxipng::BitDepth::Eight,
+            image.data.iter().map(|&v| to8(v)).collect(),
+        )
+    };
+    let raw = oxipng::RawImage::new(image.width, image.height, color_type, bit_depth, data)
+        .map_err(|e| Error::Encode(e.to_string()))?;
+    let mut options = oxipng::Options {
+        optimize_alpha: false,
+        ..oxipng::Options::from_preset(level.min(6))
+    };
+    options.grayscale_reduction &= !keep_color_type;
+    raw.create_optimized_png(&options)
+        .map_err(|e| Error::Encode(e.to_string()))
+}
+
+pub fn encode(
+    image: &Samples,
+    depth: u32,
+    level: u8,
+    metadata: &Metadata,
+    comment: Option<&str>,
+) -> Result<Vec<u8>, Error> {
+    let encoded = encode_samples(image, depth, level, metadata.icc.is_some())?;
+    let png = Png::parse(&encoded)?;
+    let mut chunks = png.chunks();
+    let mut output = SIGNATURE.to_vec();
+    output.extend_from_slice(chunks.next().ok_or(INVALID)?.raw);
+    if let Some(icc) = &metadata.icc {
+        let mut zlib = ZlibEncoder::new(b"ICC\0\0".to_vec(), Compression::default());
+        let body = zlib
+            .write_all(icc)
+            .and_then(|_| zlib.finish())
+            .map_err(|e| Error::Encode(e.to_string()))?;
+        output.extend_from_slice(&chunk_bytes(b"iCCP", &body)?);
+    }
+    if let Some(exif) = &metadata.exif {
+        output.extend_from_slice(&chunk_bytes(b"eXIf", exif)?);
+    }
+    if let Some(xmp) = &metadata.xmp {
+        std::str::from_utf8(xmp).map_err(|_| Error::Layout("PNG XMP must be UTF-8"))?;
+        output.extend_from_slice(&chunk_bytes(b"iTXt", &[XMP, b"\0\0\0\0", xmp].concat())?);
+    }
+    let stamp = comment.map(comment_chunk).transpose()?;
+    for chunk in chunks {
+        if chunk.kind == *b"IEND"
+            && let Some(stamp) = &stamp
+        {
+            output.extend_from_slice(stamp);
+        }
+        output.extend_from_slice(chunk.raw);
+    }
+    Ok(output)
+}
+
+impl Png<'_> {
     pub fn optimize(self, rewrite: Option<ExifRewrite>) -> Result<Vec<u8>, Error> {
         self.optimize_with_level(rewrite, DEFAULT_LEVEL, None)
     }

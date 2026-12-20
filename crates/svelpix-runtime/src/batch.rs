@@ -284,6 +284,7 @@ pub struct BatchRequest {
     /// Write each copy next to its source as `<stem><suffix>.<ext>` instead
     /// of under `output_dir`. Sources whose stem already ends with the suffix
     /// are earlier copies and are not discovered. Ignored for in-place runs.
+    /// An empty suffix is accepted only for conversions that change the extension.
     pub copy_suffix: Option<String>,
     pub policy: OptimizationPolicy,
     pub dry_run: bool,
@@ -699,7 +700,9 @@ fn process_inner(
         return r;
     }
     let source_hash = before.hash.to_hex().to_string();
-    if req.known_outputs.contains(&source_hash) {
+    if req.known_outputs.contains(&source_hash)
+        && !matches!(req.operation, Operation::Export(options) if options.is_conversion())
+    {
         let mut r = fail(
             FileStatus::Skipped,
             ReasonCode::AlreadyOptimized,
@@ -729,6 +732,21 @@ fn process_inner(
             req.policy.profile,
             header.hdr_detected && header.capability.optimize_same_format,
         )
+    };
+    let need = match req.operation {
+        Operation::Export(options) if options.is_conversion() => {
+            let (w, h) = svelpix_core::planned_geometry(&data, &options, &policy)
+                .map_or((width, height), |(g, _, _)| {
+                    (u32::from(g.width), u32::from(g.height))
+                });
+            need.max(svelpix_core::Inspection::raster_memory(
+                options.format.image_format(),
+                w,
+                h,
+                data.len() as u64,
+            ))
+        }
+        _ => need,
     };
     let total = req.policy.limits.memory_budget_bytes;
     if need > total {
@@ -761,6 +779,7 @@ fn process_inner(
     let mut not_resized = None;
     if let Operation::Export(options) = req.operation
         && !(options.optimize_fallback
+            && !options.is_conversion()
             && svelpix_core::planned_geometry(&data, &options, &policy)
                 .is_some_and(|(g, w, h)| g.is_unchanged(w, h)))
     {
@@ -774,7 +793,8 @@ fn process_inner(
             options: &options,
             cancel,
         });
-        if !(options.optimize_fallback && r.status == FileStatus::Skipped) {
+        if options.is_conversion() || !options.optimize_fallback || r.status != FileStatus::Skipped
+        {
             return r;
         }
         not_resized = Some((
@@ -946,7 +966,13 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     r.method = Some("export");
     r.score = Some(e.score);
     r.quality = Some(e.quality);
-    r.progressive = (r.format == ImageFormat::Jpeg).then_some(true);
+    let conversion = j.options.is_conversion();
+    let output_format = if conversion {
+        j.options.format.image_format()
+    } else {
+        r.format
+    };
+    r.progressive = (output_format == ImageFormat::Jpeg).then_some(true);
     r.candidates_evaluated = e.candidates_evaluated;
     r.validation = Some(e.validation);
     r.output_hash = Some(blake3::hash(&e.bytes).to_hex().to_string());
@@ -956,6 +982,13 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         return r;
     }
     let precommit = || source_unchanged(path, j.before, j.cancel);
+    let output_name = |relative: &Path| {
+        if conversion {
+            relative.with_extension(j.options.format.extension())
+        } else {
+            relative.to_owned()
+        }
+    };
     // Exports are never written over an original: a same-folder copy or the
     // output folder.
     let written = match (
@@ -964,17 +997,33 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         j.req.output_dir.as_deref(),
     ) {
         (None, Some(suffix), _) => {
-            let (Some(dir), Some(name)) = (path.parent(), suffixed_name(path, suffix)) else {
+            let name = if suffix.is_empty()
+                && conversion
+                && path
+                    .extension()
+                    .is_none_or(|ext| !ext.eq_ignore_ascii_case(j.options.format.extension()))
+            {
+                path.file_name().map(std::ffi::OsStr::to_os_string)
+            } else {
+                suffixed_name(path, suffix)
+            };
+            let (Some(dir), Some(name)) = (path.parent(), name) else {
                 r.status = FileStatus::Failed;
                 r.reason = Some(ReasonCode::PathNotAllowed);
                 r.detail = Some("invalid copy name".into());
                 return r;
             };
-            write_output(dir, Path::new(&name), &e.bytes, j.req.collision, precommit)
+            write_output(
+                dir,
+                &output_name(Path::new(&name)),
+                &e.bytes,
+                j.req.collision,
+                precommit,
+            )
         }
         (None, None, Some(out_dir)) => write_output(
             out_dir,
-            &j.file.relative,
+            &output_name(&j.file.relative),
             &e.bytes,
             j.req.collision,
             precommit,

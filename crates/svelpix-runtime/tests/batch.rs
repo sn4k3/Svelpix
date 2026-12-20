@@ -2,7 +2,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use svelpix_codecs::{ChromaSampling, JpegEncodeParams, QuantTables, encode_jpeg, synthetic};
-use svelpix_core::{ExportOptions, ExportPreset, OptimizationPolicy, ReasonCode};
+use svelpix_core::{ExportFormat, ExportOptions, ExportPreset, OptimizationPolicy, ReasonCode};
 use svelpix_runtime::{
     BatchControl, BatchEvent, BatchRequest, CollisionPolicy, DiscoveryFilter, FileStatus, History,
     Operation, RunContext, run_batch,
@@ -34,6 +34,43 @@ fn request(roots: Vec<std::path::PathBuf>, out: &Path, dry_run: bool) -> BatchRe
         known_outputs: Default::default(),
         in_place: None,
         ..Default::default()
+    }
+}
+
+#[test]
+fn converts_folder_with_target_extensions_and_preserves_originals() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(src.join("nested")).expect("create source tree");
+    let photo = jpeg(95);
+    let sources = [src.join("a.JPEG"), src.join("nested/b.jpg")];
+    for source in &sources {
+        std::fs::write(source, &photo).expect("write fixture");
+    }
+    let mut req = request(vec![src.clone()], &out, false);
+    req.operation = Operation::Export(ExportOptions::conversion(ExportFormat::Png));
+    let summary = run_batch(&req, &BatchControl::default(), &|_| {});
+    assert_eq!(summary.exported, 2, "{summary:?}");
+    for path in ["in/a.png", "in/nested/b.png"] {
+        let output = std::fs::read(out.join(path)).expect("read converted PNG");
+        assert!(output.starts_with(b"\x89PNG\r\n\x1a\n"));
+    }
+
+    req.output_dir = None;
+    req.copy_suffix = Some("-copy".into());
+    let collision = src.join("a-copy.png");
+    std::fs::write(&collision, b"existing").expect("create collision");
+    let summary = run_batch(&req, &BatchControl::default(), &|_| {});
+    assert_eq!(summary.exported, 2, "{summary:?}");
+    assert!(src.join("a-copy (1).png").is_file());
+    assert!(src.join("nested/b-copy.png").is_file());
+    assert_eq!(
+        std::fs::read(collision).expect("read collision"),
+        b"existing"
+    );
+    for source in &sources {
+        assert_eq!(std::fs::read(source).expect("read original"), photo);
     }
 }
 

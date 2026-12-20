@@ -7,7 +7,7 @@ svelpix [--language <system|BCP47>] [-v] <COMMAND>
 
   inspect    Read-only inspection of format, HDR/motion signals and optimizability
   optimize   Optimize photos into a separate folder or replace originals with --replace
-  export     Resized copies (web, e-mail, custom) into a separate folder
+  export     Resized or converted copies into a separate folder
   validate   Compare an optimized candidate with its original
   benchmark  Measure savings, scores and speed without writing images
   watch      Optimize photos as they arrive in watched folders
@@ -153,9 +153,9 @@ temporary file and renamed, never appended.
 
 ## `svelpix export <PATHS>... -o <DIR> [options]`
 
-Writes resized, re-encoded copies for sharing, each in its source format. This is an explicit
-transformation, separate from optimization: pixels change by design, so the
-copy is scored against the *resized* image, not the original.
+Writes resized or converted copies for sharing. Without `--format`, export
+keeps the source format and defaults to the web preset. With `--format`,
+conversion defaults to the original dimensions.
 
 | Option | Meaning |
 | --- | --- |
@@ -167,18 +167,28 @@ copy is scored against the *resized* image, not the original.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | Output format for JPEG photos: `jpeg` only in this version; `avif`, `jxl` and `webp` are refused with exit code 2. Other formats keep their own format. |
+| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif` or `jxl`. Copies use the target extension. |
+| `--lossless` | Require exact decoded pixels with PNG, WebP or JPEG XL. PNG always uses lossless coding. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
 
 Rules work in the displayed orientation (EXIF rotation included): crop
 first, then the smallest of the box, long edge and megapixel limits. Example:
 `svelpix export Trip -o Trip-insta --resize portrait-4-5`.
 
+To convert a folder to lossless WebP at its original dimensions, run
+`svelpix export Trip -o Trip-webp --format webp --lossless`. Conversion
+skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
+JPEG and the bundled AVIF encoder require opaque pixels
+(`CONVERSION_ALPHA_UNSUPPORTED`). Animated sources are skipped with
+`UNSUPPORTED_OPERATION`. Use `--min-score` to set the SSIMULACRA2
+threshold for lossy conversions.
+
 Status `exported` (or `would_export` with `--dry-run`); human output shows
 the new dimensions. HDR gain-map photos, motion photos, files with unknown
 trailing data and files whose metadata cannot stay ahead of the image are
 skipped: their auxiliary data cannot survive a resize. Metadata is kept;
-a `COM` segment records the export. The summary adds `exported`,
+a JPEG COM segment or PNG Comment chunk records conversions unless
+`--no-comment` is set. The summary adds `exported`,
 `exported_original_bytes` and `exported_output_bytes`.
 
 ## `svelpix validate <ORIGINAL> <CANDIDATE> [--profile P] [--unsigned-copies] [--json]`
@@ -274,5 +284,5 @@ Exit code 1 if the check, download, verification or install fails.
 | --- | --- |
 | 0 | Completed. Skipped files are not errors. |
 | 1 | At least one file failed (read/write error, decode error and so on). |
-| 2 | Usage error (bad arguments, missing `--output`, invalid exclusion pattern, unsupported export format). |
+| 2 | Usage error (bad arguments, missing `--output`, invalid exclusion pattern). |
 | 3 | `validate`: the candidate did not pass validation. |

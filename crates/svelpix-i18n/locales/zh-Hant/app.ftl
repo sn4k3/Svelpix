@@ -291,3 +291,15 @@ update-error-install = 安裝失敗（{ $detail }）。目前版本未變更。
 profile-formats =
     品質與自適應搜尋適用於 JPEG、有損 WebP 和 JPEG XL、AVIF 及 HEIC。
     PNG、GIF、TIFF 和無損 WebP、JPEG XL 維持無損。
+
+nav-convert = 轉換
+convert-files = 待轉換檔案
+convert-drop-hint = 將影像轉換為其他格式並保留原始檔案。
+convert-status-running = 正在轉換…
+convert-status-done = 已轉換
+convert-output-required = 請先選擇輸出資料夾，再開始轉換。
+convert-custom-quality = 自訂目標分數
+convert-copy-from-queue = 從佇列複製
+convert-target-format = 目標格式
+convert-png-lossless = PNG 一律使用無失真壓縮。
+convert-alpha-hint = 含透明區域的影像將略過。

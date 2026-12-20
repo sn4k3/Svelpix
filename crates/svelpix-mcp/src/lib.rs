@@ -453,19 +453,20 @@ pub enum ExportPresetId {
     Custom,
 }
 
-/// Export formats. Only `jpeg` is available in this build; the others are
-/// rejected with `UNSUPPORTED_OPERATION`.
+/// Still image conversion targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormatId {
+    Heic,
     #[default]
     Jpeg,
+    Png,
     Avif,
     Jxl,
     Webp,
 }
 
-/// `export_images` input: explicit resized copies in a write root.
+/// `export_images` input for resized or converted copies in a write root.
 #[derive(Debug, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ExportRequest {
@@ -476,13 +477,19 @@ pub struct ExportRequest {
     pub paths: Vec<String>,
     /// Destination folder inside an allowed write root (required).
     pub output_dir: String,
-    /// Must be true: confirms that a transformed (resized/re-encoded) copy
-    /// is intended rather than a preserving optimization.
+    /// Must be true to confirm a resized or converted copy.
     pub confirm_transform: bool,
     #[serde(default)]
-    pub preset: ExportPresetId,
+    pub preset: Option<ExportPresetId>,
     #[serde(default)]
     pub format: ExportFormatId,
+    /// Convert even when the target is the default JPEG. Other targets
+    /// opt in automatically.
+    #[serde(default)]
+    pub convert: bool,
+    /// Require exact decoded pixels (PNG, WebP or JPEG XL).
+    #[serde(default)]
+    pub lossless: bool,
     /// Bounding box in pixels (0 = unlimited); overrides the preset. Never upscales.
     #[serde(default)]
     pub max_width: Option<u32>,
@@ -525,6 +532,8 @@ pub struct ExportRequest {
 pub struct ExportCapability {
     pub format: String,
     pub supported: bool,
+    pub lossless: bool,
+    pub alpha: bool,
     /// Gain-map and Motion Photo files are always refused by exports.
     pub hdr: bool,
     pub motion: bool,
@@ -862,6 +871,8 @@ impl SvelpixServer {
                 .map(|f| ExportCapability {
                     format: f.id().into(),
                     supported: f.supported(),
+                    lossless: f.supports_lossless(),
+                    alpha: f.supports_alpha(),
                     hdr: false,
                     motion: false,
                     presets: if f.supported() {
@@ -1106,10 +1117,10 @@ impl SvelpixServer {
         .map(Json)
     }
 
-    /// Explicit resized/re-encoded copies into a write root.
+    /// Explicit resized or converted copies into a write root.
     #[tool(
         name = "export_images",
-        description = "Explicitly opt-in transformation: write resized, re-encoded copies in each file's own format (presets web, email, original_size or custom) of authorized files into output_dir inside a write root. Requires confirm_transform=true. Never in place, never upscales; HDR gain-map and Motion Photo files are refused (their auxiliary data cannot survive a resize). Only format 'jpeg' is available for JPEG files. Returns a job.",
+        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif and jxl. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP and JPEG XL. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. HDR gain maps and Motion Photos are refused for conversion. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1132,15 +1143,17 @@ impl SvelpixServer {
     ) -> Result<Json<JobStatus>, ErrorData> {
         if !req.confirm_transform {
             return Err(ErrorData::invalid_params(
-                "confirm_transform must be true: exports change pixel dimensions and re-encode",
+                "confirm_transform must be true for resize or conversion",
                 None,
             ));
         }
         let format = match req.format {
             ExportFormatId::Jpeg => ExportFormat::Jpeg,
+            ExportFormatId::Png => ExportFormat::Png,
             ExportFormatId::Avif => ExportFormat::Avif,
             ExportFormatId::Jxl => ExportFormat::Jxl,
             ExportFormatId::Webp => ExportFormat::Webp,
+            ExportFormatId::Heic => ExportFormat::Heic,
         };
         if !format.supported() {
             return Err(tool_error(
@@ -1148,7 +1161,12 @@ impl SvelpixServer {
                 format!("export to {} is not available in this build", format.id()),
             ));
         }
-        let preset = match req.preset {
+        let convert = req.convert || format != ExportFormat::Jpeg || req.lossless;
+        let preset = match req.preset.unwrap_or(if convert {
+            ExportPresetId::OriginalSize
+        } else {
+            ExportPresetId::Web
+        }) {
             ExportPresetId::Web => ExportPreset::Web,
             ExportPresetId::Email => ExportPreset::Email,
             ExportPresetId::OriginalSize => ExportPreset::OriginalSize,
@@ -1182,6 +1200,8 @@ impl SvelpixServer {
             min_score: req.min_score.unwrap_or(defaults.min_score),
             rules,
             optimize_fallback: false,
+            convert,
+            lossless: req.lossless,
         };
         if !options.is_valid() {
             return Err(ErrorData::invalid_params(
@@ -1787,8 +1807,10 @@ mod tests {
             paths: paths.iter().map(|p| (*p).to_owned()).collect(),
             output_dir: output_dir.into(),
             confirm_transform: true,
-            preset: ExportPresetId::Custom,
+            preset: Some(ExportPresetId::Custom),
             format: ExportFormatId::Jpeg,
+            convert: false,
+            lossless: false,
             max_width: Some(128),
             max_height: Some(128),
             min_score: Some(70.0),
@@ -1816,9 +1838,12 @@ mod tests {
         let mut unconfirmed = export_req(&["a.jpg"], "web");
         unconfirmed.confirm_transform = false;
         assert!(s.export_t(Parameters(unconfirmed)).await.is_err());
-        let mut avif = export_req(&["a.jpg"], "web");
-        avif.format = ExportFormatId::Avif;
-        assert!(s.export_t(Parameters(avif)).await.is_err());
+        let mut png = export_req(&["a.jpg"], "web");
+        png.format = ExportFormatId::Png;
+        png.lossless = true;
+        let Json(converted) = s.export_t(Parameters(png)).await.expect("convert");
+        assert_eq!(converted.summary.exported, 1, "{converted:?}");
+        assert!(out.join("web/a.png").is_file());
         let mut bad_score = export_req(&["a.jpg"], "web");
         bad_score.min_score = Some(20.0);
         assert!(s.export_t(Parameters(bad_score)).await.is_err());

@@ -10,7 +10,7 @@ use super::{
     Error, ExifRewrite,
     bmff::{self, BoxRef},
 };
-pub use rebuild::Decoded;
+pub use rebuild::{Decoded, attach_metadata};
 pub use svelpix_syscodec::RgbImage;
 pub use svelpix_syscodec::availability;
 
@@ -692,6 +692,13 @@ impl<'a> Heif<'a> {
             .values()
             .find(|item| item.kind == Kind::Exif && !item.hdr_metadata)
             .and_then(|item| exif_tiff(item.bytes))
+    }
+
+    pub fn xmp(&self) -> Option<&'a [u8]> {
+        self.items
+            .values()
+            .find(|item| item.kind == Kind::Xmp && !item.hdr_metadata)
+            .map(|item| item.bytes)
     }
 }
 

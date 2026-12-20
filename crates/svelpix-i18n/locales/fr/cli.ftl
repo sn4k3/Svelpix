@@ -123,11 +123,12 @@ cli-help-common-arg-min_savings_percent = Gain minimal, en pourcentage, pour con
 cli-help-common-arg-min_savings_kib = Gain minimal, en Kio, pour conserver un fichier (0 par défaut).
 cli-help-common-arg-csv = Écrire aussi un rapport CSV de tous les fichiers à cet emplacement.
 cli-help-common-arg-quiet = N’afficher que le résumé.
-cli-help-export = Écrire des copies redimensionnées (web, e-mail ou tailles personnalisées) dans un dossier distinct. Les photos HDR et animées sont refusées.
+cli-help-export = Enregistre les copies redimensionnées ou converties dans un dossier séparé.
 cli-help-export-arg-paths = Fichiers et/ou dossiers.
 cli-help-export-arg-output = Dossier de sortie (obligatoire). L’arborescence relative est conservée.
 cli-help-export-arg-preset = Préréglage d’exportation : web (2560 px), email (1600 px), original-size ou custom.
-cli-help-export-arg-format = Format de sortie des photos JPEG. Cette version n’écrit que du JPEG ; les autres formats de sortie sont refusés. Les autres fichiers gardent leur propre format.
+cli-help-export-arg-format = Convertit en JPEG, PNG, WebP, AVIF ou JPEG XL. Omettez cette option pour conserver le format d’origine.
+cli-help-export-arg-lossless = Exige une conversion sans perte. Disponible pour PNG, WebP et JPEG XL.
 cli-help-export-arg-max_width = Largeur maximale en pixels (0 = illimitée). N’agrandit jamais.
 cli-help-export-arg-max_height = Hauteur maximale en pixels (0 = illimitée). N’agrandit jamais.
 cli-help-export-arg-min_score = Score SSIMULACRA2 minimal de l’encodage par rapport à l’image redimensionnée (50–100).

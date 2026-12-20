@@ -216,6 +216,61 @@ fn subsampling(sampling: ChromaSampling) -> (usize, usize) {
 }
 
 impl Raster {
+    pub(super) fn from_rgb(image: &DecodedImage, use_icc: bool) -> Result<Self, Error> {
+        let dimensions = (image.width, image.height);
+        let gray = image.layout == PixelLayout::Gray;
+        if !(1..=8192).contains(&image.width) || !(1..=8192).contains(&image.height) {
+            return Err(Error::Unsupported("AVIF encoder dimensions"));
+        }
+        if image.pixels.len()
+            != usize::from(image.width) * usize::from(image.height) * if gray { 1 } else { 3 }
+        {
+            return Err(INVALID);
+        }
+        let matrix = if gray {
+            MatrixCoefficients::BT709
+        } else {
+            MatrixCoefficients::Identity
+        };
+        let signal = Signal {
+            depth: 8,
+            sampling: if gray {
+                ChromaSampling::Cs400
+            } else {
+                ChromaSampling::Cs444
+            },
+            position: ChromaSamplePosition::Unknown,
+            range: PixelRange::Full,
+            primaries: ColorPrimaries::BT709,
+            transfer: TransferCharacteristics::SRGB,
+            matrix,
+        };
+        let planes = if gray {
+            vec![image.pixels.iter().copied().map(u16::from).collect()]
+        } else {
+            // Full-range identity matrix uses G, B, R in the three AV1 planes.
+            [1, 2, 0]
+                .into_iter()
+                .map(|channel| {
+                    image
+                        .pixels
+                        .as_chunks::<3>()
+                        .0
+                        .iter()
+                        .map(|p| u16::from(p[channel]))
+                        .collect()
+                })
+                .collect()
+        };
+        Ok(Self {
+            dimensions,
+            signal,
+            planes,
+            rgb_signal: [1, 13, matrix as u16, 1],
+            use_icc,
+        })
+    }
+
     pub(super) fn size(&self) -> (u16, u16) {
         self.dimensions
     }
@@ -263,6 +318,40 @@ impl Raster {
     }
     pub fn rgb(&self) -> DecodedImage {
         let (width, height) = self.dimensions;
+        DecodedImage {
+            width,
+            height,
+            layout: if self.planes.len() == 1 {
+                PixelLayout::Gray
+            } else {
+                PixelLayout::Rgb
+            },
+            pixels: self.rgb_pixels(|value| (value * 255.0).round() as u8),
+        }
+    }
+
+    /// Decode to RGB without reducing high-depth AVIF to eight bits.
+    pub fn conversion_samples(&self) -> (crate::Samples, u32) {
+        let depth = if self.signal.depth == 8 { 8 } else { 16 };
+        let (width, height) = self.dimensions;
+        (
+            crate::Samples {
+                width: u32::from(width),
+                height: u32::from(height),
+                channels: if self.planes.len() == 1 { 1 } else { 3 },
+                alpha: false,
+                data: if depth == 8 {
+                    self.rgb_pixels(|value| crate::resize::from8((value * 255.0).round() as u8))
+                } else {
+                    self.rgb_pixels(|value| (value * 65535.0).round() as u16)
+                },
+            },
+            depth,
+        )
+    }
+
+    fn rgb_pixels<T>(&self, store: impl Fn(f64) -> T) -> Vec<T> {
+        let (width, height) = self.dimensions;
         let (w, h) = (usize::from(width), usize::from(height));
         let gray = self.planes.len() == 1;
         let mut pixels = Vec::with_capacity(w * h * if gray { 1 } else { 3 });
@@ -297,7 +386,7 @@ impl Raster {
             } else {
                 value
             };
-            (value * 255.0).round() as u8
+            store(value)
         };
         for (i, &y) in self.planes[0].iter().enumerate() {
             let y = (f64::from(y) - black) / yrange;
@@ -317,16 +406,7 @@ impl Raster {
                 pixels.extend([sample(r), sample((y - kr * r - kb * b) / kg), sample(b)]);
             }
         }
-        DecodedImage {
-            width,
-            height,
-            layout: if gray {
-                PixelLayout::Gray
-            } else {
-                PixelLayout::Rgb
-            },
-            pixels,
-        }
+        pixels
     }
 
     pub(super) fn encode(&self, quantizer: u8, speed: u8) -> Result<(Vec<u8>, Vec<u8>), Error> {

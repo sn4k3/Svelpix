@@ -28,17 +28,17 @@ use crate::optimize::{CheckStatus, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
 
-type Failure = (ReasonCode, String);
+pub(super) type Failure = (ReasonCode, String);
 
-fn failure(error: Error) -> Failure {
+pub(super) fn failure(error: Error) -> Failure {
     (reason(&error), error.to_string())
 }
 
-fn codec(error: svelpix_codecs::CodecError) -> Failure {
+pub(super) fn codec(error: svelpix_codecs::CodecError) -> Failure {
     (ReasonCode::EncodeFailed, error.to_string())
 }
 
-fn metric(error: svelpix_codecs::CodecError) -> Failure {
+pub(super) fn metric(error: svelpix_codecs::CodecError) -> Failure {
     (ReasonCode::DecodeFailed, error.to_string())
 }
 
@@ -112,13 +112,13 @@ pub(super) fn planned(
     Ok((plan_geometry(w, h, orientation, options), w, h))
 }
 
-struct Encoded {
-    bytes: Vec<u8>,
-    quality: u8,
-    score: f64,
-    candidates: usize,
+pub(super) struct Encoded {
+    pub(super) bytes: Vec<u8>,
+    pub(super) quality: u8,
+    pub(super) score: f64,
+    pub(super) candidates: usize,
     /// `Some(true)` when the output decodes to exactly the resized pixels.
-    exact: Option<bool>,
+    pub(super) exact: Option<bool>,
     note: &'static str,
 }
 
@@ -127,6 +127,15 @@ struct Encoded {
 fn search(
     target: f64,
     cancel: &AtomicBool,
+    encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
+) -> Result<Encoded, Failure> {
+    search_range(target, cancel, QUALITY_RANGE, encode)
+}
+
+pub(super) fn search_range(
+    target: f64,
+    cancel: &AtomicBool,
+    quality_range: (u8, u8),
     mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
 ) -> Result<Encoded, Failure> {
     let mut candidates = 0;
@@ -137,7 +146,7 @@ fn search(
         candidates += 1;
         encode(quality)
     };
-    let (mut lo, mut hi) = QUALITY_RANGE;
+    let (mut lo, mut hi) = quality_range;
     let mut best = match trial(hi)? {
         (bytes, score) if score >= target => (hi, bytes, score),
         (_, score) => {
@@ -157,6 +166,12 @@ fn search(
             _ => lo = mid,
         }
     }
+    if lo == quality_range.0 {
+        let (bytes, score) = trial(lo)?;
+        if score >= target {
+            best = (lo, bytes, score);
+        }
+    }
     let (quality, bytes, score) = best;
     Ok(Encoded {
         bytes,
@@ -168,7 +183,7 @@ fn search(
     })
 }
 
-fn lossless(bytes: Vec<u8>, exact: bool) -> Result<Encoded, Failure> {
+pub(super) fn lossless(bytes: Vec<u8>, exact: bool) -> Result<Encoded, Failure> {
     if !exact {
         return Err((
             ReasonCode::QualityThresholdNotMet,
@@ -185,7 +200,7 @@ fn lossless(bytes: Vec<u8>, exact: bool) -> Result<Encoded, Failure> {
     })
 }
 
-fn profile(icc: Option<&[u8]>) -> Result<Option<ColorProfile>, Failure> {
+pub(super) fn profile(icc: Option<&[u8]>) -> Result<Option<ColorProfile>, Failure> {
     icc.map(ColorProfile::from_icc)
         .transpose()
         .map_err(|e| (ReasonCode::UnsupportedColorProfile, e.to_string()))
@@ -193,7 +208,7 @@ fn profile(icc: Option<&[u8]>) -> Result<Option<ColorProfile>, Failure> {
 
 /// Gray or RGB image for the metric with transparent pixels shown black, so
 /// colour hidden under alpha never counts.
-fn visible(samples: &Samples) -> Result<DecodedImage, Failure> {
+pub(super) fn visible(samples: &Samples) -> Result<DecodedImage, Failure> {
     if !samples.alpha {
         return samples.metric_image().map_err(metric);
     }
@@ -207,7 +222,7 @@ fn visible(samples: &Samples) -> Result<DecodedImage, Failure> {
     shown.metric_image().map_err(metric)
 }
 
-fn reference(
+pub(super) fn reference(
     image: &DecodedImage,
     color: Option<&ColorProfile>,
 ) -> Result<MetricReference, Failure> {

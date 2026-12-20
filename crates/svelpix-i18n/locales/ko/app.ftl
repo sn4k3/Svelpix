@@ -302,3 +302,15 @@ update-error-install = 설치에 실패했습니다({ $detail }). 현재 버전�
 profile-formats =
     품질과 적응형 탐색은 JPEG, 손실 WebP 및 JPEG XL, AVIF, HEIC에 적용됩니다.
     PNG, GIF, TIFF와 무손실 WebP 및 JPEG XL은 무손실로 유지됩니다.
+
+nav-convert = 변환
+convert-files = 변환할 파일
+convert-drop-hint = 원본을 보존하면서 이미지를 다른 형식으로 변환합니다.
+convert-status-running = 변환 중…
+convert-status-done = 변환 완료
+convert-output-required = 변환하기 전에 출력 폴더를 선택하세요.
+convert-custom-quality = 사용자 지정 목표값
+convert-copy-from-queue = 대기열에서 복사
+convert-target-format = 대상 형식
+convert-png-lossless = PNG는 항상 무손실입니다.
+convert-alpha-hint = 투명 영역이 있는 이미지는 건너뜁니다.

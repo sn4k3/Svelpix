@@ -9,7 +9,9 @@ use std::collections::BTreeMap;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-use svelpix_core::{CustomProfile, FormatSet, MinSavings, Profile, ResizeRules, resize_preset};
+use svelpix_core::{
+    CustomProfile, ExportFormat, FormatSet, MinSavings, Profile, ResizeRules, resize_preset,
+};
 
 use crate::batch::ResourceMode;
 
@@ -180,6 +182,47 @@ impl Default for UpdateSettings {
     }
 }
 
+/// Where converted copies are written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConvertDestination {
+    #[default]
+    SameFolder,
+    SameFolderSuffix,
+    Folder,
+}
+
+/// Options for desktop conversion batches.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConvertSettings {
+    pub format: ExportFormat,
+    pub profile: Profile,
+    pub lossless: bool,
+    pub active_resize: Option<ResizeChoice>,
+    pub strip_metadata: bool,
+    pub optimization_comment: bool,
+    pub copy_destination: ConvertDestination,
+    pub copy_suffix: String,
+    pub output_dir: Option<PathBuf>,
+}
+
+impl Default for ConvertSettings {
+    fn default() -> Self {
+        Self {
+            format: ExportFormat::default(),
+            profile: Profile::Balanced,
+            lossless: false,
+            active_resize: None,
+            strip_metadata: false,
+            optimization_comment: true,
+            copy_destination: ConvertDestination::SameFolder,
+            copy_suffix: "-converted".into(),
+            output_dir: None,
+        }
+    }
+}
+
 /// Persisted settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -262,6 +305,8 @@ pub struct Settings {
     /// default.
     pub preview_maximize: bool,
     pub updates: UpdateSettings,
+    #[serde(default)]
+    pub convert: ConvertSettings,
 }
 
 impl Default for Settings {
@@ -307,6 +352,7 @@ impl Default for Settings {
             preview_slider: false,
             preview_maximize: true,
             updates: UpdateSettings::default(),
+            convert: ConvertSettings::default(),
         }
     }
 }
@@ -336,6 +382,18 @@ impl Settings {
         if self.active_resize.is_some() && self.selected_resize().is_none() {
             self.active_resize = None;
         }
+        if self.convert.active_resize.is_some()
+            && self
+                .resize_rules(self.convert.active_resize.as_ref())
+                .is_none()
+        {
+            self.convert.active_resize = None;
+        }
+        if let Profile::Custom(profile) = self.convert.profile
+            && !profile.is_valid()
+        {
+            self.convert.profile = Profile::Balanced;
+        }
         if self
             .updates
             .skipped_version
@@ -348,7 +406,12 @@ impl Settings {
 
     /// Resize rules of the saved selection, if it still exists.
     pub fn selected_resize(&self) -> Option<ResizeRules> {
-        match self.active_resize.as_ref()? {
+        self.resize_rules(self.active_resize.as_ref())
+    }
+
+    /// Resolve a resize selection from either desktop worklist.
+    pub fn resize_rules(&self, choice: Option<&ResizeChoice>) -> Option<ResizeRules> {
+        match choice? {
             ResizeChoice::Preset(id) => resize_preset(id),
             ResizeChoice::Custom(name) => self.resize_profiles.get(name).copied(),
         }
@@ -386,6 +449,9 @@ impl Settings {
         let exists = |p: &Option<PathBuf>| p.as_ref().is_some_and(|p| p.is_dir());
         if !exists(&self.output_dir) {
             self.output_dir = None;
+        }
+        if !exists(&self.convert.output_dir) {
+            self.convert.output_dir = None;
         }
         if !exists(&self.backup_folder) {
             self.backup_folder = None;
@@ -598,6 +664,42 @@ pub fn parse(text: &str) -> (Settings, Option<SettingsWarning>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn convert_settings_default_and_roundtrip() {
+        let (legacy, warning) = parse("schema_version = 2\nprofile = 'lossless'");
+        assert!(warning.is_none());
+        assert_eq!(legacy.convert, ConvertSettings::default());
+
+        let (partial, warning) = parse("schema_version = 2\n[convert]\nformat = 'png'");
+        assert!(warning.is_none());
+        assert_eq!(
+            partial.convert,
+            ConvertSettings {
+                format: ExportFormat::Png,
+                ..ConvertSettings::default()
+            }
+        );
+
+        let settings = Settings {
+            convert: ConvertSettings {
+                format: ExportFormat::Webp,
+                profile: Profile::MaximumQuality,
+                lossless: true,
+                active_resize: Some(ResizeChoice::Preset("web".into())),
+                strip_metadata: true,
+                optimization_comment: false,
+                copy_destination: ConvertDestination::Folder,
+                copy_suffix: "-web".into(),
+                output_dir: Some(PathBuf::from("converted")),
+            },
+            ..Settings::default()
+        };
+        let text = toml::to_string_pretty(&settings).expect("serialize conversion settings");
+        let (loaded, warning) = parse(&text);
+        assert!(warning.is_none());
+        assert_eq!(loaded, settings);
+    }
 
     #[test]
     fn storage_and_its_journal_history_and_backups_stay_together() {

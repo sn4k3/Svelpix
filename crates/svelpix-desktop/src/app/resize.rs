@@ -186,6 +186,9 @@ impl SvelpixApp {
         };
         if let Some(old) = &editor.original {
             self.settings.resize_profiles.remove(old);
+            if self.settings.convert.active_resize == Some(ResizeChoice::Custom(old.clone())) {
+                self.settings.convert.active_resize = Some(ResizeChoice::Custom(name.clone()));
+            }
         }
         self.settings.resize_profiles.insert(name.clone(), rules);
         self.settings.active_resize = Some(ResizeChoice::Custom(name));
@@ -206,22 +209,29 @@ impl SvelpixApp {
             return;
         }
         self.settings.resize_profiles.remove(&name);
-        if self.settings.active_resize == Some(ResizeChoice::Custom(name)) {
+        let removed = Some(ResizeChoice::Custom(name));
+        if self.settings.active_resize == removed {
             self.settings.active_resize = None;
+        }
+        if self.settings.convert.active_resize == removed {
+            self.settings.convert.active_resize = None;
         }
         self.save();
         self.close_editor(window, cx);
     }
 
-    fn set_resize(&mut self, choice: Option<ResizeChoice>, cx: &mut Context<Self>) {
-        self.settings.active_resize = choice;
+    fn set_resize(&mut self, list: Worklist, choice: Option<ResizeChoice>, cx: &mut Context<Self>) {
+        match list {
+            Worklist::Queue => self.settings.active_resize = choice,
+            Worklist::Convert => self.settings.convert.active_resize = choice,
+        }
         self.save();
         cx.notify();
     }
 
-    fn resize_label(&self, choice: Option<&ResizeChoice>) -> SharedString {
+    fn resize_label(&self, choice: Option<&ResizeChoice>, original: &str) -> SharedString {
         match choice {
-            None => self.t("resize-none"),
+            None => self.t(original),
             Some(ResizeChoice::Preset(id)) => self.t(&preset_key(id)),
             Some(ResizeChoice::Custom(name)) => name.clone().into(),
         }
@@ -269,14 +279,17 @@ impl SvelpixApp {
             .into()
     }
 
-    /// Right-panel section: choose the resize rules for copies.
-    pub(super) fn render_resize_controls(&self, cx: &Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let replacing = self.settings.replace_originals;
-        let active = self.settings.active_resize.clone();
-        let label = self.resize_label(active.as_ref());
-        let mut options: Vec<(SharedString, Option<ResizeChoice>)> =
-            vec![(self.t("resize-none"), None)];
+    pub(super) fn render_resize_picker(
+        &self,
+        list: Worklist,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let (active, original) = match list {
+            Worklist::Queue => (&self.settings.active_resize, "resize-none"),
+            Worklist::Convert => (&self.settings.convert.active_resize, "summary-original"),
+        };
+        let label = self.resize_label(active.as_ref(), original);
+        let mut options = vec![(self.t(original), None)];
         options.extend(RESIZE_PRESETS.iter().map(|(id, _)| {
             (
                 self.t(&preset_key(id)),
@@ -292,10 +305,10 @@ impl SvelpixApp {
         }));
         let app = cx.entity().downgrade();
         let picker_active = active.clone();
-        let picker = Button::new("resize-choice")
+        Button::new("resize-choice")
             .outline()
             .w_full()
-            .disabled(replacing)
+            .disabled(list == Worklist::Queue && self.settings.replace_originals)
             .accessibility_label(format!("{}: {label}", self.t("label-resize")))
             .child(
                 h_flex()
@@ -317,14 +330,22 @@ impl SvelpixApp {
                         PopupMenuItem::new(label.clone())
                             .checked(*choice == picker_active)
                             .on_click(move |_, _, cx| {
-                                _ = app.update(cx, |this, cx| this.set_resize(pick.clone(), cx));
+                                _ = app
+                                    .update(cx, |this, cx| this.set_resize(list, pick.clone(), cx));
                             }),
                     );
                 }
                 menu
-            });
+            })
+    }
+
+    /// Right-panel section: choose the resize rules for copies.
+    pub(super) fn render_resize_controls(&self, cx: &Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let replacing = self.settings.replace_originals;
+        let picker = self.render_resize_picker(Worklist::Queue, cx);
         let rules = self.settings.selected_resize();
-        let editable = match &active {
+        let editable = match &self.settings.active_resize {
             Some(ResizeChoice::Custom(name)) => Some(name.clone()),
             _ => None,
         };

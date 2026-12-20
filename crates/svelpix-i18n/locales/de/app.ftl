@@ -279,3 +279,15 @@ update-error-install = Die Installation ist fehlgeschlagen ({ $detail }). Die ak
 profile-formats =
     Qualität und adaptive Suche gelten für JPEG, verlustbehaftete WebP und JPEG XL, AVIF und HEIC.
     PNG, GIF, TIFF und verlustfreie WebP und JPEG XL bleiben verlustfrei.
+
+nav-convert = Konvertieren
+convert-files = Zu konvertierende Dateien
+convert-drop-hint = Konvertieren Sie Bilder in ein anderes Format und behalten Sie die Originale.
+convert-status-running = Wird konvertiert …
+convert-status-done = Konvertiert
+convert-output-required = Wählen Sie vor dem Konvertieren einen Zielordner.
+convert-custom-quality = Benutzerdefinierter Zielwert
+convert-copy-from-queue = Aus Warteschlange übernehmen
+convert-target-format = Zielformat
+convert-png-lossless = PNG ist immer verlustfrei.
+convert-alpha-hint = Bilder mit Transparenz werden übersprungen.

@@ -307,3 +307,15 @@ update-error-install = The installation failed ({ $detail }). The current versio
 profile-formats =
     Quality and adaptive search apply to JPEG, lossy WebP and JPEG XL, AVIF, and HEIC.
     PNG, GIF, TIFF and lossless WebP and JPEG XL remain lossless.
+
+nav-convert = Convert
+convert-files = Files to convert
+convert-drop-hint = Convert images to another format and keep the originals.
+convert-status-running = Converting…
+convert-status-done = Converted
+convert-output-required = Choose an output folder before converting.
+convert-custom-quality = Custom target
+convert-copy-from-queue = Copy from Queue
+convert-target-format = Target format
+convert-png-lossless = PNG is always lossless.
+convert-alpha-hint = Images with transparency will be skipped.

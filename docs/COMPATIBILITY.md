@@ -194,6 +194,7 @@ The EXIF orientation is not changed, because pixels are not rotated.
 | --- | --- |
 | `FORMAT_DISABLED`, `CODEC_UNAVAILABLE`, `OPTIMIZED_BY_OTHER_TOOL` | Skip |
 | `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
+| `CONVERSION_SAME_FORMAT`, `CONVERSION_ALPHA_UNSUPPORTED` | Conversion skipped because the source already uses the target format or the target encoder cannot preserve its transparency. |
 | `DECODE_FAILED`, `ENCODE_FAILED`, `READ_FAILED`, `WRITE_FAILED`, `METADATA_INTEGRITY_FAILED`, `SOURCE_CHANGED`, plus `OUTPUT_COLLISION` and `PATH_NOT_ALLOWED` when the writer refuses a destination | Failure (status `failed`, CLI exit code 1) |
 | `CANCELLED` | Cancelled by the user |
 

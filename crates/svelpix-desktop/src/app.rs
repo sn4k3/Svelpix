@@ -7,6 +7,7 @@
 mod about;
 mod backups;
 mod comparison;
+mod convert;
 mod copies;
 mod help_menu;
 mod preferences;
@@ -49,7 +50,7 @@ use svelpix_i18n::{
     Arg, Localizer, SHIPPED_LOCALES, negotiate, resolve_explicit, system_preferences,
 };
 use svelpix_runtime::history::{HistoryEntry, iso_utc, unix_now};
-use svelpix_runtime::settings::{UI_SCALE_RANGE, is_valid_copy_suffix};
+use svelpix_runtime::settings::{ConvertDestination, UI_SCALE_RANGE, is_valid_copy_suffix};
 use svelpix_runtime::{
     BackupMode, BatchControl, BatchEvent, BatchRequest, CollisionPolicy, CopyDestination,
     FileStatus, History, HistoryInsights, HistoryStats, LanguagePref, Operation, RunContext,
@@ -133,6 +134,7 @@ fn track(fraction: f32, fill: Hsla, background: Hsla) -> gpui_kit::Div {
 }
 
 struct RunningBatch {
+    list: Worklist,
     /// Roots of this batch, kept in the saved queue until it finishes.
     roots: Vec<PathBuf>,
     control: Arc<BatchControl>,
@@ -152,9 +154,16 @@ pub fn resolve_language(pref: &LanguagePref) -> &'static str {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Page {
     Queue,
+    Convert,
     Statistics,
     History,
     Settings,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Worklist {
+    Queue,
+    Convert,
 }
 
 pub struct SvelpixApp {
@@ -169,8 +178,11 @@ pub struct SvelpixApp {
     l10n: Localizer,
     queue: QueueModel,
     pending: Vec<PathBuf>,
+    conversions: QueueModel,
+    pending_conversions: Vec<PathBuf>,
     /// Suffix field for same-folder copies; edits persist immediately.
     copy_suffix: Entity<InputState>,
+    convert_suffix: Entity<InputState>,
     running: Option<RunningBatch>,
     batch_no: u64,
     page: Page,
@@ -214,6 +226,7 @@ pub struct SvelpixApp {
     settings_scroll: gpui_kit::ScrollHandle,
     /// Queue list scroll position, shared with its scrollbar.
     queue_scroll: gpui_kit::UniformListScrollHandle,
+    convert_scroll: gpui_kit::UniformListScrollHandle,
     /// Keyboard focus of the comparison slider's divider.
     divider_focus: gpui_kit::FocusHandle,
     /// Focus inside the comparison, so its shortcuts apply.
@@ -323,6 +336,8 @@ impl SvelpixApp {
         let (language, language_events) =
             Self::language_picker(&settings.language, &l10n, window, cx);
         let (copy_suffix, suffix_events) = Self::copy_suffix_input(&settings, window, cx);
+        let (convert_suffix, convert_suffix_events) =
+            Self::convert_suffix_input(&settings.convert, window, cx);
         let (search, search_events) = Self::search_input(&l10n, window, cx);
         let (exclude_input, exclude_events) = Self::exclude_input(&settings, &l10n, window, cx);
         let restored = match (&store, settings.restore_queue) {
@@ -373,8 +388,11 @@ impl SvelpixApp {
             history_error: Arc::default(),
             l10n,
             queue: QueueModel::default(),
+            conversions: QueueModel::default(),
+            pending_conversions: Vec::new(),
             pending: restored,
             copy_suffix,
+            convert_suffix,
             running: None,
             batch_no: 0,
             page: Page::Queue,
@@ -404,6 +422,7 @@ impl SvelpixApp {
             system_high_contrast: crate::theme::system_high_contrast(),
             settings_scroll: gpui_kit::ScrollHandle::new(),
             queue_scroll: gpui_kit::UniformListScrollHandle::new(),
+            convert_scroll: gpui_kit::UniformListScrollHandle::new(),
             divider_focus: cx.focus_handle().tab_stop(true),
             preview_focus: cx.focus_handle(),
             double_ctrl: Default::default(),
@@ -414,6 +433,7 @@ impl SvelpixApp {
                 activation,
                 language_events,
                 suffix_events,
+                convert_suffix_events,
                 search_events,
                 exclude_events,
             ],
@@ -566,7 +586,33 @@ impl SvelpixApp {
         cx.notify();
     }
 
+    fn worklist(&self) -> Worklist {
+        if self.page == Page::Convert {
+            Worklist::Convert
+        } else {
+            Worklist::Queue
+        }
+    }
+
+    fn files(&self, list: Worklist) -> (&QueueModel, &[PathBuf]) {
+        match list {
+            Worklist::Queue => (&self.queue, &self.pending),
+            Worklist::Convert => (&self.conversions, &self.pending_conversions),
+        }
+    }
+
+    fn add_to_list(&mut self, list: Worklist, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
+        match list {
+            Worklist::Queue => self.add_paths(paths, cx),
+            Worklist::Convert => {
+                self.pending_conversions.extend(paths);
+                cx.notify();
+            }
+        }
+    }
+
     fn prompt_add(&mut self, directories: bool, cx: &mut Context<Self>) {
+        let list = self.worklist();
         if !directories {
             use svelpix_runtime::discover::{IMAGE_EXTENSION_GROUPS, has_image_extension};
             let extensions = IMAGE_EXTENSION_GROUPS
@@ -586,7 +632,7 @@ impl SvelpixApp {
                         .map(|file| file.path().to_path_buf())
                         .filter(|path| has_image_extension(path))
                         .collect();
-                    let _ = this.update(cx, |this, cx| this.add_paths(paths, cx));
+                    let _ = this.update(cx, |this, cx| this.add_to_list(list, paths, cx));
                 }
             })
             .detach();
@@ -601,7 +647,7 @@ impl SvelpixApp {
         cx.spawn(async move |this, cx| {
             let picked = rx.await;
             let _ = this.update(cx, |this, cx| match picked {
-                Ok(Ok(Some(paths))) => this.add_paths(paths, cx),
+                Ok(Ok(Some(paths))) => this.add_to_list(list, paths, cx),
                 Ok(Ok(None)) | Err(_) => {}
                 Ok(Err(_)) => {
                     this.notice = Some(this.t("notice-dialog-failed"));
@@ -613,6 +659,10 @@ impl SvelpixApp {
     }
 
     fn choose_output(&mut self, cx: &mut Context<Self>) {
+        self.choose_list_output(Worklist::Queue, cx);
+    }
+
+    fn choose_list_output(&mut self, list: Worklist, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
@@ -623,11 +673,20 @@ impl SvelpixApp {
             let picked = rx.await;
             let _ = this.update(cx, |this, cx| match picked {
                 Ok(Ok(Some(mut paths))) if !paths.is_empty() => {
-                    this.settings.output_dir = Some(paths.swap_remove(0));
-                    this.settings.onboarding_complete = true;
+                    let dir = paths.swap_remove(0);
+                    match list {
+                        Worklist::Queue => {
+                            this.settings.output_dir = Some(dir);
+                            this.settings.onboarding_complete = true;
+                        }
+                        Worklist::Convert => this.settings.convert.output_dir = Some(dir),
+                    }
                     this.notice = None;
                     this.save();
-                    if this.settings.auto_optimize && !this.settings.replace_originals {
+                    if list == Worklist::Queue
+                        && this.settings.auto_optimize
+                        && !this.settings.replace_originals
+                    {
                         this.start_batch(cx);
                     }
                     cx.notify();
@@ -666,14 +725,7 @@ impl SvelpixApp {
             }
             None
         };
-        let backup_mode = self.settings.backup_mode;
-        let backup_dir = self.backup_directory();
-        let recycle_error = Arc::new(Mutex::new(None));
-        self.batch_no += 1;
-        let batch = self.batch_no;
         let mut req = BatchRequest {
-            roots: std::mem::take(&mut self.pending),
-            recursive: self.settings.recursive,
             output_dir: self.copy_output_dir().cloned(),
             copy_suffix: self
                 .same_folder_copies()
@@ -695,20 +747,8 @@ impl SvelpixApp {
                 discard_hdr: self.settings.discard_hdr,
                 ..Default::default()
             },
-            dry_run: false,
-            collision: CollisionPolicy::Rename,
-            workers: self
-                .settings
-                .resource_mode
-                .workers(self.settings.max_workers),
-            known_outputs: Default::default(),
-            in_place: None,
-            filter: svelpix_runtime::DiscoveryFilter {
-                exclude: self.settings.exclude.clone(),
-                ..Default::default()
-            },
             unsigned_in_place: self.settings.replace_originals && self.settings.unsigned_in_place,
-            ..Default::default()
+            ..self.batch_request(Worklist::Queue)
         };
         // Resize rules apply to copies only; photos they leave untouched are
         // optimized as usual.
@@ -721,6 +761,38 @@ impl SvelpixApp {
                 ..ExportOptions::with_rules(rules, target)
             });
         }
+        self.run_request(Worklist::Queue, req, replacement, cx);
+    }
+
+    fn batch_request(&self, list: Worklist) -> BatchRequest {
+        BatchRequest {
+            roots: self.files(list).1.to_vec(),
+            recursive: self.settings.recursive,
+            collision: CollisionPolicy::Rename,
+            workers: self
+                .settings
+                .resource_mode
+                .workers(self.settings.max_workers),
+            filter: svelpix_runtime::DiscoveryFilter {
+                exclude: self.settings.exclude.clone(),
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn run_request(
+        &mut self,
+        list: Worklist,
+        mut req: BatchRequest,
+        replacement: Option<SettingsStore>,
+        cx: &mut Context<Self>,
+    ) {
+        let backup_mode = self.settings.backup_mode;
+        let backup_dir = replacement.as_ref().and_then(|_| self.backup_directory());
+        let recycle_error = Arc::new(Mutex::new(None));
+        self.batch_no += 1;
+        let batch = self.batch_no;
         let roots = req.roots.clone();
         let control = Arc::new(BatchControl::default());
         let buffer: Arc<Mutex<Vec<BatchEvent>>> = Arc::default();
@@ -834,8 +906,12 @@ impl SvelpixApp {
                     .unwrap_or_default();
                 let alive = this
                     .update(cx, |this, cx| {
+                        let model = match list {
+                            Worklist::Queue => &mut this.queue,
+                            Worklist::Convert => &mut this.conversions,
+                        };
                         for e in events {
-                            this.queue.apply(batch, e);
+                            model.apply(batch, e);
                         }
                         if finished {
                             if let Some((paths, error)) =
@@ -869,12 +945,19 @@ impl SvelpixApp {
             }
         });
         self.running = Some(RunningBatch {
+            list,
             roots,
             control,
             paused: false,
             _task: task,
         });
-        self.persist_queue();
+        match list {
+            Worklist::Queue => {
+                self.pending.clear();
+                self.persist_queue();
+            }
+            Worklist::Convert => self.pending_conversions.clear(),
+        }
         self.notice = None;
         cx.notify();
     }
@@ -894,26 +977,43 @@ impl SvelpixApp {
         }
     }
 
-    fn toggle_pause(&mut self, cx: &mut Context<Self>) {
-        if let Some(run) = &mut self.running {
+    fn toggle_pause(&mut self, list: Worklist, cx: &mut Context<Self>) {
+        if let Some(run) = self.running.as_mut().filter(|run| run.list == list) {
             run.paused = !run.paused;
             run.control.pause.store(run.paused, Ordering::Relaxed);
             cx.notify();
         }
     }
 
-    fn cancel(&mut self, cx: &mut Context<Self>) {
-        if let Some(run) = &self.running {
+    fn cancel(&mut self, list: Worklist, cx: &mut Context<Self>) {
+        if let Some(run) = self.running.as_ref().filter(|run| run.list == list) {
             run.control.cancel.store(true, Ordering::Relaxed);
             run.control.pause.store(false, Ordering::Relaxed);
         }
-        self.pending.clear();
-        self.persist_queue();
+        match list {
+            Worklist::Queue => {
+                self.pending.clear();
+                self.persist_queue();
+            }
+            Worklist::Convert => self.pending_conversions.clear(),
+        }
         cx.notify();
     }
 
-    fn open_output(&mut self, cx: &mut Context<Self>) {
-        if let Some(dir) = &self.settings.output_dir
+    fn output_folder(&self, list: Worklist) -> Option<&PathBuf> {
+        match list {
+            Worklist::Queue => self.copy_output_dir(),
+            Worklist::Convert
+                if self.settings.convert.copy_destination == ConvertDestination::Folder =>
+            {
+                self.settings.convert.output_dir.as_ref()
+            }
+            Worklist::Convert => None,
+        }
+    }
+
+    fn open_output(&self, list: Worklist, cx: &mut Context<Self>) {
+        if let Some(dir) = self.output_folder(list)
             && dir.is_dir()
         {
             cx.open_with_system(dir);
@@ -981,9 +1081,16 @@ impl SvelpixApp {
 
     fn render_drop_zone(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let empty = self.queue.is_empty() && self.pending.is_empty() && self.running.is_none();
+        let list = self.worklist();
+        let (files, pending) = self.files(list);
+        let running = self.running.as_ref().is_some_and(|run| run.list == list);
+        let empty = files.is_empty() && pending.is_empty() && !running;
         v_flex()
-            .id("drop-zone")
+            .id(if list == Worklist::Convert {
+                "convert-drop-zone"
+            } else {
+                "drop-zone"
+            })
             .flex_1()
             .min_h_0()
             .min_w_0()
@@ -1015,20 +1122,24 @@ impl SvelpixApp {
                             .text_sm()
                             .text_center()
                             .text_color(theme.muted_foreground)
-                            .child(self.t(if self.settings.replace_originals {
+                            .child(self.t(if list == Worklist::Convert {
+                                "convert-drop-hint"
+                            } else if self.settings.replace_originals {
                                 backups::hint(self.settings.backup_mode)
                             } else {
                                 "drop-hint"
                             })),
                     )
                     .child(self.import_actions(cx))
-                    .child(self.quick_toggles_tip(cx))
+                    .when(list == Worklist::Queue, |zone| {
+                        zone.child(self.quick_toggles_tip(cx))
+                    })
             })
-            .when(!empty, |zone| zone.child(self.render_queue(cx)))
+            .when(!empty, |zone| zone.child(self.render_queue(list, cx)))
             .drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style.border_color(cx.theme().primary).bg(cx.theme().accent)
             })
-            .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
+            .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
                 let paths = paths
                     .paths()
                     .iter()
@@ -1037,7 +1148,7 @@ impl SvelpixApp {
                     })
                     .cloned()
                     .collect();
-                this.add_paths(paths, cx);
+                this.add_to_list(list, paths, cx);
             }))
     }
 
@@ -1081,7 +1192,6 @@ impl SvelpixApp {
                 self.profile_tooltip(profile, name, button)
             }),
         );
-        let output = self.copy_output_dir();
         let action = if self.settings.replace_originals {
             "action-replace"
         } else {
@@ -1158,53 +1268,11 @@ impl SvelpixApp {
                     .when(!self.settings.replace_originals, |el| {
                         el.child(self.copy_destination_controls(cx))
                     })
-                    .when_some(output, |el, dir| {
-                        let path = dir.display().to_string();
-                        el.child(
-                            h_flex()
-                                .id("destination")
-                                .gap_2()
-                                .px_3()
-                                .py_2()
-                                .rounded_md()
-                                .bg(theme.background)
-                                .text_sm()
-                                .flex_shrink_0()
-                                .child(
-                                    Icon::new(IconName::Folder)
-                                        .small()
-                                        .text_color(theme.primary),
-                                )
-                                .child(div().flex_1().min_w_0().truncate().child(display_name(dir)))
-                                .tooltip(move |window, cx| {
-                                    gpui_kit::component::tooltip::Tooltip::new(path.clone())
-                                        .build(window, cx)
-                                }),
-                        )
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .child(
-                                    Button::new("choose-output")
-                                        .small()
-                                        .flex_1()
-                                        .label(self.t("action-change-output"))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.choose_output(cx)),
-                                        ),
-                                )
-                                .child(
-                                    Button::new("open-output")
-                                        .small()
-                                        .flex_1()
-                                        .icon(IconName::FolderOpen)
-                                        .label(self.t("action-open-output"))
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.open_output(cx)),
-                                        ),
-                                ),
-                        )
-                    })
+                    .children(
+                        self.output_folder_controls(Worklist::Queue, cx)
+                            .into_iter()
+                            .flatten(),
+                    )
                     .when(self.needs_output_dir(), |el| {
                         el.child(
                             div()
@@ -1267,6 +1335,57 @@ impl SvelpixApp {
                         .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
                 },
             ))
+    }
+
+    fn output_folder_controls(
+        &self,
+        list: Worklist,
+        cx: &Context<Self>,
+    ) -> Option<[gpui_kit::AnyElement; 2]> {
+        let theme = cx.theme();
+        let dir = self.output_folder(list)?;
+        let path = dir.display().to_string();
+        Some([
+            h_flex()
+                .id("destination")
+                .gap_2()
+                .px_3()
+                .py_2()
+                .rounded_md()
+                .bg(theme.background)
+                .text_sm()
+                .flex_shrink_0()
+                .child(
+                    Icon::new(IconName::Folder)
+                        .small()
+                        .text_color(theme.primary),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(display_name(dir)))
+                .tooltip(move |window, cx| {
+                    gpui_kit::component::tooltip::Tooltip::new(path.clone()).build(window, cx)
+                })
+                .into_any_element(),
+            h_flex()
+                .gap_2()
+                .child(
+                    Button::new("choose-output")
+                        .small()
+                        .flex_1()
+                        .label(self.t("action-change-output"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.choose_list_output(list, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("open-output")
+                        .small()
+                        .flex_1()
+                        .icon(IconName::FolderOpen)
+                        .label(self.t("action-open-output"))
+                        .on_click(cx.listener(move |this, _, _, cx| this.open_output(list, cx))),
+                )
+                .into_any_element(),
+        ])
     }
 
     fn render_summary(&self, cx: &App) -> impl IntoElement {
@@ -1403,12 +1522,18 @@ impl SvelpixApp {
             )
     }
 
-    fn row_status(&self, row: &QueueRow, cx: &App) -> (SharedString, Hsla) {
+    fn row_status(&self, row: &QueueRow, list: Worklist, cx: &App) -> (SharedString, Hsla) {
         let theme = cx.theme();
         let pct = || Arg::from(self.l10n.percent(row.savings_ratio()));
         match row.state {
             RowState::Waiting => (self.t("status-discovered"), theme.muted_foreground),
+            RowState::Optimizing if list == Worklist::Convert => {
+                (self.t("convert-status-running"), theme.primary)
+            }
             RowState::Optimizing => (self.t("status-optimizing"), theme.primary),
+            RowState::Done(FileStatus::Exported) if list == Worklist::Convert => {
+                (self.t("convert-status-done"), theme.success)
+            }
             RowState::Done(FileStatus::Optimized | FileStatus::Exported) => (
                 self.t_args("status-optimized", &[("percent", pct())]),
                 theme.success,
@@ -1637,29 +1762,37 @@ impl SvelpixApp {
             })
     }
 
-    fn render_item(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn render_item(
+        &self,
+        list: Worklist,
+        index: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let theme = cx.theme();
-        let row = self
-            .visible
-            .get(index)
-            .and_then(|&i| self.queue.rows().get(i));
+        let (files, pending) = self.files(list);
+        let row = match list {
+            Worklist::Queue => self.visible.get(index).and_then(|&i| files.rows().get(i)),
+            Worklist::Convert => files.rows().get(index),
+        };
         let (id, name, status, color) = if let Some(row) = row {
-            let (status, color) = self.row_status(row, cx);
+            let (status, color) = self.row_status(row, list, cx);
             let id = ElementId::from(format!("row-{}-{}", row.key.0, row.key.1));
             (id, row.name.clone(), status, color)
         } else {
             // Pending roots are append-only until a batch takes the whole list.
-            let pending = index
-                .checked_sub(self.visible.len())
-                .and_then(|i| self.visible_pending.get(i).copied())
-                .unwrap_or(usize::MAX);
-            let name = self
-                .pending
-                .get(pending)
+            let pending_index = match list {
+                Worklist::Queue => index
+                    .checked_sub(self.visible.len())
+                    .and_then(|i| self.visible_pending.get(i).copied()),
+                Worklist::Convert => index.checked_sub(files.len()),
+            }
+            .unwrap_or(usize::MAX);
+            let name = pending
+                .get(pending_index)
                 .map(|path| display_name(path))
                 .unwrap_or_default();
             (
-                ElementId::from(("pending", pending)),
+                ElementId::from(("pending", pending_index)),
                 name,
                 self.t("status-discovered"),
                 theme.muted_foreground,
@@ -1728,7 +1861,7 @@ impl SvelpixApp {
         let preview = row.filter(|r| {
             r.state == RowState::Done(FileStatus::Optimized) && r.output_path.is_some()
         });
-        let key = row.map(|r| r.key);
+        let key = row.filter(|_| list == Worklist::Queue).map(|r| r.key);
         let selected = key.is_some_and(|k| self.selected.contains(&k));
         let (hover, ring, accent) = (theme.list_hover, theme.ring, theme.accent);
         let item = h_flex()
@@ -1835,9 +1968,23 @@ impl SvelpixApp {
         }
     }
 
-    fn render_queue(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_queue(&self, list: Worklist, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let total = self.visible.len() + self.visible_pending.len();
+        let (files, pending) = self.files(list);
+        let (id, total, scroll, title) = match list {
+            Worklist::Queue => (
+                "queue",
+                self.visible.len() + self.visible_pending.len(),
+                &self.queue_scroll,
+                "queue-title",
+            ),
+            Worklist::Convert => (
+                "conversion-list",
+                files.len() + pending.len(),
+                &self.convert_scroll,
+                "convert-files",
+            ),
+        };
         let header = h_flex()
             .px_4()
             .gap_3()
@@ -1856,7 +2003,10 @@ impl SvelpixApp {
             .child(div().w(rems(11.)).child(self.t("queue-col-status")));
         // The selection bar takes the column header's place at the same
         // height, so selecting never moves the rows under the pointer.
-        let columns = match self.render_selection_bar(cx) {
+        let selection = (list == Worklist::Queue)
+            .then(|| self.render_selection_bar(cx))
+            .flatten();
+        let columns = match selection {
             Some(bar) => bar.into_any_element(),
             None => header.into_any_element(),
         };
@@ -1869,18 +2019,16 @@ impl SvelpixApp {
                     .py_3()
                     .gap_2()
                     .justify_between()
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.t("queue-title")),
-                    )
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(self.t(title)))
                     .child(self.import_actions(cx)),
             )
-            .child(self.render_queue_toolbar(cx))
+            .when(list == Worklist::Queue, |el| {
+                el.child(self.render_queue_toolbar(cx))
+            })
             .child(columns)
             .when(total == 0, |el| {
                 el.child(div().p_4().text_sm().child(self.t(
-                    if self.queue.is_empty() && self.pending.is_empty() {
+                    if files.is_empty() && pending.is_empty() {
                         "queue-discovering"
                     } else {
                         "queue-no-match"
@@ -1897,19 +2045,21 @@ impl SvelpixApp {
                         .min_h_0()
                         .child(
                             uniform_list(
-                                "queue",
+                                id,
                                 total,
-                                cx.processor(|this, range: Range<usize>, _window, cx| {
-                                    range.map(|i| this.render_item(i, cx)).collect::<Vec<_>>()
+                                cx.processor(move |this, range: Range<usize>, _window, cx| {
+                                    range
+                                        .map(|i| this.render_item(list, i, cx))
+                                        .collect::<Vec<_>>()
                                 }),
                             )
-                            .track_scroll(&self.queue_scroll)
+                            .track_scroll(scroll)
                             .size_full(),
                         )
-                        .vertical_scrollbar(&self.queue_scroll),
+                        .vertical_scrollbar(scroll),
                 )
             })
-            .child(self.render_footer(cx))
+            .child(self.render_footer(list, cx))
     }
 
     /// Notices are transient: each one is dismissed after a while, unless a
@@ -1973,11 +2123,12 @@ impl SvelpixApp {
         .with_priority(1)
     }
 
-    fn render_footer(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_footer(&self, list: Worklist, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let done = self.queue.finished();
-        let total = self.queue.len();
-        let running = self.running.as_ref();
+        let (files, pending) = self.files(list);
+        let done = files.finished();
+        let total = files.len();
+        let running = self.running.as_ref().filter(|run| run.list == list);
         let paused = running.is_some_and(|r| r.paused);
         h_flex()
             .flex_shrink_0()
@@ -2002,12 +2153,9 @@ impl SvelpixApp {
                             theme.muted,
                         ))
                     })
-                    .when(!self.pending.is_empty(), |el| {
+                    .when(!pending.is_empty(), |el| {
                         el.child(
-                            self.t_args(
-                                "queue-pending",
-                                &[("count", Arg::from(self.pending.len()))],
-                            ),
+                            self.t_args("queue-pending", &[("count", Arg::from(pending.len()))]),
                         )
                     }),
             )
@@ -2025,15 +2173,15 @@ impl SvelpixApp {
                         } else {
                             "action-pause"
                         }))
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_pause(cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.toggle_pause(list, cx))),
                 )
             })
-            .when(running.is_some() || !self.pending.is_empty(), |el| {
+            .when(running.is_some() || !pending.is_empty(), |el| {
                 el.child(
                     Button::new("cancel")
                         .small()
                         .label(self.t("action-cancel"))
-                        .on_click(cx.listener(|this, _, _, cx| this.cancel(cx))),
+                        .on_click(cx.listener(move |this, _, _, cx| this.cancel(list, cx))),
                 )
             })
             .when(done > 0, |el| {
@@ -2042,9 +2190,14 @@ impl SvelpixApp {
                         .small()
                         .ghost()
                         .label(self.t("action-clear"))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.queue.clear_finished();
-                            this.selected.clear();
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            match list {
+                                Worklist::Queue => {
+                                    this.queue.clear_finished();
+                                    this.selected.clear();
+                                }
+                                Worklist::Convert => this.conversions.clear_finished(),
+                            }
                             cx.notify();
                         })),
                 )
@@ -2216,6 +2369,8 @@ impl Render for SvelpixApp {
             .on_action(cx.listener(|this, _: &Optimize, window, cx| {
                 if this.editor.is_some() {
                     this.save_editor(window, cx)
+                } else if this.page == Page::Convert {
+                    this.start_conversion(cx)
                 } else if !this.settings.replace_originals
                     || (this.page == Page::Queue && this.preview.is_none())
                 {
@@ -2283,6 +2438,16 @@ impl Render for SvelpixApp {
                             .child(self.render_settings(compact, window, cx)),
                     )
                     .vertical_scrollbar(&self.settings_scroll),
+            );
+        }
+        if self.page == Page::Convert {
+            return root.child(
+                h_flex()
+                    .flex_1()
+                    .min_h_0()
+                    .items_stretch()
+                    .child(panel.min_w_0().child(self.render_drop_zone(compact, cx)))
+                    .child(self.render_convert_controls(cx)),
             );
         }
         if let Some(p) = &self.preview {

@@ -310,3 +310,15 @@ update-error-install = A instalação falhou ({ $detail }). A versão atual não
 profile-formats =
     A qualidade e a procura adaptativa aplicam-se a JPEG, WebP e JPEG XL com perdas, AVIF e HEIC.
     PNG, GIF, TIFF e WebP e JPEG XL sem perdas mantêm-se sem perdas.
+
+nav-convert = Converter
+convert-files = Ficheiros a converter
+convert-drop-hint = Converta imagens para outro formato e conserve os originais.
+convert-status-running = A converter…
+convert-status-done = Convertida
+convert-output-required = Escolha uma pasta de destino antes de converter.
+convert-custom-quality = Alvo personalizado
+convert-copy-from-queue = Copiar da Fila
+convert-target-format = Formato de destino
+convert-png-lossless = O PNG é sempre sem perdas.
+convert-alpha-hint = As imagens com transparência serão ignoradas.

@@ -1,0 +1,669 @@
+//! Convert a checked still image through a common interleaved raster.
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use svelpix_codecs::lossless::{
+    Metadata,
+    avif::{self, Avif},
+    gif::Gif,
+    heif::{self, Heif},
+    jxl::{self, Jxl},
+    png::{self, Png},
+    tiff::Tiff,
+    webp::{self, Webp},
+};
+use svelpix_codecs::{
+    ChromaSampling, DecodedImage, JpegEncodeParams, PixelLayout, QuantTables, Samples, decode_jpeg,
+    encode_jpeg, resize_samples,
+};
+use svelpix_container::{
+    exif,
+    jpeg::{JpegInventory, SegmentKind},
+};
+
+use super::raster::{
+    Failure, codec, failure, lossless, metric, profile, reference, search_range, visible,
+};
+use super::{
+    ExportFormat, ExportOptions, ExportOutcome, ExportResult, Exported, check, plan_geometry, skip,
+    turns_axes,
+};
+use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
+use crate::optimize::{CheckStatus, ValidationReport};
+use crate::policy::{OptimizationPolicy, Profile};
+use crate::reason::ReasonCode as R;
+
+const EXIF: &[u8] = b"Exif\0\0";
+const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+const ICC: &[u8] = b"ICC_PROFILE\0";
+
+pub(super) fn run(
+    data: &[u8],
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> ExportResult {
+    let policy = OptimizationPolicy {
+        profile: Profile::Balanced,
+        discard_hdr: false,
+        include_externally_optimized: true,
+        ..*policy
+    };
+    let inspection = inspect_for_optimization(data, &policy);
+    let outcome = match convert(data, &inspection, options, &policy, cancel) {
+        Ok(image) => ExportOutcome::Exported(image),
+        Err((reason, detail)) => skip(reason, detail),
+    };
+    ExportResult {
+        inspection,
+        outcome,
+    }
+}
+
+fn convert(
+    data: &[u8],
+    inspection: &Inspection,
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> Result<Exported, Failure> {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let target = options.format;
+    if cancelled() {
+        return Err((R::Cancelled, "cancelled".into()));
+    }
+    if inspection.hdr_detected {
+        return Err((
+            R::UnsupportedHdrVariant,
+            "conversion cannot carry HDR data".into(),
+        ));
+    }
+    if inspection.motion_detected {
+        return Err((
+            R::UnsupportedMotionPhoto,
+            "conversion cannot carry the Motion Photo video".into(),
+        ));
+    }
+    if let Some(reason) = inspection
+        .capability
+        .reason
+        .filter(|&reason| reason != R::AlreadyOptimized)
+    {
+        return Err((
+            reason,
+            inspection.capability.detail.clone().unwrap_or_default(),
+        ));
+    }
+    if inspection.format == target.image_format() {
+        return Err((R::ConversionSameFormat, target.id().into()));
+    }
+    if !options.is_valid() {
+        return Err((
+            R::UnsupportedOperation,
+            "invalid conversion settings".into(),
+        ));
+    }
+    if target == ExportFormat::Heic {
+        svelpix_syscodec::availability()
+            .map_err(|error| (R::UnsupportedOperation, error.to_string()))?;
+    }
+    if options.lossless && !target.supports_lossless() {
+        return Err((
+            R::UnsupportedOperation,
+            format!("lossless {} conversion is unavailable", target.id()),
+        ));
+    }
+
+    let budget = policy.limits.memory_budget_bytes;
+    let (source_width, source_height) = inspection
+        .jpeg
+        .as_ref()
+        .map(|j| (u32::from(j.width), u32::from(j.height)))
+        .or(inspection.dimensions)
+        .ok_or((R::InvalidContainer, "missing source dimensions".into()))?;
+    let size_limit = || {
+        (
+            R::ResourceLimit,
+            "image dimensions or working memory exceed conversion limits".into(),
+        )
+    };
+    let (width, height) = (
+        u16::try_from(source_width).map_err(|_| size_limit())?,
+        u16::try_from(source_height).map_err(|_| size_limit())?,
+    );
+    if width == 0
+        || height == 0
+        || Inspection::raster_memory(
+            inspection.format,
+            source_width,
+            source_height,
+            data.len() as u64,
+        ) > budget
+    {
+        return Err(size_limit());
+    }
+    let strip = policy.strip_metadata;
+    let (source, depth, mut metadata, orientation) =
+        decode_source(inspection.format, data, strip, budget, cancel)?;
+    if (source.width, source.height) != (source_width, source_height) {
+        return Err((
+            R::DecodeFailed,
+            "source dimensions disagree with its header".into(),
+        ));
+    }
+    if !target.supports_alpha() && source.alpha().any(|a| a != u16::MAX) {
+        return Err((R::ConversionAlphaUnsupported, target.id().into()));
+    }
+    let geometry = plan_geometry(width, height, orientation, options);
+    let (out_w, out_h) = (u32::from(geometry.width), u32::from(geometry.height));
+    if Inspection::raster_memory(target.image_format(), out_w, out_h, data.len() as u64) > budget {
+        return Err(size_limit());
+    }
+    let mut resized = if geometry.is_unchanged(width, height) {
+        source
+    } else {
+        let mut resized = resize_samples(&source, geometry.crop, out_w, out_h).map_err(codec)?;
+        resized.quantize(depth);
+        resized
+    };
+    if let Some(orientation @ 2..=8) = orientation {
+        resized = orient(resized, orientation);
+    }
+    if strip {
+        metadata.exif = None;
+    } else if let Some(exif) = &mut metadata.exif {
+        normalize_exif(exif);
+    }
+    let exact = target == ExportFormat::Png || options.lossless;
+    let color = if !exact || target == ExportFormat::Webp {
+        profile(metadata.icc.as_deref())?
+    } else {
+        None
+    };
+    if matches!(target, ExportFormat::Webp | ExportFormat::Heic)
+        && color
+            .as_ref()
+            .is_some_and(svelpix_codecs::ColorProfile::is_gray)
+    {
+        return Err((
+            R::UnsupportedColorProfile,
+            format!("{} requires an RGB ICC profile", target.id()),
+        ));
+    }
+    let comment = (!policy.omit_comment).then(|| {
+        format!(
+            "Exported by {} {} | format={} size={}x{}",
+            crate::identity().display_name,
+            crate::identity::ENGINE_VERSION,
+            target.id(),
+            resized.width,
+            resized.height
+        )
+    });
+    let heic_rgb = if target == ExportFormat::Heic {
+        let rgb = resized.metric_image().map_err(metric)?;
+        Some(svelpix_syscodec::RgbImage {
+            width: resized.width,
+            height: resized.height,
+            pixels: if rgb.layout == PixelLayout::Gray {
+                rgb.pixels.into_iter().flat_map(|sample| [sample; 3]).collect()
+            } else {
+                rgb.pixels
+            },
+        })
+    } else {
+        None
+    };
+    let encode = |quality| -> Result<Vec<u8>, Failure> {
+        if let Some(rgb) = &heic_rgb {
+            let bytes = svelpix_syscodec::encode_heic(rgb, f32::from(quality) / 100., None)
+                .map_err(|error| (R::EncodeFailed, error.to_string()))?;
+            return heif::attach_metadata(bytes, &metadata).map_err(|error| {
+                let fields = [
+                    ("ICC", metadata.icc.is_some()),
+                    ("EXIF", metadata.exif.is_some()),
+                    ("XMP", metadata.xmp.is_some()),
+                ];
+                let fields = fields
+                    .into_iter()
+                    .filter_map(|(name, present)| present.then_some(name))
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                (
+                    R::MetadataIntegrityFailed,
+                    format!("cannot carry {fields} into HEIC: {error}"),
+                )
+            });
+        }
+        match target {
+            ExportFormat::Heic => Err((R::EncodeFailed, "missing HEIC RGB samples".into())),
+            ExportFormat::Jpeg => jpeg_encode(
+                &resized.metric_image().map_err(metric)?,
+                quality,
+                &metadata,
+                comment.as_deref(),
+            ),
+            ExportFormat::Png => png::encode(
+                &resized,
+                if depth <= 8 { 8 } else { 16 },
+                policy.codecs.png_level,
+                &metadata,
+                comment.as_deref(),
+            )
+            .map_err(failure),
+            ExportFormat::Webp => {
+                webp::encode(&resized, exact, quality, &metadata).map_err(failure)
+            }
+            ExportFormat::Avif => {
+                let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
+                avif::encode(
+                    &resized.metric_image().map_err(metric)?,
+                    quantizer,
+                    policy.codecs.avif_speed,
+                    &metadata,
+                )
+                .map_err(failure)
+            }
+            ExportFormat::Jxl => jxl::encode(
+                &resized,
+                depth,
+                (!exact).then(|| 0.01 + f32::from(100 - quality) * 0.08),
+                &metadata,
+                cancel,
+                policy.codecs.jxl_effort,
+            )
+            .map_err(failure),
+        }
+    };
+    let decode = |bytes: &[u8]| -> Result<Samples, Failure> {
+        let (samples, _, actual, _) =
+            decode_source(target.image_format(), bytes, false, budget, cancel)?;
+        let changed = [
+            ("ICC", actual.icc != metadata.icc),
+            ("EXIF", actual.exif != metadata.exif),
+            ("XMP", actual.xmp != metadata.xmp),
+        ];
+        if actual != metadata {
+            let fields = changed
+                .into_iter()
+                .filter_map(|(name, changed)| changed.then_some(name))
+                .collect::<Vec<_>>()
+                .join(", ");
+            return Err((
+                R::MetadataIntegrityFailed,
+                format!("{fields} changed during conversion"),
+            ));
+        }
+        Ok(samples)
+    };
+    let encoded = if exact {
+        let bytes = encode(100)?;
+        let back = decode(&bytes)?;
+        lossless(bytes, back.same_pixels(&resized))?
+    } else {
+        let reference = reference(&visible(&resized)?, color.as_ref())?;
+        let quality_range = if target == ExportFormat::Jpeg {
+            super::QUALITY_RANGE
+        } else {
+            (1, 100)
+        };
+        search_range(options.min_score, cancel, quality_range, |quality| {
+            let bytes = encode(quality)?;
+            let back = decode(&bytes)?;
+            if !alpha_equal(&back, &resized) {
+                return Err((
+                    R::QualityThresholdNotMet,
+                    "conversion changed transparency".into(),
+                ));
+            }
+            let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+            Ok((bytes, score))
+        })?
+    };
+    if cancelled() {
+        return Err((R::Cancelled, "cancelled".into()));
+    }
+    let validation = ValidationReport {
+        checks: vec![
+            check(
+                "container_reparse",
+                CheckStatus::Passed,
+                Some(target.id().into()),
+            ),
+            check("metadata_carried", CheckStatus::Passed, None),
+            check(
+                "resize",
+                CheckStatus::Passed,
+                Some(format!(
+                    "{width}x{height} -> {}x{}; never upscaled",
+                    resized.width, resized.height
+                )),
+            ),
+            check("full_resolution_decode", CheckStatus::Passed, None),
+            if encoded.exact.is_some() {
+                check("decoded_pixels_exact", CheckStatus::Passed, None)
+            } else {
+                check(
+                    "perceptual_fidelity",
+                    CheckStatus::Passed,
+                    Some(format!(
+                        "ssimulacra2 {:.2} >= {:.1} against the conversion reference",
+                        encoded.score, options.min_score
+                    )),
+                )
+            },
+        ],
+    };
+    Ok(Exported {
+        original_bytes: data.len() as u64,
+        output_bytes: encoded.bytes.len() as u64,
+        bytes: encoded.bytes,
+        source_width: width,
+        source_height: height,
+        width: resized.width as u16,
+        height: resized.height as u16,
+        quality: encoded.quality,
+        score: encoded.score,
+        candidates_evaluated: encoded.candidates,
+        validation,
+    })
+}
+
+fn alpha_equal(a: &Samples, b: &Samples) -> bool {
+    match (a.alpha, b.alpha) {
+        (true, true) => a.alpha().eq(b.alpha()),
+        (true, false) => a.alpha().all(|v| v == u16::MAX),
+        (false, true) => b.alpha().all(|v| v == u16::MAX),
+        (false, false) => true,
+    }
+}
+
+fn from_8bit(image: DecodedImage) -> Samples {
+    Samples {
+        width: u32::from(image.width),
+        height: u32::from(image.height),
+        channels: if image.layout == PixelLayout::Rgb {
+            3
+        } else {
+            1
+        },
+        alpha: false,
+        data: image
+            .pixels
+            .into_iter()
+            .map(svelpix_codecs::resize::from8)
+            .collect(),
+    }
+}
+
+fn metadata(icc: Option<&[u8]>, exif: Option<&[u8]>, xmp: Option<&[u8]>, strip: bool) -> Metadata {
+    Metadata {
+        icc: icc.map(<[u8]>::to_vec),
+        exif: exif.map(<[u8]>::to_vec),
+        xmp: xmp.filter(|_| !strip).map(<[u8]>::to_vec),
+    }
+}
+
+fn decode_source(
+    format: ImageFormat,
+    data: &[u8],
+    strip: bool,
+    budget: u64,
+    cancel: &AtomicBool,
+) -> Result<(Samples, u32, Metadata, Option<u16>), Failure> {
+    let (samples, depth, mut metadata, container_orientation) = match format {
+        ImageFormat::Jpeg => (
+            from_8bit(decode_jpeg(data).map_err(metric)?),
+            8,
+            jpeg_metadata(data, strip)?,
+            None,
+        ),
+        ImageFormat::Png => {
+            let png = Png::parse(data).map_err(failure)?;
+            let metadata = png
+                .conversion_metadata(strip, budget / 16)
+                .map_err(failure)?;
+            let (samples, depth) = png.samples(budget).map_err(failure)?;
+            (samples, depth, metadata, None)
+        }
+        ImageFormat::Gif => (
+            Gif::parse(data)
+                .and_then(|gif| gif.single_frame(budget))
+                .map_err(failure)?,
+            8,
+            Metadata::default(),
+            None,
+        ),
+        ImageFormat::Webp => {
+            let webp = Webp::parse(data).map_err(failure)?;
+            (
+                webp.samples().map_err(failure)?,
+                8,
+                metadata(webp.icc, webp.exif(), webp.xmp(), strip),
+                None,
+            )
+        }
+        ImageFormat::Tiff => {
+            let tiff = Tiff::parse(data).map_err(failure)?;
+            let (samples, depth) = tiff.samples(budget).map_err(failure)?;
+            (
+                samples,
+                depth,
+                tiff.conversion_metadata(strip).map_err(failure)?,
+                tiff.orientation(),
+            )
+        }
+        ImageFormat::Avif => {
+            let avif = Avif::parse(data).map_err(failure)?;
+            if avif.transformed {
+                return Err((
+                    R::UnsupportedOperation,
+                    "AVIF container transforms are unsupported for conversion".into(),
+                ));
+            }
+            let (samples, depth) = avif.decode().map_err(failure)?.conversion_samples();
+            (
+                samples,
+                depth,
+                metadata(avif.icc, avif.exif_tiff(), avif.xmp(), strip),
+                None,
+            )
+        }
+        ImageFormat::Jxl => {
+            let jxl = Jxl::parse(data).map_err(failure)?;
+            let raster = jxl.decode(budget, cancel, false, false).map_err(failure)?;
+            let depth = if raster.lossless { raster.depth } else { 16 };
+            let mut metadata = jxl.conversion_metadata(strip).map_err(failure)?;
+            metadata.icc = raster.original_icc.clone();
+            (raster.into_samples(), depth, metadata, None)
+        }
+        ImageFormat::Heif => {
+            let heif = Heif::parse(data, false).map_err(failure)?;
+            if heif.transformed {
+                return Err((
+                    R::UnsupportedOperation,
+                    "HEIF container transforms are unsupported for conversion".into(),
+                ));
+            }
+            let image = heif
+                .decode(|| cancel.load(Ordering::Relaxed))
+                .map_err(failure)?
+                .image;
+            (
+                Samples {
+                    width: image.width,
+                    height: image.height,
+                    channels: 3,
+                    alpha: false,
+                    data: image
+                        .pixels
+                        .into_iter()
+                        .map(svelpix_codecs::resize::from8)
+                        .collect(),
+                },
+                8,
+                metadata(heif.icc, heif.exif_tiff(), heif.xmp(), strip),
+                None,
+            )
+        }
+        ImageFormat::Unknown => return Err((R::UnsupportedFormat, format.name().into())),
+    };
+    if let Some(exif) = &mut metadata.exif
+        && exif.starts_with(EXIF)
+    {
+        exif.drain(..EXIF.len());
+    }
+    let orientation =
+        container_orientation.or_else(|| metadata.exif.as_deref().and_then(exif::orientation));
+    Ok((samples, depth, metadata, orientation))
+}
+
+fn jpeg_metadata(data: &[u8], strip: bool) -> Result<Metadata, Failure> {
+    let inv = JpegInventory::parse(data).map_err(|e| (R::InvalidContainer, e.to_string()))?;
+    if !inv.metadata_is_leading() {
+        return Err((
+            R::UnsupportedMetadataLayout,
+            "JPEG metadata after the image tables".into(),
+        ));
+    }
+    let mut metadata = Metadata {
+        icc: inv.icc_profile(data),
+        ..Metadata::default()
+    };
+    for segment in &inv.segments {
+        let (field, prefix) = match segment.kind {
+            SegmentKind::Exif => (&mut metadata.exif, EXIF),
+            SegmentKind::Xmp if !strip => (&mut metadata.xmp, XMP),
+            SegmentKind::ExtendedXmp if !strip => {
+                return Err((
+                    R::UnsupportedMetadataLayout,
+                    "JPEG extended XMP cannot be carried".into(),
+                ));
+            }
+            _ => continue,
+        };
+        let bytes = data[segment.payload.clone()].strip_prefix(prefix).ok_or((
+            R::InvalidContainer,
+            "invalid JPEG metadata identifier".into(),
+        ))?;
+        if field.replace(bytes.to_vec()).is_some() {
+            return Err((
+                R::UnsupportedMetadataLayout,
+                "multiple JPEG metadata segments of the same kind".into(),
+            ));
+        }
+    }
+    Ok(metadata)
+}
+
+fn jpeg_encode(
+    image: &DecodedImage,
+    quality: u8,
+    metadata: &Metadata,
+    comment: Option<&str>,
+) -> Result<Vec<u8>, Failure> {
+    let encoded = encode_jpeg(
+        image,
+        &JpegEncodeParams {
+            quality,
+            sampling: ChromaSampling::FULL,
+            tables: QuantTables::Robidoux,
+            progressive: true,
+        },
+    )
+    .map_err(codec)?;
+    let inv = JpegInventory::parse(&encoded).map_err(|e| (R::InvalidContainer, e.to_string()))?;
+    let (prefix, rest) = encoded.split_at(inv.metadata_prefix_end());
+    let mut output = prefix.to_vec();
+    let mut marker = |id, fields: &[&[u8]]| -> Result<(), Failure> {
+        let size = u16::try_from(2 + fields.iter().map(|bytes| bytes.len()).sum::<usize>())
+            .map_err(|_| {
+                (
+                    R::UnsupportedMetadataLayout,
+                    "metadata exceeds JPEG marker capacity".into(),
+                )
+            })?;
+        output.extend([0xff, id]);
+        output.extend(size.to_be_bytes());
+        for bytes in fields {
+            output.extend_from_slice(bytes);
+        }
+        Ok(())
+    };
+    if let Some(exif) = &metadata.exif {
+        marker(0xe1, &[EXIF, exif])?;
+    }
+    if let Some(xmp) = &metadata.xmp {
+        marker(0xe1, &[XMP, xmp])?;
+    }
+    if let Some(icc) = &metadata.icc {
+        let chunks = icc.chunks(usize::from(u16::MAX) - 16);
+        let count = u8::try_from(chunks.len()).map_err(|_| {
+            (
+                R::UnsupportedMetadataLayout,
+                "ICC profile exceeds JPEG marker capacity".into(),
+            )
+        })?;
+        for (index, bytes) in chunks.enumerate() {
+            marker(0xe2, &[ICC, &[index as u8 + 1, count], bytes])?;
+        }
+    }
+    if let Some(comment) = comment {
+        marker(0xfe, &[comment.as_bytes()])?;
+    }
+    output.extend_from_slice(rest);
+    Ok(output)
+}
+
+/// Rewrite only the validated inline IFD0 Orientation value. The offsets
+/// and all other EXIF bytes retain their original meaning.
+fn normalize_exif(tiff: &mut [u8]) {
+    if !matches!(exif::orientation(tiff), Some(2..=8)) {
+        return;
+    }
+    let little = tiff.starts_with(b"II");
+    let header = [tiff[4], tiff[5], tiff[6], tiff[7]];
+    let ifd = if little {
+        u32::from_le_bytes(header)
+    } else {
+        u32::from_be_bytes(header)
+    } as usize;
+    let tag = if little { [0x12, 1] } else { [1, 0x12] };
+    let one = if little { [1, 0] } else { [0, 1] };
+    for entry in tiff[ifd + 2..].as_chunks_mut::<12>().0 {
+        if entry[..2] == tag {
+            entry[8..10].copy_from_slice(&one);
+            break;
+        }
+    }
+}
+
+fn orient(mut image: Samples, orientation: u16) -> Samples {
+    let (w, h) = (image.width as usize, image.height as usize);
+    let (ow, oh) = if turns_axes(Some(orientation)) {
+        (h, w)
+    } else {
+        (w, h)
+    };
+    let mut pixels = Vec::with_capacity(image.data.len());
+    for y in 0..oh {
+        for x in 0..ow {
+            let (sx, sy) = match orientation {
+                2 => (w - 1 - x, y),
+                3 => (w - 1 - x, h - 1 - y),
+                4 => (x, h - 1 - y),
+                5 => (y, x),
+                6 => (y, h - 1 - x),
+                7 => (w - 1 - y, h - 1 - x),
+                8 => (w - 1 - y, x),
+                _ => (x, y),
+            };
+            let start = (sy * w + sx) * image.channels;
+            pixels.extend_from_slice(&image.data[start..start + image.channels]);
+        }
+    }
+    image.width = ow as u32;
+    image.height = oh as u32;
+    image.data = pixels;
+    image
+}

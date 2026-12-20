@@ -3,15 +3,251 @@
 
 use std::sync::atomic::AtomicBool;
 
-use svelpix_codecs::lossless::{avif::Avif, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp};
+use svelpix_codecs::lossless::{
+    Metadata, avif::Avif, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
+};
 use svelpix_core::{
-    ExportOptions, ExportOutcome, Exported, OptimizationPolicy, Profile, ReasonCode, ResizeRules,
-    Skipped, export,
+    ExportFormat, ExportOptions, ExportOutcome, Exported, OptimizationPolicy, Profile, ReasonCode,
+    ResizeRules, Skipped, export,
 };
 
 /// EXIF with orientation 6 (a quarter turn) and a camera model.
 const EXIF: &[u8] =
     b"MM\0*\0\0\0\x08\0\x02\x01\x12\0\x03\0\0\0\x01\0\x06\0\0\x01\x0f\0\x02\0\0\0\x04Cam\0\0\0\0\0";
+
+fn photo_samples() -> svelpix_codecs::Samples {
+    let photo = svelpix_codecs::synthetic::photo_like(96, 64);
+    svelpix_codecs::Samples {
+        width: u32::from(photo.width),
+        height: u32::from(photo.height),
+        channels: 3,
+        alpha: false,
+        data: photo
+            .pixels
+            .into_iter()
+            .map(svelpix_codecs::resize::from8)
+            .collect(),
+    }
+}
+
+fn conversion_options(format: ExportFormat) -> ExportOptions {
+    ExportOptions {
+        min_score: 70.0,
+        ..ExportOptions::conversion(format)
+    }
+}
+
+#[test]
+fn all_conversion_targets_round_trip() {
+    let photo = photo_samples();
+    let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
+        .expect("fixture");
+    for format in ExportFormat::ALL {
+        let mut options = conversion_options(format);
+        options.lossless = format.supports_lossless();
+        let source = if format == ExportFormat::Png {
+            exported(&png, &conversion_options(ExportFormat::Jpeg)).bytes
+        } else {
+            png.clone()
+        };
+        let result = exported(&source, &options);
+        assert_eq!(
+            svelpix_core::inspect::sniff_format(&result.bytes),
+            format.image_format()
+        );
+        assert_eq!((result.width, result.height), (96, 64));
+        assert!(result.validation.all_required_passed());
+        if options.lossless {
+            assert!(
+                result
+                    .validation
+                    .checks
+                    .iter()
+                    .any(|c| c.id == "decoded_pixels_exact")
+            );
+            if format == ExportFormat::Png {
+                let back = Png::parse(&result.bytes)
+                    .expect("parse PNG")
+                    .samples(64 << 20)
+                    .expect("decode PNG")
+                    .0;
+                let jpeg = svelpix_codecs::decode_jpeg(&source).expect("decode source JPEG");
+                assert_eq!(
+                    back.metric_image().expect("RGB samples").pixels,
+                    jpeg.pixels
+                );
+            }
+        } else {
+            assert!(result.score >= options.min_score);
+        }
+    }
+    for format in [ExportFormat::Webp, ExportFormat::Jxl] {
+        let result = exported(&png, &conversion_options(format));
+        assert!(result.score >= 70.0);
+        assert!(
+            result
+                .validation
+                .checks
+                .iter()
+                .any(|c| c.id == "perceptual_fidelity")
+        );
+    }
+}
+
+#[test]
+fn conversion_refuses_transparency_animation_and_same_format() {
+    let png = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
+    let policy = OptimizationPolicy::default();
+    for format in [ExportFormat::Jpeg, ExportFormat::Avif] {
+        let skipped =
+            run(&png, &conversion_options(format), &policy).expect_err("transparent source");
+        assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
+    }
+    for format in [ExportFormat::Webp, ExportFormat::Jxl] {
+        let result = exported(
+            &png,
+            &ExportOptions {
+                lossless: true,
+                ..conversion_options(format)
+            },
+        );
+        assert!(
+            result
+                .validation
+                .checks
+                .iter()
+                .any(|c| c.id == "decoded_pixels_exact")
+        );
+    }
+    let skipped =
+        run(&png, &conversion_options(ExportFormat::Png), &policy).expect_err("same target");
+    assert_eq!(skipped.reason, ReasonCode::ConversionSameFormat);
+
+    let mut gif = Vec::new();
+    {
+        let mut encoder =
+            gif::Encoder::new(&mut gif, 16, 16, &[0, 0, 0, 255, 255, 255]).expect("GIF encoder");
+        for color in [0, 1] {
+            encoder
+                .write_frame(&gif::Frame {
+                    width: 16,
+                    height: 16,
+                    buffer: vec![color; 256].into(),
+                    ..gif::Frame::default()
+                })
+                .expect("GIF frame");
+        }
+    }
+    let skipped =
+        run(&gif, &conversion_options(ExportFormat::Png), &policy).expect_err("animated input");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+    assert!(skipped.detail.contains("animated GIF"));
+
+    let invalid = ExportOptions {
+        lossless: true,
+        ..conversion_options(ExportFormat::Avif)
+    };
+    assert_eq!(
+        run(&png, &invalid, &policy)
+            .expect_err("unsupported lossless mode")
+            .reason,
+        ReasonCode::UnsupportedOperation
+    );
+}
+
+#[test]
+fn conversion_resizes_in_display_orientation_and_carries_portable_metadata() {
+    let cancel = AtomicBool::new(false);
+    let bare = svelpix_codecs::lossless::jxl::encode(
+        &photo_samples(),
+        8,
+        None,
+        &Metadata::default(),
+        &cancel,
+        Some(1),
+    )
+    .expect("untagged JPEG XL fixture");
+    let icc = Jxl::parse(&bare)
+        .expect("parse fixture")
+        .decode(64 << 20, &cancel, true, true)
+        .expect("render fixture")
+        .rendered_icc;
+    let metadata = Metadata {
+        icc: Some(icc),
+        exif: Some(EXIF.to_vec()),
+        xmp: Some(b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>".to_vec()),
+    };
+    let png = svelpix_codecs::lossless::png::encode(&photo_samples(), 8, 0, &metadata, None)
+        .expect("PNG fixture");
+    let options = ExportOptions {
+        rules: ResizeRules {
+            long_edge: 48,
+            ..Default::default()
+        },
+        lossless: true,
+        ..conversion_options(ExportFormat::Webp)
+    };
+    let result = exported(&png, &options);
+    assert_eq!((result.width, result.height), (32, 48));
+    let webp = Webp::parse(&result.bytes).expect("parse WebP");
+    assert_eq!(webp.icc, metadata.icc.as_deref());
+    assert_eq!(webp.xmp(), metadata.xmp.as_deref());
+    let mut normalized = EXIF.to_vec();
+    normalized[19] = 1;
+    assert_eq!(webp.exif(), Some(normalized.as_slice()));
+
+    for format in [ExportFormat::Jpeg, ExportFormat::Avif, ExportFormat::Jxl] {
+        let options = ExportOptions {
+            format,
+            lossless: format.supports_lossless(),
+            ..options
+        };
+        assert!(
+            exported(&png, &options).validation.all_required_passed(),
+            "{format:?}"
+        );
+    }
+    let back = exported(&result.bytes, &conversion_options(ExportFormat::Png));
+    let output = Png::parse(&back.bytes).expect("parse PNG");
+    assert_eq!(
+        output
+            .conversion_metadata(false, 1 << 20)
+            .expect("read carried metadata"),
+        Metadata {
+            exif: Some(normalized),
+            ..metadata
+        }
+    );
+    assert!(output.last_comment().is_some());
+
+    let policy = OptimizationPolicy {
+        strip_metadata: true,
+        omit_comment: true,
+        ..Default::default()
+    };
+    let stripped = run(
+        &result.bytes,
+        &conversion_options(ExportFormat::Png),
+        &policy,
+    )
+    .expect("convert and strip");
+    let output = Png::parse(&stripped.bytes).expect("parse stripped PNG");
+    let carried = output
+        .conversion_metadata(false, 1 << 20)
+        .expect("read stripped metadata");
+    assert!(carried.icc.is_some() && carried.exif.is_none() && carried.xmp.is_none());
+    assert!(output.last_comment().is_none());
+}
+
+#[test]
+fn legacy_export_settings_keep_source_format() {
+    let options: ExportOptions = serde_json::from_str(
+        r#"{"preset":"web","format":"jpeg","max_width":2560,"max_height":2560,"min_score":80}"#,
+    )
+    .expect("deserialize legacy settings");
+    assert!(!options.is_conversion());
+    assert!(!options.lossless);
+}
 
 fn options(long_edge: u32, min_score: f64) -> ExportOptions {
     ExportOptions::with_rules(
@@ -35,7 +271,8 @@ fn run(
 }
 
 fn exported(data: &[u8], options: &ExportOptions) -> Exported {
-    run(data, options, &OptimizationPolicy::default()).unwrap_or_else(|s| panic!("{s:?}"))
+    run(data, options, &OptimizationPolicy::default())
+        .unwrap_or_else(|s| panic!("{:?}: {s:?}", options.format))
 }
 
 fn chunk(kind: &[u8; 4], bytes: &[u8]) -> Vec<u8> {

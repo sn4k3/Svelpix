@@ -101,7 +101,7 @@ Unknown input fields are rejected.
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
 | `validate_image` | read-only | Compare a candidate with its original under a profile; per-check results. |
-| `export_images` | writes | Resized, re-encoded copies in the source format (web, e-mail, custom) into a write grant. Requires `confirm_transform`. Returns a job. |
+| `export_images` | writes | Resized or converted copies into a write grant. Requires `confirm_transform`. Returns a job. |
 | `get_job_status` | read-only | State and totals of a job. |
 | `get_job_results` | read-only | Paged per-file results. |
 | `cancel_job` | control | Request cancellation. |
@@ -129,7 +129,7 @@ threshold and candidate budget. Supported AVIF also uses scored profiles. For `p
 use level 2, speed 8 and effort 9 for lossless or 7 for lossy JPEG XL.
 
 The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires the system codecs (Microsoft's HEIF and HEVC Store extensions on Windows, libheif with its HEVC plugins on Linux) and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
-enabled format; exported copies keep the source format.
+enabled format.
 
 ```json
 { "paths": ["Trip"], "recursive": true, "profile": "balanced", "disabled_formats": ["jpeg", "gif"], "wait_seconds": 30 }
@@ -205,7 +205,8 @@ check that could not run is never reported as passed). Nothing is written.
   "output_dir": "Trip-web",
   "confirm_transform": true,
   "preset": "web",
-  "format": "jpeg",
+  "format": "webp",
+  "lossless": true,
   "max_width": null,
   "max_height": null,
   "min_score": null,
@@ -228,12 +229,22 @@ check that could not run is never reported as passed). Nothing is written.
 (pixels), `max_megapixels`, `aspect` (`"W:H"`, centre crop) and
 `fixed_orientation` (apply the ratio and box as given instead of turning
 them with each photo). An unknown `resize` id or a malformed `aspect` is an
-invalid-params error. Images are never upscaled. Only
-`format: "jpeg"` is available; `avif`, `jxl` and `webp` are refused with
-`UNSUPPORTED_OPERATION`. Results have status `exported` (or `would_export`)
+invalid-params error. Images are never upscaled.
+
+`format` accepts `jpeg`, `png`, `webp`, `avif` and `jxl`. The legacy
+default `jpeg` retains source-format export unless `convert: true` is set.
+Choosing another format enables conversion directly. With no preset or resize
+rules, a conversion keeps the original dimensions. `lossless: true` requires
+exact decoded pixels and is supported for PNG, WebP and JPEG XL. PNG always
+uses lossless coding. JPEG and the bundled AVIF encoder require opaque pixels.
+Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
+transparency the selected encoder cannot carry with
+`CONVERSION_ALPHA_UNSUPPORTED`. Still conversion refuses animated input.
+
+Results have status `exported` (or `would_export`)
 and `export_size: [width, height]`; the summary adds `exported` and
 `exported_output_bytes`. `get_capabilities` lists the export formats and
-presets under `exports`.
+presets under `exports`, with `lossless` and `alpha` flags per target.
 
 ### Progress notifications
 
@@ -317,8 +328,8 @@ written are complete and are kept.
   outside grants, output that is a file), an end-to-end optimization of a
   nested folder with paged results, outputs contained in the write grant,
   originals unchanged, idempotent retry, conflicting key, a dry run that
-  writes nothing, `export_images` (confirmation required, unsupported formats
-  and scores refused, output contained in the grant, resized dimensions,
+  writes nothing, `export_images` (confirmation required, invalid scores
+  refused, output contained in the grant, PNG conversion, resized dimensions,
   original unchanged) and `validate_image` (savings failure, read-grant
   enforcement, secondary metric present).
 - `cargo test -p svelpix-cli --test cli`: the real binary over stdio:

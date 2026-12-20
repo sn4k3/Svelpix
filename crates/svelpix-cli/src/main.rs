@@ -52,7 +52,7 @@ enum Command {
     Inspect(InspectArgs),
     /// Optimize photos into a separate folder or replace originals with --replace.
     Optimize(OptimizeArgs),
-    /// Explicit resized copies (web, e-mail, custom) in a separate folder.
+    /// Write resized or converted copies into a separate folder.
     Export(ExportArgs),
     /// Compare an optimized candidate with its original under a profile.
     Validate(extra::ValidateArgs),
@@ -1095,7 +1095,9 @@ enum PresetArg {
 
 #[derive(Clone, Copy, Debug, ValueEnum)]
 enum FormatArg {
+    Heic,
     Jpeg,
+    Png,
     Avif,
     Jxl,
     Webp,
@@ -1110,11 +1112,14 @@ struct ExportArgs {
     #[arg(long, short)]
     output: PathBuf,
     /// Export preset: web (2560 px), email (1600 px), original-size or custom.
-    #[arg(long, value_enum, default_value = "web")]
-    preset: PresetArg,
-    /// Output format for JPEG photos (JPEG only in this build). Other files keep their format.
-    #[arg(long, value_enum, default_value = "jpeg")]
-    format: FormatArg,
+    #[arg(long, value_enum)]
+    preset: Option<PresetArg>,
+    /// Convert to a target format. Without this option, keep the source format.
+    #[arg(long, value_enum)]
+    format: Option<FormatArg>,
+    /// Require lossless conversion (PNG, WebP or JPEG XL).
+    #[arg(long, requires = "format")]
+    lossless: bool,
     /// Maximum width in pixels (0 = unlimited). Never upscales.
     #[arg(long)]
     max_width: Option<u32>,
@@ -1189,17 +1194,24 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
     if let Err(code) = args.batch.check(l10n) {
         return code;
     }
-    let preset = match args.preset {
+    let convert = args.format.is_some();
+    let preset = match args.preset.unwrap_or(if convert {
+        PresetArg::OriginalSize
+    } else {
+        PresetArg::Web
+    }) {
         PresetArg::Web => ExportPreset::Web,
         PresetArg::Email => ExportPreset::Email,
         PresetArg::OriginalSize => ExportPreset::OriginalSize,
         PresetArg::Custom => ExportPreset::Custom,
     };
-    let format = match args.format {
+    let format = match args.format.unwrap_or(FormatArg::Jpeg) {
         FormatArg::Jpeg => ExportFormat::Jpeg,
+        FormatArg::Png => ExportFormat::Png,
         FormatArg::Avif => ExportFormat::Avif,
         FormatArg::Jxl => ExportFormat::Jxl,
         FormatArg::Webp => ExportFormat::Webp,
+        FormatArg::Heic => ExportFormat::Heic,
     };
     if !format.supported() {
         eprintln!(
@@ -1232,6 +1244,8 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         min_score: args.min_score.unwrap_or(defaults.min_score),
         rules,
         optimize_fallback: false,
+        convert,
+        lossless: args.lossless,
     };
     let req = BatchRequest {
         roots: args.paths.clone(),

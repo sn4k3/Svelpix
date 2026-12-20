@@ -341,6 +341,7 @@ impl SvelpixApp {
         let mut entries: Vec<PathBuf> = self
             .running
             .as_ref()
+            .filter(|run| run.list == Worklist::Queue)
             .map(|r| r.roots.clone())
             .unwrap_or_default();
         entries.extend(self.pending.iter().cloned());

@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 use std::ops::Range;
 
-use super::Error;
+use super::{Error, Metadata};
 use crate::resize::{Samples, from8, to8};
 use flate2::{Compression, write::ZlibEncoder};
 use tiff::decoder::{Decoder, Limits};
@@ -448,6 +448,49 @@ impl<'a> Tiff<'a> {
             .then(|| field.number(self.order, 0).ok())
             .flatten()
             .and_then(|v| u16::try_from(v).ok())
+    }
+
+    pub fn conversion_metadata(&self, strip: bool) -> Result<Metadata, Error> {
+        let payload = |tag| self.retained.get(&tag).map(|field| field.bytes.to_vec());
+        let mut metadata = Metadata {
+            icc: payload(34675),
+            ..Metadata::default()
+        };
+        if strip {
+            return Ok(metadata);
+        }
+        metadata.xmp = payload(700);
+        let mut fields: Directory<'_> = self
+            .retained
+            .iter()
+            .filter(|&(&tag, _)| {
+                matches!(tag, 270..=274 | 282 | 283 | 296 | 305 | 306 | 315 | 33432)
+            })
+            .map(|(&tag, &field)| (tag, field))
+            .collect();
+        if !fields.is_empty() || !self.children.is_empty() {
+            let order = self.order;
+            let mut out = self.data[..8].to_vec();
+            let mut pointers = Vec::new();
+            for (&tag, (kind, child)) in &self.children {
+                let offset = write_directory(&mut out, order, child)?;
+                pointers.push((tag, *kind, order.put32(offset)));
+            }
+            for (tag, kind, bytes) in &pointers {
+                fields.insert(
+                    *tag,
+                    Field {
+                        kind: *kind,
+                        count: 1,
+                        bytes,
+                    },
+                );
+            }
+            let root = write_directory(&mut out, order, &fields)?;
+            out[4..8].copy_from_slice(&order.put32(root));
+            metadata.exif = Some(out);
+        }
+        Ok(metadata)
     }
 
     fn stored_photometric(&self) -> Result<u16, Error> {

@@ -537,12 +537,25 @@ fn export_validate_and_benchmark_commands() {
     let report = std::fs::read_to_string(&csv).expect("csv");
     assert_eq!(report.lines().count(), 2, "{report}");
 
-    // Unsupported formats are refused before any work.
     let o = run(
         &cfg,
-        &["export", "--format", "avif", "-o", &s(&out), &s(&input)],
+        &[
+            "export",
+            "--format",
+            "png",
+            "--lossless",
+            "-o",
+            &s(&out),
+            &s(&input.join("a.jpg")),
+        ],
     );
-    assert_ne!(o.status.code(), Some(0));
+    assert_eq!(
+        o.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
+    assert!(out.join("a.png").is_file());
 
     // Validate: a re-encode at lower quality is compared; identical files
     // fail on savings with exit code 3.

@@ -13,6 +13,15 @@ pub mod webp;
 /// Callers supply the metadata policy independently of the codec.
 pub type ExifRewrite = fn(&[u8]) -> Option<Vec<u8>>;
 
+/// Portable metadata for a newly encoded still image. EXIF uses a TIFF
+/// payload without a container-specific prefix.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Metadata {
+    pub icc: Option<Vec<u8>>,
+    pub exif: Option<Vec<u8>>,
+    pub xmp: Option<Vec<u8>>,
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
     #[error("invalid {0} container")]

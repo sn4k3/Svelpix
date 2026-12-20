@@ -1,7 +1,7 @@
-//! Explicit export: resized copies (web, e-mail, custom sizes).
+//! Explicit export: resized and converted copies.
 //!
-//! JPEG is handled here; the other formats are resized in their own format by
-//! [`raster`].
+//! Same-format JPEG export is handled here. [`raster`] resizes other source
+//! formats, and [`conversion`] handles explicitly chosen target formats.
 //!
 //! Exports are a separate, opt-in operation, never the optimizer default.
 //! They change the pixel dimensions, so files whose auxiliary data depends
@@ -30,35 +30,72 @@ use crate::optimize::{CheckStatus, Skipped, ValidationCheck, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
 
+mod conversion;
 mod raster;
 
-/// Output formats. Only JPEG is implemented; the others are reported as
-/// unsupported by capability discovery instead of being faked.
+/// Conversion targets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
     #[default]
     Jpeg,
+    Png,
     Avif,
     Jxl,
     Webp,
+    Heic,
 }
 
 impl ExportFormat {
-    pub const ALL: [Self; 4] = [Self::Jpeg, Self::Avif, Self::Jxl, Self::Webp];
+    pub const ALL: [Self; 6] = [
+        Self::Jpeg,
+        Self::Avif,
+        Self::Jxl,
+        Self::Webp,
+        Self::Png,
+        Self::Heic,
+    ];
 
     pub fn id(self) -> &'static str {
         match self {
             Self::Jpeg => "jpeg",
+            Self::Png => "png",
             Self::Avif => "avif",
             Self::Jxl => "jxl",
             Self::Webp => "webp",
+            Self::Heic => "heic",
         }
     }
 
     /// Whether this build can write the format.
     pub fn supported(self) -> bool {
-        matches!(self, Self::Jpeg)
+        self != Self::Heic || svelpix_syscodec::availability().is_ok()
+    }
+
+    pub fn supports_lossless(self) -> bool {
+        matches!(self, Self::Png | Self::Jxl | Self::Webp)
+    }
+
+    pub fn supports_alpha(self) -> bool {
+        matches!(self, Self::Png | Self::Jxl | Self::Webp)
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Jpeg => "jpg",
+            _ => self.id(),
+        }
+    }
+
+    pub fn image_format(self) -> ImageFormat {
+        match self {
+            Self::Jpeg => ImageFormat::Jpeg,
+            Self::Png => ImageFormat::Png,
+            Self::Avif => ImageFormat::Avif,
+            Self::Jxl => ImageFormat::Jxl,
+            Self::Webp => ImageFormat::Webp,
+            Self::Heic => ImageFormat::Heif,
+        }
     }
 }
 
@@ -104,6 +141,8 @@ impl ExportPreset {
             min_score: target,
             rules: ResizeRules::default(),
             optimize_fallback: false,
+            convert: false,
+            lossless: false,
         }
     }
 }
@@ -275,6 +314,7 @@ pub fn resize_preset(id: &str) -> Option<ResizeRules> {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ExportOptions {
     pub preset: ExportPreset,
+    #[serde(default)]
     pub format: ExportFormat,
     /// Bounding box in pixels; 0 = unlimited. Never upscales.
     pub max_width: u32,
@@ -291,6 +331,13 @@ pub struct ExportOptions {
     /// `detail` then starts with `not resized:`.
     #[serde(default)]
     pub optimize_fallback: bool,
+    /// Opt in to conversion, including when targeting the legacy default JPEG.
+    #[serde(default)]
+    pub convert: bool,
+    /// Require exact decoded pixels at the resized sample depth. PNG always
+    /// uses lossless coding.
+    #[serde(default)]
+    pub lossless: bool,
 }
 
 impl Default for ExportOptions {
@@ -300,6 +347,19 @@ impl Default for ExportOptions {
 }
 
 impl ExportOptions {
+    /// Convert at the original size, with the original-size quality target.
+    pub fn conversion(format: ExportFormat) -> Self {
+        Self {
+            format,
+            convert: true,
+            ..ExportPreset::OriginalSize.options()
+        }
+    }
+
+    pub fn is_conversion(&self) -> bool {
+        self.convert || self.format != ExportFormat::Jpeg || self.lossless
+    }
+
     /// Custom export with `rules` and a quality target.
     pub fn with_rules(rules: ResizeRules, min_score: f64) -> Self {
         Self {
@@ -440,10 +500,16 @@ pub fn planned_geometry(
     options: &ExportOptions,
     policy: &OptimizationPolicy,
 ) -> Option<(ExportGeometry, u16, u16)> {
+    if !options.is_valid() {
+        return None;
+    }
     let inspection = inspect_for_optimization(data, policy);
     let Some(desc) = inspection.jpeg.as_ref() else {
         return raster::planned(inspection.format, data, options, policy).ok();
     };
+    if desc.width == 0 || desc.height == 0 {
+        return None;
+    }
     let geometry = plan_geometry(desc.width, desc.height, desc.signals.orientation, options);
     Some((geometry, desc.width, desc.height))
 }
@@ -499,6 +565,9 @@ pub fn export(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> ExportResult {
+    if options.is_conversion() {
+        return conversion::run(data, options, policy, cancel);
+    }
     if crate::inspect::sniff_format(data) != ImageFormat::Jpeg {
         return export_raster(data, options, policy, cancel);
     }
@@ -991,7 +1060,7 @@ mod tests {
     }
 
     #[test]
-    fn never_upscales_and_refuses_unsupported_formats() {
+    fn never_upscales() {
         let src = source(200, 100);
         let r = export(
             &src,
@@ -1003,24 +1072,6 @@ mod tests {
             panic!("{:?}", r.outcome);
         };
         assert_eq!((e.width, e.height), (200, 100));
-
-        let avif = ExportOptions {
-            format: ExportFormat::Avif,
-            ..Default::default()
-        };
-        let r = export(
-            &src,
-            &avif,
-            &OptimizationPolicy::default(),
-            &AtomicBool::new(false),
-        );
-        assert!(matches!(
-            r.outcome,
-            ExportOutcome::Skipped(Skipped {
-                reason: ReasonCode::UnsupportedOperation,
-                ..
-            })
-        ));
     }
 
     #[test]
@@ -1042,5 +1093,18 @@ mod tests {
         );
         assert!(r.inspection.motion_detected, "{:?}", r.inspection);
         assert!(matches!(r.outcome, ExportOutcome::Skipped(_)));
+        let r = export(
+            &file,
+            &ExportOptions::conversion(ExportFormat::Png),
+            &OptimizationPolicy::default(),
+            &AtomicBool::new(false),
+        );
+        assert!(matches!(
+            r.outcome,
+            ExportOutcome::Skipped(Skipped {
+                reason: ReasonCode::UnsupportedMotionPhoto,
+                ..
+            })
+        ));
     }
 }

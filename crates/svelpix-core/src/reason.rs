@@ -50,10 +50,12 @@ pub enum ReasonCode {
     OptimizedByOtherTool,
     FormatDisabled,
     CodecUnavailable,
+    ConversionSameFormat,
+    ConversionAlphaUnsupported,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 29] = [
+    pub const ALL: [Self; 31] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -83,6 +85,8 @@ impl ReasonCode {
         Self::OptimizedByOtherTool,
         Self::FormatDisabled,
         Self::CodecUnavailable,
+        Self::ConversionSameFormat,
+        Self::ConversionAlphaUnsupported,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -117,6 +121,8 @@ impl ReasonCode {
             Self::OptimizedByOtherTool => "OPTIMIZED_BY_OTHER_TOOL",
             Self::FormatDisabled => "FORMAT_DISABLED",
             Self::CodecUnavailable => "CODEC_UNAVAILABLE",
+            Self::ConversionSameFormat => "CONVERSION_SAME_FORMAT",
+            Self::ConversionAlphaUnsupported => "CONVERSION_ALPHA_UNSUPPORTED",
         }
     }
 
