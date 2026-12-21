@@ -2,6 +2,8 @@
 use super::{BoxRef, Error, INVALID, read as word};
 
 const UNSUPPORTED: Error = Error::Unsupported("HEIF coded sample format or parameter sets");
+/// Coded width or height that a small picture may always be padded to.
+const MIN_CODED_SIZE: u32 = 256;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(super) struct Signal {
@@ -240,9 +242,13 @@ fn sps(
     } else {
         (width, height)
     };
+    // Padding is at most one 64-sample CTU, except that encoders with a
+    // minimum picture size (Apple codes a 64x64 image as 160x64) may pad a
+    // small picture up to that size.
+    let padded = |visible: u32| visible.saturating_add(63).max(MIN_CODED_SIZE);
     if (visible_width, visible_height) != dimensions
-        || width > visible_width.saturating_add(63)
-        || height > visible_height.saturating_add(63)
+        || width > padded(visible_width)
+        || height > padded(visible_height)
         || bits.ue()? + 8 != u32::from(depth)
         || bits.ue()? + 8 != u32::from(depth)
     {
@@ -515,7 +521,35 @@ pub(super) fn payload(mut bytes: &[u8], width: usize) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bits, Error, escape, sei};
+    use super::{Bits, Error, escape, read, sei};
+
+    /// `hvcC` that macOS ImageIO wrote for a 64x64 image: Main Still Picture,
+    /// coded 160x64 with a conformance window cropping 96 columns.
+    const APPLE_64X64: &str = concat!(
+        "010370000000B000000000001EF000FCFDF8F800000B03",
+        "A00001001740010C01FFFF037000000300B0000003000003001E7024",
+        "A1000100224201010370000003",
+        "00B0000003000003001EA0142041C18F887B9165537020206008",
+        "A20001000944",
+        "01C060ACB21014C9",
+    );
+
+    #[test]
+    fn small_picture_padded_to_encoder_minimum_is_read() {
+        let configuration = hex(APPLE_64X64);
+        let signal = read(&configuration, (64, 64)).expect("Apple 64x64 hvcC");
+        assert_eq!((signal.chroma, signal.depth), (1, 8));
+        // The crop must still match exactly, and padding stays bounded.
+        assert!(read(&configuration, (65, 64)).is_err());
+        assert!(read(&configuration, (64, 63)).is_err());
+    }
+
+    fn hex(text: &str) -> Vec<u8> {
+        (0..text.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex"))
+            .collect()
+    }
 
     #[test]
     fn declarative_sei_is_walked_and_hdr_transfer_refused() {
