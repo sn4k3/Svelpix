@@ -26,6 +26,18 @@ First stable release.
   MCP capabilities report lossless and alpha support per format.
 - HEIC is a conversion target when the system HEVC encoder and decoder pass
   the availability probe.
+- GIF is a conversion target (`gif`): up to 256 colours, exact when the
+  image has no more, and on-or-off transparency. Partly transparent sources
+  skip with `CONVERSION_ALPHA_UNSUPPORTED`, and sources with EXIF or XMP skip
+  with `UNSUPPORTED_METADATA_LAYOUT` unless metadata removal is on.
+- **Auto (smallest)** (`auto`) converts each image to every supported format
+  that can keep it, transparency included, and writes only the smallest
+  accepted copy. The `auto_format` validation check lists every format's
+  size or skip reason.
+- Every Convert switch has a hint.
+- Closing the window while optimizing, converting or installing an update
+  asks first. **Close anyway** stops the work, keeps finished files and
+  closes once nothing is left half-written.
 - Convert writes next to the original by default (`photo.webp` beside
   `photo.jpg`), or with an editable suffix, or into another folder. It can
   copy the Queue's files and settings, and re-queue skipped rows with
@@ -77,6 +89,9 @@ First stable release.
 
 ### Changed
 
+- **About** also lists the processor, memory in use and installed, and the
+  graphics card with its driver, in the app and in **Copy information**.
+- The product description now says Svelpix optimizes and converts images.
 - Minimum savings default to 1% at any size (**and at least** **Any size**
   in the app, `--min-savings-kib 0` in the CLI, and MCP jobs), instead of 1%
   and 4 KiB. Saved app settings keep their value.

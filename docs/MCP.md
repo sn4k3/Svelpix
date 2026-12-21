@@ -231,8 +231,13 @@ check that could not run is never reported as passed). Nothing is written.
 them with each photo). An unknown `resize` id or a malformed `aspect` is an
 invalid-params error. Images are never upscaled.
 
-`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl` and `heic`. Check
-`get_capabilities` for HEIC availability. The legacy
+`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif` and
+`auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
+image to every supported format except its own and writes only the smallest
+accepted copy; formats that cannot keep its transparency, metadata or score
+are left out, and with `lossless: true` only PNG, WebP and JPEG XL are tried.
+The result's validation adds an `auto_format` check listing each format's
+size or skip reason, and `output_format` gives the chosen one. The legacy
 default `jpeg` retains source-format export unless `convert: true` is set.
 Choosing another format enables conversion directly. With no preset or resize
 rules, a conversion keeps the original dimensions. `lossless: true` requires
@@ -242,6 +247,13 @@ HEIC uses scored 8-bit RGB output and skips sources carrying alpha.
 Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
 transparency the selected encoder cannot carry with
 `CONVERSION_ALPHA_UNSUPPORTED`. Still conversion refuses animated input.
+GIF keeps at most 256 colours: an image with that few is converted exactly,
+otherwise its single palette encoding must reach the score. GIF transparency
+is fully on or off, so partly transparent sources skip with
+`CONVERSION_ALPHA_UNSUPPORTED`. GIF has no EXIF, XMP or colour profile:
+sources with EXIF or XMP skip with `UNSUPPORTED_METADATA_LAYOUT` unless
+metadata removal is on, and an opaque image with a wide-gamut profile is
+rendered to sRGB.
 
 Results have status `exported` (or `would_export`)
 and `export_size: [width, height]`; the summary adds `exported` and

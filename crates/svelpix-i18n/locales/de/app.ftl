@@ -110,13 +110,18 @@ notice-output-required = Vor der Optimierung einen Zielordner wählen.
 session-counts = Optimiert { $optimized } · Übersprungen { $skipped } · Abgebrochen { $cancelled } · Fehler { $failed }
 notice-settings-recovered = Einstellungen nicht lesbar. Standardwerte werden verwendet. Die beschädigte Datei bleibt nach Möglichkeit als settings.invalid.toml im selben Ordner erhalten.
 notice-dialog-failed = Dateidialog konnte nicht geöffnet werden.
+close-busy-title = Arbeit abbrechen und schließen?
+close-busy-detail = { $app } verarbeitet noch Bilder. Wenn Sie jetzt schließen, wird die Arbeit beendet: Fertige Dateien bleiben erhalten, unfertige werden nicht geschrieben und Originale werden nie verändert.
+close-busy-close = Trotzdem schließen
+close-busy-keep = Weiterarbeiten
+notice-closing = Laufende Arbeit wird vor dem Schließen beendet…
 about-title = Über { $app }
 about-version = Version { $version }
 about-provisional = „{ $app }“ ist ein vorläufiger Name.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Autor: { $author }
 about-license = Lizenziert unter der Apache-Lizenz 2.0.
-about-description = { $app } optimiert Bilder lokal und speichert standardmäßig Kopien.
+about-description = { $app } optimiert und konvertiert Bilder lokal und speichert standardmäßig Kopien.
 about-section-system = System
 about-section-components = Komponenten
 about-version-label = Version
@@ -124,6 +129,16 @@ about-build-release = Release-Build
 about-build-debug = Debug-Build
 about-os = Betriebssystem
 about-target = Build-Ziel
+about-cpu = Prozessor
+about-cpu-threads =
+    { $count ->
+        [one] { $count } Thread
+       *[other] { $count } Threads
+    }
+about-memory = Arbeitsspeicher
+about-graphics = Grafikkarte
+about-graphics-software = Software-Rendering
+about-unknown = Unbekannt
 about-displays = Bildschirme
 about-display-primary = Hauptbildschirm
 about-display-current = dieses Fenster
@@ -304,9 +319,20 @@ convert-same-folder-suffix = Gleicher Ordner mit Suffix
 convert-another-folder = Anderer Ordner
 convert-heic-unavailable = HEIC erfordert HEIF-Bilderweiterungen und HEVC-Videoerweiterungen unter Windows, ImageIO unter macOS oder libheif mit libde265 und x265 unter Linux.
 settings-format-heic = HEIC
+settings-format-auto = Automatisch (kleinste)
+convert-auto-hint = Konvertiert jedes Bild in alle Formate, die es samt Transparenz erhalten können, und speichert nur die kleinste Kopie. Dauert länger als ein einzelnes Format.
+convert-gif-hint = GIF speichert bis zu 256 Farben und Transparenz nur ganz oder gar nicht. Fotos erreichen das Qualitätsziel selten. GIF kann kein EXIF oder XMP enthalten; aktivieren Sie daher „{ settings-strip-metadata }“ für Fotos, die welche haben.
 convert-target-format = Zielformat
 convert-png-lossless = PNG ist immer verlustfrei.
 convert-alpha-hint = Bilder mit Transparenz werden übersprungen.
+convert-lossless = { profile-lossless }
+convert-lossless-hint = Behält jedes Pixel exakt wie im Original. Kopien sind meist größer als qualitätsbewertete und brauchen keinen Score.
+convert-discard-hdr-hint = Verwendet die SDR-Basis unterstützter Ultra-HDR-JPEG- und Apple-HEIF-Fotos mit Gain Map und verwirft die Gain Map. Ist die Option aus, werden diese Fotos übersprungen.
+convert-replace-transparency-hint = Füllt transparente Bereiche mit der gewählten Farbe, sodass die Kopie vollständig deckend ist. Ist die Option aus, bleibt die Transparenz erhalten, wenn das Zielformat sie unterstützt; sonst wird das Bild übersprungen.
+convert-strip-metadata = { settings-strip-metadata }
+convert-strip-metadata-hint = Lässt EXIF und XMP (Kamera, Datum und Ort) in den Kopien weg. Das Farbprofil bleibt erhalten, und die Ausrichtung ist bereits auf die Pixel angewendet.
+convert-comment = { settings-optimization-comment }
+convert-comment-hint = Fügt JPEG-, PNG- und GIF-Kopien einen kurzen Kommentar hinzu, dass sie mit { $app } konvertiert wurden, samt Version, Zielformat und Größe. Damit lassen sich konvertierte Kopien erkennen, auch in anderen Programmen. Der Kommentar belegt etwa 60 Byte. WebP-, AVIF-, JPEG-XL- und HEIC-Kopien erhalten ihn nicht.
 
 statistics-conversions = Konvertierungen
 statistics-conversions-none = Noch keine Formatkonvertierungen.

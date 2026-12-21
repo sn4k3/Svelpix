@@ -42,9 +42,10 @@ fn all_conversion_targets_round_trip() {
     let photo = photo_samples();
     let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
         .expect("fixture");
+    // GIF has its own tests: a 256-colour palette is not a photo format.
     for format in ExportFormat::ALL
         .into_iter()
-        .filter(|&f| f != ExportFormat::Heic)
+        .filter(|&f| !matches!(f, ExportFormat::Heic | ExportFormat::Gif))
     {
         let mut options = conversion_options(format);
         options.lossless = format.supports_lossless();
@@ -1056,4 +1057,163 @@ fn heic_is_resized_through_the_system_codec() {
     let heif = Heif::parse(&e.bytes, false).expect("HEIF");
     assert_eq!(heif.dimensions, (256, 192));
     assert!(e.score >= 60.0);
+}
+
+/// RGBA PNG of a few flat colours; `alpha` gives each pixel's opacity.
+fn palette_png(alpha: impl Fn(u32, u32) -> u8) -> Vec<u8> {
+    let (width, height) = (40, 24);
+    let colours = [[200, 30, 30], [30, 160, 60], [20, 40, 220], [250, 250, 250]];
+    let data = (0..width * height)
+        .flat_map(|i| {
+            let (x, y) = (i % width, i / width);
+            let [r, g, b] = colours[((x / 10 + y / 6) % 4) as usize];
+            [r, g, b, alpha(x, y)].map(svelpix_codecs::resize::from8)
+        })
+        .collect();
+    let samples = svelpix_codecs::Samples {
+        width,
+        height,
+        channels: 4,
+        alpha: true,
+        data,
+    };
+    svelpix_codecs::lossless::png::encode(&samples, 8, 0, &Metadata::default(), None)
+        .expect("fixture")
+}
+
+#[test]
+fn gif_conversion_keeps_few_colours_exactly_and_on_or_off_transparency() {
+    let png = palette_png(|x, _| if x < 5 { 0 } else { 255 });
+    let result = exported(&png, &conversion_options(ExportFormat::Gif));
+    assert_eq!(
+        svelpix_core::inspect::sniff_format(&result.bytes),
+        svelpix_core::ImageFormat::Gif
+    );
+    assert_eq!(result.format, Some(ExportFormat::Gif));
+    assert!(
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "decoded_pixels_exact")
+    );
+    let gif = Gif::parse(&result.bytes).expect("GIF");
+    let comments = gif.comments().expect("comments");
+    assert!(
+        comments
+            .iter()
+            .any(|c| c.starts_with(b"Exported by ") && c.windows(10).any(|w| w == b"format=gif"))
+    );
+    let back = gif.single_frame(64 << 20).expect("decode GIF");
+    assert!(back.alpha().take(5).all(|a| a == 0));
+    assert!(back.alpha().skip(5).take(35).all(|a| a == u16::MAX));
+}
+
+#[test]
+fn gif_conversion_skips_partial_transparency_and_metadata_it_cannot_carry() {
+    let policy = OptimizationPolicy::default();
+    let soft = palette_png(|x, _| (x * 6) as u8);
+    let skipped = run(&soft, &conversion_options(ExportFormat::Gif), &policy)
+        .expect_err("partial transparency");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
+
+    let tagged = png_fixture(
+        png::ColorType::Rgb,
+        png::BitDepth::Eight,
+        &[chunk(b"eXIf", EXIF)],
+    );
+    let options = ExportOptions {
+        always_convert: true,
+        ..conversion_options(ExportFormat::Gif)
+    };
+    let skipped = run(&tagged, &options, &policy).expect_err("EXIF");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedMetadataLayout);
+    let stripped = OptimizationPolicy {
+        strip_metadata: true,
+        ..policy
+    };
+    let result = run(&tagged, &options, &stripped).expect("EXIF removed");
+    // Orientation 6 is applied to the pixels.
+    assert_eq!((result.width, result.height), (48, 64));
+}
+
+#[test]
+fn auto_conversion_keeps_the_smallest_accepted_format() {
+    let photo = photo_samples();
+    let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
+        .expect("fixture");
+    let policy = OptimizationPolicy::default();
+    let result = exported(&png, &conversion_options(ExportFormat::Auto));
+    let chosen = result.format.expect("chosen format");
+    assert_ne!(chosen, ExportFormat::Png, "the source format is left out");
+    assert_eq!(
+        svelpix_core::inspect::sniff_format(&result.bytes),
+        chosen.image_format()
+    );
+    let smallest = ExportFormat::Auto
+        .outputs()
+        .into_iter()
+        .filter(|&f| f != ExportFormat::Png)
+        .filter_map(|f| run(&png, &conversion_options(f), &policy).ok())
+        .map(|e| e.output_bytes)
+        .min()
+        .expect("some format accepts the photo");
+    assert_eq!(result.output_bytes, smallest);
+    assert!(
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "auto_format")
+    );
+    assert!(result.validation.all_required_passed());
+}
+
+#[test]
+fn auto_conversion_keeps_transparency_unless_it_is_replaced() {
+    let png = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
+    let kept = exported(&png, &conversion_options(ExportFormat::Auto));
+    let chosen = kept.format.expect("chosen format");
+    assert!(chosen.supports_alpha() && chosen != ExportFormat::Png);
+
+    let lossless = exported(
+        &png,
+        &ExportOptions {
+            lossless: true,
+            ..conversion_options(ExportFormat::Auto)
+        },
+    );
+    assert!(matches!(
+        lossless.format,
+        Some(ExportFormat::Webp | ExportFormat::Jxl)
+    ));
+
+    let opaque = exported(
+        &png,
+        &ExportOptions {
+            background: Some([255, 255, 255]),
+            ..conversion_options(ExportFormat::Auto)
+        },
+    );
+    assert!(opaque.format.is_some());
+}
+
+#[test]
+fn gif_conversion_renders_a_wide_gamut_profile_to_srgb() {
+    let jpeg = jpeg_with_icc_segment(&phone_display_p3());
+    let result = exported(
+        &jpeg,
+        &ExportOptions {
+            always_convert: true,
+            ..conversion_options(ExportFormat::Gif)
+        },
+    );
+    assert_eq!(result.format, Some(ExportFormat::Gif));
+    assert!(
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "color_profile_converted")
+    );
 }

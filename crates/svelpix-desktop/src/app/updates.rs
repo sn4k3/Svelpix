@@ -75,6 +75,19 @@ impl Updates {
             UpdateState::Checking | UpdateState::Downloading { .. } | UpdateState::Installing(_)
         )
     }
+
+    /// Downloading or installing a release (a check alone does not count).
+    pub(super) fn in_progress(&self) -> bool {
+        matches!(
+            self.state,
+            UpdateState::Downloading { .. } | UpdateState::Installing(_)
+        )
+    }
+
+    /// Cancel a download. An install already under way finishes.
+    pub(super) fn stop_download(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
 }
 
 enum Progressed {

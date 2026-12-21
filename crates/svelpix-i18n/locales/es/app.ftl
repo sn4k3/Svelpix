@@ -110,13 +110,18 @@ notice-output-required = Elige una carpeta de destino antes de optimizar.
 session-counts = Optimizados { $optimized } · Omitidos { $skipped } · Cancelados { $cancelled } · Errores { $failed }
 notice-settings-recovered = No se pudo leer la configuración. Se usan los valores predeterminados. Si es posible, el archivo dañado se guarda como settings.invalid.toml en la misma carpeta.
 notice-dialog-failed = No se pudo abrir el selector de archivos.
+close-busy-title = ¿Detener el trabajo y cerrar?
+close-busy-detail = { $app } todavía está procesando imágenes. Si cierras ahora, el trabajo se detiene: los archivos terminados se conservan, los inacabados no se escriben y los originales nunca se modifican.
+close-busy-close = Cerrar de todos modos
+close-busy-keep = Seguir trabajando
+notice-closing = Deteniendo el trabajo en curso antes de cerrar…
 about-title = Acerca de { $app }
 about-version = Versión { $version }
 about-provisional = «{ $app }» es un nombre provisional.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Autor: { $author }
 about-license = Bajo licencia Apache 2.0.
-about-description = { $app } optimiza imágenes de forma local y guarda copias de manera predeterminada.
+about-description = { $app } optimiza y convierte imágenes de forma local y guarda copias de manera predeterminada.
 about-section-system = Sistema
 about-section-components = Componentes
 about-version-label = Versión
@@ -124,6 +129,16 @@ about-build-release = Compilación de lanzamiento
 about-build-debug = Compilación de depuración
 about-os = Sistema operativo
 about-target = Plataforma de compilación
+about-cpu = Procesador
+about-cpu-threads =
+    { $count ->
+        [one] { $count } hilo
+       *[other] { $count } hilos
+    }
+about-memory = Memoria
+about-graphics = Gráficos
+about-graphics-software = renderizado por software
+about-unknown = Desconocido
 about-displays = Pantallas
 about-display-primary = principal
 about-display-current = esta ventana
@@ -304,9 +319,20 @@ convert-same-folder-suffix = Misma carpeta con sufijo
 convert-another-folder = Otra carpeta
 convert-heic-unavailable = HEIC requiere las Extensiones de imagen HEIF y las Extensiones de vídeo HEVC en Windows, ImageIO en macOS o libheif con libde265 y x265 en Linux.
 settings-format-heic = HEIC
+settings-format-auto = Automático (el más pequeño)
+convert-auto-hint = Convierte cada imagen a todos los formatos que pueden conservarla, incluida su transparencia, y guarda solo la copia más pequeña. Tarda más que un solo formato.
+convert-gif-hint = GIF guarda hasta 256 colores y una transparencia total o nula. Las fotos rara vez alcanzan el objetivo de calidad. GIF no admite EXIF ni XMP, así que activa «{ settings-strip-metadata }» en las fotos que los tengan.
 convert-target-format = Formato de destino
 convert-png-lossless = PNG siempre es sin pérdida.
 convert-alpha-hint = Se omitirán las imágenes con transparencia.
+convert-lossless = { profile-lossless }
+convert-lossless-hint = Conserva cada píxel exactamente como en el original. Las copias suelen ser más grandes que las evaluadas por calidad y no necesitan puntuación.
+convert-discard-hdr-hint = Usa la base SDR de las fotos Ultra HDR JPEG y Apple HEIF con mapa de ganancia compatibles y descarta el mapa de ganancia. Si está desactivado, estas fotos se omiten.
+convert-replace-transparency-hint = Rellena las zonas transparentes con el color que elijas para que la copia sea totalmente opaca. Si está desactivado, la transparencia se conserva cuando el formato de destino la admite; si no, la imagen se omite.
+convert-strip-metadata = { settings-strip-metadata }
+convert-strip-metadata-hint = Deja fuera de las copias los datos EXIF y XMP (cámara, fecha y ubicación). Se conserva el perfil de color y la orientación ya se aplica a los píxeles.
+convert-comment = { settings-optimization-comment }
+convert-comment-hint = Añade a las copias JPEG, PNG y GIF un breve comentario que indica que se convirtieron con { $app }, con su versión, el formato de destino y el tamaño. Ayuda a identificar las copias convertidas, también en otras herramientas. El comentario ocupa unos 60 bytes. Las copias WebP, AVIF, JPEG XL y HEIC no lo reciben.
 
 statistics-conversions = Conversiones
 statistics-conversions-none = Aún no hay conversiones de formato.

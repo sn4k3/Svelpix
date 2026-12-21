@@ -197,6 +197,30 @@ pub(super) fn search_range(
     })
 }
 
+/// A format without a quality setting: one encode, kept when it scores at
+/// least `target` (or always with `best_effort`).
+pub(super) fn single(
+    bytes: Vec<u8>,
+    score: f64,
+    target: f64,
+    best_effort: bool,
+) -> Result<Encoded, Failure> {
+    if score < target && !best_effort {
+        return Err((
+            ReasonCode::QualityThresholdNotMet,
+            format!("the only encoding scores {score:.2}, below the target {target:.1}"),
+        ));
+    }
+    Ok(Encoded {
+        bytes,
+        quality: 100,
+        score,
+        candidates: 1,
+        exact: None,
+        note: "",
+    })
+}
+
 pub(super) fn lossless(bytes: Vec<u8>, exact: bool) -> Result<Encoded, Failure> {
     if !exact {
         return Err((
@@ -544,6 +568,7 @@ fn export(
         score: encoded.score,
         candidates_evaluated: encoded.candidates,
         validation,
+        format: None,
     })
 }
 

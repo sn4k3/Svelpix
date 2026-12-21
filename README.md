@@ -42,11 +42,12 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Svelpix is an open-source, offline image optimizer for Windows 11, Linux and
-macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF, WebP, TIFF,
-AVIF, JPEG XL and, with the system codecs, HEIC. Supported lossless
-paths preserve pixels. Scored paths measure perceptual quality before accepting
-a smaller file. Copies retain their source format. If the file cannot be
+Svelpix is an open-source, offline image optimizer and converter for Windows 11,
+Linux and macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF,
+WebP, TIFF, AVIF, JPEG XL and, with the system codecs, HEIC, or to convert them
+to JPEG, PNG, WebP, AVIF, JPEG XL, HEIC or GIF, or to whichever is smallest.
+Supported lossless paths preserve pixels. Scored paths measure perceptual
+quality before accepting a smaller file. Optimized copies retain their source format. If the file cannot be
 processed safely or the savings fall short, the app explains why it skipped it.
 
 The same engine runs in a desktop app, a command line tool and a local

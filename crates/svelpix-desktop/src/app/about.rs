@@ -188,10 +188,74 @@ impl SvelpixApp {
                 format!("{} · {}", os_description(), std::env::consts::ARCH),
             ),
             self.fact("about-target", TARGET),
+            self.fact("about-cpu", self.processor()),
+            self.fact("about-memory", self.memory()),
+            self.fact("about-graphics", self.graphics(window)),
             self.fact("about-displays", self.displays(window, cx)),
             self.fact("settings-language", language),
             self.fact("about-data-folder", folder),
         ]
+    }
+
+    fn unknown(&self) -> String {
+        self.t("about-unknown").to_string()
+    }
+
+    /// Brand string and logical processor count.
+    fn processor(&self) -> String {
+        let threads = hardware::logical_cpus().map(|n| {
+            self.t_args("about-cpu-threads", &[("count", Arg::from(n))])
+                .to_string()
+        });
+        match (hardware::cpu_name(), threads) {
+            (Some(name), Some(threads)) => format!("{name} · {threads}"),
+            (Some(name), None) => name.to_owned(),
+            (None, Some(threads)) => threads,
+            (None, None) => self.unknown(),
+        }
+    }
+
+    /// Physical memory in use out of the installed total.
+    fn memory(&self) -> String {
+        hardware::memory().map_or_else(
+            || self.unknown(),
+            |m| {
+                format!(
+                    "{} / {} ({})",
+                    self.l10n.bytes(m.used),
+                    self.l10n.bytes(m.total),
+                    self.l10n.percent(m.used as f64 / m.total as f64)
+                )
+            },
+        )
+    }
+
+    /// The GPU drawing this window and its driver, or the adapters the
+    /// system lists where the renderer does not say (macOS).
+    fn graphics(&self, window: &Window) -> String {
+        if let Some(gpu) = window.gpu_specs()
+            && !gpu.device_name.trim().is_empty()
+        {
+            let mut text = gpu.device_name.trim().to_owned();
+            let driver = [gpu.driver_name.trim(), gpu.driver_info.trim()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !driver.is_empty() {
+                text.push_str(&format!(" · {driver}"));
+            }
+            if gpu.is_software_emulated {
+                text.push_str(&format!(" · {}", self.t("about-graphics-software")));
+            }
+            return text;
+        }
+        let names = hardware::system_graphics();
+        if names.is_empty() {
+            self.unknown()
+        } else {
+            names.join("\n")
+        }
     }
 
     /// One line per display in logical pixels; the window's display also

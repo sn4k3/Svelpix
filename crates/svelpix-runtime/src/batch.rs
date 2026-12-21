@@ -743,12 +743,20 @@ fn process_inner(
                 .map_or((width, height), |(g, _, _)| {
                     (u32::from(g.width), u32::from(g.height))
                 });
-            need.max(svelpix_core::Inspection::raster_memory(
-                options.format.image_format(),
-                w,
-                h,
-                data.len() as u64,
-            ))
+            // Auto encodes every format in turn; budget for the largest.
+            options
+                .format
+                .outputs()
+                .into_iter()
+                .map(|format| {
+                    svelpix_core::Inspection::raster_memory(
+                        format.image_format(),
+                        w,
+                        h,
+                        data.len() as u64,
+                    )
+                })
+                .fold(need, u64::max)
         }
         _ => need,
     };
@@ -971,8 +979,10 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     r.score = Some(e.score);
     r.quality = Some(e.quality);
     let conversion = j.options.is_conversion();
+    // The format actually written: Auto chooses it per file.
+    let target = e.format.unwrap_or(j.options.format);
     let output_format = if conversion {
-        j.options.format.image_format()
+        target.image_format()
     } else {
         r.format
     };
@@ -989,7 +999,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     let precommit = || source_unchanged(path, j.before, j.cancel);
     let output_name = |relative: &Path| {
         if conversion {
-            relative.with_extension(j.options.format.extension())
+            relative.with_extension(target.extension())
         } else {
             relative.to_owned()
         }
@@ -1006,7 +1016,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
                 && conversion
                 && path
                     .extension()
-                    .is_none_or(|ext| !ext.eq_ignore_ascii_case(j.options.format.extension()))
+                    .is_none_or(|ext| !ext.eq_ignore_ascii_case(target.extension()))
             {
                 path.file_name().map(std::ffi::OsStr::to_os_string)
             } else {

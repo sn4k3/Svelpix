@@ -464,6 +464,11 @@ pub enum ExportFormatId {
     Jxl,
     Webp,
     Heic,
+    /// At most 256 colours and on-or-off transparency. Sources with EXIF or
+    /// XMP are skipped: GIF cannot carry them.
+    Gif,
+    /// Every supported format that accepts the image; keeps the smallest copy.
+    Auto,
 }
 
 /// `export_images` input for resized or converted copies in a write root.
@@ -1154,6 +1159,8 @@ impl SvelpixServer {
             ExportFormatId::Jxl => ExportFormat::Jxl,
             ExportFormatId::Webp => ExportFormat::Webp,
             ExportFormatId::Heic => ExportFormat::Heic,
+            ExportFormatId::Gif => ExportFormat::Gif,
+            ExportFormatId::Auto => ExportFormat::Auto,
         };
         if !format.supported() {
             return Err(tool_error(
@@ -1304,7 +1311,7 @@ impl ServerHandler for SvelpixServer {
                     .with_title(id.display_name.clone()),
             )
             .with_instructions(format!(
-                "{} local image optimizer. Check get_capabilities for server permissions. Use plan_optimization for a dry run. Prefer separate copies. Only request replacement when explicitly authorized by the user.",
+                "{} local image optimizer and converter. Check get_capabilities for server permissions. Use plan_optimization for a dry run. Prefer separate copies. Only request replacement when explicitly authorized by the user.",
                 id.display_name
             ))
     }

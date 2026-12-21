@@ -1101,6 +1101,9 @@ enum FormatArg {
     Jxl,
     Webp,
     Heic,
+    Gif,
+    /// Every compatible format; keeps the smallest copy.
+    Auto,
 }
 
 #[derive(Args, Debug)]
@@ -1212,6 +1215,8 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         FormatArg::Jxl => ExportFormat::Jxl,
         FormatArg::Webp => ExportFormat::Webp,
         FormatArg::Heic => ExportFormat::Heic,
+        FormatArg::Gif => ExportFormat::Gif,
+        FormatArg::Auto => ExportFormat::Auto,
     };
     if !format.supported() {
         eprintln!(

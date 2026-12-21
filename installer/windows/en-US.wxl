@@ -2,5 +2,5 @@
 <WixLocalization xmlns="http://wixtoolset.org/schemas/v4/wxl" Culture="en-US" Codepage="1252">
   <String Id="Language" Value="1033" />
   <String Id="Downgrade" Value="A newer version of [ProductName] is already installed." />
-  <String Id="Description" Value="Image optimizer that keeps quality, metadata and HDR" />
+  <String Id="Description" Value="Image optimizer and converter that keeps quality, metadata and HDR" />
 </WixLocalization>

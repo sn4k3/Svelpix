@@ -169,8 +169,8 @@ conversion defaults to the original dimensions.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl` or `heic`. Copies use the target extension. HEIC requires a working system encoder and decoder. |
-| `--lossless` | Require exact decoded pixels with PNG, WebP or JPEG XL. PNG always uses lossless coding. |
+| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic` or `gif`, or `auto` to try every supported format except the source's and keep the smallest accepted copy. Copies use the extension of the format written. HEIC requires a working system encoder and decoder. |
+| `--lossless` | Require exact decoded pixels with PNG, WebP or JPEG XL (with `auto`, only these are tried). PNG always uses lossless coding. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
 
 Rules work in the displayed orientation (EXIF rotation included): crop
@@ -183,7 +183,13 @@ skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
 JPEG and the bundled AVIF encoder require opaque pixels
 (`CONVERSION_ALPHA_UNSUPPORTED`). Animated sources are skipped with
 `UNSUPPORTED_OPERATION`. Use `--min-score` to set the SSIMULACRA2
-threshold for lossy conversions.
+threshold for lossy conversions. GIF keeps at most 256 colours: an image with that few is converted exactly,
+otherwise its single palette encoding must reach the score. GIF transparency
+is fully on or off, so partly transparent sources skip with
+`CONVERSION_ALPHA_UNSUPPORTED`. GIF has no EXIF, XMP or colour profile:
+sources with EXIF or XMP skip with `UNSUPPORTED_METADATA_LAYOUT` unless
+`--strip-metadata` is set, and an opaque image with a wide-gamut profile is
+rendered to sRGB.
 
 Status `exported` (or `would_export` with `--dry-run`); human output shows
 the new dimensions. HDR gain-map photos, motion photos, files with unknown

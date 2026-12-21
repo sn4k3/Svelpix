@@ -1,7 +1,8 @@
 # User guide
 
-Svelpix optimizes JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL and supported HEIC
-images on Windows. The desktop app saves same-format copies by default.
+Svelpix optimizes and converts JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL and
+supported HEIC images on Windows. The desktop app saves same-format copies by
+default; [Convert](#converting-image-formats) writes them in another format.
 See [format capabilities](COMPATIBILITY.md#format-capabilities) for the formats
 and variants it can process. For the command line, see [CLI.md](CLI.md).
 
@@ -43,6 +44,10 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
   Shift+click to select a range; Ctrl+A selects every visible row. With rows
   selected you can **Retry** failed, cancelled or skipped files, **Remove
   from list** (files on disk are not touched) or **Show in folder**.
+- Closing the window while a batch or an update install is running asks
+  first. **Close anyway** stops the work: finished files are kept,
+  unfinished ones are not written, and the window closes once the work has
+  stopped.
 - If the app closes before a batch finishes, the unfinished items are
   restored the next time it starts (turn this off in Settings ›
   Processing). Restored items do not start on their own; press **Optimize**.
@@ -222,9 +227,15 @@ settings. The app runs one batch at a time.
 
 The [CLI export command](CLI.md#svelpix-export-paths--o-dir-options) and
 [MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF,
-JPEG XL or HEIC copies. For example, `svelpix export Trip -o Trip-png --format png`
+JPEG XL, HEIC or GIF copies, or the smallest of them with `auto`. For example, `svelpix export Trip -o Trip-png --format png`
 creates PNG copies at the original dimensions. Add resize rules to crop or
 shrink the copies in the same operation. The original files stay unchanged.
+
+**Auto (smallest)**, the first target format, converts each image to every
+format that can keep it, including its transparency, and saves only the
+smallest copy. It takes longer than a single format. The image's own format
+is left out, and with lossless conversion only PNG, WebP and JPEG XL are
+tried. The copy gets the extension of the format chosen.
 
 PNG is always lossless. WebP and JPEG XL offer both lossless and quality-scored
 output. JPEG, AVIF and HEIC use the selected SSIMULACRA2 threshold. HEIC
@@ -235,6 +246,13 @@ colour is white. Blending uses linear-light sRGB. With the switch off,
 inputs with unsupported transparency are skipped. A file already in the
 target format can be converted when the switch is on and the file has an
 alpha channel.
+
+GIF keeps up to 256 colours. An image with that few converts exactly;
+others must reach the quality target with a single palette, which photos
+rarely do. GIF transparency is fully on or off, so partly transparent images
+are skipped. GIF cannot carry EXIF or XMP: photos that have them are skipped
+unless **Remove metadata** is on. An opaque image with a wide-gamut colour
+profile is converted to sRGB.
 
 Enable **Convert HDR to SDR** to use the SDR base of a supported Ultra HDR
 JPEG or Apple HEIF gain-map image. The output drops the gain map and the
@@ -463,7 +481,8 @@ shown disabled.
   [Updates](#updates)), **Include prerelease versions**, the result of the
   last check and **Check for updates**.
 - **About**: the version, copyright and author, a link to the license, system details (operating system, build
-  target, displays, language, data folder) and the component versions
+  target, processor, memory in use and installed, graphics card and driver,
+  displays, language, data folder) and the component versions
   (interface, decoder, encoder, transcoder, quality metric, result schema).
   **Copy information** puts all of it on the clipboard for a bug report;
   **Open data folder** shows where settings, history and backups are kept.

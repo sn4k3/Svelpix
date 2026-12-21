@@ -6,9 +6,11 @@
 
 mod about;
 mod backups;
+mod closing;
 mod comparison;
 mod convert;
 mod copies;
+mod hardware;
 mod help_menu;
 mod preferences;
 mod profiles;
@@ -309,6 +311,10 @@ pub struct SvelpixApp {
     quick_toggles: bool,
     /// The comparison maximized the window, so closing it restores it.
     preview_restore: bool,
+    /// The "close while busy" question is shown.
+    close_dialog: bool,
+    /// Closing confirmed: work is stopping and the window closes after.
+    closing: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -390,6 +396,7 @@ impl SvelpixApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        hardware::prefetch();
         let l10n = Localizer::new(
             resolve_language(&settings.language),
             &identity().display_name,
@@ -515,6 +522,8 @@ impl SvelpixApp {
             double_ctrl: Default::default(),
             quick_toggles: false,
             preview_restore: false,
+            close_dialog: false,
+            closing: false,
             _subscriptions: vec![
                 appearance,
                 activation,
@@ -526,6 +535,11 @@ impl SvelpixApp {
                 exclude_events,
             ],
         };
+        let view = cx.weak_entity();
+        window.on_window_should_close(cx, move |window, cx| {
+            view.update(cx, |this, cx| this.should_close(window, cx))
+                .unwrap_or(true)
+        });
         app.apply_theme(window, cx);
         app.apply_motion(cx);
         app.focus_handle.focus(window, cx);
@@ -790,7 +804,7 @@ impl SvelpixApp {
     }
 
     fn start_batch(&mut self, cx: &mut Context<Self>) {
-        if self.running.is_some() || self.pending.is_empty() {
+        if self.closing || self.running.is_some() || self.pending.is_empty() {
             return;
         }
         let replacement = if self.settings.replace_originals {
@@ -1051,6 +1065,12 @@ impl SvelpixApp {
     }
 
     fn batch_finished(&mut self, cx: &mut Context<Self>) {
+        if self.closing {
+            // Leave the saved queue as it is, so the stopped batch's files
+            // are restored on the next launch.
+            self.running = None;
+            return;
+        }
         self.running = None;
         self.persist_queue();
         if matches!(self.page, Page::History | Page::Statistics) {
@@ -1147,7 +1167,10 @@ impl SvelpixApp {
     /// preview, then the list's selection; it also leaves Settings. It never
     /// switches between the tabs.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.close_update_dialog(cx) || self.close_quick_toggles(cx) {
+        if self.dismiss_close_dialog(cx)
+            || self.close_update_dialog(cx)
+            || self.close_quick_toggles(cx)
+        {
             return;
         }
         if self.editor.is_some() {
@@ -2608,6 +2631,9 @@ impl Render for SvelpixApp {
         }
         if self.updates.dialog {
             root = root.child(self.render_update_dialog(cx));
+        }
+        if self.close_dialog {
+            root = root.child(self.render_close_dialog(cx));
         }
         let panel = v_flex().flex_1().min_h_0().p_4().gap_4();
         if let Some(editor) = &self.editor {

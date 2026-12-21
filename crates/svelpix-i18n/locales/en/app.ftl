@@ -128,6 +128,11 @@ notice-output-required = Choose an output folder before optimizing.
 session-counts = Optimized { $optimized } · Skipped { $skipped } · Cancelled { $cancelled } · Failed { $failed }
 notice-settings-recovered = Your settings file could not be read, so defaults are in use. A damaged file is kept as settings.invalid.toml in the same folder when possible.
 notice-dialog-failed = The system file dialog could not be opened.
+close-busy-title = Stop work and close?
+close-busy-detail = { $app } is still processing images. If you close now, the work stops: finished files are kept, unfinished ones are not written, and originals are never changed.
+close-busy-close = Close anyway
+close-busy-keep = Keep working
+notice-closing = Stopping the work in progress before closing…
 
 about-title = About { $app }
 about-version = Version { $version }
@@ -135,7 +140,7 @@ about-provisional = “{ $app }” is a provisional working name.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Author: { $author }
 about-license = Licensed under the Apache License 2.0.
-about-description = { $app } optimizes images locally and saves copies by default.
+about-description = { $app } optimizes and converts images locally and saves copies by default.
 about-section-system = System
 about-section-components = Components
 about-version-label = Version
@@ -143,6 +148,16 @@ about-build-release = Release build
 about-build-debug = Debug build
 about-os = Operating system
 about-target = Build target
+about-cpu = Processor
+about-cpu-threads =
+    { $count ->
+        [one] { $count } thread
+       *[other] { $count } threads
+    }
+about-memory = Memory
+about-graphics = Graphics
+about-graphics-software = software renderer
+about-unknown = Unknown
 about-displays = Displays
 about-display-primary = primary
 about-display-current = this window
@@ -332,9 +347,20 @@ convert-same-folder-suffix = Same folder with suffix
 convert-another-folder = Another folder
 convert-heic-unavailable = HEIC requires HEIF Image Extensions and HEVC Video Extensions on Windows, ImageIO on macOS, or libheif with libde265 and x265 on Linux.
 settings-format-heic = HEIC
+settings-format-auto = Auto (smallest)
+convert-auto-hint = Converts each image to every format that can keep it, including its transparency, and saves only the smallest copy. Takes longer than a single format.
+convert-gif-hint = GIF keeps up to 256 colours and transparency that is fully on or off. Photos rarely reach the quality target. GIF cannot carry EXIF or XMP, so turn on “{ settings-strip-metadata }” for photos that have them.
 convert-target-format = Target format
 convert-png-lossless = PNG is always lossless.
 convert-alpha-hint = Images with transparency will be skipped.
+convert-lossless = { profile-lossless }
+convert-lossless-hint = Keeps every pixel exactly as in the original. Copies are usually larger than quality-scored ones and need no score.
+convert-discard-hdr-hint = Uses the SDR base of supported Ultra HDR JPEG and Apple HEIF gain-map photos and drops the gain map. When off, these photos are skipped.
+convert-replace-transparency-hint = Fills transparent areas with the colour you pick, so the copy is fully opaque. When off, transparency is kept where the target format supports it; otherwise the image is skipped.
+convert-strip-metadata = { settings-strip-metadata }
+convert-strip-metadata-hint = Leaves EXIF and XMP (camera, date and location details) out of the copies. The colour profile is kept, and the orientation is already applied to the pixels.
+convert-comment = { settings-optimization-comment }
+convert-comment-hint = Adds a short comment to JPEG, PNG and GIF copies saying they were converted by { $app }, with its version, target format and size. It helps identify converted copies, including in other tools. The comment adds about 60 bytes. WebP, AVIF, JPEG XL and HEIC copies do not get it.
 
 statistics-conversions = Conversions
 statistics-conversions-none = No format conversions yet.

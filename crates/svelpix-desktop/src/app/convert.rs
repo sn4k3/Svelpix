@@ -51,7 +51,7 @@ impl SvelpixApp {
     }
 
     pub(super) fn start_conversion(&mut self, cx: &mut Context<Self>) {
-        if self.running.is_some() || self.pending_conversions.is_empty() {
+        if self.closing || self.running.is_some() || self.pending_conversions.is_empty() {
             return;
         }
         let settings = &self.settings.convert;
@@ -318,8 +318,9 @@ impl SvelpixApp {
         let use_suffix = settings.copy_destination == ConvertDestination::SameFolderSuffix;
         let invalid = invalid_suffix(settings);
         let heic_available = ExportFormat::Heic.supported();
-        let formats = ExportFormat::ALL
-            .into_iter()
+        // Auto first: it is not a file format but a choice among them.
+        let formats = std::iter::once(ExportFormat::Auto)
+            .chain(ExportFormat::ALL)
             .map(|format| {
                 (
                     format,
@@ -370,19 +371,27 @@ impl SvelpixApp {
                     .when(settings.format == ExportFormat::Png, |panel| {
                         panel.child(hint(self.t("convert-png-lossless")))
                     })
+                    .when(settings.format == ExportFormat::Auto, |panel| {
+                        panel.child(hint(self.t("convert-auto-hint")))
+                    })
+                    .when(settings.format == ExportFormat::Gif, |panel| {
+                        panel.child(hint(self.t("convert-gif-hint")))
+                    })
                     .when(
                         settings.format != ExportFormat::Png && settings.format.supports_lossless(),
                         |panel| {
-                            panel.child(switch_row(
-                                self.t("profile-lossless"),
-                                Switch::new("convert-lossless")
-                                    .checked(settings.lossless)
-                                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                        this.settings.convert.lossless = *checked;
-                                        this.save();
-                                        cx.notify();
-                                    })),
-                            ))
+                            panel.child(
+                                self.info_switch_row(
+                                    "convert-lossless",
+                                    Switch::new("convert-lossless")
+                                        .checked(settings.lossless)
+                                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                            this.settings.convert.lossless = *checked;
+                                            this.save();
+                                            cx.notify();
+                                        })),
+                                ),
+                            )
                         },
                     )
                     // Lossless output (PNG, or the lossless switch) has no score to target.
@@ -401,30 +410,34 @@ impl SvelpixApp {
                                 })),
                         ),
                     )
-                    .child(switch_row(
-                        self.t("convert-discard-hdr"),
-                        Switch::new("convert-discard-hdr")
-                            .checked(settings.discard_hdr)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.convert.discard_hdr = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
-                    .child(switch_row(
-                        self.t("convert-replace-transparency"),
-                        Switch::new("convert-replace-transparency")
-                            .checked(settings.replace_transparency)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.convert.replace_transparency = *checked;
-                                if !checked {
-                                    this.convert_background
-                                        .update(cx, |picker, cx| picker.set_open(false, cx));
-                                }
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
+                    .child(
+                        self.info_switch_row(
+                            "convert-discard-hdr",
+                            Switch::new("convert-discard-hdr")
+                                .checked(settings.discard_hdr)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.convert.discard_hdr = *checked;
+                                    this.save();
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .child(
+                        self.info_switch_row(
+                            "convert-replace-transparency",
+                            Switch::new("convert-replace-transparency")
+                                .checked(settings.replace_transparency)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.convert.replace_transparency = *checked;
+                                    if !checked {
+                                        this.convert_background
+                                            .update(cx, |picker, cx| picker.set_open(false, cx));
+                                    }
+                                    this.save();
+                                    cx.notify();
+                                })),
+                        ),
+                    )
                     .when(settings.replace_transparency, |panel| {
                         panel.child(
                             ColorPicker::new(&self.convert_background)
@@ -448,26 +461,30 @@ impl SvelpixApp {
                                 })),
                         ),
                     )
-                    .child(switch_row(
-                        self.t("settings-strip-metadata"),
-                        Switch::new("convert-strip-metadata")
-                            .checked(settings.strip_metadata)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.convert.strip_metadata = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
-                    .child(switch_row(
-                        self.t("settings-optimization-comment"),
-                        Switch::new("convert-comment")
-                            .checked(settings.optimization_comment)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.convert.optimization_comment = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
+                    .child(
+                        self.info_switch_row(
+                            "convert-strip-metadata",
+                            Switch::new("convert-strip-metadata")
+                                .checked(settings.strip_metadata)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.convert.strip_metadata = *checked;
+                                    this.save();
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .child(
+                        self.info_switch_row(
+                            "convert-comment",
+                            Switch::new("convert-comment")
+                                .checked(settings.optimization_comment)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.convert.optimization_comment = *checked;
+                                    this.save();
+                                    cx.notify();
+                                })),
+                        ),
+                    )
                     .child(divider())
                     .child(section("label-resize"))
                     .child(self.render_resize_picker(Worklist::Convert, cx))

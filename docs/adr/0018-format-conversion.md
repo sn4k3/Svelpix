@@ -72,9 +72,27 @@ RGB HEIC path. Metadata that cannot be carried causes a skip with a reason
 and the affected fields.
 Conversion applies EXIF orientation to the raster and rewrites IFD0
 Orientation to 1. EXIF dimension tags can still describe the source. Strip
-metadata keeps ICC and removes EXIF and XMP. JPEG and PNG support an export
-comment, governed by the existing omit-comment flag. Encoding limits such as
+metadata keeps ICC and removes EXIF and XMP. JPEG, PNG and GIF support an
+export comment, governed by the existing omit-comment flag. Encoding limits such as
 JPEG marker size and WebP sample depth can cause a skip.
+
+GIF is a target with no quality setting: one 256-colour palette encoding,
+accepted as exact when it decodes to the resized pixels and otherwise only
+when it reaches the score. It keeps on-or-off transparency (soft edges from
+resizing round at one half), so partly transparent sources skip with
+`CONVERSION_ALPHA_UNSUPPORTED`. GIF carries no ICC, EXIF or XMP: EXIF or XMP
+skips with `UNSUPPORTED_METADATA_LAYOUT` unless metadata is stripped, and an
+opaque image with a non-sRGB profile is rendered to sRGB.
+
+`auto` is a target choice, not a format. It runs the single-format
+conversion for every supported format except the source's (kept when
+transparency is replaced) and, with `lossless`, only for lossless-capable
+formats, then writes the smallest accepted copy. Each format keeps its own
+skip rules, so transparency, metadata and score decide eligibility. The
+chosen format is reported on the result (`output_format`, and `format` on the
+export), names the output extension, and an `auto_format` check lists every
+format's size or skip reason. When none is accepted, the most specific skip
+reason is reported.
 
 Core tests exercise the target encoders, decoded fidelity, metadata and skip
 rules. The batch test checks target extensions, collision handling and

@@ -22,7 +22,7 @@ use svelpix_container::{
 };
 
 use super::raster::{
-    Failure, codec, failure, lossless, metric, profile, reference, search_range, visible,
+    Failure, codec, failure, lossless, metric, profile, reference, search_range, single, visible,
 };
 use super::{
     ExportFormat, ExportOptions, ExportOutcome, ExportResult, Exported, check, plan_geometry, skip,
@@ -58,7 +58,7 @@ pub(super) fn run(
         // segments themselves are no longer a reason to skip.
         Some((bytes, dropped)) => {
             let inner = inspect_for_optimization(bytes, &policy);
-            convert(bytes, &inner, options, &policy, cancel).map(|mut image| {
+            convert_any(bytes, &inner, options, &policy, cancel).map(|mut image| {
                 image.original_bytes = data.len() as u64;
                 image.validation.checks.push(check(
                     "unknown_metadata_dropped",
@@ -68,7 +68,7 @@ pub(super) fn run(
                 image
             })
         }
-        None => convert(data, &inspection, options, &policy, cancel),
+        None => convert_any(data, &inspection, options, &policy, cancel),
     };
     let outcome = match converted {
         Ok(image) if options.require_smaller && image.output_bytes >= image.original_bytes => skip(
@@ -109,6 +109,97 @@ fn without_unknown_app_segments(data: &[u8]) -> Option<(Vec<u8>, usize)> {
     }
     out.extend_from_slice(data.get(pos..)?);
     Some((out, unknown.len()))
+}
+
+fn convert_any(
+    data: &[u8],
+    inspection: &Inspection,
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> Result<Exported, Failure> {
+    if options.format == ExportFormat::Auto {
+        auto(data, inspection, options, policy, cancel)
+    } else {
+        convert(data, inspection, options, policy, cancel)
+    }
+}
+
+/// Converts to every supported format and keeps the smallest accepted copy.
+/// Each format applies its own rules, so one that cannot keep the image's
+/// transparency, metadata or quality target is skipped as it would be on its
+/// own. The source format is left out unless transparency is replaced.
+fn auto(
+    data: &[u8],
+    inspection: &Inspection,
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> Result<Exported, Failure> {
+    let mut best: Option<Exported> = None;
+    let mut failure: Option<Failure> = None;
+    let mut tried = Vec::new();
+    let mut evaluated = 0;
+    for target in ExportFormat::Auto.outputs() {
+        if (options.lossless && !target.supports_lossless())
+            || (target.image_format() == inspection.format && options.background.is_none())
+        {
+            continue;
+        }
+        if cancel.load(Ordering::Relaxed) {
+            return Err((R::Cancelled, "cancelled".into()));
+        }
+        let single = ExportOptions {
+            format: target,
+            ..*options
+        };
+        match convert(data, inspection, &single, policy, cancel) {
+            Ok(image) => {
+                evaluated += image.candidates_evaluated;
+                tried.push(format!("{} {} bytes", target.id(), image.output_bytes));
+                if best
+                    .as_ref()
+                    .is_none_or(|b| image.output_bytes < b.output_bytes)
+                {
+                    best = Some(image);
+                }
+            }
+            Err((R::Cancelled, detail)) => return Err((R::Cancelled, detail)),
+            Err((reason, detail)) => {
+                tried.push(format!("{} skipped ({})", target.id(), reason.code()));
+                // A format's own limits say less about the file than, say,
+                // a quality or metadata failure; report the more telling one.
+                let limit =
+                    |r: R| matches!(r, R::ConversionAlphaUnsupported | R::ConversionSameFormat);
+                if failure
+                    .as_ref()
+                    .is_none_or(|&(kept, _)| limit(kept) && !limit(reason))
+                {
+                    failure = Some((reason, detail));
+                }
+            }
+        }
+    }
+    let tried = tried.join(", ");
+    match best {
+        Some(mut image) => {
+            let chosen = image.format.map_or("", ExportFormat::id);
+            image.candidates_evaluated = evaluated;
+            image.validation.checks.push(check(
+                "auto_format",
+                CheckStatus::Passed,
+                Some(format!("smallest is {chosen}: {tried}")),
+            ));
+            Ok(image)
+        }
+        None => {
+            let (reason, detail) = failure.unwrap_or((
+                R::UnsupportedOperation,
+                "no supported format can be written".into(),
+            ));
+            Err((reason, format!("{detail}; auto: {tried}")))
+        }
+    }
 }
 
 fn convert(
@@ -249,6 +340,13 @@ fn convert(
     {
         return Err((R::ConversionAlphaUnsupported, target.id().into()));
     }
+    let gif = target == ExportFormat::Gif;
+    if gif && background.is_none() && source.alpha().any(|a| a != 0 && a != u16::MAX) {
+        return Err((
+            R::ConversionAlphaUnsupported,
+            "GIF keeps only fully transparent or fully opaque pixels".into(),
+        ));
+    }
     let geometry = plan_geometry(width, height, orientation, options);
     let (out_w, out_h) = (u32::from(geometry.width), u32::from(geometry.height));
     if Inspection::raster_memory(target.image_format(), out_w, out_h, data.len() as u64) > budget {
@@ -287,6 +385,33 @@ fn convert(
         metadata.exif = None;
     } else if let Some(exif) = &mut metadata.exif {
         normalize_exif(exif);
+    }
+    if gif {
+        if metadata.exif.is_some() || metadata.xmp.is_some() {
+            return Err((
+                R::UnsupportedMetadataLayout,
+                "GIF cannot carry EXIF or XMP; remove metadata to convert".into(),
+            ));
+        }
+        // GIF has no colour profile: its colours are read as sRGB.
+        let color = profile(metadata.icc.as_deref())?;
+        if color
+            .as_ref()
+            .is_some_and(|p| p.is_gray() || !p.is_srgb_equivalent())
+        {
+            if resized.alpha().any(|a| a != u16::MAX) {
+                return Err((
+                    R::UnsupportedColorProfile,
+                    "GIF has no colour profile to keep for transparent pixels".into(),
+                ));
+            }
+            resized =
+                svelpix_codecs::color::composite_srgb(with_alpha(resized), [0; 3], color.as_ref())
+                    .map_err(|error| (R::UnsupportedColorProfile, error.to_string()))?;
+            profile_converted = true;
+        }
+        metadata.icc = None;
+        resized = gif_raster(resized);
     }
     let exact = target == ExportFormat::Png || options.lossless;
     let color = if !exact || target == ExportFormat::Webp {
@@ -354,6 +479,18 @@ fn convert(
         }
         match target {
             ExportFormat::Heic => Err((R::EncodeFailed, "missing HEIC RGB samples".into())),
+            ExportFormat::Auto => {
+                Err((R::UnsupportedOperation, "auto is not a file format".into()))
+            }
+            ExportFormat::Gif => {
+                let bytes = Gif::encode_rgba(&resized).map_err(failure)?;
+                match comment.as_deref() {
+                    Some(text) => Gif::parse(&bytes)
+                        .and_then(|gif| gif.optimize(budget, false, Some(text), cancelled))
+                        .map_err(failure),
+                    None => Ok(bytes),
+                }
+            }
             ExportFormat::Jpeg => jpeg_encode(
                 &resized.metric_image().map_err(metric)?,
                 quality,
@@ -457,6 +594,24 @@ fn convert(
         let bytes = encode(100)?;
         let back = decode(&bytes)?;
         lossless(bytes, back.same_pixels(&resized))?
+    } else if gif {
+        // GIF has no quality setting: one palette encoding, exact when the
+        // image has at most 256 colours.
+        let bytes = encode(100)?;
+        let back = decode(&bytes)?;
+        if !alpha_equal(&back, &resized) {
+            return Err((
+                R::QualityThresholdNotMet,
+                "conversion changed transparency".into(),
+            ));
+        }
+        if back.same_pixels(&resized) {
+            lossless(bytes, true)?
+        } else {
+            let reference = reference(&visible(&resized)?, color.as_ref())?;
+            let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+            single(bytes, score, options.min_score, options.always_convert)?
+        }
     } else {
         let reference = reference(&visible(&resized)?, color.as_ref())?;
         // At quality 1.0, macOS ImageIO writes a HEVC coding that HEIC
@@ -555,6 +710,7 @@ fn convert(
         score: encoded.score,
         candidates_evaluated: encoded.candidates,
         validation,
+        format: Some(target),
     })
 }
 
@@ -573,6 +729,10 @@ fn check_capability(inspection: &Inspection) -> Result<(), Failure> {
 }
 
 fn has_alpha(format: ImageFormat, bytes: &[u8], samples: &Samples) -> Result<bool, Failure> {
+    if format == ImageFormat::Gif {
+        // The GIF decoder always returns RGBA; only real transparency counts.
+        return Ok(samples.alpha().any(|a| a != u16::MAX));
+    }
     if format == ImageFormat::Webp {
         // WebP decoding expands even opaque RGB to RGBA. Validate alpha
         // against the container as well as the decoded pixels.
@@ -588,6 +748,57 @@ fn alpha_equal(a: &Samples, b: &Samples) -> bool {
         (true, false) => a.alpha().all(|v| v == u16::MAX),
         (false, true) => b.alpha().all(|v| v == u16::MAX),
         (false, false) => true,
+    }
+}
+
+/// The image with an opaque alpha channel added when it has none.
+fn with_alpha(image: Samples) -> Samples {
+    if image.alpha {
+        return image;
+    }
+    let channels = image.channels;
+    let data = image
+        .data
+        .chunks_exact(channels)
+        .flat_map(|pixel| pixel.iter().copied().chain([u16::MAX]))
+        .collect();
+    Samples {
+        channels: channels + 1,
+        alpha: true,
+        data,
+        ..image
+    }
+}
+
+/// 8-bit RGBA with on-or-off alpha, the most a GIF holds, so the decoded
+/// copy can be compared with it. Resizing softens the edges of on-or-off
+/// transparency; they are rounded at one half, as the GIF encoder does.
+fn gif_raster(image: Samples) -> Samples {
+    use svelpix_codecs::resize::{from8, to8};
+    let image = with_alpha(image);
+    let gray = image.channels == 2;
+    let data = image
+        .data
+        .chunks_exact(image.channels)
+        .flat_map(|pixel| {
+            let (rgb, alpha) = if gray {
+                ([pixel[0]; 3], pixel[1])
+            } else {
+                ([pixel[0], pixel[1], pixel[2]], pixel[3])
+            };
+            if to8(alpha) < 128 {
+                [0; 4]
+            } else {
+                let [r, g, b] = rgb.map(|v| from8(to8(v)));
+                [r, g, b, u16::MAX]
+            }
+        })
+        .collect();
+    Samples {
+        channels: 4,
+        alpha: true,
+        data,
+        ..image
     }
 }
 

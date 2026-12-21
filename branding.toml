@@ -18,7 +18,7 @@ slug = "svelpix"
 # Provisional tagline; optional in UI.
 tagline = "Less size. Same brilliance."
 # Label used in documentation and product descriptions.
-product_label = "Svelpix image optimizer"
+product_label = "Svelpix image optimizer and converter"
 # true while the name is a provisional working name.
 provisional = false
 # true only after trademark/package/domain clearance has been verified.

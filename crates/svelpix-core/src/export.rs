@@ -33,7 +33,8 @@ use crate::reason::ReasonCode;
 mod conversion;
 mod raster;
 
-/// Conversion targets.
+/// Conversion targets. [`ExportFormat::Auto`] is not a file format: it
+/// converts to every compatible format and keeps the smallest copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
@@ -44,15 +45,21 @@ pub enum ExportFormat {
     Jxl,
     Webp,
     Heic,
+    /// At most 256 colours and on-or-off transparency; no ICC, EXIF or XMP.
+    Gif,
+    /// Smallest accepted copy among the supported formats.
+    Auto,
 }
 
 impl ExportFormat {
-    pub const ALL: [Self; 6] = [
+    /// Every file format a conversion can write (not [`Self::Auto`]).
+    pub const ALL: [Self; 7] = [
         Self::Jpeg,
         Self::Avif,
         Self::Jxl,
         Self::Webp,
         Self::Png,
+        Self::Gif,
         Self::Heic,
     ];
 
@@ -64,6 +71,8 @@ impl ExportFormat {
             Self::Jxl => "jxl",
             Self::Webp => "webp",
             Self::Heic => "heic",
+            Self::Gif => "gif",
+            Self::Auto => "auto",
         }
     }
 
@@ -72,21 +81,38 @@ impl ExportFormat {
         self != Self::Heic || svelpix_codecs::lossless::heif::availability().is_ok()
     }
 
+    /// Formats this target writes: itself, or every supported format for
+    /// [`Self::Auto`].
+    pub fn outputs(self) -> Vec<Self> {
+        match self {
+            Self::Auto => Self::ALL.into_iter().filter(|f| f.supported()).collect(),
+            format => vec![format],
+        }
+    }
+
     pub fn supports_lossless(self) -> bool {
-        matches!(self, Self::Png | Self::Jxl | Self::Webp)
+        matches!(self, Self::Png | Self::Jxl | Self::Webp | Self::Auto)
     }
 
+    /// Whether transparency can be kept. GIF keeps only fully transparent
+    /// or fully opaque pixels; Auto picks among the formats that keep it.
     pub fn supports_alpha(self) -> bool {
-        matches!(self, Self::Png | Self::Jxl | Self::Webp)
+        matches!(
+            self,
+            Self::Png | Self::Jxl | Self::Webp | Self::Gif | Self::Auto
+        )
     }
 
+    /// File extension; Auto has none until a format is chosen.
     pub fn extension(self) -> &'static str {
         match self {
             Self::Jpeg => "jpg",
+            Self::Auto => "*",
             _ => self.id(),
         }
     }
 
+    /// Container format written; [`ImageFormat::Unknown`] for Auto.
     pub fn image_format(self) -> ImageFormat {
         match self {
             Self::Jpeg => ImageFormat::Jpeg,
@@ -95,6 +121,8 @@ impl ExportFormat {
             Self::Jxl => ImageFormat::Jxl,
             Self::Webp => ImageFormat::Webp,
             Self::Heic => ImageFormat::Heif,
+            Self::Gif => ImageFormat::Gif,
+            Self::Auto => ImageFormat::Unknown,
         }
     }
 }
@@ -555,6 +583,10 @@ pub struct Exported {
     pub score: f64,
     pub candidates_evaluated: usize,
     pub validation: ValidationReport,
+    /// Format written by a conversion (the one chosen for Auto); `None`
+    /// when the export keeps the source format.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub format: Option<ExportFormat>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -912,6 +944,7 @@ fn run(
         score,
         candidates_evaluated: evaluated,
         validation,
+        format: None,
     })
 }
 

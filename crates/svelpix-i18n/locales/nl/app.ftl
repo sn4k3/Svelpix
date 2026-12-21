@@ -128,6 +128,11 @@ notice-output-required = Kies een uitvoermap voordat je gaat optimaliseren.
 session-counts = Geoptimaliseerd { $optimized } · Overgeslagen { $skipped } · Geannuleerd { $cancelled } · Mislukt { $failed }
 notice-settings-recovered = Je instellingenbestand kon niet worden gelezen, dus de standaardwaarden worden gebruikt. Een beschadigd bestand blijft indien mogelijk als settings.invalid.toml in dezelfde map bewaard.
 notice-dialog-failed = Het systeemvenster voor bestanden kon niet worden geopend.
+close-busy-title = Werk stoppen en sluiten?
+close-busy-detail = { $app } verwerkt nog afbeeldingen. Als je nu sluit, stopt het werk: voltooide bestanden blijven bewaard, onvoltooide worden niet geschreven en originelen worden nooit gewijzigd.
+close-busy-close = Toch sluiten
+close-busy-keep = Doorgaan
+notice-closing = Lopend werk wordt gestopt voor het sluiten…
 
 about-title = Over { $app }
 about-version = Versie { $version }
@@ -135,7 +140,7 @@ about-provisional = “{ $app }” is een voorlopige werknaam.
 about-copyright = Copyright { $years } © { $publisher }
 about-author = Auteur: { $author }
 about-license = Gelicentieerd onder de Apache License 2.0.
-about-description = { $app } optimaliseert afbeeldingen lokaal en slaat standaard kopieën op.
+about-description = { $app } optimaliseert en converteert afbeeldingen lokaal en slaat standaard kopieën op.
 about-section-system = Systeem
 about-section-components = Onderdelen
 about-version-label = Versie
@@ -143,6 +148,16 @@ about-build-release = Releasebuild
 about-build-debug = Debugbuild
 about-os = Besturingssysteem
 about-target = Buildtarget
+about-cpu = Processor
+about-cpu-threads =
+    { $count ->
+        [one] { $count } thread
+       *[other] { $count } threads
+    }
+about-memory = Geheugen
+about-graphics = Videokaart
+about-graphics-software = softwarematige weergave
+about-unknown = Onbekend
 about-displays = Beeldschermen
 about-display-primary = primair
 about-display-current = dit venster
@@ -332,9 +347,20 @@ convert-same-folder-suffix = Dezelfde map met achtervoegsel
 convert-another-folder = Een andere map
 convert-heic-unavailable = Voor HEIC zijn HEIF-afbeeldingsextensies en HEVC-video-extensies nodig op Windows, ImageIO op macOS of libheif met libde265 en x265 op Linux.
 settings-format-heic = HEIC
+settings-format-auto = Automatisch (kleinste)
+convert-auto-hint = Converteert elke afbeelding naar alle formaten die haar kunnen behouden, inclusief transparantie, en bewaart alleen de kleinste kopie. Duurt langer dan één formaat.
+convert-gif-hint = GIF bewaart tot 256 kleuren en transparantie die volledig aan of uit is. Foto's halen het kwaliteitsdoel zelden. GIF kan geen EXIF of XMP bevatten, dus zet ‘{ settings-strip-metadata }’ aan voor foto's die die hebben.
 convert-target-format = Doelformaat
 convert-png-lossless = PNG is altijd verliesvrij.
 convert-alpha-hint = Afbeeldingen met transparantie worden overgeslagen.
+convert-lossless = { profile-lossless }
+convert-lossless-hint = Houdt elke pixel precies zoals in het origineel. Kopieën zijn meestal groter dan kopieën met een kwaliteitsscore en hebben geen score nodig.
+convert-discard-hdr-hint = Gebruikt de SDR-basis van ondersteunde Ultra HDR JPEG- en Apple HEIF-foto's met gain map en laat de gain map weg. Als dit uit staat, worden deze foto's overgeslagen.
+convert-replace-transparency-hint = Vult transparante delen met de gekozen kleur, zodat de kopie volledig dekkend is. Als dit uit staat, blijft de transparantie behouden als het doelformaat die ondersteunt; anders wordt de afbeelding overgeslagen.
+convert-strip-metadata = { settings-strip-metadata }
+convert-strip-metadata-hint = Laat EXIF en XMP (camera, datum en locatie) weg uit de kopieën. Het kleurprofiel blijft behouden en de stand is al op de pixels toegepast.
+convert-comment = { settings-optimization-comment }
+convert-comment-hint = Voegt aan JPEG-, PNG- en GIF-kopieën een korte opmerking toe dat ze met { $app } zijn geconverteerd, met versie, doelformaat en afmetingen. Zo zijn geconverteerde kopieën te herkennen, ook in andere programma’s. De opmerking neemt ongeveer 60 bytes in beslag. WebP-, AVIF-, JPEG XL- en HEIC-kopieën krijgen die niet.
 
 statistics-conversions = Conversies
 statistics-conversions-none = Nog geen formaatconversies.

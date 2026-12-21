@@ -1,11 +1,12 @@
 cff-version: 1.2.0
 message: "If you use this software, please cite it as below."
 type: software
-title: "Svelpix: offline image optimizer for Windows, Linux and macOS"
+title: "Svelpix: offline image optimizer and converter for Windows, Linux and macOS"
 abstract: >-
   Open-source desktop app, command-line tool and MCP server that makes
   photos smaller (JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL and HEIC) while
-  keeping the same picture, checked with SSIMULACRA2. Originals are never modified, and input it cannot handle
+  keeping the same picture, checked with SSIMULACRA2, and converts them between
+  formats. Originals are never modified, and input it cannot handle
   safely, such as HDR gain maps or motion photos, is skipped.
 authors:
   - given-names: Tiago Manuel Fragoso

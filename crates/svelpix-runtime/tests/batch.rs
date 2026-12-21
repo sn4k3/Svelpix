@@ -91,6 +91,39 @@ fn converts_folder_with_target_extensions_and_preserves_originals() {
 }
 
 #[test]
+fn auto_conversion_names_the_copy_after_the_chosen_format() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let photo = jpeg(95);
+    let source = dir.path().join("photo.jpg");
+    std::fs::write(&source, &photo).expect("write fixture");
+    let mut req = request(vec![source.clone()], dir.path(), false);
+    req.operation = Operation::Export(ExportOptions::conversion(ExportFormat::Auto));
+    req.output_dir = None;
+    req.copy_suffix = Some(String::new());
+    let results = Mutex::new(Vec::new());
+    let summary = run_batch(&req, &BatchControl::default(), &|event| {
+        if let BatchEvent::Finished(result) = event {
+            results.lock().expect("results").push(*result);
+        }
+    });
+    assert_eq!(summary.exported, 1, "{summary:?}");
+    let result = results.into_inner().expect("results").remove(0);
+    let chosen = result.output_format.expect("chosen format");
+    assert_ne!(chosen, ImageFormat::Jpeg);
+    let written = std::fs::read_dir(dir.path())
+        .expect("list")
+        .map(|e| e.expect("entry").path())
+        .find(|p| *p != source)
+        .expect("converted copy");
+    assert_eq!(
+        svelpix_core::inspect::sniff_format(&std::fs::read(&written).expect("read copy")),
+        chosen
+    );
+    assert_ne!(written.extension().and_then(|e| e.to_str()), Some("*"));
+    assert_eq!(std::fs::read(source).expect("read original"), photo);
+}
+
+#[test]
 fn converts_next_to_original_without_suffix_and_renames_collisions() {
     let dir = tempfile::tempdir().expect("tmp");
     let photo = jpeg(95);
