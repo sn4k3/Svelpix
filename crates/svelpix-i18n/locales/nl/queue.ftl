@@ -1,4 +1,4 @@
-queue-title = Optimalisatiewachtrij
+queue-title = Optimalisatiewachtrij ({ $count })
 queue-discovering = Foto’s zoeken…
 queue-pending = Wacht op start · { $count }
 queue-empty = Nog geen foto’s.

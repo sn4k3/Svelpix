@@ -1,4 +1,4 @@
-queue-title = 최적화 대기열
+queue-title = 최적화 대기열 ({ $count })
 queue-discovering = 사진을 찾는 중…
 queue-pending = 시작 대기 중 · { $count }
 queue-empty = 아직 사진이 없습니다.

@@ -1,4 +1,4 @@
-queue-title = Fila de otimização
+queue-title = Fila de otimização ({ $count })
 queue-discovering = Procurando fotos…
 queue-pending = Aguardando início · { $count }
 queue-empty = Ainda não há fotos.

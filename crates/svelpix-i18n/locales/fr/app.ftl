@@ -297,7 +297,7 @@ profile-formats =
     PNG, GIF, TIFF et WebP et JPEG XL sans perte restent sans perte.
 
 nav-convert = Convertir
-convert-files = Fichiers à convertir
+convert-files = Fichiers à convertir ({ $count })
 convert-drop-hint = Convertissez des images dans un autre format et conservez les originaux.
 convert-status-running = Conversion en cours…
 convert-status-done = Convertie

@@ -2217,7 +2217,9 @@ impl SvelpixApp {
                     .py_3()
                     .gap_2()
                     .justify_between()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(self.t(title)))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(
+                        self.t_args(title, &[("count", Arg::from(files.len() + pending.len()))]),
+                    ))
                     .child(self.import_actions(list, cx)),
             )
             .map(|el| match list {

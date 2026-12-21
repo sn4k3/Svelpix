@@ -1,4 +1,4 @@
-queue-title = File d’attente
+queue-title = File d’attente ({ $count })
 queue-discovering = Recherche de photos…
 queue-pending = En attente · { $count }
 queue-empty = Aucune photo.

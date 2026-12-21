@@ -1,6 +1,9 @@
 # ADR 0007: Separate output folder and verified no-clobber writes
 
-Status: Accepted (Gate A)
+Status: Accepted (Gate A); partly superseded. The writer rules below still
+apply to every write. Copies now default to the source's own folder (with a
+suffix for the Queue, see [FILE_SAFETY](../FILE_SAFETY.md)), and in-place
+replacement exists as an opt-in ([ADR 0012](0012-in-place-replacement.md)).
 
 ## Context
 

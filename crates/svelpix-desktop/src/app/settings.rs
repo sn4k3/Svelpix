@@ -51,7 +51,7 @@ fn languages(l10n: &Localizer) -> Vec<Language> {
 impl SvelpixApp {
     /// A switch row whose explanation (`{key}-hint`) opens from an (i)
     /// button beside the label instead of taking space below it.
-    /// The on/off options of the General section; also shown by the quick
+    /// The on/off options of the queue settings section; also shown by the quick
     /// toggles popup (Ctrl twice on the queue).
     pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 7] {
         let listen = |set: fn(&mut Settings, bool)| {
@@ -104,16 +104,16 @@ impl SvelpixApp {
                     .on_change(listen(|s, v| s.strip_debug_data = v)),
             ),
             self.info_switch_row(
-                "settings-strip-metadata",
-                Switch::new("strip-metadata")
-                    .checked(s.strip_metadata)
-                    .on_change(listen(|s, v| s.strip_metadata = v)),
-            ),
-            self.info_switch_row(
                 "settings-optimization-comment",
                 Switch::new("optimization-comment")
                     .checked(s.optimization_comment)
                     .on_change(listen(|s, v| s.optimization_comment = v)),
+            ),
+            self.info_switch_row(
+                "settings-strip-metadata",
+                Switch::new("strip-metadata")
+                    .checked(s.strip_metadata)
+                    .on_change(listen(|s, v| s.strip_metadata = v)),
             ),
         ]
     }
@@ -383,7 +383,7 @@ impl SvelpixApp {
                     )),
             )
             .child(
-                section("settings-section-general", IconName::Settings2)
+                section("settings-section-queue", IconName::Settings2)
                     .child(
                         h_flex()
                             .gap_3()

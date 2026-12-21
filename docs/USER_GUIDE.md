@@ -68,7 +68,7 @@ focused one (on a row, it selects it).
 | Ctrl+A | Select every visible row in the queue or the Convert list |
 | Ctrl+1 / 2 / 3 / 4 | Go to Queue, Convert, Statistics or History |
 | F1 | Open this user guide in the browser |
-| Ctrl, Ctrl | On the queue, open or close **Quick settings** (the General switches) |
+| Ctrl, Ctrl | On the queue, open or close **Quick settings** (the queue settings switches) |
 | Esc | Close Quick settings, cancel profile editing, close the preview, clear the selection, or leave Settings |
 | 1 | In the comparison: actual size (1:1) |
 | 0 | In the comparison: fit |
@@ -430,7 +430,7 @@ shown disabled.
   twelve available languages. **Theme**: *System* follows the system light/dark
   mode while the app runs; *Light* and *Dark* override it. Changes apply
   immediately.
-- **General**: the output folder, **Include subfolders when adding folders**,
+- **Compress queue settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and two opt-in output
   options, both off by default and applied to copies and replaced originals
   alike:

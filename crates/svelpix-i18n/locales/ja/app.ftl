@@ -293,7 +293,7 @@ profile-formats =
     PNG、GIF、TIFF、可逆の WebP と JPEG XL は可逆のままです。
 
 nav-convert = 変換
-convert-files = 変換するファイル
+convert-files = 変換するファイル（{ $count }）
 convert-drop-hint = 元の画像を残したまま、別の形式に変換します。
 convert-status-running = 変換中…
 convert-status-done = 変換済み

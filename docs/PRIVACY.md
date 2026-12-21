@@ -50,8 +50,8 @@ are processed locally. HEIC uses the codecs installed on the system. See
   separate from the history (clearing history does not touch them) and are
   kept until you delete them.
 - **Metadata.** By default optimized copies keep the original metadata
-  exactly, including GPS location if present. Turn on **Settings → General →
-  Remove metadata** to drop EXIF (including location), XMP, IPTC and
+  exactly, including GPS location if present. Turn on **Settings → Compress queue
+  settings → Remove metadata** to drop EXIF (including location), XMP, IPTC and
   comments from the output (see the
   [user guide](USER_GUIDE.md#settings)). The strip setting applies to the copy and also removes GIF comments.
 - **MCP.** An agent connected to the server can only read inside the folders

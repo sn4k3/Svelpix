@@ -1,4 +1,4 @@
-queue-title = Cola de optimización
+queue-title = Cola de optimización ({ $count })
 queue-discovering = Buscando fotos…
 queue-pending = En espera · { $count }
 queue-empty = Sin fotos.

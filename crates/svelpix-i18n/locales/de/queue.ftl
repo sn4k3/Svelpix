@@ -1,4 +1,4 @@
-queue-title = Warteschlange
+queue-title = Warteschlange ({ $count })
 queue-discovering = Fotos werden gesucht…
 queue-pending = Wartend · { $count }
 queue-empty = Noch keine Fotos.

@@ -1,4 +1,4 @@
-queue-title = 优化队列
+queue-title = 优化队列（{ $count }）
 queue-discovering = 正在查找照片…
 queue-pending = 等待开始 · { $count }
 queue-empty = 暂无照片。

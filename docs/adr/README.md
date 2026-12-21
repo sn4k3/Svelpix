@@ -8,7 +8,7 @@
 | [0004](0004-static-msvc-crt.md) | Static MSVC C runtime on Windows | Accepted |
 | [0005](0005-localization-fluent.md) | Localization with Project Fluent | Accepted |
 | [0006](0006-mcp-rmcp-stdio.md) | MCP server: official Rust SDK, stdio only, deny by default | Accepted |
-| [0007](0007-output-safety.md) | Separate output folder and verified no-clobber writes | Accepted |
+| [0007](0007-output-safety.md) | Separate output folder and verified no-clobber writes | Partly superseded (writer rules apply; [0012](0012-in-place-replacement.md)) |
 | [0008](0008-lossless-transcode.md) | Lossless JPEG transcoding as a verified candidate | Accepted |
 | [0009](0009-mcp-jobs.md) | MCP optimization jobs | Accepted |
 | [0010](0010-local-history.md) | Local history in SQLite | Accepted |

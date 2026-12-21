@@ -1,4 +1,4 @@
-queue-title = Coda di ottimizzazione
+queue-title = Coda di ottimizzazione ({ $count })
 queue-discovering = Ricerca foto…
 queue-pending = In attesa · { $count }
 queue-empty = Nessuna foto.

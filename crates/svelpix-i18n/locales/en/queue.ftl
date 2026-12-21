@@ -1,4 +1,4 @@
-queue-title = Optimization queue
+queue-title = Optimization queue ({ $count })
 queue-discovering = Looking for photos…
 queue-pending = Waiting to start · { $count }
 queue-empty = No photos yet.

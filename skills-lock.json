@@ -16,54 +16,6 @@
       "source": "actionbook/rust-skills",
       "sourceType": "github"
     },
-    "domain-cloud-native": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "4cb339fbe570bbd55508953e3a75a1a6e4753c6749cf02943a966388f3de2fbb",
-      "installMode": "copy",
-      "skillPath": "skills/domain-cloud-native/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
-    "domain-embedded": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "a3110c1eab0c60be75586c1657f96e57f1059d4f68e5f9a94e78492cdc679af8",
-      "installMode": "copy",
-      "skillPath": "skills/domain-embedded/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
-    "domain-fintech": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "f2f7b7843999895885a1628e59e02d87d4f47681d89a233d523ee7ae53f43a22",
-      "installMode": "copy",
-      "skillPath": "skills/domain-fintech/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
-    "domain-iot": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "865fa335d77c7c0ca12dc8bc17bd72f7acb33dc08a9d7bb544555b145bb07056",
-      "installMode": "copy",
-      "skillPath": "skills/domain-iot/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
-    "domain-ml": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "83531c9a86d8863059f8d04fb73e68e5ec14c6cd83c254f31388aa86802c3827",
-      "installMode": "copy",
-      "skillPath": "skills/domain-ml/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
-    "domain-web": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "c42407a385f5f3252ec917337b40cba1bf9802ddd38505dbafea8ab3641ecea2",
-      "installMode": "copy",
-      "skillPath": "skills/domain-web/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
     "gpui-bench": {
       "commit": "b0c463b31c2548c3387f92b499a9b180a73968be",
       "computedHash": "3b4b28a882c59610a506928f92852985a74942355a3214e171f1efc9b7b597d2",
@@ -205,14 +157,6 @@
       "computedHash": "cca1e6bdaa93e83822a52347f77a2b17a28b2b45d71ddad7a485cc1c4bc5abc5",
       "installMode": "copy",
       "skillPath": "skills/m15-anti-pattern/SKILL.md",
-      "source": "actionbook/rust-skills",
-      "sourceType": "github"
-    },
-    "meta-cognition-parallel": {
-      "commit": "5c40d3ad785193231b7d0dbfb8e1eb447e5edd94",
-      "computedHash": "5e07e0e9845142a3d58aed756b9e08771a40561bea08f75987338ca317a1aa86",
-      "installMode": "copy",
-      "skillPath": "skills/meta-cognition-parallel/SKILL.md",
       "source": "actionbook/rust-skills",
       "sourceType": "github"
     },

@@ -11,6 +11,7 @@ use gpui_kit::{AssetSource, Result, SharedString};
 icon_assets!(
     Extra,
     [
+        ArrowRightLeft,
         Bug,
         Camera,
         ChartColumn,

@@ -316,7 +316,7 @@ profile-formats =
     PNG, GIF, TIFF와 무손실 WebP 및 JPEG XL은 무손실로 유지됩니다.
 
 nav-convert = 변환
-convert-files = 변환할 파일
+convert-files = 변환할 파일 ({ $count })
 convert-drop-hint = 원본을 보존하면서 이미지를 다른 형식으로 변환합니다.
 convert-status-running = 변환 중…
 convert-status-done = 변환 완료

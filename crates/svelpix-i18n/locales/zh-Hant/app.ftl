@@ -305,7 +305,7 @@ profile-formats =
     PNG、GIF、TIFF 和無損 WebP、JPEG XL 維持無損。
 
 nav-convert = 轉換
-convert-files = 待轉換檔案
+convert-files = 待轉換檔案（{ $count }）
 convert-drop-hint = 將影像轉換為其他格式並保留原始檔案。
 convert-status-running = 正在轉換…
 convert-status-done = 已轉換

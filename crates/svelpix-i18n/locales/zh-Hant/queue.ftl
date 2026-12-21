@@ -1,4 +1,4 @@
-queue-title = 最佳化佇列
+queue-title = 最佳化佇列（{ $count }）
 queue-discovering = 正在尋找相片…
 queue-pending = 等待開始 · { $count }
 queue-empty = 尚無相片。

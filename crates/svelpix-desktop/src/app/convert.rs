@@ -463,11 +463,11 @@ impl SvelpixApp {
                     )
                     .child(
                         self.info_switch_row(
-                            "convert-strip-metadata",
-                            Switch::new("convert-strip-metadata")
-                                .checked(settings.strip_metadata)
+                            "convert-comment",
+                            Switch::new("convert-comment")
+                                .checked(settings.optimization_comment)
                                 .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.settings.convert.strip_metadata = *checked;
+                                    this.settings.convert.optimization_comment = *checked;
                                     this.save();
                                     cx.notify();
                                 })),
@@ -475,11 +475,11 @@ impl SvelpixApp {
                     )
                     .child(
                         self.info_switch_row(
-                            "convert-comment",
-                            Switch::new("convert-comment")
-                                .checked(settings.optimization_comment)
+                            "convert-strip-metadata",
+                            Switch::new("convert-strip-metadata")
+                                .checked(settings.strip_metadata)
                                 .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.settings.convert.optimization_comment = *checked;
+                                    this.settings.convert.strip_metadata = *checked;
                                     this.save();
                                     cx.notify();
                                 })),

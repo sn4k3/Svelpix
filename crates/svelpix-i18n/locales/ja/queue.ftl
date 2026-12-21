@@ -1,4 +1,4 @@
-queue-title = 最適化キュー
+queue-title = 最適化キュー（{ $count }）
 queue-discovering = 写真を検索中…
 queue-pending = 開始待ち · { $count }
 queue-empty = 写真はありません。
