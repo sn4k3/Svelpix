@@ -22,13 +22,16 @@ fn fixture() -> Option<Vec<u8>> {
             [shade, shade.wrapping_add(15), shade.wrapping_add(30)]
         })
         .collect();
+    // At maximum quality, ImageIO can emit 4:2:2, outside the 4:2:0
+    // optimization path these tests exercise. Match the ImageIO codec fixtures.
+    let quality = if cfg!(target_os = "macos") { 0.95 } else { 1.0 };
     let mut image = encode_heic(
         &RgbImage {
             width,
             height,
             pixels,
         },
-        1.0,
+        quality,
         None,
     )
     .expect("HEIC fixture");
