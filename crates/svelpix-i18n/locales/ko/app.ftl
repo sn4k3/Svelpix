@@ -158,6 +158,7 @@ about-open-data = 데이터 폴더 열기
 notice-history-unavailable = 일괄 처리는 완료되었지만 로컬 기록을 업데이트하지 못했습니다: { $error }
 preview-before = 원본 · { $size }
 preview-after = 최적화한 사본 · { $size }
+preview-after-convert = 변환한 사본 · { $size }
 preview-loading = 미리보기 불러오는 중…
 preview-failed = 미리보기를 표시할 수 없습니다: { $error }
 preview-note = SDR 미리보기, 색상은 sRGB로 표시됩니다

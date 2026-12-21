@@ -57,7 +57,7 @@ impl DoubleCtrl {
 
 impl SvelpixApp {
     fn quick_toggles_allowed(&self) -> bool {
-        self.page == Page::Queue && self.editor.is_none() && self.preview.is_none()
+        self.page == Page::Queue && self.editor.is_none() && self.active_preview().is_none()
     }
 
     /// Listeners on the root view that feed [`DoubleCtrl`].

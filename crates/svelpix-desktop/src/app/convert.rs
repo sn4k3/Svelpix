@@ -102,7 +102,7 @@ impl SvelpixApp {
         self.run_request(Worklist::Convert, req, None, cx);
     }
 
-    fn copy_queue_files(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn copy_queue_files(&mut self, cx: &mut Context<Self>) {
         if self.running.is_some() {
             return;
         }
@@ -348,17 +348,6 @@ impl SvelpixApp {
                     .p_4()
                     .gap_3()
                     .child(
-                        Button::new("copy-queue-files")
-                            .outline()
-                            .w_full()
-                            .label(self.t("convert-copy-queue-files"))
-                            .disabled(
-                                self.running.is_some()
-                                    || (self.queue.is_empty() && self.pending.is_empty()),
-                            )
-                            .on_click(cx.listener(|this, _, _, cx| this.copy_queue_files(cx))),
-                    )
-                    .child(
                         v_flex()
                             .gap_2()
                             .child(
@@ -422,17 +411,6 @@ impl SvelpixApp {
                             })),
                     ))
                     .child(switch_row(
-                        self.t("convert-drop-unknown-metadata"),
-                        Switch::new("convert-drop-unknown-metadata")
-                            .checked(settings.drop_unknown_metadata)
-                            .tooltip(self.t("convert-drop-unknown-metadata-hint"))
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.convert.drop_unknown_metadata = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
-                    .child(switch_row(
                         self.t("convert-replace-transparency"),
                         Switch::new("convert-replace-transparency")
                             .checked(settings.replace_transparency)
@@ -457,10 +435,17 @@ impl SvelpixApp {
                         !settings.replace_transparency && !settings.format.supports_alpha(),
                         |panel| panel.child(hint(self.t("convert-alpha-hint"))),
                     )
-                    .child(divider())
-                    .child(section("label-resize"))
-                    .child(self.render_resize_picker(Worklist::Convert, cx))
-                    .child(divider())
+                    .child(switch_row(
+                        self.t("convert-drop-unknown-metadata"),
+                        Switch::new("convert-drop-unknown-metadata")
+                            .checked(settings.drop_unknown_metadata)
+                            .tooltip(self.t("convert-drop-unknown-metadata-hint"))
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.convert.drop_unknown_metadata = *checked;
+                                this.save();
+                                cx.notify();
+                            })),
+                    ))
                     .child(switch_row(
                         self.t("settings-strip-metadata"),
                         Switch::new("convert-strip-metadata")
@@ -481,6 +466,9 @@ impl SvelpixApp {
                                 cx.notify();
                             })),
                     ))
+                    .child(divider())
+                    .child(section("label-resize"))
+                    .child(self.render_resize_picker(Worklist::Convert, cx))
                     .child(divider())
                     .child(section("label-output"))
                     .child(self.conversion_destination(cx))

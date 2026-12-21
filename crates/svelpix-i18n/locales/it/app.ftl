@@ -141,6 +141,7 @@ about-open-data = Apri cartella dei dati
 notice-history-unavailable = Lotto completato. Impossibile aggiornare la cronologia locale: { $error }
 preview-before = Originale · { $size }
 preview-after = Copia ottimizzata · { $size }
+preview-after-convert = Copia convertita · { $size }
 preview-loading = Caricamento anteprima…
 preview-failed = Anteprima non disponibile: { $error }
 preview-note = Anteprima SDR, colori sRGB

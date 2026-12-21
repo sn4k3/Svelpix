@@ -160,6 +160,7 @@ about-open-data = Open data folder
 notice-history-unavailable = The batch finished, but the local history could not be updated: { $error }
 preview-before = Original · { $size }
 preview-after = Optimized copy · { $size }
+preview-after-convert = Converted copy · { $size }
 preview-loading = Loading preview…
 preview-failed = The preview could not be shown: { $error }
 preview-note = SDR preview, colors shown as sRGB

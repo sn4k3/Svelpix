@@ -141,6 +141,7 @@ about-open-data = データフォルダーを開く
 notice-history-unavailable = 処理が完了しましたが、ローカル履歴を更新できませんでした：{ $error }
 preview-before = 元画像 · { $size }
 preview-after = 最適化後 · { $size }
+preview-after-convert = 変換後 · { $size }
 preview-loading = プレビューを読み込み中…
 preview-failed = プレビューを表示できません：{ $error }
 preview-note = SDR プレビュー、sRGB 表示

@@ -160,6 +160,7 @@ about-open-data = Gegevensmap openen
 notice-history-unavailable = De batch is voltooid, maar de lokale geschiedenis kon niet worden bijgewerkt: { $error }
 preview-before = Origineel · { $size }
 preview-after = Geoptimaliseerde kopie · { $size }
+preview-after-convert = Geconverteerde kopie · { $size }
 preview-loading = Voorbeeld laden…
 preview-failed = Het voorbeeld kon niet worden getoond: { $error }
 preview-note = SDR-voorbeeld, kleuren weergegeven als sRGB

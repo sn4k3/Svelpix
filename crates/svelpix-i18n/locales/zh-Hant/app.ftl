@@ -153,6 +153,7 @@ about-open-data = 開啟資料資料夾
 notice-history-unavailable = 批次已完成，但無法更新本機歷程記錄：{ $error }
 preview-before = 原圖 · { $size }
 preview-after = 最佳化副本 · { $size }
+preview-after-convert = 轉換後的副本 · { $size }
 preview-loading = 正在載入預覽…
 preview-failed = 無法顯示預覽：{ $error }
 preview-note = SDR 預覽，色彩以 sRGB 顯示

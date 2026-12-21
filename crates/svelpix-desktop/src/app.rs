@@ -93,7 +93,12 @@ enum PreviewContent {
     Failed(SharedString),
 }
 
+fn preview_dimensions_match(before: &preview::PreviewImage, after: &preview::PreviewImage) -> bool {
+    (before.width, before.height) == (after.width, after.height)
+}
+
 struct PreviewState {
+    list: Worklist,
     key: (u64, u64),
     name: String,
     original_bytes: u64,
@@ -101,6 +106,15 @@ struct PreviewState {
     view: comparison::View,
     content: PreviewContent,
     _task: Option<Task<()>>,
+}
+
+impl PreviewState {
+    fn allows_slider(&self) -> bool {
+        match &self.content {
+            PreviewContent::Ready { before, after } => preview_dimensions_match(before, after),
+            _ => true,
+        }
+    }
 }
 
 const UI_TICK: Duration = Duration::from_millis(120);
@@ -189,6 +203,18 @@ impl Worklist {
         match self {
             Self::Queue => "queue",
             Self::Convert => "convert",
+        }
+    }
+
+    fn preview_output(self, row: &QueueRow) -> Option<&Path> {
+        let status = match self {
+            Self::Queue => FileStatus::Optimized,
+            Self::Convert => FileStatus::Exported,
+        };
+        if row.state == RowState::Done(status) {
+            row.output_path.as_deref()
+        } else {
+            None
         }
     }
 }
@@ -1098,22 +1124,31 @@ impl SvelpixApp {
         );
     }
 
-    /// Escape returns to the queue before closing a retained preview.
+    fn active_preview(&self) -> Option<&PreviewState> {
+        self.preview.as_ref().filter(|preview| {
+            matches!(
+                (self.page, preview.list),
+                (Page::Queue, Worklist::Queue) | (Page::Convert, Worklist::Convert)
+            )
+        })
+    }
+
+    /// Escape closes a visible preview or returns to the queue.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_update_dialog(cx) || self.close_quick_toggles(cx) {
             return;
         }
         if self.editor.is_some() {
             self.close_editor(window, cx);
+        } else if self.active_preview().is_some() {
+            self.close_preview(window, cx);
         } else if self.page != Page::Queue {
             self.navigate(Page::Queue, cx);
-        } else if self.preview.is_some() {
-            self.close_preview(window, cx);
         }
     }
 
-    fn import_actions(&self, cx: &Context<Self>) -> impl IntoElement {
-        h_flex()
+    fn import_actions(&self, list: Worklist, cx: &Context<Self>) -> impl IntoElement {
+        let add_actions = h_flex()
             .gap_2()
             .child(
                 Button::new("add-files")
@@ -1128,7 +1163,23 @@ impl SvelpixApp {
                     .label(self.t("action-add-folder"))
                     .tooltip_with_action(self.t("action-add-folder"), &AddFolder, Some(KEY_CONTEXT))
                     .on_click(cx.listener(|this, _, _, cx| this.prompt_add(true, cx))),
-            )
+            );
+        v_flex()
+            .gap_2()
+            .child(add_actions)
+            .when(list == Worklist::Convert, |actions| {
+                actions.child(
+                    Button::new("copy-queue-files")
+                        .outline()
+                        .icon(Icon::new(Symbol::Images))
+                        .label(self.t("convert-copy-queue-files"))
+                        .disabled(
+                            self.running.is_some()
+                                || (self.queue.is_empty() && self.pending.is_empty()),
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| this.copy_queue_files(cx))),
+                )
+            })
     }
 
     fn render_drop_zone(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1182,7 +1233,7 @@ impl SvelpixApp {
                                 "drop-hint"
                             })),
                     )
-                    .child(self.import_actions(cx))
+                    .child(self.import_actions(list, cx))
                     .when(list == Worklist::Queue, |zone| {
                         zone.child(self.quick_toggles_tip(cx))
                     })
@@ -1615,21 +1666,30 @@ impl SvelpixApp {
         }
     }
 
-    /// Open the before/after preview for an optimized row.
-    fn open_preview(&mut self, key: (u64, u64), window: &mut Window, cx: &mut Context<Self>) {
-        let Some(row) = self.queue.rows().iter().find(|r| r.key == key).cloned() else {
+    /// Open the before/after preview for a written copy on this list.
+    fn open_preview(
+        &mut self,
+        list: Worklist,
+        key: (u64, u64),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(row) = self.files(list).0.rows().iter().find(|r| r.key == key) else {
             return;
         };
-        let Some(output) = row.output_path.clone() else {
+        let Some(output) = list.preview_output(row).map(Path::to_path_buf) else {
             return;
         };
+        let source = row.path.clone();
+        let name = row.name.clone();
+        let original_bytes = row.original_bytes;
+        let output_bytes = row.output_bytes.unwrap_or(original_bytes);
         // Switching photos keeps the window as it is.
         let restore = std::mem::take(&mut self.preview_restore);
         self.close_preview(window, cx);
         self.preview_restore =
             restore || (self.settings.preview_maximize && title_bar::maximize_window(window));
         window.focus(&self.preview_focus, cx);
-        let source = row.path.clone();
         let heif_layout = self.l10n.t("reason-unsupported-operation");
         let codec_unavailable = self.l10n.t("reason-codec-unavailable");
         let task = cx.spawn(async move |this, cx| {
@@ -1640,12 +1700,17 @@ impl SvelpixApp {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(p) = this.preview.as_mut().filter(|p| p.key == key) {
+                if let Some(p) = this
+                    .preview
+                    .as_mut()
+                    .filter(|p| p.list == list && p.key == key)
+                {
                     p.content = match loaded {
                         // A file changed since optimization. Do not silently
                         // compare different pixel grids.
                         Ok((before, after))
-                            if (before.width, before.height) != (after.width, after.height) =>
+                            if list == Worklist::Queue
+                                && !preview_dimensions_match(&before, &after) =>
                         {
                             PreviewContent::Failed(this.l10n.t("preview-size-mismatch").into())
                         }
@@ -1657,10 +1722,11 @@ impl SvelpixApp {
             });
         });
         self.preview = Some(PreviewState {
+            list,
             key,
-            name: row.name.clone(),
-            original_bytes: row.original_bytes,
-            output_bytes: row.output_bytes.unwrap_or(row.original_bytes),
+            name,
+            original_bytes,
+            output_bytes,
             view: comparison::View::default(),
             content: PreviewContent::Loading,
             _task: Some(task),
@@ -1684,7 +1750,8 @@ impl SvelpixApp {
 
     fn render_preview(&self, p: &PreviewState, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        let slider = self.settings.preview_slider;
+        let allows_slider = p.allows_slider();
+        let slider = allows_slider && self.settings.preview_slider;
         let loading = matches!(p.content, PreviewContent::Loading);
         // The image area: the images, a pulsing skeleton while they load, or
         // an empty surround after a failure.
@@ -1715,7 +1782,10 @@ impl SvelpixApp {
             &[("size", Arg::from(self.l10n.bytes(p.original_bytes)))],
         );
         let after_label = self.t_args(
-            "preview-after",
+            match p.list {
+                Worklist::Queue => "preview-after",
+                Worklist::Convert => "preview-after-convert",
+            },
             &[("size", Arg::from(self.l10n.bytes(p.output_bytes)))],
         );
         let (status, before, after): (Option<SharedString>, _, _) = match &p.content {
@@ -1758,7 +1828,9 @@ impl SvelpixApp {
                     .when(before.is_some(), |row| {
                         row.child(self.zoom_controls(&p.view, cx))
                     })
-                    .child(self.preview_mode_button(slider, cx))
+                    .when(allows_slider, |row| {
+                        row.child(self.preview_mode_button(slider, cx))
+                    })
                     .child(
                         Button::new("preview-close")
                             .label(self.t("preview-close"))
@@ -1929,9 +2001,7 @@ impl SvelpixApp {
             Some(Compression::Lossless) => badges.push(self.l10n.t("badge-lossless")),
             None => {}
         }
-        let preview = row.filter(|r| {
-            r.state == RowState::Done(FileStatus::Optimized) && r.output_path.is_some()
-        });
+        let preview = row.filter(|r| list.preview_output(r).is_some());
         let saving = row.filter(|r| {
             matches!(
                 r.state,
@@ -2047,7 +2117,7 @@ impl SvelpixApp {
                         .accessibility_label(label)
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
-                            this.open_preview(key, window, cx)
+                            this.open_preview(list, key, window, cx)
                         })),
                 )
             })
@@ -2124,7 +2194,7 @@ impl SvelpixApp {
                     .gap_2()
                     .justify_between()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(self.t(title)))
-                    .child(self.import_actions(cx)),
+                    .child(self.import_actions(list, cx)),
             )
             .map(|el| match list {
                 Worklist::Queue => el.child(self.render_queue_toolbar(cx)),
@@ -2498,9 +2568,11 @@ impl Render for SvelpixApp {
                 if this.editor.is_some() {
                     this.save_editor(window, cx)
                 } else if this.page == Page::Convert {
-                    this.start_conversion(cx)
+                    if this.active_preview().is_none() {
+                        this.start_conversion(cx)
+                    }
                 } else if !this.settings.replace_originals
-                    || (this.page == Page::Queue && this.preview.is_none())
+                    || (this.page == Page::Queue && this.active_preview().is_none())
                 {
                     this.start_batch(cx)
                 }
@@ -2568,6 +2640,9 @@ impl Render for SvelpixApp {
                     .vertical_scrollbar(&self.settings_scroll),
             );
         }
+        if let Some(p) = self.active_preview() {
+            return root.child(panel.child(self.render_preview(p, cx)));
+        }
         if self.page == Page::Convert {
             return root.child(
                 h_flex()
@@ -2577,10 +2652,6 @@ impl Render for SvelpixApp {
                     .child(panel.min_w_0().child(self.render_drop_zone(compact, cx)))
                     .child(self.render_convert_controls(cx)),
             );
-        }
-        if let Some(p) = &self.preview {
-            // The comparison hides the queue's progress and clear controls.
-            return root.child(panel.child(self.render_preview(p, cx)));
         }
         let workspace = h_flex()
             .flex_1()

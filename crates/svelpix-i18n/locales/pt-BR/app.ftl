@@ -148,6 +148,7 @@ about-open-data = Abrir pasta de dados
 notice-history-unavailable = O lote terminou, mas não foi possível atualizar o histórico local: { $error }
 preview-before = Original · { $size }
 preview-after = Cópia otimizada · { $size }
+preview-after-convert = Cópia convertida · { $size }
 preview-loading = Carregando a pré-visualização…
 preview-failed = Não foi possível mostrar a pré-visualização: { $error }
 preview-note = Pré-visualização SDR, cores mostradas como sRGB

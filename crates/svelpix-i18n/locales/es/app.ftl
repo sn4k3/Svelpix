@@ -141,6 +141,7 @@ about-open-data = Abrir carpeta de datos
 notice-history-unavailable = Lote terminado. No se pudo actualizar el historial local: { $error }
 preview-before = Original · { $size }
 preview-after = Copia optimizada · { $size }
+preview-after-convert = Copia convertida · { $size }
 preview-loading = Cargando vista previa…
 preview-failed = Vista previa no disponible: { $error }
 preview-note = Vista SDR, colores sRGB

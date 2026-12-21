@@ -141,6 +141,7 @@ about-open-data = Datenordner öffnen
 notice-history-unavailable = Stapel abgeschlossen. Lokaler Verlauf konnte nicht aktualisiert werden: { $error }
 preview-before = Original · { $size }
 preview-after = Optimierte Kopie · { $size }
+preview-after-convert = Konvertierte Kopie · { $size }
 preview-loading = Vorschau wird geladen…
 preview-failed = Vorschau nicht verfügbar: { $error }
 preview-note = SDR-Vorschau, sRGB-Farben

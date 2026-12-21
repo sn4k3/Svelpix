@@ -141,6 +141,7 @@ about-open-data = Ouvrir le dossier de données
 notice-history-unavailable = Lot terminé. Impossible de mettre à jour l’historique local : { $error }
 preview-before = Original · { $size }
 preview-after = Copie optimisée · { $size }
+preview-after-convert = Copie convertie · { $size }
 preview-loading = Chargement de l’aperçu…
 preview-failed = Aperçu indisponible : { $error }
 preview-note = Aperçu SDR, couleurs sRGB

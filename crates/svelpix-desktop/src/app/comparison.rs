@@ -514,10 +514,11 @@ impl SvelpixApp {
 
     /// Toggle between side-by-side panes and one pane with a divider.
     pub(super) fn toggle_preview_slider(&mut self, cx: &mut Context<Self>) {
-        if let Some(p) = &mut self.preview {
-            p.view.split_drag = false;
-            p.view.drag = None;
-        }
+        let Some(p) = self.preview.as_mut().filter(|p| p.allows_slider()) else {
+            return;
+        };
+        p.view.split_drag = false;
+        p.view.drag = None;
         self.settings.preview_slider = !self.settings.preview_slider;
         self.save();
         cx.notify();

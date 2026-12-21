@@ -141,6 +141,7 @@ about-open-data = 打开数据文件夹
 notice-history-unavailable = 批处理完成，但无法更新本地历史记录：{ $error }
 preview-before = 原图 · { $size }
 preview-after = 优化副本 · { $size }
+preview-after-convert = 转换后的副本 · { $size }
 preview-loading = 正在加载预览…
 preview-failed = 无法预览：{ $error }
 preview-note = SDR 预览，sRGB 色彩
