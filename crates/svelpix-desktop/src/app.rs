@@ -77,7 +77,7 @@ fn set_history_error(slot: &Mutex<Option<String>>, error: String) {
 }
 
 use crate::model::{
-    Compression, QueueFilter, QueueModel, QueueRow, QueueSort, RowState, display_name,
+    Compression, QueueFilter, QueueModel, QueueRow, QueueSort, RowState, SortOrder, display_name,
 };
 use crate::preview;
 
@@ -278,7 +278,7 @@ pub struct SvelpixApp {
     base_rem: Pixels,
     /// Queue filter, order, search text (lower-case) and selection.
     filter: QueueFilter,
-    sort: QueueSort,
+    sort: SortOrder,
     search: Entity<InputState>,
     query: String,
     selection: queue_tools::Selection,
@@ -286,9 +286,10 @@ pub struct SvelpixApp {
     /// Row indices and pending indices shown, refreshed every render.
     visible: Vec<usize>,
     visible_pending: Vec<usize>,
-    /// Convert list order and its row indices, refreshed every render.
-    convert_sort: QueueSort,
+    /// Convert list order and its row and pending indices, refreshed every render.
+    convert_sort: SortOrder,
     convert_visible: Vec<usize>,
+    convert_visible_pending: Vec<usize>,
     /// Exclusion patterns, one per line or separated by commas.
     exclude_input: Entity<InputState>,
     /// First click on "Reset all settings" arms it.
@@ -326,7 +327,11 @@ gpui_kit::actions!(
         OpenUserGuide,
         PreviewNative,
         PreviewFit,
-        PreviewSlider
+        PreviewSlider,
+        ShowQueue,
+        ShowConvert,
+        ShowStatistics,
+        ShowHistory
     ]
 );
 
@@ -364,6 +369,10 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("-"), ZoomOut, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("0"), ZoomReset, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("a"), SelectAll, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("1"), ShowQueue, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("2"), ShowConvert, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("3"), ShowStatistics, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("4"), ShowHistory, Some(KEY_CONTEXT)),
         KeyBinding::new("f1", OpenUserGuide, Some(KEY_CONTEXT)),
         KeyBinding::new("1", PreviewNative, Some(PREVIEW_CONTEXT)),
         KeyBinding::new("0", PreviewFit, Some(PREVIEW_CONTEXT)),
@@ -485,15 +494,16 @@ impl SvelpixApp {
             focus_handle: cx.focus_handle(),
             base_rem: window.rem_size(),
             filter: QueueFilter::All,
-            sort: QueueSort::Added,
+            sort: SortOrder::default(),
             search,
             query: String::new(),
             selection: Default::default(),
             convert_selection: Default::default(),
             visible: Vec::new(),
             visible_pending: Vec::new(),
-            convert_sort: QueueSort::Added,
+            convert_sort: SortOrder::default(),
             convert_visible: Vec::new(),
+            convert_visible_pending: Vec::new(),
             exclude_input,
             confirm_reset: false,
             system_high_contrast: crate::theme::system_high_contrast(),
@@ -1133,7 +1143,9 @@ impl SvelpixApp {
         })
     }
 
-    /// Escape closes a visible preview or returns to the queue.
+    /// Escape closes what is on top: a dialog, the profile editor, a
+    /// preview, then the list's selection; it also leaves Settings. It never
+    /// switches between the tabs.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.close_update_dialog(cx) || self.close_quick_toggles(cx) {
             return;
@@ -1142,8 +1154,14 @@ impl SvelpixApp {
             self.close_editor(window, cx);
         } else if self.active_preview().is_some() {
             self.close_preview(window, cx);
-        } else if self.page != Page::Queue {
+        } else if self.page == Page::Settings {
             self.navigate(Page::Queue, cx);
+        } else if matches!(self.page, Page::Queue | Page::Convert) {
+            let selection = self.selection_mut(self.worklist());
+            if !selection.is_empty() {
+                selection.clear();
+                cx.notify();
+            }
         }
     }
 
@@ -1912,21 +1930,23 @@ impl SvelpixApp {
                 .get(index)
                 .and_then(|&i| files.rows().get(i)),
         };
-        let (id, name, format, status, color) = if let Some(row) = row {
+        let (id, key, name, format, status, color) = if let Some(row) = row {
             let (status, color) = self.row_status(row, list, cx);
             let id = ElementId::from(format!("row-{}-{}", row.key.0, row.key.1));
             let format = format_label(row.format, row.output_format);
-            (id, row.name.clone(), format, status, color)
+            let key = Some(queue_tools::RowKey::Row(row.key));
+            (id, key, row.name.clone(), format, status, color)
         } else {
-            // Pending roots are append-only until a batch takes the whole list.
-            let pending_index = match list {
-                Worklist::Queue => index
-                    .checked_sub(self.visible.len())
-                    .and_then(|i| self.visible_pending.get(i).copied()),
-                Worklist::Convert => index.checked_sub(self.convert_visible.len()),
-            }
-            .unwrap_or(usize::MAX);
+            let (shown, visible_pending) = match list {
+                Worklist::Queue => (self.visible.len(), &self.visible_pending),
+                Worklist::Convert => (self.convert_visible.len(), &self.convert_visible_pending),
+            };
+            let pending_index = index
+                .checked_sub(shown)
+                .and_then(|i| visible_pending.get(i).copied())
+                .unwrap_or(usize::MAX);
             let path = pending.get(pending_index);
+            let key = path.map(|path| queue_tools::RowKey::Pending(path.clone()));
             let name = path.map(|path| display_name(path)).unwrap_or_default();
             // A folder has no format of its own.
             let format = path
@@ -1935,6 +1955,7 @@ impl SvelpixApp {
                 .unwrap_or_default();
             (
                 ElementId::from(("pending", pending_index)),
+                key,
                 name,
                 format,
                 self.t("status-discovered"),
@@ -2013,8 +2034,9 @@ impl SvelpixApp {
                 )
             ) && r.saved_bytes > 0
         });
-        let key = row.map(|r| r.key);
-        let selected = key.is_some_and(|k| self.selection(list).contains(k));
+        let selected = key
+            .as_ref()
+            .is_some_and(|k| self.selection(list).contains(k));
         let (hover, ring, accent) = (theme.list_hover, theme.ring, theme.accent);
         let item = h_flex()
             .id(id)
@@ -2121,7 +2143,7 @@ impl SvelpixApp {
                         })),
                 )
             })
-            .when_some(key, |el, key| {
+            .when_some(key.clone(), |el, key| {
                 el.tab_index(0)
                     .role(Role::ListItem)
                     .aria_label(name.clone())
@@ -2129,7 +2151,7 @@ impl SvelpixApp {
                     .focus_visible(move |s| s.border_2().border_color(ring))
                     .hover(move |s| s.bg(hover))
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                        this.click_row(list, key, event, cx)
+                        this.click_row(list, key.clone(), event, cx)
                     }))
             });
         match key {
@@ -2141,7 +2163,6 @@ impl SvelpixApp {
     }
 
     fn render_queue(&self, list: Worklist, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let (files, pending) = self.files(list);
         let (id, total, scroll, title) = match list {
             Worklist::Queue => (
@@ -2152,32 +2173,12 @@ impl SvelpixApp {
             ),
             Worklist::Convert => (
                 "conversion-list",
-                self.convert_visible.len() + pending.len(),
+                self.convert_visible.len() + self.convert_visible_pending.len(),
                 &self.convert_scroll,
                 "convert-files",
             ),
         };
-        let header = h_flex()
-            .px_4()
-            .gap_3()
-            .h_8()
-            .flex_shrink_0()
-            .text_xs()
-            .text_color(theme.muted_foreground)
-            .bg(theme.background)
-            .child(div().flex_1().child(self.t("queue-col-file")))
-            .child(
-                div()
-                    .w(rems(FORMAT_COLUMN_REMS))
-                    .child(self.t("queue-col-format")),
-            )
-            .child(
-                div()
-                    .w(rems(7.))
-                    .text_right()
-                    .child(self.t("queue-col-size")),
-            )
-            .child(div().w(rems(11.)).child(self.t("queue-col-status")));
+        let header = self.render_column_header(list, cx);
         // The selection bar takes the column header's place at the same
         // height, so selecting never moves the rows under the pointer.
         let columns = match self.render_selection_bar(list, cx) {
@@ -2583,6 +2584,12 @@ impl Render for SvelpixApp {
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_scale(-1, cx)))
             .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.set_scale(100, cx)))
             .on_action(cx.listener(|this, _: &OpenUserGuide, _, cx| this.open_user_guide(cx)))
+            .on_action(cx.listener(|this, _: &ShowQueue, _, cx| this.navigate(Page::Queue, cx)))
+            .on_action(cx.listener(|this, _: &ShowConvert, _, cx| this.navigate(Page::Convert, cx)))
+            .on_action(
+                cx.listener(|this, _: &ShowStatistics, _, cx| this.navigate(Page::Statistics, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ShowHistory, _, cx| this.navigate(Page::History, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 // Text fields keep Ctrl+A for their own text.
                 if matches!(this.page, Page::Queue | Page::Convert) && this.editor.is_none() {
@@ -2681,6 +2688,6 @@ mod tests {
     /// list here catches that before the app starts.
     #[test]
     fn key_bindings_parse() {
-        assert_eq!(key_bindings().len(), 14);
+        assert_eq!(key_bindings().len(), 18);
     }
 }

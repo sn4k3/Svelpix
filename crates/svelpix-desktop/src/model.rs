@@ -238,13 +238,32 @@ impl QueueModel {
             .filter(|row| row.state == RowState::Done(FileStatus::Skipped))
             .map(|row| row.key)
             .collect::<HashSet<_>>();
+        self.take_retryable(&keys)
+    }
+
+    /// Remove the retryable rows (failed, cancelled or skipped) among `keys`,
+    /// take their previous results out of the session totals and return
+    /// their sources, so they can be added again.
+    pub fn take_retryable(&mut self, keys: &HashSet<(u64, u64)>) -> Vec<PathBuf> {
+        let keys = self
+            .rows
+            .iter()
+            .filter(|row| keys.contains(&row.key) && row.retryable())
+            .map(|row| row.key)
+            .collect::<HashSet<_>>();
         let mut paths = Vec::with_capacity(keys.len());
         for row in self.remove(&keys) {
-            self.summary.discovered -= 1;
-            self.summary.processed -= 1;
-            self.summary.skipped -= 1;
-            self.summary.hdr_detected -= u64::from(row.hdr);
-            self.summary.motion_detected -= u64::from(row.motion);
+            let s = &mut self.summary;
+            s.discovered = s.discovered.saturating_sub(1);
+            s.processed = s.processed.saturating_sub(1);
+            let count = match row.state {
+                RowState::Done(FileStatus::Skipped) => &mut s.skipped,
+                RowState::Done(FileStatus::Failed) => &mut s.failed,
+                _ => &mut s.cancelled,
+            };
+            *count = count.saturating_sub(1);
+            s.hdr_detected = s.hdr_detected.saturating_sub(u64::from(row.hdr));
+            s.motion_detected = s.motion_detected.saturating_sub(u64::from(row.motion));
             paths.push(row.path);
         }
         paths
@@ -333,6 +352,60 @@ impl QueueSort {
     }
 }
 
+/// A list's order: a sort key and whether it runs against its natural
+/// direction (A–Z for names and formats, largest first for sizes and
+/// savings).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SortOrder {
+    pub sort: QueueSort,
+    pub reversed: bool,
+}
+
+impl SortOrder {
+    pub fn new(sort: QueueSort) -> Self {
+        Self {
+            sort,
+            reversed: false,
+        }
+    }
+
+    /// The order after a click on the column that sorts by `sort`: a new
+    /// column sorts in its natural direction, a second click reverses it
+    /// and a third returns to the order files were added in.
+    pub fn click(self, sort: QueueSort) -> Self {
+        match (self.sort == sort, self.reversed) {
+            (false, _) => Self::new(sort),
+            (true, false) if sort != QueueSort::Added => Self {
+                sort,
+                reversed: true,
+            },
+            (true, _) => Self::default(),
+        }
+    }
+
+    /// Indices of pending paths in this order. Pending files have no sizes
+    /// or results yet, so only name and format orders move them.
+    pub fn sort_pending(self, paths: &[PathBuf], indices: &mut [usize]) {
+        match self.sort {
+            QueueSort::Name => {
+                indices.sort_by_cached_key(|&i| display_name(&paths[i]).to_lowercase())
+            }
+            QueueSort::Format => indices.sort_by_cached_key(|&i| {
+                let format = format_from_extension(&paths[i]).map(ImageFormat::name);
+                (
+                    format.is_none(),
+                    format,
+                    display_name(&paths[i]).to_lowercase(),
+                )
+            }),
+            QueueSort::Added | QueueSort::Size | QueueSort::Savings => return,
+        }
+        if self.reversed {
+            indices.reverse();
+        }
+    }
+}
+
 impl QueueRow {
     /// Finished without a usable result; adding it again may succeed.
     pub fn retryable(&self) -> bool {
@@ -351,7 +424,7 @@ fn matches_query(name: &str, query: &str) -> bool {
 impl QueueModel {
     /// Indices into [`Self::rows`] for the current filter, search and order.
     /// `query` must already be lower-case and trimmed.
-    pub fn view(&self, filter: QueueFilter, sort: QueueSort, query: &str) -> Vec<usize> {
+    pub fn view(&self, filter: QueueFilter, order: SortOrder, query: &str) -> Vec<usize> {
         let mut v: Vec<usize> = self
             .rows
             .iter()
@@ -360,8 +433,8 @@ impl QueueModel {
             .map(|(i, _)| i)
             .collect();
         let rows = &self.rows;
-        match sort {
-            QueueSort::Added => {}
+        match order.sort {
+            QueueSort::Added => return v,
             QueueSort::Name => v.sort_by_cached_key(|&i| rows[i].name.to_lowercase()),
             QueueSort::Size => v.sort_by_key(|&i| std::cmp::Reverse(rows[i].original_bytes)),
             QueueSort::Savings => {
@@ -371,6 +444,9 @@ impl QueueModel {
                 let format = rows[i].format.map(ImageFormat::name);
                 (format.is_none(), format, rows[i].name.to_lowercase())
             }),
+        }
+        if order.reversed {
+            v.reverse();
         }
         v
     }
@@ -457,6 +533,82 @@ mod tests {
         assert_eq!(model.summary.failed, 1);
         assert_eq!(model.summary.cancelled, 1);
         assert_eq!(model.summary.exported, 1);
+    }
+
+    #[test]
+    fn retrying_selected_rows_takes_them_out_of_the_totals() {
+        let mut model = QueueModel::default();
+        let mut failed = result(2, FileStatus::Failed, 100, None);
+        failed.hdr_detected = true;
+        for result in [
+            result(1, FileStatus::Skipped, 100, None),
+            failed,
+            result(3, FileStatus::Cancelled, 100, None),
+            result(4, FileStatus::Optimized, 100, Some(60)),
+        ] {
+            model.apply(1, BatchEvent::Finished(Box::new(result)));
+        }
+        // An optimized row is never retried, even when selected.
+        let keys: HashSet<_> = [(1, 2), (1, 3), (1, 4)].into();
+        assert_eq!(
+            model.take_retryable(&keys),
+            [PathBuf::from("/p/2.jpg"), PathBuf::from("/p/3.jpg")]
+        );
+        assert_eq!(model.len(), 2);
+        let s = &model.summary;
+        assert_eq!((s.discovered, s.processed), (2, 2));
+        assert_eq!(
+            (s.skipped, s.failed, s.cancelled, s.optimized),
+            (1, 0, 0, 1)
+        );
+        assert_eq!(s.hdr_detected, 0);
+        assert_eq!(s.saved_bytes, 40);
+    }
+
+    #[test]
+    fn column_clicks_cycle_natural_reversed_and_added() {
+        let order = SortOrder::default().click(QueueSort::Name);
+        assert_eq!(order, SortOrder::new(QueueSort::Name));
+        let order = order.click(QueueSort::Name);
+        assert!(order.reversed);
+        assert_eq!(order.click(QueueSort::Name), SortOrder::default());
+        // Another column starts in its natural direction.
+        assert_eq!(
+            order.click(QueueSort::Size),
+            SortOrder::new(QueueSort::Size)
+        );
+    }
+
+    #[test]
+    fn reversed_view_and_pending_order() {
+        let mut m = QueueModel::default();
+        for (id, original) in [(1, 10), (2, 30), (3, 20)] {
+            m.apply(
+                1,
+                BatchEvent::Finished(Box::new(result(id, FileStatus::Skipped, original, None))),
+            );
+        }
+        let size = SortOrder::new(QueueSort::Size);
+        assert_eq!(m.view(QueueFilter::All, size, ""), [1, 2, 0]);
+        let smallest_first = size.click(QueueSort::Size);
+        assert_eq!(m.view(QueueFilter::All, smallest_first, ""), [0, 2, 1]);
+
+        let paths: Vec<PathBuf> = ["/p/b.png", "/p/folder", "/p/C.jpg", "/p/a.png"]
+            .map(PathBuf::from)
+            .into();
+        let sorted = |order: SortOrder| {
+            let mut indices: Vec<usize> = (0..paths.len()).collect();
+            order.sort_pending(&paths, &mut indices);
+            indices
+        };
+        assert_eq!(sorted(SortOrder::new(QueueSort::Name)), [3, 0, 2, 1]);
+        assert_eq!(sorted(SortOrder::new(QueueSort::Format)), [2, 3, 0, 1]);
+        assert_eq!(
+            sorted(SortOrder::new(QueueSort::Name).click(QueueSort::Name)),
+            [1, 2, 0, 3]
+        );
+        // Pending files have no sizes yet; they keep the order they were added in.
+        assert_eq!(sorted(size), [0, 1, 2, 3]);
     }
 
     #[test]
@@ -599,7 +751,7 @@ mod tests {
         assert_eq!(m.rows()[1].output_format, Some(ImageFormat::Webp));
         assert_eq!(m.rows()[2].format, None);
         assert_eq!(
-            m.view(QueueFilter::All, QueueSort::Format, ""),
+            m.view(QueueFilter::All, SortOrder::new(QueueSort::Format), ""),
             [3, 1, 0, 2]
         );
     }
@@ -624,11 +776,26 @@ mod tests {
             1,
             BatchEvent::Finished(Box::new(result(2, FileStatus::Failed, 3000, None))),
         );
-        assert_eq!(m.view(QueueFilter::All, QueueSort::Name, ""), [1, 0, 2]);
-        assert_eq!(m.view(QueueFilter::All, QueueSort::Size, ""), [1, 0, 2]);
-        assert_eq!(m.view(QueueFilter::Optimized, QueueSort::Added, ""), [0]);
-        assert_eq!(m.view(QueueFilter::Active, QueueSort::Added, ""), [2]);
-        assert_eq!(m.view(QueueFilter::All, QueueSort::Added, "a.j"), [1]);
+        assert_eq!(
+            m.view(QueueFilter::All, SortOrder::new(QueueSort::Name), ""),
+            [1, 0, 2]
+        );
+        assert_eq!(
+            m.view(QueueFilter::All, SortOrder::new(QueueSort::Size), ""),
+            [1, 0, 2]
+        );
+        assert_eq!(
+            m.view(QueueFilter::Optimized, SortOrder::new(QueueSort::Added), ""),
+            [0]
+        );
+        assert_eq!(
+            m.view(QueueFilter::Active, SortOrder::new(QueueSort::Added), ""),
+            [2]
+        );
+        assert_eq!(
+            m.view(QueueFilter::All, SortOrder::new(QueueSort::Added), "a.j"),
+            [1]
+        );
         assert!(m.rows()[1].retryable());
         let all: HashSet<_> = m.rows().iter().map(|r| r.key).collect();
         let removed = m.remove(&all);

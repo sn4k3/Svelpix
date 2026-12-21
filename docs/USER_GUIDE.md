@@ -60,10 +60,11 @@ focused one (on a row, it selects it).
 | Ctrl+, | Open or close Settings |
 | Ctrl+= / Ctrl+- | Make the interface larger or smaller |
 | Ctrl+0 | Reset the interface size to 100% |
-| Ctrl+A | Select every visible row in the queue |
+| Ctrl+A | Select every visible row in the queue or the Convert list |
+| Ctrl+1 / 2 / 3 / 4 | Go to Queue, Convert, Statistics or History |
 | F1 | Open this user guide in the browser |
 | Ctrl, Ctrl | On the queue, open or close **Quick settings** (the General switches) |
-| Esc | Close Quick settings, cancel profile editing, close the preview, or leave Settings |
+| Esc | Close Quick settings, cancel profile editing, close the preview, clear the selection, or leave Settings |
 | 1 | In the comparison: actual size (1:1) |
 | 0 | In the comparison: fit |
 | S | In the comparison: switch between side by side and the slider |

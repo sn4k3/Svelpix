@@ -478,6 +478,16 @@ mod tests {
     }
 
     fn encode_lossy(width: u32, height: u32, samples: &[u16], color: Color<'_>) -> Vec<u8> {
+        encode_lossy_with(width, height, samples, color, false)
+    }
+
+    fn encode_lossy_with(
+        width: u32,
+        height: u32,
+        samples: &[u16],
+        color: Color<'_>,
+        progressive: bool,
+    ) -> Vec<u8> {
         let image = Image {
             width,
             height,
@@ -490,6 +500,7 @@ mod tests {
             &image,
             &EncodeOptions {
                 quality: Quality::Distance(4.0),
+                progressive,
                 ..Default::default()
             },
         )
@@ -526,12 +537,8 @@ mod tests {
             &dotted(w, h),
             Color::Encoding(ColorEncoding::srgb(false)),
         );
-        let oxide = JxlImage::builder().read(bytes.as_slice()).expect("read");
-        let types: Vec<_> = (0..oxide.num_loaded_frames())
-            .filter_map(|i| oxide.frame(i).map(|f| f.header().frame_type))
-            .collect();
         assert_eq!(
-            types,
+            frame_types(&bytes),
             [FrameType::ReferenceOnly, FrameType::RegularFrame],
             "fixture no longer produces a patch frame"
         );
@@ -546,6 +553,46 @@ mod tests {
             decode_u8(&bytes, true),
             Err(Error::Unsupported(_))
         ));
+    }
+
+    fn frame_types(bytes: &[u8]) -> Vec<FrameType> {
+        let oxide = JxlImage::builder().read(bytes).expect("read");
+        (0..oxide.num_loaded_frames())
+            .filter_map(|i| oxide.frame(i).map(|f| f.header().frame_type))
+            .collect()
+    }
+
+    #[test]
+    fn low_resolution_lf_frames_are_accepted_in_sources_and_our_encodes() {
+        // `cjxl -p` (progressive DC) stores the 8x downsampled image in its
+        // own LF frame ahead of the displayed one.
+        let (w, h) = (512, 512);
+        let samples = dotted(w, h);
+        let bytes = encode_lossy_with(
+            w,
+            h,
+            &samples,
+            Color::Encoding(ColorEncoding::srgb(false)),
+            true,
+        );
+        let types = frame_types(&bytes);
+        assert!(
+            types.contains(&FrameType::LfFrame) && types.last() == Some(&FrameType::RegularFrame),
+            "fixture no longer produces an LF frame: {types:?}"
+        );
+        let reference = libjxl_u8(&bytes);
+        for source in [true, false] {
+            let ours = decode_u8(&bytes, source).expect("decodes");
+            let worst = ours
+                .iter()
+                .zip(&reference)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max();
+            assert!(
+                worst <= Some(1),
+                "source {source}: worst difference {worst:?}"
+            );
+        }
     }
 
     #[test]

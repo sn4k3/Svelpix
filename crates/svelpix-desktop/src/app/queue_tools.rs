@@ -42,9 +42,22 @@ impl SvelpixApp {
         } else {
             Vec::new()
         };
+        self.sort
+            .sort_pending(&self.pending, &mut self.visible_pending);
+        self.convert_visible_pending = (0..self.pending_conversions.len()).collect();
+        self.convert_sort
+            .sort_pending(&self.pending_conversions, &mut self.convert_visible_pending);
         // Selection never outlives its rows.
-        self.selection.retain(&self.queue);
-        self.convert_selection.retain(&self.conversions);
+        self.selection.retain(&self.queue, &self.pending);
+        self.convert_selection
+            .retain(&self.conversions, &self.pending_conversions);
+    }
+
+    fn order_mut(&mut self, list: Worklist) -> &mut SortOrder {
+        match list {
+            Worklist::Queue => &mut self.sort,
+            Worklist::Convert => &mut self.convert_sort,
+        }
     }
 
     pub(super) fn selection(&self, list: Worklist) -> &Selection {
@@ -61,15 +74,24 @@ impl SvelpixApp {
         }
     }
 
-    /// Keys of the rows a list shows, in display order.
-    fn visible_keys(&self, list: Worklist) -> Vec<(u64, u64)> {
-        let (files, _) = self.files(list);
-        let visible = match list {
-            Worklist::Queue => &self.visible,
-            Worklist::Convert => &self.convert_visible,
+    /// Keys of the rows a list shows, in display order: results first, then
+    /// files still to do.
+    fn visible_keys(&self, list: Worklist) -> Vec<RowKey> {
+        let (files, pending) = self.files(list);
+        let (visible, visible_pending) = match list {
+            Worklist::Queue => (&self.visible, &self.visible_pending),
+            Worklist::Convert => (&self.convert_visible, &self.convert_visible_pending),
         };
         let rows = files.rows();
-        visible.iter().map(|&i| rows[i].key).collect()
+        visible
+            .iter()
+            .map(|&i| RowKey::Row(rows[i].key))
+            .chain(
+                visible_pending
+                    .iter()
+                    .map(|&i| RowKey::Pending(pending[i].clone())),
+            )
+            .collect()
     }
 
     /// Click selects one row; Ctrl/Cmd+click toggles; Shift+click selects
@@ -77,7 +99,7 @@ impl SvelpixApp {
     pub(super) fn click_row(
         &mut self,
         list: Worklist,
-        key: (u64, u64),
+        key: RowKey,
         event: &ClickEvent,
         cx: &mut Context<Self>,
     ) {
@@ -90,23 +112,23 @@ impl SvelpixApp {
         let visible = modifiers.shift.then(|| self.visible_keys(list));
         let selection = self.selection_mut(list);
         if let Some(visible) = visible
-            && let Some(anchor) = selection.anchor
+            && let Some(anchor) = &selection.anchor
         {
-            let pos = |k| visible.iter().position(|&v| v == k);
-            if let (Some(a), Some(b)) = (pos(anchor), pos(key)) {
+            let pos = |k: &RowKey| visible.iter().position(|v| v == k);
+            if let (Some(a), Some(b)) = (pos(anchor), pos(&key)) {
                 let (a, b) = (a.min(b), a.max(b));
-                selection.keys.extend(visible[a..=b].iter().copied());
+                selection.keys.extend(visible[a..=b].iter().cloned());
             }
         } else if toggle {
             if !selection.keys.remove(&key) {
-                selection.keys.insert(key);
+                selection.keys.insert(key.clone());
             }
             selection.anchor = Some(key);
         } else {
-            let only = selection.keys.len() == 1 && selection.contains(key);
+            let only = selection.keys.len() == 1 && selection.contains(&key);
             selection.keys.clear();
             if !only {
-                selection.keys.insert(key);
+                selection.keys.insert(key.clone());
             }
             selection.anchor = Some(key);
         }
@@ -125,7 +147,24 @@ impl SvelpixApp {
             .0
             .rows()
             .iter()
-            .filter(|r| selection.contains(r.key))
+            .filter(|r| selection.contains(&RowKey::Row(r.key)))
+    }
+
+    /// Selected files that are still to do.
+    fn selected_pending(&self, list: Worklist) -> impl Iterator<Item = &PathBuf> {
+        self.selection(list).keys.iter().filter_map(|k| match k {
+            RowKey::Pending(path) => Some(path),
+            RowKey::Row(_) => None,
+        })
+    }
+
+    /// Whether Remove has something to do: a finished row or a file still
+    /// to do. Rows of the running batch stay.
+    fn can_remove(&self, list: Worklist) -> bool {
+        self.selected_pending(list).next().is_some()
+            || self
+                .selected_rows(list)
+                .any(|r| matches!(r.state, RowState::Done(_)))
     }
 
     /// Whether Retry has something to do. Conversions are only queued again
@@ -136,74 +175,85 @@ impl SvelpixApp {
     }
 
     /// Queue failed, cancelled or skipped files again, in their own list.
+    /// Their earlier results leave the totals, as with "Retry skipped".
     fn retry_selected(&mut self, list: Worklist, cx: &mut Context<Self>) {
         if !self.can_retry(list) {
             return;
         }
-        let keys: HashSet<_> = self
-            .selected_rows(list)
-            .filter(|r| r.retryable())
-            .map(|r| r.key)
-            .collect();
+        let keys: HashSet<_> = self.selected_rows(list).map(|r| r.key).collect();
         let model = match list {
             Worklist::Queue => &mut self.queue,
             Worklist::Convert => &mut self.conversions,
         };
-        let paths = model.remove(&keys).into_iter().map(|r| r.path).collect();
+        let paths = model.take_retryable(&keys);
         self.selection_mut(list).clear();
         self.add_to_list(list, paths, cx);
     }
 
-    /// Remove finished rows from the list; files on disk are untouched.
+    /// Remove finished rows and files still to do from the list; files on
+    /// disk are untouched.
     fn remove_selected(&mut self, list: Worklist, cx: &mut Context<Self>) {
         let keys = std::mem::take(&mut self.selection_mut(list).keys);
-        match list {
-            Worklist::Queue => self.queue.remove(&keys),
-            Worklist::Convert => self.conversions.remove(&keys),
+        let mut rows = HashSet::new();
+        let mut paths = HashSet::new();
+        for key in keys {
+            match key {
+                RowKey::Row(key) => _ = rows.insert(key),
+                RowKey::Pending(path) => _ = paths.insert(path),
+            }
+        }
+        let (model, pending) = match list {
+            Worklist::Queue => (&mut self.queue, &mut self.pending),
+            Worklist::Convert => (&mut self.conversions, &mut self.pending_conversions),
         };
+        model.remove(&rows);
+        if !paths.is_empty() {
+            pending.retain(|path| !paths.contains(path));
+            if list == Worklist::Queue {
+                self.persist_queue();
+            }
+        }
         cx.notify();
     }
 
-    /// The file a row stands for on disk: its copy when there is one.
-    fn row_file(row: &QueueRow) -> PathBuf {
-        row.output_path.clone().unwrap_or_else(|| row.path.clone())
+    /// The files the selection stands for on disk: a result's copy when
+    /// there is one, otherwise the original.
+    fn selected_files(&self, list: Worklist) -> Vec<PathBuf> {
+        self.selected_rows(list)
+            .map(|row| row.output_path.clone().unwrap_or_else(|| row.path.clone()))
+            .chain(self.selected_pending(list).cloned())
+            .collect()
     }
 
     /// Show the selected files in the system file manager, one window per
     /// folder.
     fn reveal_selected(&mut self, list: Worklist, cx: &mut Context<Self>) {
         let mut folders = HashSet::new();
-        let files: Vec<_> = self
-            .selected_rows(list)
-            .map(Self::row_file)
-            .filter(|p| p.exists() && folders.insert(p.parent().map(Path::to_path_buf)))
-            .collect();
-        for path in files {
-            cx.reveal_path(&path);
+        for path in self.selected_files(list) {
+            if path.exists() && folders.insert(path.parent().map(Path::to_path_buf)) {
+                cx.reveal_path(&path);
+            }
         }
     }
 
     /// Open the selected files (their copies when there are some) with the
     /// system's default app.
     fn open_selected(&mut self, list: Worklist, cx: &mut Context<Self>) {
-        let files: Vec<_> = self
-            .selected_rows(list)
-            .map(Self::row_file)
-            .filter(|p| p.is_file())
-            .collect();
-        for path in files {
-            cx.open_with_system(&path);
+        for path in self.selected_files(list) {
+            if path.is_file() {
+                cx.open_with_system(&path);
+            }
         }
     }
 
     /// A right-click on a row outside the selection selects just that row,
     /// so the menu always acts on what is highlighted.
-    fn select_for_menu(&mut self, list: Worklist, key: (u64, u64), cx: &mut Context<Self>) {
+    fn select_for_menu(&mut self, list: Worklist, key: &RowKey, cx: &mut Context<Self>) {
         let selection = self.selection_mut(list);
         if !selection.contains(key) {
             selection.keys.clear();
-            selection.keys.insert(key);
-            selection.anchor = Some(key);
+            selection.keys.insert(key.clone());
+            selection.anchor = Some(key.clone());
             cx.notify();
         }
     }
@@ -214,7 +264,7 @@ impl SvelpixApp {
         &self,
         item: E,
         list: Worklist,
-        key: (u64, u64),
+        key: RowKey,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<E>
     where
@@ -226,14 +276,12 @@ impl SvelpixApp {
         let remove = self.t("action-remove");
         item.on_mouse_down(
             MouseButton::Right,
-            cx.listener(move |this, _, _, cx| this.select_for_menu(list, key, cx)),
+            cx.listener(move |this, _, _, cx| this.select_for_menu(list, &key, cx)),
         )
         .context_menu(move |menu, _, cx| {
-            let finished = app.upgrade().is_some_and(|app| {
-                app.read(cx)
-                    .selected_rows(list)
-                    .any(|r| matches!(r.state, RowState::Done(_)))
-            });
+            let removable = app
+                .upgrade()
+                .is_some_and(|app| app.read(cx).can_remove(list));
             let act = |f: fn(&mut SvelpixApp, Worklist, &mut Context<SvelpixApp>)| {
                 let app = app.clone();
                 move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
@@ -254,17 +302,92 @@ impl SvelpixApp {
             .item(
                 PopupMenuItem::new(remove.clone())
                     .icon(Icon::new(IconName::Delete))
-                    .disabled(!finished)
+                    .disabled(!removable)
                     .on_click(act(Self::remove_selected)),
             )
         })
     }
 
+    /// Column titles; a click sorts by that column, a second click
+    /// reverses the order and a third returns to the order files were
+    /// added in.
+    pub(super) fn render_column_header(&self, list: Worklist, cx: &Context<Self>) -> gpui_kit::Div {
+        let theme = cx.theme();
+        let order = match list {
+            Worklist::Queue => self.sort,
+            Worklist::Convert => self.convert_sort,
+        };
+        let foreground = theme.foreground;
+        let column = |sort: QueueSort, title: &str| {
+            let title = self.t(title);
+            let active = order.sort == sort;
+            // Names and formats run A–Z, sizes and savings largest first.
+            let ascending = matches!(sort, QueueSort::Name | QueueSort::Format) != order.reversed;
+            h_flex()
+                .id(SharedString::from(format!(
+                    "{}-column-{}",
+                    list.id(),
+                    sort.key()
+                )))
+                .gap_1()
+                .cursor_pointer()
+                .aria_label(title.clone())
+                .hover(move |s| s.text_color(foreground))
+                .when(active, |el| el.text_color(foreground))
+                .child(div().truncate().child(title))
+                .when(active, |el| {
+                    el.child(
+                        Icon::new(if ascending {
+                            IconName::SortAscending
+                        } else {
+                            IconName::SortDescending
+                        })
+                        .xsmall(),
+                    )
+                })
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let order = this.order_mut(list);
+                    *order = order.click(sort);
+                    cx.notify();
+                }))
+        };
+        h_flex()
+            .px_4()
+            .gap_3()
+            .h_8()
+            .flex_shrink_0()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .bg(theme.background)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(column(QueueSort::Name, "queue-col-file")),
+            )
+            .child(
+                div()
+                    .w(rems(FORMAT_COLUMN_REMS))
+                    .child(column(QueueSort::Format, "queue-col-format")),
+            )
+            .child(
+                h_flex()
+                    .w(rems(7.))
+                    .justify_end()
+                    .child(column(QueueSort::Size, "queue-col-size")),
+            )
+            .child(
+                div()
+                    .w(rems(11.))
+                    .child(column(QueueSort::Savings, "queue-col-status")),
+            )
+    }
+
     /// Order buttons for one list; each list keeps its own order.
     pub(super) fn render_sort_buttons(&self, list: Worklist, cx: &Context<Self>) -> gpui_kit::Div {
         let current = match list {
-            Worklist::Queue => self.sort,
-            Worklist::Convert => self.convert_sort,
+            Worklist::Queue => self.sort.sort,
+            Worklist::Convert => self.convert_sort.sort,
         };
         h_flex()
             .gap_1()
@@ -281,10 +404,7 @@ impl SvelpixApp {
                     .selected(current == s)
                     .toggled(current == s)
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        match list {
-                            Worklist::Queue => this.sort = s,
-                            Worklist::Convert => this.convert_sort = s,
-                        }
+                        *this.order_mut(list) = SortOrder::new(s);
                         cx.notify();
                     }))
             }))
@@ -335,9 +455,7 @@ impl SvelpixApp {
             return None;
         }
         let theme = cx.theme();
-        let finished = self
-            .selected_rows(list)
-            .any(|r| matches!(r.state, RowState::Done(_)));
+        let removable = self.can_remove(list);
         Some(
             // Same height as the column header it replaces.
             h_flex()
@@ -364,7 +482,7 @@ impl SvelpixApp {
                         .xsmall()
                         .icon(IconName::Delete)
                         .label(self.t("action-remove"))
-                        .disabled(!finished)
+                        .disabled(!removable)
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.remove_selected(list, cx)),
                         ),
@@ -415,17 +533,29 @@ impl SvelpixApp {
     }
 }
 
+/// A row of a list: a file's result, or a file still to do. Files still to
+/// do have no job yet, so their path identifies them.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub(super) enum RowKey {
+    Row((u64, u64)),
+    Pending(PathBuf),
+}
+
 /// Selected rows of one list and the start of a Shift+click range.
 #[derive(Default)]
 pub(super) struct Selection {
-    keys: HashSet<(u64, u64)>,
+    keys: HashSet<RowKey>,
     /// Last plainly clicked row, the start of a Shift+click range.
-    anchor: Option<(u64, u64)>,
+    anchor: Option<RowKey>,
 }
 
 impl Selection {
-    pub(super) fn contains(&self, key: (u64, u64)) -> bool {
-        self.keys.contains(&key)
+    pub(super) fn contains(&self, key: &RowKey) -> bool {
+        self.keys.contains(key)
+    }
+
+    pub(super) fn is_empty(&self) -> bool {
+        self.keys.is_empty()
     }
 
     pub(super) fn clear(&mut self) {
@@ -433,8 +563,15 @@ impl Selection {
     }
 
     /// Drop keys whose rows are gone.
-    fn retain(&mut self, model: &QueueModel) {
-        let rows = model.rows();
-        self.keys.retain(|k| rows.iter().any(|r| r.key == *k));
+    fn retain(&mut self, model: &QueueModel, pending: &[PathBuf]) {
+        if self.keys.is_empty() {
+            return;
+        }
+        let rows: HashSet<_> = model.rows().iter().map(|r| r.key).collect();
+        let pending: HashSet<_> = pending.iter().collect();
+        self.keys.retain(|k| match k {
+            RowKey::Row(key) => rows.contains(key),
+            RowKey::Pending(path) => pending.contains(path),
+        });
     }
 }
