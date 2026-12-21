@@ -431,9 +431,10 @@ fn convert(
     }
     let comment = (!policy.omit_comment).then(|| {
         format!(
-            "Exported by {} {} | format={} size={}x{}",
+            "Exported by {} {} | format={}-{} size={}x{}",
             crate::identity().display_name,
             crate::identity::ENGINE_VERSION,
+            inspection.format.id(),
             target.id(),
             resized.width,
             resized.height

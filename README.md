@@ -66,6 +66,10 @@ The same engine runs in a desktop app, a command line tool and a local
   <img src="media/svelpix-desktop-queue.png" width="49%" alt="The queue after a batch of 290 photos: session summary, before and after sizes, savings and compression badges">
 </p>
 <p align="center">
+  <img src="media/svelpix-desktop-convert1.png" width="49%" alt="The Convert tool: target format, minimum SSIMULACRA2 score, metadata, resize and output options">
+  <img src="media/svelpix-desktop-convert2.png" width="49%" alt="Converting JPEG photos to JPEG XL: source and target formats, before and after sizes and the status of each file">
+</p>
+<p align="center">
   <img src="media/svelpix-desktop-statistics.png" alt="Statistics for the session and the local history: results, space saved, lossless versus re-encoded share and per-photo savings">
 </p>
 <p align="center">

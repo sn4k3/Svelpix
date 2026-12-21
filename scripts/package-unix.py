@@ -136,6 +136,10 @@ def metainfo(path):
       <image>{e(raw)}svelpix-desktop-queue.png</image>
     </screenshot>
     <screenshot>
+      <caption>Converting images to another format</caption>
+      <image>{e(raw)}svelpix-desktop-convert2.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Session and history statistics</caption>
       <image>{e(raw)}svelpix-desktop-statistics.png</image>
     </screenshot>

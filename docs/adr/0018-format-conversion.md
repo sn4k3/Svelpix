@@ -73,7 +73,9 @@ and the affected fields.
 Conversion applies EXIF orientation to the raster and rewrites IFD0
 Orientation to 1. EXIF dimension tags can still describe the source. Strip
 metadata keeps ICC and removes EXIF and XMP. JPEG, PNG and GIF support an
-export comment, governed by the existing omit-comment flag. Encoding limits such as
+export comment with the source and target formats and the output size (for
+example `Exported by Svelpix 1.0.0 | format=png-jpeg size=1142x887`), governed
+by the existing omit-comment flag. Encoding limits such as
 JPEG marker size and WebP sample depth can cause a skip.
 
 GIF is a target with no quality setting: one 256-colour palette encoding,

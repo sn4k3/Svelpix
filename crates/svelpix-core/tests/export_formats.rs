@@ -1100,9 +1100,9 @@ fn gif_conversion_keeps_few_colours_exactly_and_on_or_off_transparency() {
     let gif = Gif::parse(&result.bytes).expect("GIF");
     let comments = gif.comments().expect("comments");
     assert!(
-        comments
-            .iter()
-            .any(|c| c.starts_with(b"Exported by ") && c.windows(10).any(|w| w == b"format=gif"))
+        comments.iter().any(
+            |c| c.starts_with(b"Exported by ") && c.windows(14).any(|w| w == b"format=png-gif")
+        )
     );
     let back = gif.single_frame(64 << 20).expect("decode GIF");
     assert!(back.alpha().take(5).all(|a| a == 0));
