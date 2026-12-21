@@ -77,7 +77,9 @@ pub(super) fn optimize(
             }
             Profile::Custom(p) if p.adaptive => (p.min_quality.min(p.quality), p.quality),
             Profile::Custom(p) => (p.quality, p.quality),
-            _ => (1, 100),
+            // At quality 100, ImageIO can emit 4:2:2, which cannot replace
+            // the 4:2:0 source samples. Start the built-in search below it.
+            _ => (1, if cfg!(target_os = "macos") { 95 } else { 100 }),
         };
         let raster = source.decode(cancelled).map_err(failure)?;
         let reference = reference(source, &raster, policy.profile)?;
