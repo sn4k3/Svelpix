@@ -523,11 +523,15 @@ impl Heif<'_> {
             }
         }
 
-        // Properties: the encoder's own minus its colour, then the source's.
+        // Properties: the encoder's own minus its colour and its zero
+        // rotation (macOS writes one), then the source's.
         let mut properties: Vec<(BoxRef<'_>, Option<&[u8]>)> = Vec::new();
         let mut remap = vec![0u16; output.properties.len()];
         for (index, property) in output.properties.iter().enumerate() {
-            if property.kind != *b"colr" {
+            if matches!(&property.kind, b"irot" | b"imir") && !super::identity_rotation(*property) {
+                return Err(LAYOUT);
+            }
+            if property.kind != *b"colr" && property.kind != *b"irot" {
                 properties.push((*property, relabelled.get(&index).map(Vec::as_slice)));
                 remap[index] = u16::try_from(properties.len()).map_err(|_| LAYOUT)?;
             }

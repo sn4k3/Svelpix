@@ -460,6 +460,11 @@ fn associations(
     Ok(())
 }
 
+/// An `irot` of zero quarter turns, which leaves the image as it is.
+fn identity_rotation(property: BoxRef<'_>) -> bool {
+    property.kind == *b"irot" && matches!(property.body, [turns] if turns & 3 == 0)
+}
+
 fn color<'a>(property: BoxRef<'a>) -> Result<Option<&'a [u8]>, Error> {
     let (kind, fields) = property.body.split_first_chunk::<4>().ok_or(INVALID)?;
     match kind {
@@ -609,9 +614,11 @@ impl<'a> Heif<'a> {
             }
             _ => return Err(LAYOUT),
         };
-        let transformed = main
-            .indices()
-            .any(|i| matches!(&properties[i].kind, b"irot" | b"imir" | b"clap" | b"pasp"));
+        // macOS ImageIO attaches a zero rotation to every image it writes.
+        let transformed = main.indices().any(|i| match &properties[i].kind {
+            b"irot" => !identity_rotation(properties[i]),
+            kind => matches!(kind, b"imir" | b"clap" | b"pasp"),
+        });
         let icc = main
             .property(&properties, b"colr")?
             .map(color)

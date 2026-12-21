@@ -167,7 +167,12 @@ fn derived(encoded: &[u8], auxiliary: Option<&[u8]>, metadata: bool, credential:
     let mut grid_size = vec![0; 4];
     grid_size.extend_from_slice(&128u32.to_be_bytes().repeat(2));
     props.push(boxed(b"ispe", &grid_size));
-    let mut associations = vec![(1, vec![props.len() as u16])];
+    // A grid declares the colour its tiles carry (macOS tiles have a colr).
+    let mut grid = vec![props.len() as u16];
+    grid.extend(tile.associations.iter().copied().filter(|&association| {
+        source.properties[usize::from(association & 0x7fff) - 1].kind == *b"colr"
+    }));
+    let mut associations = vec![(1, grid)];
     let mut refs = vec![0; 4];
     reference(&mut refs, b"dimg", 1, &[2, 3, 4, 5]);
     for id in 2..=5 {
@@ -690,4 +695,48 @@ fn heic_samsung_trailer_is_kept_or_stripped() {
         Heif::parse(&motion, false),
         Err(Error::Auxiliary(_))
     ));
+}
+
+/// A 64x64 HEIC written by macOS ImageIO (from a CI fixture dump): coded
+/// 160x64 with a crop, nclx colr, clli and a zero `irot`.
+const MACOS_HEIC: &str = concat!(
+    "000000246674797068656963000000006d6966314d6950726d6961664d694842",
+    "68656963000001856d657461000000000000002168646c720000000000000000",
+    "70696374000000000000000000000000000000002464696e660000001c647265",
+    "6600000000000000010000000c75726c20000000010000000e7069746d000000",
+    "0000010000002369696e6600000000000100000015696e666502000000000100",
+    "006876633100000000e569707270000000c46970636f00000013636f6c726e63",
+    "6c78000200020006800000000c636c6c6900cb00400000001469737065000000",
+    "0000000040000000400000000969726f74000000001070697869000000000308",
+    "08080000007068766343010370000000b000000000001ef000fcfdf8f800000b",
+    "03a00001001740010c01ffff037000000300b0000003000003001e7024a10001",
+    "0022420101037000000300b0000003000003001ea0142041c18f887b91655370",
+    "20206008a2000100094401c060acb21014c90000001969706d61000000000000",
+    "00010001068102038405860000001e696c6f6300000000440000010001000000",
+    "01000001b900000086000000016d6461740000000000000096000000822801af",
+    "a3db8085366314ad7653fa9f16305be0a0ae0883fd3b1d1f88a06faa674a6fb6",
+    "1e5f7bc3abffec3b8e7c2bf8394e85b75cb3fd5befd4fd307b08d8f76b9f016d",
+    "80317fbe98a92a0339416626969c7dcc3fd5e3dffff6f31ffff2add4af168056",
+    "fccd6402c5ab4201bfac51e8f2a6d1bb96fcedca47627b0c9c4ed80d79414d",
+);
+
+fn unhex(text: &str) -> Vec<u8> {
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).expect("hex"))
+        .collect()
+}
+
+#[test]
+fn macos_heic_with_zero_rotation_is_untransformed() {
+    let mut bytes = unhex(MACOS_HEIC);
+    let heif = Heif::parse(&bytes, false).expect("macOS HEIC");
+    assert_eq!(heif.dimensions, (64, 64));
+    assert!(!heif.transformed, "a zero irot leaves the image as it is");
+    assert_eq!(heif.quarter_turns(), 0);
+    let irot = bytes.windows(4).position(|w| w == b"irot").expect("irot") + 4;
+    bytes[irot] = 1;
+    let turned = Heif::parse(&bytes, false).expect("rotated macOS HEIC");
+    assert!(turned.transformed);
+    assert_eq!(turned.quarter_turns(), 1);
 }
