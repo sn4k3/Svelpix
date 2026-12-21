@@ -32,6 +32,13 @@ fn fixture() -> Option<Vec<u8>> {
         None,
     )
     .expect("HEIC fixture");
+    // The system encoder's output differs by platform and quality. Dump the
+    // bytes when the container parser refuses them, so a CI log is enough
+    // to reproduce it.
+    if let Err(error) = svelpix_codecs::lossless::heif::Heif::parse(&image, false) {
+        let hex: String = image.iter().map(|b| format!("{b:02x}")).collect();
+        panic!("system codec HEIC refused: {error:?}\n{hex}");
+    }
     // Reserve room for container overhead independently of driver-specific compression sizes.
     image.extend_from_slice(&4096u32.to_be_bytes());
     image.extend_from_slice(b"free");
