@@ -1204,6 +1204,8 @@ impl SvelpixServer {
             lossless: req.lossless,
             background: None,
             drop_unknown_metadata: false,
+            always_convert: false,
+            require_smaller: false,
         };
         if !options.is_valid() {
             return Err(ErrorData::invalid_params(

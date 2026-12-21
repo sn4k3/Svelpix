@@ -205,6 +205,10 @@ pub struct ConvertSettings {
     pub discard_hdr: bool,
     /// Remove unrecognized JPEG metadata instead of skipping. Off by default.
     pub drop_unknown_metadata: bool,
+    /// Keep a copy only when it is smaller than the original. Off by default:
+    /// every file is converted, at the highest quality when the score target
+    /// is out of the format's reach.
+    pub only_smaller: bool,
     pub replace_transparency: bool,
     pub background: [u8; 3],
     pub copy_destination: ConvertDestination,
@@ -223,6 +227,7 @@ impl Default for ConvertSettings {
             optimization_comment: true,
             discard_hdr: false,
             drop_unknown_metadata: false,
+            only_smaller: false,
             replace_transparency: false,
             background: [255; 3],
             copy_destination: ConvertDestination::SameFolder,
@@ -700,6 +705,7 @@ mod tests {
                 optimization_comment: false,
                 discard_hdr: true,
                 drop_unknown_metadata: true,
+                only_smaller: true,
                 replace_transparency: true,
                 background: [12, 34, 56],
                 copy_destination: ConvertDestination::Folder,

@@ -73,6 +73,9 @@ impl SvelpixApp {
         options.lossless = lossless(settings);
         options.background = settings.replace_transparency.then_some(settings.background);
         options.drop_unknown_metadata = settings.drop_unknown_metadata;
+        // Either every file is converted, or only smaller copies that meet the score.
+        options.always_convert = !settings.only_smaller;
+        options.require_smaller = settings.only_smaller;
         options.min_score = settings.profile.min_ssimulacra2().unwrap_or(95.);
         options.rules = self
             .settings
@@ -254,15 +257,13 @@ impl SvelpixApp {
                             .on_click(cx.listener(|this, _, _, cx| this.copy_queue_quality(cx))),
                     ),
             )
-            .when(!lossless(&self.settings.convert), |row| {
-                row.child(self.convert_picker(
-                    "profile-score",
-                    selected,
-                    options,
-                    |settings, value| settings.profile = value,
-                    cx,
-                ))
-            })
+            .child(self.convert_picker(
+                "profile-score",
+                selected,
+                options,
+                |settings, value| settings.profile = value,
+                cx,
+            ))
     }
 
     fn conversion_destination(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -395,9 +396,21 @@ impl SvelpixApp {
                             ))
                         },
                     )
-                    .when(settings.format != ExportFormat::Png, |panel| {
+                    // Lossless output (PNG, or the lossless switch) has no score to target.
+                    .when(!lossless(settings), |panel| {
                         panel.child(self.conversion_quality(cx))
                     })
+                    .child(switch_row(
+                        self.t("convert-only-smaller"),
+                        Switch::new("convert-only-smaller")
+                            .checked(settings.only_smaller)
+                            .tooltip(self.t("convert-only-smaller-hint"))
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.convert.only_smaller = *checked;
+                                this.save();
+                                cx.notify();
+                            })),
+                    ))
                     .child(switch_row(
                         self.t("convert-discard-hdr"),
                         Switch::new("convert-discard-hdr")

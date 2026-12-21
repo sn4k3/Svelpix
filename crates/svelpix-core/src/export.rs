@@ -145,6 +145,8 @@ impl ExportPreset {
             lossless: false,
             background: None,
             drop_unknown_metadata: false,
+            always_convert: false,
+            require_smaller: false,
         }
     }
 }
@@ -349,6 +351,16 @@ pub struct ExportOptions {
     /// rule; data after the image still skips.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub drop_unknown_metadata: bool,
+    /// Conversion only, opt-in: when even the highest quality misses
+    /// `min_score`, keep that encode instead of skipping. The result reports
+    /// the score reached, with the `perceptual_fidelity` check not applicable.
+    /// Transparency, metadata and every other rule still skip.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub always_convert: bool,
+    /// Conversion only, opt-in: skip with `INSUFFICIENT_SAVINGS` when the
+    /// output is not smaller than the original.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub require_smaller: bool,
 }
 
 impl Default for ExportOptions {

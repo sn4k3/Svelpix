@@ -71,6 +71,13 @@ pub(super) fn run(
         None => convert(data, &inspection, options, &policy, cancel),
     };
     let outcome = match converted {
+        Ok(image) if options.require_smaller && image.output_bytes >= image.original_bytes => skip(
+            R::InsufficientSavings,
+            format!(
+                "converted copy is {} bytes, not smaller than the original {} bytes",
+                image.output_bytes, image.original_bytes
+            ),
+        ),
         Ok(image) => ExportOutcome::Exported(image),
         Err((reason, detail)) => skip(reason, detail),
     };
@@ -431,23 +438,31 @@ fn convert(
         lossless(bytes, back.same_pixels(&resized))?
     } else {
         let reference = reference(&visible(&resized)?, color.as_ref())?;
-        let quality_range = if target == ExportFormat::Jpeg {
+        // At quality 1.0, macOS ImageIO writes a HEVC coding that HEIC
+        // rebuilding refuses, so HEIC stays in the range its resize uses.
+        let quality_range = if matches!(target, ExportFormat::Jpeg | ExportFormat::Heic) {
             super::QUALITY_RANGE
         } else {
             (1, 100)
         };
-        search_range(options.min_score, cancel, quality_range, |quality| {
-            let bytes = encode(quality)?;
-            let back = decode(&bytes)?;
-            if !alpha_equal(&back, &resized) {
-                return Err((
-                    R::QualityThresholdNotMet,
-                    "conversion changed transparency".into(),
-                ));
-            }
-            let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
-            Ok((bytes, score))
-        })?
+        search_range(
+            options.min_score,
+            options.always_convert,
+            cancel,
+            quality_range,
+            |quality| {
+                let bytes = encode(quality)?;
+                let back = decode(&bytes)?;
+                if !alpha_equal(&back, &resized) {
+                    return Err((
+                        R::QualityThresholdNotMet,
+                        "conversion changed transparency".into(),
+                    ));
+                }
+                let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+                Ok((bytes, score))
+            },
+        )?
     };
     if cancelled() {
         return Err((R::Cancelled, "cancelled".into()));
@@ -471,6 +486,16 @@ fn convert(
             check("full_resolution_decode", CheckStatus::Passed, None),
             if encoded.exact.is_some() {
                 check("decoded_pixels_exact", CheckStatus::Passed, None)
+            } else if encoded.score < options.min_score {
+                // Only `always_convert` keeps an encode below the target.
+                check(
+                    "perceptual_fidelity",
+                    CheckStatus::NotApplicable,
+                    Some(format!(
+                        "always convert: ssimulacra2 {:.2} at the highest quality {} is below the target {:.1}",
+                        encoded.score, encoded.quality, options.min_score
+                    )),
+                )
             } else {
                 check(
                     "perceptual_fidelity",

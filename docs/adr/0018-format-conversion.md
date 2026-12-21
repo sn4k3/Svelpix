@@ -43,6 +43,18 @@ must be available. HEIC takes opaque RGB at 8 bits per channel, so 16-bit
 input is rounded to 8 bits and sources carrying alpha are skipped with
 `CONVERSION_ALPHA_UNSUPPORTED` when no background is supplied.
 
+Conversion is not optimization: by default a copy may be larger than its
+source. Two opt-in `ExportOptions` flags, desktop only for now, change that.
+`always_convert` keeps the highest-quality encode when even it misses the
+score target, which happens with formats such as lossy WebP whose 4:2:0
+chroma caps the score of detailed photos. The result reports the score it
+reached and a not-applicable `perceptual_fidelity` check naming the target.
+Transparency, metadata and every other rule still skip. `require_smaller`
+skips a copy that is not smaller than the original with
+`INSUFFICIENT_SAVINGS`. The Convert page's "Only keep smaller files" toggle,
+off by default, selects `require_smaller`; with it off the page sets
+`always_convert`.
+
 `ExportOptions::background` is an optional 8-bit sRGB triple, defaulting to
 absent. For an alpha source, conversion blends resized, unassociated alpha
 over the background in linear-light sRGB, using the same transfer curve as

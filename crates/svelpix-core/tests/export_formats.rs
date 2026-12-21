@@ -98,6 +98,59 @@ fn all_conversion_targets_round_trip() {
 }
 
 #[test]
+fn conversion_keeps_an_unreachable_score_or_skips_a_larger_copy_on_request() {
+    let photo = photo_samples();
+    let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
+        .expect("fixture");
+    let policy = OptimizationPolicy::default();
+
+    // Lossy WebP is 4:2:0, so even quality 100 cannot reach this target.
+    let unreachable = ExportOptions {
+        min_score: 99.9,
+        ..ExportOptions::conversion(ExportFormat::Webp)
+    };
+    let skipped = run(&png, &unreachable, &policy).expect_err("target out of reach");
+    assert_eq!(skipped.reason, ReasonCode::QualityThresholdNotMet);
+    let kept = exported(
+        &png,
+        &ExportOptions {
+            always_convert: true,
+            ..unreachable
+        },
+    );
+    assert_eq!(kept.quality, 100);
+    assert!(kept.score < 99.9);
+    let fidelity = kept
+        .validation
+        .checks
+        .iter()
+        .find(|c| c.id == "perceptual_fidelity")
+        .expect("fidelity check");
+    assert_eq!(fidelity.status, svelpix_core::CheckStatus::NotApplicable);
+    assert!(kept.validation.all_required_passed());
+
+    // A lossless PNG of a lossy JPEG is larger than the JPEG.
+    let jpeg = exported(&png, &conversion_options(ExportFormat::Jpeg)).bytes;
+    let larger = exported(&jpeg, &conversion_options(ExportFormat::Png));
+    assert!(larger.output_bytes >= larger.original_bytes);
+    let only_smaller = ExportOptions {
+        require_smaller: true,
+        ..conversion_options(ExportFormat::Png)
+    };
+    let skipped = run(&jpeg, &only_smaller, &policy).expect_err("larger copy");
+    assert_eq!(skipped.reason, ReasonCode::InsufficientSavings);
+    // A smaller copy is still written with the option on.
+    let smaller = exported(
+        &png,
+        &ExportOptions {
+            require_smaller: true,
+            ..conversion_options(ExportFormat::Jpeg)
+        },
+    );
+    assert!(smaller.output_bytes < smaller.original_bytes);
+}
+
+#[test]
 fn conversion_refuses_transparency_animation_and_same_format() {
     let png = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
     let policy = OptimizationPolicy::default();

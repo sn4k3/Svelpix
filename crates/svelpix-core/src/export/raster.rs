@@ -129,11 +129,14 @@ fn search(
     cancel: &AtomicBool,
     encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
 ) -> Result<Encoded, Failure> {
-    search_range(target, cancel, QUALITY_RANGE, encode)
+    search_range(target, false, cancel, QUALITY_RANGE, encode)
 }
 
+/// With `best_effort`, a highest quality that misses `target` is kept
+/// instead of failing; errors from `encode` still fail.
 pub(super) fn search_range(
     target: f64,
+    best_effort: bool,
     cancel: &AtomicBool,
     quality_range: (u8, u8),
     mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
@@ -149,6 +152,17 @@ pub(super) fn search_range(
     let (mut lo, mut hi) = quality_range;
     let mut best = match trial(hi)? {
         (bytes, score) if score >= target => (hi, bytes, score),
+        // The highest quality is the closest this format comes to the target.
+        (bytes, score) if best_effort => {
+            return Ok(Encoded {
+                bytes,
+                quality: hi,
+                score,
+                candidates: 1,
+                exact: None,
+                note: "",
+            });
+        }
         (_, score) => {
             return Err((
                 ReasonCode::QualityThresholdNotMet,
