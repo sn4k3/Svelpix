@@ -3,7 +3,24 @@
 Gates follow the private master specification (v1.7, section 18; not in the repository). A box is
 ticked only with evidence: a command that was run and its result, or a
 recorded manual check. Version 0.1.0 shipped on 2026-12-18 and includes
-Gates A to C. Last updated: 2026-12-18.
+Gates A to C. Version 1.0.0 (prepared 2026-12-21, not yet published) adds
+multi-format optimization, HEIC through the system codecs and format
+conversion. Last updated: 2026-12-21.
+
+## 1.0.0 release evidence (local, Windows 11 x64, Rust 1.100.1, 2026-12-21)
+
+| Command | Result |
+| --- | --- |
+| `cargo test --workspace` | pass (1 live GitHub test ignored by default) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | pass |
+| `cargo fmt --all -- --check` | pass |
+| `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
+| `./scripts/check-branding.ps1 -RequirePublicRelease` | ok |
+| GitHub workflows on `db3d8c7` | CI (Windows x64, Linux x64/ARM64, macOS ARM64), Security and CodeQL pass; the informational macOS step that requires HEIC through ImageIO passes on the hosted macOS 15 runner |
+
+Not yet for 1.0.0: a hand check of Convert, the multi-format queue and
+previews in the running app; a release workflow run for 1.0.0; real
+iPhone, Pixel and Samsung HEIC files.
 
 ## Gate A: Foundation and working JPEG vertical slice (internal alpha)
 
@@ -188,8 +205,10 @@ unless stated.
       secondary metric, cargo-fuzz targets (`fuzz/`, type-checked on stable,
       not yet run under libFuzzer), Criterion benches (`cargo bench -p
       svelpix-core`, smoke-run in `--test` mode).
-- [ ] Not yet: AVIF/JPEG XL/WebP export (refused with a reason), a fuzzing
-      campaign with recorded results, benchmark numbers from the new runner.
+- [x] AVIF, JPEG XL and WebP export, through format conversion (see
+      [Format conversion](#format-conversion) below).
+- [ ] Not yet: a fuzzing campaign with recorded results, benchmark numbers
+      from the new runner.
 
 ## Gates D and E
 
@@ -237,10 +256,25 @@ hand, and no real iPhone camera samples were used.
 The same safe HEIF layer runs on macOS through ImageIO and on Linux through
 the installed libheif, loaded at run time with its libde265 and x265 plugins.
 No HEVC codec ships with the application. The Linux backend is covered by the
-HEIF tests in a Debian container with libheif. The macOS backend is compiled
-and checked by clippy but has not run on a Mac yet.
+HEIF tests in a Debian container with libheif. The macOS backend passes the
+HEIC tests on GitHub's hosted macOS 15 Apple Silicon runner (informational CI
+step, 2026-12-21); it has not run on a physical Mac or on real iPhone files.
 
 Future work includes shell integration and hardening.
+
+### Format conversion
+
+Built for 1.0.0 ([ADR 0018](adr/0018-format-conversion.md)): a Convert tool
+in the app, `--format` and `--lossless` in the CLI, and `convert` and
+`lossless` in MCP `export_images`. Targets are JPEG, PNG, GIF, WebP, AVIF,
+JPEG XL, HEIC (when the system codecs pass the availability probe) and
+**Auto (smallest)**. Every copy goes through the verified no-clobber writer;
+same-format and unsupported-transparency sources skip with
+`CONVERSION_SAME_FORMAT` and `CONVERSION_ALPHA_UNSUPPORTED`. Covered by core,
+CLI and MCP tests on generated fixtures.
+
+- [ ] Not yet: a hand check of the Convert screen, its previews and queue
+      import in the running app, and conversions of real camera files.
 
 ### Phase 5 — multi-format interface
 
