@@ -66,10 +66,17 @@ pub(crate) fn prepare<'a>(
         return Ok(unchanged());
     }
     let ultra = if inspection.hdr_detected {
-        Some(
-            gainmap::parse(data, &inv)
-                .map_err(|e| (ReasonCode::UnsupportedHdrVariant, format!("gain map: {e}")))?,
-        )
+        match gainmap::parse(data, &inv) {
+            Ok(ultra) => Some(ultra),
+            // Another tool already removed the gain map and kept only its
+            // metadata: the primary image is all the HDR the file has left.
+            // Discarding HDR then just drops the stale metadata; nothing
+            // that still exists is lost. Without discarding it stays a skip.
+            Err(gainmap::GainMapError::Missing) if discard => None,
+            Err(e) => {
+                return Err((ReasonCode::UnsupportedHdrVariant, format!("gain map: {e}")));
+            }
+        }
     } else {
         None
     };

@@ -144,6 +144,7 @@ impl ExportPreset {
             convert: false,
             lossless: false,
             background: None,
+            drop_unknown_metadata: false,
         }
     }
 }
@@ -342,6 +343,12 @@ pub struct ExportOptions {
     /// Composite transparency over this sRGB colour during conversion.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<[u8; 3]>,
+    /// Conversion only, opt-in: remove unrecognized JPEG APP segments
+    /// (private camera data, a camera credential another tool invalidated)
+    /// instead of skipping the file. The rest is inspected with every usual
+    /// rule; data after the image still skips.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub drop_unknown_metadata: bool,
 }
 
 impl Default for ExportOptions {

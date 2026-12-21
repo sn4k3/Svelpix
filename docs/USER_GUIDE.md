@@ -239,7 +239,15 @@ Enable **Convert HDR to SDR** to use the SDR base of a supported Ultra HDR
 JPEG or Apple HEIF gain-map image. The output drops the gain map and the
 list shows **HDR → SDR**. The switch is off by default. HDR without a safe
 SDR path, including PQ and HLG sources, is skipped. Motion Photos and
-animated images are always skipped.
+animated images are always skipped. A photo whose gain map another tool
+already removed, leaving only its metadata, is converted as SDR when the
+switch is on.
+
+Photos with private camera data that cannot be verified, often left behind
+when another optimizer changed a camera file, are skipped with
+`UNKNOWN_AUXILIARY_DATA`. Enable **Drop unrecognised metadata** to remove
+that data and convert them; every other check still applies, and data after
+the image is still skipped. The switch is off by default.
 
 Conversion carries ICC, EXIF and XMP in compatible layouts. It applies EXIF
 orientation to the pixels and normalizes the orientation tag. Metadata

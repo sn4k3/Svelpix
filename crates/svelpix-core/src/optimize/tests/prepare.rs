@@ -254,6 +254,39 @@ fn discarding_hdr_writes_a_plain_sdr_jpeg() {
     );
 }
 
+/// Gain-map metadata kept by another tool after it dropped the map itself
+/// (seen after JPEGmini): only an explicit discard turns it into plain SDR.
+#[test]
+fn discarding_hdr_drops_metadata_whose_gain_map_is_already_gone() {
+    let full = ultra_hdr();
+    let primary_end = JpegInventory::parse(&full).expect("JPEG").eoi_end;
+    let src = full[..primary_end].to_vec();
+    assert!(inspect(&src, &Default::default()).hdr_detected);
+
+    let kept = optimize(&src, &policy(false, false), &AtomicBool::new(false));
+    assert!(
+        matches!(
+            kept.outcome,
+            OptimizeOutcome::Skipped(Skipped {
+                reason: ReasonCode::UnsupportedHdrVariant,
+                ..
+            })
+        ),
+        "without discarding it is still skipped"
+    );
+
+    let out = optimized(optimize(&src, &policy(false, true), &AtomicBool::new(false)).outcome);
+    let found = kinds(&out.bytes);
+    assert!(
+        !found.iter().any(|k| matches!(
+            k,
+            SegmentKind::Mpf | SegmentKind::IsoGainMap | SegmentKind::Xmp
+        )),
+        "{found:?}"
+    );
+    assert!(!inspect(&out.bytes, &Default::default()).hdr_detected);
+}
+
 #[test]
 fn removing_metadata_from_hdr_keeps_a_valid_gain_map() {
     let src = ultra_hdr();

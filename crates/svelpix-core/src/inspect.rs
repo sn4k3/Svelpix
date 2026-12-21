@@ -351,6 +351,9 @@ fn decide(
     let ultra_hdr = if s.hdr_detected() {
         match gainmap::parse(data, inv) {
             Ok(u) => Some(u),
+            // Only stale metadata is left of a gain map another tool already
+            // removed; discarding HDR drops it (see `prepare`).
+            Err(gainmap::GainMapError::Missing) if policy.discard_hdr => None,
             Err(e) => return Some((R::UnsupportedHdrVariant, format!("gain map: {e}"))),
         }
     } else {

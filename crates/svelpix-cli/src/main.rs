@@ -1247,6 +1247,7 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         convert,
         lossless: args.lossless,
         background: None,
+        drop_unknown_metadata: false,
     };
     let req = BatchRequest {
         roots: args.paths.clone(),

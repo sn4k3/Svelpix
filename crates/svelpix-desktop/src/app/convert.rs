@@ -72,6 +72,7 @@ impl SvelpixApp {
         let mut options = ExportOptions::conversion(settings.format);
         options.lossless = lossless(settings);
         options.background = settings.replace_transparency.then_some(settings.background);
+        options.drop_unknown_metadata = settings.drop_unknown_metadata;
         options.min_score = settings.profile.min_ssimulacra2().unwrap_or(95.);
         options.rules = self
             .settings
@@ -403,6 +404,17 @@ impl SvelpixApp {
                             .checked(settings.discard_hdr)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                 this.settings.convert.discard_hdr = *checked;
+                                this.save();
+                                cx.notify();
+                            })),
+                    ))
+                    .child(switch_row(
+                        self.t("convert-drop-unknown-metadata"),
+                        Switch::new("convert-drop-unknown-metadata")
+                            .checked(settings.drop_unknown_metadata)
+                            .tooltip(self.t("convert-drop-unknown-metadata-hint"))
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.convert.drop_unknown_metadata = *checked;
                                 this.save();
                                 cx.notify();
                             })),

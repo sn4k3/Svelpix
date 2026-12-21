@@ -49,7 +49,28 @@ pub(super) fn run(
         ..*policy
     };
     let inspection = inspect_for_optimization(data, &policy);
-    let outcome = match convert(data, &inspection, options, &policy, cancel) {
+    let cleaned = options
+        .drop_unknown_metadata
+        .then(|| without_unknown_app_segments(data))
+        .flatten();
+    let converted = match &cleaned {
+        // The remaining bytes face every usual rule again; only the dropped
+        // segments themselves are no longer a reason to skip.
+        Some((bytes, dropped)) => {
+            let inner = inspect_for_optimization(bytes, &policy);
+            convert(bytes, &inner, options, &policy, cancel).map(|mut image| {
+                image.original_bytes = data.len() as u64;
+                image.validation.checks.push(check(
+                    "unknown_metadata_dropped",
+                    CheckStatus::Passed,
+                    Some(format!("{dropped} unrecognized application segment(s)")),
+                ));
+                image
+            })
+        }
+        None => convert(data, &inspection, options, &policy, cancel),
+    };
+    let outcome = match converted {
         Ok(image) => ExportOutcome::Exported(image),
         Err((reason, detail)) => skip(reason, detail),
     };
@@ -57,6 +78,30 @@ pub(super) fn run(
         inspection,
         outcome,
     }
+}
+
+/// A JPEG without its unrecognized APP segments, and how many were removed;
+/// `None` when it is not a JPEG or has none. The codestream and any data
+/// after the image are kept as they are (trailing data still skips).
+fn without_unknown_app_segments(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let inv = JpegInventory::parse(data).ok()?;
+    let unknown: Vec<_> = inv
+        .segments
+        .iter()
+        .filter(|s| s.kind == SegmentKind::UnknownApp)
+        .map(|s| s.range.clone())
+        .collect();
+    if unknown.is_empty() {
+        return None;
+    }
+    let mut out = Vec::with_capacity(data.len());
+    let mut pos = 0;
+    for range in &unknown {
+        out.extend_from_slice(data.get(pos..range.start)?);
+        pos = range.end;
+    }
+    out.extend_from_slice(data.get(pos..)?);
+    Some((out, unknown.len()))
 }
 
 fn convert(

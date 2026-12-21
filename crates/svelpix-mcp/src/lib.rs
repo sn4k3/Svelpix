@@ -1203,6 +1203,7 @@ impl SvelpixServer {
             convert,
             lossless: req.lossless,
             background: None,
+            drop_unknown_metadata: false,
         };
         if !options.is_valid() {
             return Err(ErrorData::invalid_params(

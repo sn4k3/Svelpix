@@ -159,6 +159,49 @@ fn conversion_refuses_transparency_animation_and_same_format() {
 }
 
 #[test]
+fn conversion_drops_unknown_app_segments_only_on_request() {
+    let png =
+        svelpix_codecs::lossless::png::encode(&photo_samples(), 8, 0, &Metadata::default(), None)
+            .expect("fixture");
+    let jpeg = exported(&png, &conversion_options(ExportFormat::Jpeg)).bytes;
+    // A private APP9 segment right after SOI.
+    let payload = b"VendorPrivate\0data";
+    let len = u16::try_from(payload.len() + 2).expect("segment length");
+    let source = [
+        &jpeg[..2],
+        &[0xFF, 0xE9],
+        &len.to_be_bytes(),
+        payload,
+        &jpeg[2..],
+    ]
+    .concat();
+    let policy = OptimizationPolicy::default();
+    let strict = conversion_options(ExportFormat::Png);
+    let skipped = run(&source, &strict, &policy).expect_err("unknown segment");
+    assert_eq!(skipped.reason, ReasonCode::UnknownAuxiliaryData);
+
+    let lenient = ExportOptions {
+        drop_unknown_metadata: true,
+        ..strict
+    };
+    let result = run(&source, &lenient, &policy).expect("dropped and converted");
+    assert_eq!(result.original_bytes, source.len() as u64);
+    assert!(
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "unknown_metadata_dropped")
+    );
+
+    // Data after the image is never covered by the option.
+    let mut trailing = source.clone();
+    trailing.extend_from_slice(b"tail");
+    let skipped = run(&trailing, &lenient, &policy).expect_err("trailing data");
+    assert_eq!(skipped.reason, ReasonCode::UnknownAuxiliaryData);
+}
+
+#[test]
 fn conversion_discards_only_supported_gain_maps_on_request() {
     use svelpix_container::{gainmap::fixture, motion::fixture as motion};
 

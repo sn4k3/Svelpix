@@ -19,6 +19,18 @@ using the same verified JPEG gain-map removal and Apple HEIF SDR base paths
 as optimization. The source inspection still reports HDR and the exported
 copy records the `hdr_discarded` validation check. PQ, HLG and other HDR
 variants without an established SDR path keep their existing skip reasons.
+A JPEG whose gain-map metadata survives but whose gain map another tool
+already removed (nothing follows the primary image) is SDR in fact: with
+`discard_hdr` the stale MPF, ISO 21496-1 and structural XMP are dropped,
+for optimization too; without it the file still skips.
+
+`ExportOptions::drop_unknown_metadata` (off by default, desktop only for now)
+removes unrecognized JPEG APP segments, such as private camera records or a
+camera credential that an earlier recompression invalidated, from an
+in-memory copy before conversion. That copy is inspected again with every
+usual rule, so the option never admits trailing data or any other skip; the
+result records the `unknown_metadata_dropped` check. Conversion could not
+carry such segments into another format in any case.
 
 PNG always uses lossless coding. WebP and JPEG XL support both lossless and
 SSIMULACRA2-scored coding. JPEG and AVIF use scored coding. The bundled AVIF
