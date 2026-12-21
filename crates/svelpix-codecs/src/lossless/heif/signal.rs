@@ -307,6 +307,36 @@ fn sps(
     Ok((signal, fields))
 }
 
+/// Declarative SEI stored with the parameter sets. Alternative transfer
+/// characteristics can signal PQ or HLG while the VUI declares SDR.
+fn sei(nal: &[u8]) -> Result<(), Error> {
+    fn value(bytes: &mut &[u8]) -> Result<usize, Error> {
+        let mut value = 0usize;
+        loop {
+            let (&byte, rest) = bytes.split_first().ok_or(INVALID)?;
+            *bytes = rest;
+            value = value.checked_add(usize::from(byte)).ok_or(INVALID)?;
+            if byte != 0xFF {
+                return Ok(value);
+            }
+        }
+    }
+    let rbsp = Bits::new(nal)?.rbsp;
+    let mut rest = rbsp.as_slice();
+    loop {
+        let kind = value(&mut rest)?;
+        let size = value(&mut rest)?;
+        let (body, tail) = rest.split_at_checked(size).ok_or(INVALID)?;
+        if kind == 147 && matches!(body.first(), Some(16 | 18)) {
+            return Err(Error::Hdr("HEVC HDR alternative transfer function"));
+        }
+        rest = tail;
+        if let [0x80] = rest {
+            return Ok(());
+        }
+    }
+}
+
 pub(super) fn read(configuration: &[u8], dimensions: (u32, u32)) -> Result<Signal, Error> {
     let (head, mut tail) = configuration.split_first_chunk::<23>().ok_or(INVALID)?;
     let chroma = head[16] & 3;
@@ -318,22 +348,36 @@ pub(super) fn read(configuration: &[u8], dimensions: (u32, u32)) -> Result<Signa
     for _ in 0..head[22] {
         let kind = word(&mut tail, 1)? as u8 & 63;
         let count = word(&mut tail, 2)?;
-        if count != 1 || !matches!(kind, 32..=34) {
+        // One VPS and one SPS. Encoders such as Apple's may store several
+        // PPS, and declarative SEI (39 prefix, 40 suffix) is allowed here.
+        let limit = match kind {
+            32 | 33 => 1,
+            34 | 39 | 40 => 64,
+            _ => return Err(UNSUPPORTED),
+        };
+        if count == 0 || count > limit {
             return Err(UNSUPPORTED);
         }
-        let size = word(&mut tail, 2)? as usize;
-        let (nal, remaining) = tail.split_at_checked(size).ok_or(INVALID)?;
-        tail = remaining;
-        let (header, bytes) = nal.split_first_chunk::<2>().ok_or(INVALID)?;
-        if header[0] != kind << 1 || header[1] != 1 {
-            return Err(UNSUPPORTED);
-        }
-        if kind == 33
-            && result
-                .replace(sps(bytes, dimensions, chroma, depth)?.0)
-                .is_some()
-        {
-            return Err(UNSUPPORTED);
+        for _ in 0..count {
+            let size = word(&mut tail, 2)? as usize;
+            let (nal, remaining) = tail.split_at_checked(size).ok_or(INVALID)?;
+            tail = remaining;
+            let (header, bytes) = nal.split_first_chunk::<2>().ok_or(INVALID)?;
+            if header[0] != kind << 1 || header[1] != 1 {
+                return Err(UNSUPPORTED);
+            }
+            match kind {
+                33 => {
+                    if result
+                        .replace(sps(bytes, dimensions, chroma, depth)?.0)
+                        .is_some()
+                    {
+                        return Err(UNSUPPORTED);
+                    }
+                }
+                39 | 40 => sei(bytes)?,
+                _ => {}
+            }
         }
     }
     if !tail.is_empty() || depth != 8 || chroma != 1 {
@@ -391,41 +435,43 @@ pub(super) fn declare(
     for _ in 0..head[22] {
         let kind = word(&mut tail, 1)? as u8;
         let count = word(&mut tail, 2)?;
-        let size = word(&mut tail, 2)? as usize;
-        let (nal, remaining) = tail.split_at_checked(size).ok_or(INVALID)?;
-        tail = remaining;
-        let nal = if kind & 63 == 33 {
-            let (header, bytes) = nal.split_first_chunk::<2>().ok_or(INVALID)?;
-            let (_, fields) = sps(bytes, dimensions, chroma, depth)?;
-            let mut rbsp = Bits::new(bytes)?.rbsp;
-            let range = colour.full_range.ok_or(UNSUPPORTED)?;
-            set_bits(
-                &mut rbsp,
-                fields.range.ok_or(UNSUPPORTED)?,
-                1,
-                u32::from(range),
-            )?;
-            match fields.colour {
-                Some(at) => {
-                    set_bits(&mut rbsp, at, 8, u32::from(colour.primaries))?;
-                    set_bits(&mut rbsp, at + 8, 8, u32::from(colour.transfer))?;
-                    set_bits(&mut rbsp, at + 16, 8, u32::from(colour.matrix))?;
-                }
-                None if (colour.primaries, colour.transfer, colour.matrix) == (2, 2, 2) => {}
-                None => return Err(UNSUPPORTED),
-            }
-            [header.as_slice(), &escape(&rbsp)].concat()
-        } else {
-            nal.to_vec()
-        };
         out.push(kind);
         out.extend_from_slice(&u16::try_from(count).map_err(|_| INVALID)?.to_be_bytes());
-        out.extend_from_slice(
-            &u16::try_from(nal.len())
-                .map_err(|_| UNSUPPORTED)?
-                .to_be_bytes(),
-        );
-        out.extend_from_slice(&nal);
+        for _ in 0..count {
+            let size = word(&mut tail, 2)? as usize;
+            let (nal, remaining) = tail.split_at_checked(size).ok_or(INVALID)?;
+            tail = remaining;
+            let nal = if kind & 63 == 33 {
+                let (header, bytes) = nal.split_first_chunk::<2>().ok_or(INVALID)?;
+                let (_, fields) = sps(bytes, dimensions, chroma, depth)?;
+                let mut rbsp = Bits::new(bytes)?.rbsp;
+                let range = colour.full_range.ok_or(UNSUPPORTED)?;
+                set_bits(
+                    &mut rbsp,
+                    fields.range.ok_or(UNSUPPORTED)?,
+                    1,
+                    u32::from(range),
+                )?;
+                match fields.colour {
+                    Some(at) => {
+                        set_bits(&mut rbsp, at, 8, u32::from(colour.primaries))?;
+                        set_bits(&mut rbsp, at + 8, 8, u32::from(colour.transfer))?;
+                        set_bits(&mut rbsp, at + 16, 8, u32::from(colour.matrix))?;
+                    }
+                    None if (colour.primaries, colour.transfer, colour.matrix) == (2, 2, 2) => {}
+                    None => return Err(UNSUPPORTED),
+                }
+                [header.as_slice(), &escape(&rbsp)].concat()
+            } else {
+                nal.to_vec()
+            };
+            out.extend_from_slice(
+                &u16::try_from(nal.len())
+                    .map_err(|_| UNSUPPORTED)?
+                    .to_be_bytes(),
+            );
+            out.extend_from_slice(&nal);
+        }
     }
     let after = read(&out, dimensions)?;
     if after.colour != colour
@@ -469,7 +515,27 @@ pub(super) fn payload(mut bytes: &[u8], width: usize) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Bits, escape};
+    use super::{Bits, Error, escape, sei};
+
+    #[test]
+    fn declarative_sei_is_walked_and_hdr_transfer_refused() {
+        // Content light level, then mastering display after a 0xFF type extension.
+        assert!(sei(&[144, 4, 0, 1, 0, 2, 0xFF, 0x8A, 1, 7, 0x80]).is_ok());
+        // Alternative transfer characteristics: BT.709 is SDR, PQ and HLG are not.
+        assert!(sei(&[147, 1, 1, 0x80]).is_ok());
+        for transfer in [16, 18] {
+            assert!(matches!(sei(&[147, 1, transfer, 0x80]), Err(Error::Hdr(_))));
+        }
+        for malformed in [
+            &[][..],
+            &[0x80],
+            &[144, 4, 0, 1, 0x80],
+            &[144, 1, 0],
+            &[0xFF, 0xFF],
+        ] {
+            assert!(sei(malformed).is_err(), "{malformed:?}");
+        }
+    }
 
     #[test]
     fn escape_inverts_emulation_prevention() {

@@ -20,18 +20,123 @@ fn fixture() -> Option<Vec<u8>> {
             [v, v + 10, v + 20]
         })
         .collect();
-    Some(
-        encode_heic(
-            &RgbImage {
-                width: 64,
-                height: 64,
-                pixels,
-            },
-            0.95,
-            None,
-        )
-        .expect("HEIC fixture"),
+    let encoded = encode_heic(
+        &RgbImage {
+            width: 64,
+            height: 64,
+            pixels,
+        },
+        0.95,
+        None,
     )
+    .expect("HEIC fixture");
+    // The system encoder's layout differs by platform. Dump the bytes when
+    // the parser refuses them, so a CI log is enough to reproduce it.
+    if let Err(error) = Heif::parse(&encoded, false) {
+        let hex: String = encoded.iter().map(|b| format!("{b:02x}")).collect();
+        panic!("system codec HEIC refused: {error:?}\n{hex}");
+    }
+    Some(encoded)
+}
+
+/// `hvcC` NAL unit arrays: the array type byte and its NAL units.
+type Arrays = Vec<(u8, Vec<Vec<u8>>)>;
+
+/// The `hvcC` header and its NAL unit arrays.
+fn arrays(configuration: &[u8]) -> (Vec<u8>, Arrays) {
+    let (head, mut tail) = configuration.split_at(23);
+    let mut arrays = Vec::new();
+    for _ in 0..head[22] {
+        let count = usize::from(u16::from_be_bytes([tail[1], tail[2]]));
+        let kind = tail[0];
+        tail = &tail[3..];
+        let mut nals = Vec::new();
+        for _ in 0..count {
+            let size = usize::from(u16::from_be_bytes([tail[0], tail[1]]));
+            nals.push(tail[2..2 + size].to_vec());
+            tail = &tail[2 + size..];
+        }
+        arrays.push((kind, nals));
+    }
+    (head.to_vec(), arrays)
+}
+
+fn record(head: &[u8], arrays: &[(u8, Vec<Vec<u8>>)]) -> Vec<u8> {
+    let mut out = head.to_vec();
+    out[22] = arrays.len() as u8;
+    for (kind, nals) in arrays {
+        out.push(*kind);
+        out.extend_from_slice(&(nals.len() as u16).to_be_bytes());
+        for nal in nals {
+            out.extend_from_slice(&(nal.len() as u16).to_be_bytes());
+            out.extend_from_slice(nal);
+        }
+    }
+    out
+}
+
+#[test]
+fn hvcc_accepts_several_pps_and_declarative_sei() {
+    let Some(encoded) = fixture() else { return };
+    let native = Heif::parse(&encoded, false).expect("system codec source");
+    let tile = &native.items[&native.primary];
+    let configuration = native.properties[tile.configuration.expect("hvcC")].body;
+    let size = native.dimensions;
+    let before = signal::read(configuration, size).expect("fixture VUI");
+    let (head, original) = arrays(configuration);
+    assert_eq!(record(&head, &original), configuration, "fixture helpers");
+    let with = |extra: Arrays, edit: &dyn Fn(&mut Arrays)| {
+        let mut arrays = original.clone();
+        edit(&mut arrays);
+        arrays.extend(extra);
+        record(&head, &arrays)
+    };
+    let pps = |arrays: &mut Arrays| {
+        let (_, nals) = arrays
+            .iter_mut()
+            .find(|(kind, _)| kind & 63 == 34)
+            .expect("PPS array");
+        nals.push(nals[0].clone());
+    };
+    let sei = |payload: &[u8]| (0x80 | 39, vec![[&[39 << 1, 1][..], payload].concat()]);
+
+    // Apple's encoder may store more than one PPS and SEI next to them.
+    let light_level = sei(&[144, 4, 0, 1, 0, 2, 0x80]);
+    for accepted in [
+        with(vec![], &pps),
+        with(vec![light_level.clone()], &|_| {}),
+        with(vec![light_level, sei(&[147, 1, 1, 0x80])], &pps),
+    ] {
+        assert_eq!(
+            signal::read(&accepted, size).expect("accepted hvcC"),
+            before
+        );
+        let declared = signal::declare(&accepted, size, before.colour).expect("same colour");
+        assert_eq!(declared, accepted, "declare keeps every array and NAL unit");
+    }
+
+    // HDR through SEI, malformed SEI, a second SPS, an array type outside
+    // the parameter sets, or a NAL unit in the wrong array still refuse.
+    assert!(matches!(
+        signal::read(&with(vec![sei(&[147, 1, 18, 0x80])], &|_| {}), size),
+        Err(Error::Hdr(_))
+    ));
+    let sps = |arrays: &mut Arrays| {
+        let (_, nals) = arrays
+            .iter_mut()
+            .find(|(kind, _)| kind & 63 == 33)
+            .expect("SPS array");
+        nals.push(nals[0].clone());
+    };
+    for refused in [
+        with(vec![sei(&[144, 4, 0, 1])], &|_| {}),
+        with(vec![], &sps),
+        with(vec![(35, vec![vec![35 << 1, 1, 0x10]])], &|_| {}),
+        with(vec![(39, vec![vec![34 << 1, 1, 0x80]])], &|_| {}),
+        with(vec![(39, vec![])], &|_| {}),
+    ] {
+        assert!(signal::read(&refused, size).is_err());
+    }
 }
 
 fn boxed(kind: &[u8; 4], bytes: &[u8]) -> Vec<u8> {

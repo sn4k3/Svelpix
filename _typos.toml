@@ -14,3 +14,7 @@ Pn = "Pn"
 # PNG (hIST) and WebP (ALPH) chunk names.
 IST = "IST"
 ALPH = "ALPH"
+# HEVC Exp-Golomb ue(v) syntax element.
+ue = "ue"
+# The flate2 crate.
+flate = "flate"
