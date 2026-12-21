@@ -8,7 +8,7 @@
   -StageDir is given), then builds installer/windows/Package.wxs with WiX
   (the `wix` .NET tool, v4 or later) into one MSI for every language: the
   installer has no dialogs, and the app picks its own language at run time.
-  Writes <slug>-<version>-windows-<arch>-unsigned.msi and a .sha256 file
+  Writes <slug>-<version>-windows-<arch>.msi and a .sha256 file
   into -OutDir (-Arch x64 or arm64).
 
   Names and identifiers come from branding.toml and Cargo.toml. Nothing is
@@ -64,7 +64,7 @@ New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 if (-not $StageDir) {
     & (Join-Path $PSScriptRoot 'package-portable.ps1') -OutDir $OutDir -Arch $Arch -Test:$Test
-    $StageDir = Join-Path $OutDir "$slug-$cargoVersion-windows-$Arch-unsigned"
+    $StageDir = Join-Path $OutDir "$slug-$cargoVersion-windows-$Arch"
 }
 $StageDir = (Resolve-Path $StageDir).Path
 
@@ -86,7 +86,7 @@ $componentGuids = foreach ($id in 'DesktopApp', 'Cli', 'Documents', 'StartMenuSh
 }
 
 $wxs = Join-Path $root 'installer/windows/Package.wxs'
-$msi = Join-Path $OutDir "$slug-$Version-windows-$Arch-unsigned.msi"
+$msi = Join-Path $OutDir "$slug-$Version-windows-$Arch.msi"
 & $Wix build $wxs -arch $Arch -culture en-US `
     -loc (Join-Path $root 'installer/windows/en-US.wxl') `
     -d "DisplayName=$displayName" -d "Manufacturer=$manufacturer" -d "ProductLabel=$label" `

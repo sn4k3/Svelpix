@@ -24,7 +24,7 @@ param(
     [Parameter(Mandatory)] [string] $Version,
     # Release tag of the installers. Default: v<Version>.
     [string] $Tag,
-    # Folder with <slug>-<version>-windows-<arch>-unsigned.msi (x64 required, arm64 optional).
+    # Folder with <slug>-<version>-windows-<arch>.msi (x64 required, arm64 optional).
     [Parameter(Mandatory)] [string] $InstallerDir,
     [string] $OutDir = (Join-Path $PSScriptRoot '..' 'dist' 'winget')
 )
@@ -77,7 +77,7 @@ if ($id -notmatch '^[^.\s]+(\.[^.\s]+)+$') { throw "invalid winget_id '$id'" }
 $description = ($wxl.WixLocalization.String | Where-Object Id -EQ 'Description').Value
 
 $installers = foreach ($arch in 'x64', 'arm64') {
-    $file = "$slug-$Version-windows-$arch-unsigned.msi"
+    $file = "$slug-$Version-windows-$arch.msi"
     $path = Join-Path $InstallerDir $file
     if (-not (Test-Path -LiteralPath $path)) {
         if ($arch -eq 'x64') { throw "missing $path" }

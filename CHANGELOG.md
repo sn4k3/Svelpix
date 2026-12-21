@@ -7,10 +7,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.2.0] - 2026-12-20
+## [1.0.0] - 2026-12-21
+
+First stable release.
 
 ### Added
 
+- **Format conversion.** A new Convert tool in the app, `--format` and
+  `--lossless` in the CLI, and `convert` and `lossless` in MCP
+  `export_images` write copies in another format, optionally cropped or
+  resized in the same pass ([ADR 0018](docs/adr/0018-format-conversion.md)).
+  PNG is always lossless; WebP and JPEG XL can be lossless or
+  SSIMULACRA2-scored; JPEG, AVIF and HEIC are scored. ICC, EXIF and XMP
+  carry over, orientation is applied to the pixels, and every write goes
+  through the verified no-clobber writer. A source already in the target
+  format skips with the new reason `CONVERSION_SAME_FORMAT`; transparent
+  sources for JPEG, AVIF and HEIC skip with `CONVERSION_ALPHA_UNSUPPORTED`.
+  MCP capabilities report lossless and alpha support per format.
+- HEIC is a conversion target when the system HEVC encoder and decoder pass
+  the availability probe.
+- Convert writes next to the original by default (`photo.webp` beside
+  `photo.jpg`), or with an editable suffix, or into another folder. It can
+  copy the Queue's files and settings, and re-queue skipped rows with
+  **Retry skipped**.
+- Convert options in the app: **Convert HDR to SDR** (Ultra HDR and
+  supported gain-map HEIF convert from their SDR base), **Replace
+  transparency with a colour**, **Drop unrecognised metadata** (removes
+  unrecognised JPEG APP segments from an in-memory copy, which is then
+  inspected with every usual rule) and **Only keep smaller files**.
+- Statistics gains a Conversions card, and the history records the output
+  format of each copy.
+- Queue and Convert lists have a Format column and sort ("PNG → WebP" for
+  conversions).
 - **More formats.** Besides JPEG, Svelpix now optimizes PNG (oxipng), GIF,
   WebP, TIFF, AVIF and JPEG XL. Lossless formats are recompressed without
   changing a pixel; lossy formats go through the same SSIMULACRA2 quality
@@ -60,9 +88,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Documentation, README and app text describe a multi-format optimizer.
 - Settings list the formats in alphabetical order, and the profile hint
   shows lossy and lossless formats on separate lines.
+- Copies larger than their source show the growth in the warning colour
+  instead of a green "Saved 0%", and the savings bar shows for every saving.
+- In the app, Convert always writes a copy by default, keeping the
+  highest-quality encode when even it misses the quality target (lossy WebP
+  on detailed photos) and reporting its score. Turn on **Only keep smaller
+  files** to skip copies that are not smaller (`INSUFFICIENT_SAVINGS`). The
+  CLI, MCP and stored export settings are unchanged.
+- The Convert quality section is hidden whenever the output is lossless.
+- With **Convert HDR to SDR** (`discard_hdr`), a JPEG whose gain map another
+  tool removed but whose Ultra HDR metadata remains is treated as SDR: the
+  stale MPF, ISO 21496-1 and XMP are dropped. Without it the file still
+  skips.
+- Statistics detail cards no longer clip at narrow widths.
+- Windows package names no longer end in `-unsigned`
+  (`svelpix-<version>-windows-x64.msi`, `-arm64.msi`, `.zip`). The builds
+  are still not code-signed. The updater and install scripts find both the
+  old and new names.
+- `svelpix.exe` carries the same Windows version information (product name,
+  version, publisher, copyright) as `svelpix-desktop.exe`.
 
 ### Fixed
 
+- HEIC on macOS: ImageIO output (light level and mastering display hints on
+  SDR files, a zero rotation, small pictures padded to the encoder's minimum
+  size) and Apple hvcC with several PPS or declarative SEI units are
+  accepted instead of skipped. A transfer SEI signalling PQ or HLG is
+  reported as HDR.
+- Windows builds install a pinned LLVM when the runner's `clang-cl` is too
+  old for the MSVC standard library.
 - Linux: the window stayed black on machines without a GPU (virtual
   machines, remote desktops, CI and the AppImage catalog test), where the
   only Vulkan driver is Mesa's software lavapipe. Without a GPU device the

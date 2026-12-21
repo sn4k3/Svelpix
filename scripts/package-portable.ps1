@@ -76,7 +76,7 @@ try {
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     }
 
-    $name = "$slug-$version-windows-$Arch-unsigned"
+    $name = "$slug-$version-windows-$Arch"
     New-Item -ItemType Directory -Force $OutDir | Out-Null
     $OutDir = (Resolve-Path $OutDir).Path
     $stage = Join-Path $OutDir $name

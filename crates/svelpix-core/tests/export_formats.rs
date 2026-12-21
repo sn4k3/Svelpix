@@ -567,6 +567,146 @@ fn heic_conversion_scores_decoded_rgb_and_preserves_metadata() {
     assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
 }
 
+/// Display P3 as phones embed it: a v4 matrix/curve profile with a D50
+/// illuminant and Bradford adaptation, whose tone curve constants only round
+/// to sRGB's.
+fn phone_display_p3() -> Vec<u8> {
+    use svelpix_codecs::color::test_profiles::{DISPLAY_P3_D50, build};
+    let xyz = |v: [f64; 3]| {
+        let mut tag = b"XYZ \0\0\0\0".to_vec();
+        for x in v {
+            tag.extend_from_slice(&((x * 65_536.0).round() as i32).to_be_bytes());
+        }
+        tag
+    };
+    let mut curve = b"para\0\0\0\0\0\x03\0\0".to_vec();
+    for v in [0x0002_6666_u32, 0xf2b0, 0x0d50, 0x13b6, 0x09fc] {
+        curve.extend_from_slice(&v.to_be_bytes());
+    }
+    let mut tags = vec![(*b"wtpt", xyz([0.964_2, 1.0, 0.824_9]))];
+    for (sig, column) in [b"rXYZ", b"gXYZ", b"bXYZ"].into_iter().zip(DISPLAY_P3_D50) {
+        tags.push((*sig, xyz(column)));
+    }
+    for sig in [b"rTRC", b"gTRC", b"bTRC"] {
+        tags.push((*sig, curve.clone()));
+    }
+    let mut chad = b"sf32\0\0\0\0".to_vec();
+    for v in [
+        1.047_9, 0.022_9, -0.050_2, 0.029_6, 0.990_4, -0.017_1, -0.009_2, 0.015_1, 0.751_9,
+    ] {
+        chad.extend_from_slice(&((v * 65_536.0_f64).round() as i32).to_be_bytes());
+    }
+    tags.push((*b"chad", chad));
+    let mut profile = build(*b"RGB ", tags);
+    // PCS illuminant D50, which libjxl requires.
+    profile[68..80].copy_from_slice(&[0, 0, 0xf6, 0xd6, 0, 1, 0, 0, 0, 0, 0xd3, 0x2d]);
+    profile
+}
+
+/// A JPEG whose ICC segment carries `segment` (the profile plus any padding).
+fn jpeg_with_icc_segment(segment: &[u8]) -> Vec<u8> {
+    let jpeg = svelpix_codecs::encode_jpeg(
+        &svelpix_codecs::synthetic::photo_like(96, 64),
+        &svelpix_codecs::JpegEncodeParams {
+            quality: 95,
+            sampling: svelpix_codecs::ChromaSampling { h: 1, v: 1 },
+            tables: svelpix_codecs::QuantTables::AnnexK,
+            progressive: false,
+        },
+    )
+    .expect("JPEG fixture");
+    let mut body = b"ICC_PROFILE\0\x01\x01".to_vec();
+    body.extend_from_slice(segment);
+    let mut out = b"\xff\xd8\xff\xe2".to_vec();
+    out.extend_from_slice(&u16::try_from(body.len() + 2).expect("len").to_be_bytes());
+    out.extend_from_slice(&body);
+    out.extend_from_slice(&jpeg[2..]);
+    out
+}
+
+#[test]
+fn conversion_carries_a_padded_icc_profile_at_its_declared_size() {
+    let profile = phone_display_p3();
+    // One phone pads the segment with the start of a FlashPix record.
+    let jpeg = jpeg_with_icc_segment(&[profile.as_slice(), b"FPXR\0\0\0\0"].concat());
+    let cancel = AtomicBool::new(false);
+    for format in [ExportFormat::Jxl, ExportFormat::Png, ExportFormat::Webp] {
+        let options = ExportOptions {
+            lossless: true,
+            ..conversion_options(format)
+        };
+        let result = exported(&jpeg, &options);
+        assert!(result.validation.all_required_passed(), "{format:?}");
+        let carried = match format {
+            ExportFormat::Jxl => {
+                Jxl::parse(&result.bytes)
+                    .expect("parse JPEG XL")
+                    .decode(64 << 20, &cancel, true, false)
+                    .expect("decode JPEG XL")
+                    .original_icc
+            }
+            ExportFormat::Png => {
+                Png::parse(&result.bytes)
+                    .expect("parse PNG")
+                    .conversion_metadata(false, 1 << 20)
+                    .expect("PNG metadata")
+                    .icc
+            }
+            _ => Webp::parse(&result.bytes)
+                .expect("parse WebP")
+                .icc
+                .map(<[u8]>::to_vec),
+        };
+        assert_eq!(carried.as_deref(), Some(profile.as_slice()), "{format:?}");
+    }
+}
+
+#[test]
+fn wide_gamut_lossy_jxl_conversion_keeps_its_colours() {
+    let profile = phone_display_p3();
+    let jpeg = jpeg_with_icc_segment(&profile);
+    let options = ExportOptions::conversion(ExportFormat::Jxl);
+    let result = exported(&jpeg, &options);
+    assert!(result.score >= options.min_score);
+    let passed = |id: &str| {
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == id && c.status == svelpix_core::optimize::CheckStatus::Passed)
+    };
+    assert!(passed("metadata_carried") && passed("perceptual_fidelity"));
+    // libjxl stores the profile as JPEG XL's own Display P3 description, so
+    // the profile check passed on colour equivalence, not on matching bytes.
+    let jxl = Jxl::parse(&result.bytes).expect("parse JPEG XL");
+    let named = jxl
+        .named_colour_icc()
+        .expect("read colour")
+        .expect("colour space named instead of embedded");
+    assert_ne!(named, profile);
+    let colour = |icc: &[u8]| svelpix_codecs::ColorProfile::from_icc(icc).expect("profile");
+    assert!(colour(&profile).same_colour(&colour(&named)));
+    // The checking decoder renders the same colours as libjxl.
+    let ours = jxl
+        .decode(64 << 20, &AtomicBool::new(false), false, false)
+        .expect("decode JPEG XL")
+        .metric_image()
+        .expect("RGB samples")
+        .pixels;
+    let reference = jxl_codec::decode(
+        &result.bytes,
+        &jxl_codec::DecodeOptions {
+            sample_type: Some(jxl_codec::SampleType::U8),
+            ..Default::default()
+        },
+    )
+    .expect("libjxl decode");
+    let jxl_codec::Pixels::U8(reference) = &reference.frames[0].pixels else {
+        panic!("8-bit libjxl samples");
+    };
+    assert!(ours.iter().zip(reference).all(|(a, b)| a.abs_diff(*b) <= 1));
+}
+
 #[test]
 fn legacy_export_settings_keep_source_format() {
     let options: ExportOptions = serde_json::from_str(

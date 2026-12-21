@@ -5,8 +5,9 @@ components below keep their own licenses. This file is maintained by hand for
 the components that need specific attribution, and it is backed by a generated
 Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
 
-Status: reviewed for 0.2.0 (2026-12-20) on every shipped target (Windows,
-Linux, macOS). This file ships in every package. Review it again when
+Status: reviewed for 1.0.0 (2026-12-21; no dependency changes since the
+0.2.0 review on 2026-12-20, `cargo deny check` passes) on every shipped
+target (Windows, Linux, macOS). This file ships in every package. Review it again when
 dependencies change, before each release.
 
 ## Components that require attribution in binary distributions

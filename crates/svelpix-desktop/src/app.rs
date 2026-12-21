@@ -255,9 +255,8 @@ pub struct SvelpixApp {
     sort: QueueSort,
     search: Entity<InputState>,
     query: String,
-    selected: HashSet<(u64, u64)>,
-    /// Last plainly clicked row, the start of a Shift+click range.
-    anchor: Option<(u64, u64)>,
+    selection: queue_tools::Selection,
+    convert_selection: queue_tools::Selection,
     /// Row indices and pending indices shown, refreshed every render.
     visible: Vec<usize>,
     visible_pending: Vec<usize>,
@@ -463,8 +462,8 @@ impl SvelpixApp {
             sort: QueueSort::Added,
             search,
             query: String::new(),
-            selected: HashSet::new(),
-            anchor: None,
+            selection: Default::default(),
+            convert_selection: Default::default(),
             visible: Vec::new(),
             visible_pending: Vec::new(),
             convert_sort: QueueSort::Added,
@@ -1944,8 +1943,8 @@ impl SvelpixApp {
                 )
             ) && r.saved_bytes > 0
         });
-        let key = row.filter(|_| list == Worklist::Queue).map(|r| r.key);
-        let selected = key.is_some_and(|k| self.selected.contains(&k));
+        let key = row.map(|r| r.key);
+        let selected = key.is_some_and(|k| self.selection(list).contains(k));
         let (hover, ring, accent) = (theme.list_hover, theme.ring, theme.accent);
         let item = h_flex()
             .id(id)
@@ -2060,11 +2059,13 @@ impl SvelpixApp {
                     .focus_visible(move |s| s.border_2().border_color(ring))
                     .hover(move |s| s.bg(hover))
                     .on_click(cx.listener(move |this, event: &ClickEvent, _, cx| {
-                        this.click_row(key, event, cx)
+                        this.click_row(list, key, event, cx)
                     }))
             });
         match key {
-            Some(key) => self.row_context_menu(item, key, cx).into_any_element(),
+            Some(key) => self
+                .row_context_menu(item, list, key, cx)
+                .into_any_element(),
             None => item.into_any_element(),
         }
     }
@@ -2109,10 +2110,7 @@ impl SvelpixApp {
             .child(div().w(rems(11.)).child(self.t("queue-col-status")));
         // The selection bar takes the column header's place at the same
         // height, so selecting never moves the rows under the pointer.
-        let selection = (list == Worklist::Queue)
-            .then(|| self.render_selection_bar(cx))
-            .flatten();
-        let columns = match selection {
+        let columns = match self.render_selection_bar(list, cx) {
             Some(bar) => bar.into_any_element(),
             None => header.into_any_element(),
         };
@@ -2324,12 +2322,10 @@ impl SvelpixApp {
                         .label(self.t("action-clear"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             match list {
-                                Worklist::Queue => {
-                                    this.queue.clear_finished();
-                                    this.selected.clear();
-                                }
+                                Worklist::Queue => this.queue.clear_finished(),
                                 Worklist::Convert => this.conversions.clear_finished(),
                             }
+                            this.selection_mut(list).clear();
                             cx.notify();
                         })),
                 )
@@ -2517,8 +2513,8 @@ impl Render for SvelpixApp {
             .on_action(cx.listener(|this, _: &OpenUserGuide, _, cx| this.open_user_guide(cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 // Text fields keep Ctrl+A for their own text.
-                if this.page == Page::Queue && this.editor.is_none() {
-                    this.select_all_visible(cx)
+                if matches!(this.page, Page::Queue | Page::Convert) && this.editor.is_none() {
+                    this.select_all_visible(this.worklist(), cx)
                 }
             }))
             .size_full()

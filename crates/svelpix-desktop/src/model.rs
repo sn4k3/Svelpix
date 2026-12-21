@@ -68,6 +68,16 @@ impl Compression {
         if matches!(r.method, Some("lossless_transcode" | "lossless_reencode")) {
             return Some(Self::Lossless);
         }
+        // A lossless conversion reports a nominal quality of 100; its
+        // pixel-exact check is what marks it as lossless.
+        let exact = r.validation.as_ref().is_some_and(|v| {
+            v.checks
+                .iter()
+                .any(|c| c.id == "decoded_pixels_exact" && c.status == CheckStatus::Passed)
+        });
+        if exact {
+            return Some(Self::Lossless);
+        }
         r.quality.map(|quality| Self::Quality {
             quality,
             score: r.score,
@@ -533,7 +543,17 @@ mod tests {
         kept.hdr_detected = true;
         kept.method = Some("lossless_transcode");
         let skipped = result(3, FileStatus::Skipped, 100, None);
-        for r in [sdr, kept, skipped] {
+        let mut converted = result(4, FileStatus::Exported, 100, Some(30));
+        converted.method = Some("export");
+        converted.quality = Some(100);
+        converted.validation = Some(ValidationReport {
+            checks: vec![ValidationCheck {
+                id: "decoded_pixels_exact",
+                status: CheckStatus::Passed,
+                detail: None,
+            }],
+        });
+        for r in [sdr, kept, skipped, converted] {
             m.apply(1, BatchEvent::Finished(Box::new(r)));
         }
         let rows = m.rows();
@@ -548,6 +568,7 @@ mod tests {
         assert!(!rows[1].hdr_to_sdr && rows[1].hdr);
         assert_eq!(rows[1].compression, Some(Compression::Lossless));
         assert!(!rows[2].hdr_to_sdr && rows[2].compression.is_none());
+        assert_eq!(rows[3].compression, Some(Compression::Lossless));
     }
 
     #[test]

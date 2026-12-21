@@ -127,6 +127,42 @@ impl ColorProfile {
         self.srgb_equivalent
     }
 
+    /// True if both profiles give every 8-bit code the same linear-light
+    /// sRGB-primaries value within rounding (the tolerance that makes a
+    /// profile count as sRGB). Different encodings of one colour space, such
+    /// as a camera's Display P3 profile and a codec's synthesised one, match.
+    pub fn same_colour(&self, other: &Self) -> bool {
+        let close = |a: &[f32], b: &[f32]| {
+            a.iter()
+                .zip(b)
+                .all(|(x, y)| f64::from((x - y).abs()) < SRGB_TOLERANCE)
+        };
+        match (&self.kind, &other.kind) {
+            (
+                Kind::Rgb { luts, matrix },
+                Kind::Rgb {
+                    luts: other_luts,
+                    matrix: other_matrix,
+                },
+            ) => {
+                close(matrix.as_flattened(), other_matrix.as_flattened())
+                    && close(luts.as_flattened(), other_luts.as_flattened())
+            }
+            (Kind::Gray { lut }, Kind::Gray { lut: other }) => close(&lut[..], &other[..]),
+            _ => false,
+        }
+    }
+
+    /// Linear sRGB → this RGB profile's linear values, through the D50
+    /// connection space (the inverse of what the metric uses). `None` for
+    /// gray profiles.
+    pub(crate) fn linear_srgb_to_profile(&self) -> Option<[[f64; 3]; 3]> {
+        match &self.kind {
+            Kind::Rgb { matrix, .. } => invert(&matrix.map(|row| row.map(f64::from))),
+            Kind::Gray { .. } => None,
+        }
+    }
+
     /// True for a `GRAY` profile.
     pub fn is_gray(&self) -> bool {
         matches!(self.kind, Kind::Gray { .. })
@@ -614,6 +650,30 @@ mod tests {
             layout: PixelLayout::Rgb,
             pixels: pixels.iter().flatten().copied().collect(),
         }
+    }
+
+    #[test]
+    fn same_colour_tolerates_rounding_only() {
+        let p3 = ColorProfile::from_icc(&display_p3()).expect("p3");
+        // A phone's Display P3: sRGB curve constants rounded differently.
+        let phone_curve = {
+            let mut t = b"para\0\0\0\0\0\x03\0\0".to_vec();
+            for v in [0x0002_6666_u32, 0xf2b0, 0x0d50, 0x13b6, 0x09fc] {
+                t.extend_from_slice(&v.to_be_bytes());
+            }
+            t
+        };
+        let phone =
+            ColorProfile::from_icc(&rgb_profile(DISPLAY_P3_D50, &phone_curve)).expect("phone p3");
+        assert!(p3.same_colour(&phone) && phone.same_colour(&p3));
+
+        let srgb = ColorProfile::from_icc(&srgb()).expect("srgb");
+        let p3_gamma =
+            ColorProfile::from_icc(&rgb_profile(DISPLAY_P3_D50, &gamma_curve(2.2))).expect("g2.2");
+        let gray = ColorProfile::from_icc(&gray_profile(&srgb_curve())).expect("gray");
+        assert!(!p3.same_colour(&srgb), "primaries differ");
+        assert!(!p3.same_colour(&p3_gamma), "tone curves differ");
+        assert!(!p3.same_colour(&gray), "channels differ");
     }
 
     #[test]

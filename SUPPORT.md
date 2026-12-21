@@ -1,6 +1,6 @@
 # Getting help
 
-Svelpix 0.1 is an early release, and support is best-effort.
+Support is best-effort.
 
 ## Before asking
 

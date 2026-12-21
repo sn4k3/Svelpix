@@ -8,7 +8,11 @@ use std::{
 };
 
 use jxl_codec::{Channels, Color, ColorEncoding, EncodeOptions, Image, Quality, Samples};
-use jxl_oxide::{AllocTracker, JxlImage, color::ColourEncoding, frame::Encoding};
+use jxl_oxide::{
+    AllocTracker, EnumColourEncoding, JxlImage,
+    color::{ColourEncoding, ColourSpace, Primaries, TransferFunction, WhitePoint},
+    frame::{Encoding, FrameType},
+};
 
 use super::{Error, INVALID, Jxl};
 use crate::{DecodedImage, PixelLayout, Rect, resize_interleaved};
@@ -44,6 +48,74 @@ pub struct Raster {
     encoding: Option<ColorEncoding>,
 }
 
+/// Rendering for a lossy (XYB) image whose colour space is wider than sRGB or
+/// has another white point. jxl-oxide renders XYB through linear sRGB and
+/// clips or gamut-maps it to sRGB before converting, which loses every colour
+/// outside sRGB. Such images are rendered as unclamped linear sRGB instead and
+/// converted here with the colour space's matrix and transfer function.
+struct WideXyb {
+    from_srgb: [[f64; 3]; 3],
+    tf: TransferFunction,
+}
+
+impl WideXyb {
+    /// `rendered_icc` describes `encoding` (jxl-oxide synthesises it).
+    fn new(encoding: &EnumColourEncoding, rendered_icc: &[u8]) -> Result<Option<Self>, Error> {
+        if encoding.colour_space != ColourSpace::Rgb
+            || (encoding.primaries == Primaries::Srgb && encoding.white_point == WhitePoint::D65)
+        {
+            return Ok(None);
+        }
+        const UNSUPPORTED: Error = Error::Color("unsupported JPEG XL wide-gamut colour encoding");
+        if !matches!(
+            encoding.tf,
+            TransferFunction::Linear
+                | TransferFunction::Srgb
+                | TransferFunction::Bt709
+                | TransferFunction::Dci
+                | TransferFunction::Gamma { g: 1.., .. }
+        ) {
+            return Err(UNSUPPORTED);
+        }
+        let from_srgb = crate::color::ColorProfile::from_icc(rendered_icc)
+            .ok()
+            .and_then(|profile| profile.linear_srgb_to_profile())
+            .ok_or(UNSUPPORTED)?;
+        Ok(Some(Self {
+            from_srgb,
+            tf: encoding.tf,
+        }))
+    }
+
+    /// Linear sRGB (any range) → encoded values in the image's colour space.
+    fn convert(&self, rgb: [f32; 3]) -> [f64; 3] {
+        let rgb = rgb.map(f64::from);
+        self.from_srgb
+            .map(|row| self.encode(row[0] * rgb[0] + row[1] * rgb[1] + row[2] * rgb[2]))
+    }
+
+    fn encode(&self, linear: f64) -> f64 {
+        let x = linear.max(0.0);
+        match self.tf {
+            TransferFunction::Srgb if x <= 0.003_130_8 => 12.92 * x,
+            TransferFunction::Srgb => 1.055 * x.powf(1.0 / 2.4) - 0.055,
+            TransferFunction::Bt709 if x < 0.018 => 4.5 * x,
+            TransferFunction::Bt709 => 1.099 * x.powf(0.45) - 0.099,
+            TransferFunction::Dci => x.powf(1.0 / 2.6),
+            // `g` is the decoding exponent scaled by 1e7 (inverted: its
+            // reciprocal), as jxl-oxide reads it.
+            TransferFunction::Gamma { g, inverted: false } => x.powf(1e7 / f64::from(g)),
+            TransferFunction::Gamma { g, inverted: true } => x.powf(f64::from(g) / 1e7),
+            _ => x,
+        }
+    }
+}
+
+/// A sample in [0, 1] at 16 bits.
+fn to_u16(value: f64) -> u16 {
+    (value.clamp(0.0, 1.0) * 65535.0).round() as u16
+}
+
 impl Jxl<'_> {
     pub fn decode(
         &self,
@@ -59,7 +131,7 @@ impl Jxl<'_> {
             return Err(Error::Unsupported("JPEG XL working memory exceeds limit"));
         }
         let depth = self.header.metadata.bit_depth.bits_per_sample();
-        let image = JxlImage::builder()
+        let mut image = JxlImage::builder()
             .alloc_tracker(AllocTracker::with_limit(
                 usize::try_from(budget / 2).unwrap_or(usize::MAX),
             ))
@@ -72,13 +144,30 @@ impl Jxl<'_> {
         if !image.is_loading_done() {
             return Err(Error::Decode("incomplete JPEG XL stream".into()));
         }
-        if image.num_loaded_frames() != 1 || image.num_loaded_keyframes() != 1 {
+        // One displayed frame, last. libjxl may precede it with frames that
+        // only that frame uses: LF frames (its 8x downsampled DC) and, in
+        // encodes we made, a reference-only frame holding its patches.
+        let frames = image.num_loaded_frames();
+        let last = frames.checked_sub(1).ok_or(INVALID)?;
+        let only_parts_before = (0..last).all(|index| {
+            image
+                .frame(index)
+                .is_some_and(|f| match f.header().frame_type {
+                    FrameType::LfFrame => true,
+                    FrameType::ReferenceOnly => !source,
+                    _ => false,
+                })
+        });
+        if image.num_loaded_keyframes() != 1 || !only_parts_before {
             return Err(Error::Unsupported("layered JPEG XL"));
         }
-        let frame = image.frame(0).ok_or(INVALID)?;
+        let frame = image.frame(last).ok_or(INVALID)?;
+        if !frame.header().is_keyframe() {
+            return Err(Error::Unsupported("layered JPEG XL"));
+        }
         let toc = frame.toc();
         let end = image
-            .frame_offset(0)
+            .frame_offset(last)
             .and_then(|offset| offset.checked_add(toc.bookmark()))
             .and_then(|offset| offset.checked_add(toc.total_byte_size()))
             .ok_or(INVALID)?;
@@ -135,6 +224,18 @@ impl Jxl<'_> {
             }
             _ => None,
         };
+        let wide = match &self.header.metadata.colour_encoding {
+            ColourEncoding::Enum(color) if self.header.metadata.xyb_encoded => {
+                let wide = WideXyb::new(color, &rendered_icc)?;
+                if wide.is_some() {
+                    image.request_color_encoding(EnumColourEncoding::srgb_linear(
+                        color.rendering_intent,
+                    ));
+                }
+                wide
+            }
+            _ => None,
+        };
         let render = image
             .render_frame(0)
             .map_err(|e| Error::Decode(e.to_string()))?;
@@ -164,6 +265,24 @@ impl Jxl<'_> {
                 }
                 *dst = (scaled.round() * (65535.0 / max)).round() as u16;
             }
+        } else if let Some(wide) = &wide {
+            let mut floats = vec![0.0f32; len];
+            if stream.write_to_buffer(&mut floats) != len {
+                return Err(INVALID);
+            }
+            let count = channels.count() as usize;
+            for (dst, src) in samples
+                .chunks_exact_mut(count)
+                .zip(floats.chunks_exact(count))
+            {
+                let rgb = wide.convert([src[0], src[1], src[2]]);
+                for (out, value) in dst.iter_mut().zip(rgb) {
+                    *out = to_u16(value);
+                }
+                if let (Some(out), Some(&alpha)) = (dst.get_mut(3), src.get(3)) {
+                    *out = to_u16(f64::from(alpha));
+                }
+            }
         } else if stream.write_to_buffer(&mut samples) != len {
             return Err(INVALID);
         }
@@ -177,6 +296,22 @@ impl Jxl<'_> {
             rendered_icc,
             encoding,
         })
+    }
+}
+
+impl Jxl<'_> {
+    /// The profile the decoder renders in when the codestream names its
+    /// colour space instead of embedding an ICC profile; `None` when it embeds
+    /// one. libjxl names a matrix/curve profile it recognises, so a converted
+    /// file can describe the source's colours without the source's bytes.
+    pub fn named_colour_icc(&self) -> Result<Option<Vec<u8>>, Error> {
+        if self.header.metadata.colour_encoding.want_icc() {
+            return Ok(None);
+        }
+        let image = JxlImage::builder()
+            .read(self.codestream.as_ref())
+            .map_err(|e| Error::Decode(e.to_string()))?;
+        Ok(Some(image.rendered_icc()))
     }
 }
 
@@ -321,6 +456,123 @@ impl Raster {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sparse bright dots on a smooth gradient, which libjxl's dot detection
+    /// moves into a reference-only patch frame at moderate distances.
+    fn dotted(width: u32, height: u32) -> Vec<u16> {
+        let mut samples = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                let (cx, cy) = (x % 37, y % 41);
+                let r2 = (cx as i32 - 18).pow(2) + (cy as i32 - 20).pow(2);
+                let base = 8_000 + (x * 9 + y * 7) as u16;
+                let v = if r2 <= 4 {
+                    base.saturating_add(40_000 / (1 + r2 as u16))
+                } else {
+                    base
+                };
+                samples.extend([v, v, v.saturating_sub(800)]);
+            }
+        }
+        samples
+    }
+
+    fn encode_lossy(width: u32, height: u32, samples: &[u16], color: Color<'_>) -> Vec<u8> {
+        let image = Image {
+            width,
+            height,
+            channels: Channels::Rgb,
+            samples: Samples::U16(samples),
+            bit_depth: jxl_codec::BitDepth::integer(16),
+            color,
+        };
+        jxl_codec::encode(
+            &image,
+            &EncodeOptions {
+                quality: Quality::Distance(4.0),
+                ..Default::default()
+            },
+        )
+        .expect("lossy JPEG XL")
+    }
+
+    /// 8-bit samples as libjxl renders them, the reference for jxl-oxide.
+    fn libjxl_u8(bytes: &[u8]) -> Vec<u8> {
+        let decoded = jxl_codec::decode(
+            bytes,
+            &jxl_codec::DecodeOptions {
+                sample_type: Some(jxl_codec::SampleType::U8),
+                ..Default::default()
+            },
+        )
+        .expect("libjxl decode");
+        match decoded.frames.into_iter().next().map(|f| f.pixels) {
+            Some(jxl_codec::Pixels::U8(pixels)) => pixels,
+            other => panic!("8-bit samples, got {other:?}"),
+        }
+    }
+
+    fn decode_u8(bytes: &[u8], source: bool) -> Result<Vec<u8>, Error> {
+        let raster = Jxl::parse(bytes)?.decode(1 << 30, &AtomicBool::new(false), false, source)?;
+        Ok(raster.metric_image()?.pixels)
+    }
+
+    #[test]
+    fn our_encodes_may_carry_a_patch_frame_but_sources_may_not() {
+        let (w, h) = (2048, 2048);
+        let bytes = encode_lossy(
+            w,
+            h,
+            &dotted(w, h),
+            Color::Encoding(ColorEncoding::srgb(false)),
+        );
+        let oxide = JxlImage::builder().read(bytes.as_slice()).expect("read");
+        let types: Vec<_> = (0..oxide.num_loaded_frames())
+            .filter_map(|i| oxide.frame(i).map(|f| f.header().frame_type))
+            .collect();
+        assert_eq!(
+            types,
+            [FrameType::ReferenceOnly, FrameType::RegularFrame],
+            "fixture no longer produces a patch frame"
+        );
+        let ours = decode_u8(&bytes, false).expect("our encode decodes");
+        let reference = libjxl_u8(&bytes);
+        assert!(
+            ours.iter()
+                .zip(&reference)
+                .all(|(a, b)| a.abs_diff(*b) <= 1)
+        );
+        assert!(matches!(
+            decode_u8(&bytes, true),
+            Err(Error::Unsupported(_))
+        ));
+    }
+
+    #[test]
+    fn wide_gamut_lossy_decode_matches_libjxl() {
+        // Saturated ramps, many of them outside sRGB once read as Display P3.
+        let (w, h) = (256, 128);
+        let samples: Vec<u16> = (0..h)
+            .flat_map(|y| {
+                (0..w).flat_map(move |x| {
+                    let r = (x * 65_535 / (w - 1)) as u16;
+                    let g = (y * 65_535 / (h - 1)) as u16;
+                    [r, g, 65_535 - r / 2]
+                })
+            })
+            .collect();
+        for color in [ColorEncoding::display_p3(), ColorEncoding::srgb(false)] {
+            let bytes = encode_lossy(w, h, &samples, Color::Encoding(color));
+            let ours = decode_u8(&bytes, true).expect("decode");
+            let reference = libjxl_u8(&bytes);
+            let worst = ours
+                .iter()
+                .zip(&reference)
+                .map(|(a, b)| a.abs_diff(*b))
+                .max();
+            assert!(worst <= Some(1), "{color:?}: worst difference {worst:?}");
+        }
+    }
     #[test]
     fn waiting_for_jpeg_xl_can_be_cancelled() {
         let cancelled = AtomicBool::new(false);

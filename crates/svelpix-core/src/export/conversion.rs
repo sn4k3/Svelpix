@@ -215,6 +215,7 @@ fn convert(
         budget,
         cancel,
     )?;
+    metadata.icc = metadata.icc.map(declared_icc);
     if (source.width, source.height) != (source_width, source_height) {
         return Err((
             R::DecodeFailed,
@@ -404,11 +405,31 @@ fn convert(
                 decode_source(target.image_format(), bytes, false, false, budget, cancel)?;
             (samples, actual)
         };
+        // libjxl may store a matrix/curve profile it recognises as the colour
+        // space's JPEG XL name. That keeps the colours, not the profile bytes.
+        let named = || -> Result<bool, Failure> {
+            let (ExportFormat::Jxl, None, Some(source)) =
+                (target, &actual.icc, metadata.icc.as_deref())
+            else {
+                return Ok(false);
+            };
+            let Some(named) = Jxl::parse(bytes)
+                .and_then(|jxl| jxl.named_colour_icc())
+                .map_err(failure)?
+            else {
+                return Ok(false);
+            };
+            Ok(match (profile(Some(source))?, profile(Some(&named))) {
+                (Some(source), Ok(Some(named))) => source.same_colour(&named),
+                _ => false,
+            })
+        };
         let changed = [
             (
                 "ICC",
                 actual.icc != metadata.icc
-                    && (target != ExportFormat::Heic || metadata.icc.is_some()),
+                    && (target != ExportFormat::Heic || metadata.icc.is_some())
+                    && !named()?,
             ),
             ("EXIF", actual.exif != metadata.exif),
             ("XMP", actual.xmp != metadata.xmp),
@@ -713,6 +734,20 @@ fn decode_source(
     let orientation =
         container_orientation.or_else(|| metadata.exif.as_deref().and_then(exif::orientation));
     Ok((samples, depth, metadata, orientation))
+}
+
+/// The profile as long as its header declares. Some phones pad the ICC
+/// segment past the profile's end (one appends the start of a FlashPix
+/// record). Those bytes are not part of the profile, and strict readers such
+/// as jxl-oxide refuse a profile whose length disagrees with its header.
+fn declared_icc(mut icc: Vec<u8>) -> Vec<u8> {
+    if let Some(size) = icc.first_chunk::<4>().map(|b| u32::from_be_bytes(*b))
+        && let Ok(size) = usize::try_from(size)
+        && (128..icc.len()).contains(&size)
+    {
+        icc.truncate(size);
+    }
+    icc
 }
 
 fn jpeg_metadata(data: &[u8], strip: bool) -> Result<Metadata, Failure> {

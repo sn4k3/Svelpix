@@ -39,8 +39,8 @@ permissions except the optional draft job):
    WiX 7.0.1, accepts its EULA (`wix eula accept wix7`) and runs
    `scripts/package-msi.ps1 -Arch <arch> -OutDir dist`. That calls
    `scripts/package-portable.ps1`, which builds `svelpix.exe` and
-   `svelpix-desktop.exe` in release mode and stages a portable ZIP labeled
-   **unsigned** with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, the README and a
+   `svelpix-desktop.exe` in release mode and stages an unsigned portable ZIP
+   with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, the README and a
    CycloneDX 1.5 SBOM (`sbom.cdx.json`), runs `svelpix --version` from the
    staged folder when the host can, then builds the MSI. Every file gets a
    SHA-256 checksum file.
@@ -103,8 +103,8 @@ Package identifier `PTRTECH.Svelpix` (`[distribution] winget_id` in
 `branding.toml`).
 
 1. Publish a GitHub release (tag `vX.Y.Z`, not a prerelease) with
-   `svelpix-X.Y.Z-windows-x64-unsigned.msi` and, optionally,
-   `-arm64-unsigned.msi` attached, from the release workflow artifacts.
+   `svelpix-X.Y.Z-windows-x64.msi` and, optionally,
+   `-arm64.msi` attached, from the release workflow artifacts.
 2. `.github/workflows/winget.yml` runs on `release: published` (or manually
    with a tag). It downloads those MSIs, and `scripts/winget-manifest.ps1`
    writes the version, default-locale and installer manifests (schema 1.12.0,
@@ -171,9 +171,10 @@ Verified 2026-12-14 (WiX 7.0.1, Windows 11, development machine, silent
 
 Not yet verified: the interactive installer UI.
 
-Releases ship without code signing (owner decision, 2026-12-17): artifacts
-are labeled `unsigned`, and signatures are never faked. Integrity rests on
-HTTPS and the published SHA-256 checksums.
+Releases ship without code signing (owner decision, 2026-12-17), and
+signatures are never faked. From 1.0.0 the Windows file names no longer end
+in `-unsigned`. Integrity rests on HTTPS and the published SHA-256
+checksums.
 
 ## SBOM
 

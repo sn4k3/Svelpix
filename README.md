@@ -53,7 +53,7 @@ The same engine runs in a desktop app, a command line tool and a local
 [MCP](https://modelcontextprotocol.io) server for AI agents.
 
 > [!NOTE]
-> Svelpix 0.2.x is an early release. The builds are not code-signed yet, so
+> The Svelpix builds are not code-signed yet, so
 > Windows SmartScreen and macOS Gatekeeper may warn on first launch (see
 > [Install](#install)). See [docs/ROADMAP.md](docs/ROADMAP.md) for what is
 > planned next.
@@ -221,9 +221,9 @@ release workflow: `gh attestation verify <file> -R sn4k3/Svelpix`.
 
 | System | File | How to install |
 | --- | --- | --- |
-| Windows 11 (x64 / ARM64) | `svelpix-<version>-windows-x64-unsigned.msi` / `-arm64-unsigned.msi` | Run it. Installs for your user only (no administrator rights), adds a Start menu shortcut and puts `svelpix` on your `PATH`. |
+| Windows 11 (x64 / ARM64) | `svelpix-<version>-windows-x64.msi` / `-arm64.msi` | Run it. Installs for your user only (no administrator rights), adds a Start menu shortcut and puts `svelpix` on your `PATH`. |
 | Windows 11, WinGet | `winget install PTRTECH.Svelpix` | Installs the MSI for your architecture (once the package is accepted in the WinGet repository). |
-| Windows 11 (x64 / ARM64), portable | `svelpix-<version>-windows-x64-unsigned.zip` / `-arm64-unsigned.zip` | Extract anywhere and run `svelpix-desktop.exe`. |
+| Windows 11 (x64 / ARM64), portable | `svelpix-<version>-windows-x64.zip` / `-arm64.zip` | Extract anywhere and run `svelpix-desktop.exe`. |
 | Debian 12, Ubuntu | `svelpix_<version>-1_amd64.deb` / `_arm64.deb` | `sudo apt install ./svelpix_<version>-1_amd64.deb` |
 | RHEL 10 and compatible | `svelpix-<version>-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./svelpix-<version>-1.x86_64.rpm` |
 | Arch Linux | `svelpix-<version>-1-x86_64.pkg.tar.zst` / `-aarch64` | `sudo pacman -U ./svelpix-<version>-1-x86_64.pkg.tar.zst` |

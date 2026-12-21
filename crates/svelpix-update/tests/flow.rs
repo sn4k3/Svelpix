@@ -57,8 +57,8 @@ fn releases_json(base: &str, digest: Option<&str>) -> Vec<u8> {
     let digest = digest.map_or("null".to_owned(), |d| format!("\"sha256:{d}\""));
     format!(
         r#"[{{"tag_name":"v9.0.0","name":"9.0.0","body":"New things","html_url":"{base}/r","draft":false,"prerelease":false,
-             "assets":[{{"name":"svelpix-9.0.0-windows-x64-unsigned.msi","browser_download_url":"{base}/f.msi","size":{size},"digest":{digest}}},
-                       {{"name":"svelpix-9.0.0-windows-x64-unsigned.msi.sha256","browser_download_url":"{base}/f.msi.sha256","size":80}}]}}]"#,
+             "assets":[{{"name":"svelpix-9.0.0-windows-x64.msi","browser_download_url":"{base}/f.msi","size":{size},"digest":{digest}}},
+                       {{"name":"svelpix-9.0.0-windows-x64.msi.sha256","browser_download_url":"{base}/f.msi.sha256","size":80}}]}}]"#,
         size = PAYLOAD.len()
     )
     .into_bytes()

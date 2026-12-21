@@ -340,10 +340,10 @@ mod tests {
             "1.2.3",
             false,
             &[
-                "svelpix-1.2.3-windows-x64-unsigned.msi",
-                "svelpix-1.2.3-windows-arm64-unsigned.msi",
-                "svelpix-1.2.3-windows-x64-unsigned.zip",
-                "svelpix-1.2.3-windows-arm64-unsigned.zip",
+                "svelpix-1.2.3-windows-x64.msi",
+                "svelpix-1.2.3-windows-arm64.msi",
+                "svelpix-1.2.3-windows-x64.zip",
+                "svelpix-1.2.3-windows-arm64.zip",
                 "svelpix_1.2.3-1_amd64.deb",
                 "svelpix_1.2.3-1_arm64.deb",
                 "svelpix-1.2.3-1.x86_64.rpm",
@@ -358,7 +358,7 @@ mod tests {
         };
         assert_eq!(
             pick(InstallKind::WindowsMsi, Arch::Arm64),
-            Some("svelpix-1.2.3-windows-arm64-unsigned.msi")
+            Some("svelpix-1.2.3-windows-arm64.msi")
         );
         assert_eq!(
             pick(
@@ -367,7 +367,7 @@ mod tests {
                 },
                 Arch::X64
             ),
-            Some("svelpix-1.2.3-windows-x64-unsigned.zip")
+            Some("svelpix-1.2.3-windows-x64.zip")
         );
         assert_eq!(
             pick(InstallKind::Deb, Arch::Arm64),
