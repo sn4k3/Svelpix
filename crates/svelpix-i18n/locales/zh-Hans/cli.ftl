@@ -127,8 +127,8 @@ cli-help-export = 将调整尺寸或转换格式后的副本保存到单独的�
 cli-help-export-arg-paths = 文件和/或文件夹。
 cli-help-export-arg-output = 输出文件夹（必需）。保留相对文件夹结构。
 cli-help-export-arg-preset = 导出预设：web（2560 px）、email（1600 px）、original-size 或 custom。
-cli-help-export-arg-format = 转换为 JPEG、PNG、WebP、AVIF、JPEG XL、HEIC 或 GIF，或使用 auto 保留其中最小的。省略此选项可保留原格式。
-cli-help-export-arg-lossless = 要求无损转换。适用于 PNG、WebP 和 JPEG XL；使用 auto 时只尝试这些格式。
+cli-help-export-arg-format = 转换为 JPEG、PNG、WebP、AVIF、JPEG XL、HEIC、GIF、TIFF 或 BMP。使用 auto 可保留除 TIFF 和 BMP 外最小的副本。省略此选项可保留原格式。
+cli-help-export-arg-lossless = 要求无损转换。适用于 PNG、WebP、JPEG XL、TIFF 和 BMP。使用 auto 时仅尝试 PNG、WebP 和 JPEG XL。
 cli-help-export-arg-max_width = 最大宽度，单位像素（0 = 不限）。从不放大。
 cli-help-export-arg-max_height = 最大高度，单位像素（0 = 不限）。从不放大。
 cli-help-export-arg-min_score = 编码结果相对于缩小后图像的最低 SSIMULACRA2 分数（50–100）。

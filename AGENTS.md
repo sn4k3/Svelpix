@@ -39,7 +39,7 @@ Core crates never depend on GUI, CLI or MCP crates. All interfaces call the same
 - Never modify, move or delete an original. Every write goes through `svelpix_runtime::writer::write_output` (temporary file in the destination, verify, no-clobber commit).
 - Unsupported or unsafe input (HDR gain map, motion photo, unknown trailing data, unusual metadata layout, unsupported JPEG variant) is skipped with a `ReasonCode`. Never add a silent fallback that weakens this.
 - Changes to container parsing, metadata or skip rules need regression tests.
-- No panics on untrusted input; `unsafe` is denied outside the system codec modules in `svelpix-syscodec` (WIC on Windows, ImageIO on macOS, libheif on Linux). Every unsafe block there needs a safety comment ([ADR 0017](docs/adr/0017-system-codecs-unsafe-exception.md)).
+- No panics on untrusted input; `unsafe` is denied outside the system codec modules in `svelpix-syscodec` (WIC on Windows, ImageIO on macOS, libheif on Linux) and the libwebp animation encoder module in `svelpix-codecs` (`lossless::animation::libwebp`). Every unsafe block there needs a safety comment ([ADR 0017](docs/adr/0017-system-codecs-unsafe-exception.md)).
 
 ## Contracts (stable, independent of branding and language)
 

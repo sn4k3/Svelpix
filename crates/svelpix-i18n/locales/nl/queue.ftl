@@ -42,6 +42,18 @@ queue-selected =
     }
 action-retry = Opnieuw proberen
 action-remove = Uit lijst verwijderen
+remove-confirm-title = Uit de lijst verwijderen?
+remove-confirm-queue =
+    { $count ->
+        [one] Weet je zeker dat je de geselecteerde afbeelding uit de wachtrij wilt verwijderen?
+       *[other] Weet je zeker dat je de { $count } geselecteerde afbeeldingen uit de wachtrij wilt verwijderen?
+    }
+remove-confirm-convert =
+    { $count ->
+        [one] Weet je zeker dat je de geselecteerde afbeelding uit de conversielijst wilt verwijderen?
+       *[other] Weet je zeker dat je de { $count } geselecteerde afbeeldingen uit de conversielijst wilt verwijderen?
+    }
+remove-confirm-note = Bestanden op de schijf veranderen niet.
 action-show-in-folder = In map tonen
 action-clear-selection = Selectie wissen
 notice-queue-restored =

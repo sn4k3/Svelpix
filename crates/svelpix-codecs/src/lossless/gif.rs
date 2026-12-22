@@ -5,9 +5,10 @@ use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use gif::streaming_decoder::FrameDecoder;
-use gif::{DecodeOptions, Frame, MemoryLimit};
+use gif::{DecodeOptions, DisposalMethod, Frame, MemoryLimit};
 
 use super::Error;
+use super::animation::{Canvas, Plays};
 use crate::resize::{Samples, from8, to8};
 
 const INVALID: Error = Error::Invalid("GIF");
@@ -241,6 +242,185 @@ impl<'a> Gif<'a> {
         })
     }
 
+    /// The number of images in the file.
+    pub fn frame_count(self) -> Result<usize, Error> {
+        let mut rest = self.body;
+        let mut count = 0;
+        loop {
+            match self.block(&mut rest)? {
+                Block::Image { .. } => count += 1,
+                Block::Trailer => return Ok(count),
+                _ => {}
+            }
+        }
+    }
+
+    /// How many times browsers play the file: once without a NETSCAPE2.0
+    /// loop extension, forever for a loop count of 0, otherwise the loop
+    /// count plus the first play.
+    pub fn plays(self) -> Result<Plays, Error> {
+        let mut rest = self.body;
+        loop {
+            match self.block(&mut rest)? {
+                Block::Extension(raw) if raw[1] == 0xff => {
+                    let count = u16::from_le_bytes([raw[16], raw[17]]);
+                    return match count {
+                        0 => Ok(Plays::Forever),
+                        n => n
+                            .checked_add(1)
+                            .map(Plays::Times)
+                            .ok_or(Error::Unsupported("GIF loop count beyond WebP's range")),
+                    };
+                }
+                Block::Image { .. } | Block::Trailer => return Ok(Plays::Times(1)),
+                _ => {}
+            }
+        }
+    }
+
+    /// Every displayed state of the animation as a whole RGBA canvas, with
+    /// its delay. Frames are composed as browsers do: transparent pixels
+    /// keep what is below them, the background colour is ignored (cleared
+    /// areas become transparent), and each frame's disposal applies before
+    /// the next frame. `budget` caps the decoder's memory.
+    pub fn canvases(self, budget: u64) -> Result<GifCanvases<'a>, Error> {
+        let pixels = usize::from(self.width) * usize::from(self.height);
+        // The canvas, a copy for "restore to previous", the frame and the
+        // emitted copy.
+        if pixels as u64 * 16 > budget {
+            return Err(Error::Resource("GIF animation canvas"));
+        }
+        // Check every index stream, end code included, with the frame
+        // decoder the optimizer uses. The reader below can stop before a
+        // small frame's end code and then report it missing.
+        if !self.frames_equal(self, budget)? {
+            return Err(INVALID);
+        }
+        let mut options = DecodeOptions::new();
+        options.check_lzw_end_code(false);
+        options.set_color_output(gif::ColorOutput::RGBA);
+        options.set_memory_limit(MemoryLimit::Bytes(
+            NonZeroU64::new(budget).unwrap_or(NonZeroU64::MIN),
+        ));
+        let decoder = options.read_info(self.data).map_err(gif_error)?;
+        Ok(GifCanvases {
+            decoder,
+            width: usize::from(self.width),
+            canvas: vec![0; pixels * 4],
+            dispose: None,
+        })
+    }
+
+    /// An animated GIF of whole RGBA canvases (alpha 0 or 255), each with a
+    /// duration in whole hundredths of a second (milliseconds divisible by
+    /// 10). Each frame gets its own palette: exact with at most 256 colours,
+    /// otherwise quantized. Without `clears`, a frame stores only the
+    /// rectangle that changed and leaves unchanged pixels transparent, so the
+    /// previous frame shows through. With `clears` (some pixel turns
+    /// transparent between frames), every frame is a whole canvas restored to
+    /// the background (transparent) after it is shown. Identical consecutive
+    /// canvases are merged into one longer frame.
+    pub fn encode_animation(
+        width: u16,
+        height: u16,
+        plays: Plays,
+        clears: bool,
+        frames: impl IntoIterator<Item = Result<Canvas, Error>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        let (w, h) = (usize::from(width), usize::from(height));
+        if w == 0 || h == 0 {
+            return Err(INVALID);
+        }
+        let encode = |e: gif::EncodingError| Error::Encode(e.to_string());
+        let mut encoder = gif::Encoder::new(Vec::new(), width, height, &[]).map_err(encode)?;
+        match plays {
+            Plays::Forever => encoder.set_repeat(gif::Repeat::Infinite).map_err(encode)?,
+            Plays::Times(1) => {}
+            Plays::Times(0) => return Err(Error::Invalid("animation play count")),
+            Plays::Times(n) => encoder
+                .set_repeat(gif::Repeat::Finite(n - 1))
+                .map_err(encode)?,
+        }
+        let mut previous: Option<Vec<u8>> = None;
+        let mut pending: Option<Frame<'static>> = None;
+        for canvas in frames {
+            if cancelled() {
+                return Err(Error::Cancelled);
+            }
+            let canvas = canvas?;
+            if canvas.rgba.len() != w * h * 4
+                || canvas.duration % 10 != 0
+                || canvas
+                    .rgba
+                    .iter()
+                    .skip(3)
+                    .step_by(4)
+                    .any(|&a| a != 0 && a != 255)
+            {
+                return Err(INVALID);
+            }
+            let delay = u16::try_from(canvas.duration / 10)
+                .map_err(|_| Error::Unsupported("frame longer than GIF allows"))?;
+            if let (Some(before), Some(frame)) = (&previous, &mut pending)
+                && *before == canvas.rgba
+                && let Some(longer) = frame.delay.checked_add(delay)
+            {
+                frame.delay = longer;
+                continue;
+            }
+            // The rectangle to store and the pixels in it; transparent pixels
+            // leave what is below.
+            let (x, y, rw, rh, mut rgba) = match &previous {
+                Some(before) if !clears => {
+                    let changed =
+                        |i: usize| before[i * 4..i * 4 + 4] != canvas.rgba[i * 4..i * 4 + 4];
+                    let (mut x0, mut y0, mut x1, mut y1) = (w, h, 0, 0);
+                    for i in (0..w * h).filter(|&i| changed(i)) {
+                        let (px, py) = (i % w, i / w);
+                        (x0, y0, x1, y1) = (x0.min(px), y0.min(py), x1.max(px), y1.max(py));
+                    }
+                    if x0 > x1 {
+                        // Same canvas, but the merged delay would overflow.
+                        (0, 0, 1, 1, vec![0; 4])
+                    } else {
+                        let mut rgba = Vec::with_capacity((x1 - x0 + 1) * (y1 - y0 + 1) * 4);
+                        for py in y0..=y1 {
+                            for px in x0..=x1 {
+                                let i = py * w + px;
+                                if changed(i) {
+                                    rgba.extend_from_slice(&canvas.rgba[i * 4..i * 4 + 4]);
+                                } else {
+                                    rgba.extend([0; 4]);
+                                }
+                            }
+                        }
+                        (x0, y0, x1 - x0 + 1, y1 - y0 + 1, rgba)
+                    }
+                }
+                _ => (0, 0, w, h, canvas.rgba.clone()),
+            };
+            let mut frame = Frame::from_rgba_speed(rw as u16, rh as u16, &mut rgba, 10);
+            frame.left = x as u16;
+            frame.top = y as u16;
+            frame.delay = delay;
+            frame.dispose = if clears {
+                DisposalMethod::Background
+            } else {
+                DisposalMethod::Keep
+            };
+            if let Some(done) = pending.replace(frame) {
+                encoder.write_frame(&done).map_err(encode)?;
+            }
+            previous = Some(canvas.rgba);
+        }
+        let last = pending.ok_or(Error::Invalid("animation without frames"))?;
+        encoder.write_frame(&last).map_err(encode)?;
+        encoder
+            .into_inner()
+            .map_err(|e| Error::Encode(e.to_string()))
+    }
+
     /// A single-image GIF of `image` (RGBA): at most 256 colours, alpha
     /// below one half becomes transparent.
     pub fn encode_rgba(image: &Samples) -> Result<Vec<u8>, Error> {
@@ -397,6 +577,91 @@ impl<'a> Gif<'a> {
     }
 }
 
+fn gif_error(error: gif::DecodingError) -> Error {
+    Error::Decode(error.to_string())
+}
+
+/// What to do with a frame's area before the next frame is drawn.
+#[derive(Debug)]
+enum Dispose {
+    Clear {
+        x: usize,
+        y: usize,
+        w: usize,
+        h: usize,
+    },
+    Restore(Vec<u8>),
+}
+
+/// The canvases of a GIF animation; see [`Gif::canvases`].
+pub struct GifCanvases<'a> {
+    decoder: gif::Decoder<&'a [u8]>,
+    width: usize,
+    canvas: Vec<u8>,
+    dispose: Option<Dispose>,
+}
+
+impl std::fmt::Debug for GifCanvases<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("GifCanvases")
+            .field("width", &self.width)
+            .finish_non_exhaustive()
+    }
+}
+
+impl GifCanvases<'_> {
+    fn compose(&mut self) -> Result<Option<Canvas>, Error> {
+        match self.dispose.take() {
+            Some(Dispose::Clear { x, y, w, h }) => {
+                for row in y..y + h {
+                    let start = (row * self.width + x) * 4;
+                    self.canvas[start..start + w * 4].fill(0);
+                }
+            }
+            Some(Dispose::Restore(previous)) => self.canvas = previous,
+            None => {}
+        }
+        let Some(frame) = self.decoder.read_next_frame().map_err(gif_error)? else {
+            return Ok(None);
+        };
+        let (x, y) = (usize::from(frame.left), usize::from(frame.top));
+        let (w, h) = (usize::from(frame.width), usize::from(frame.height));
+        if frame.buffer.len() != w * h * 4 || (y + h) * self.width * 4 > self.canvas.len() {
+            return Err(INVALID);
+        }
+        self.dispose = match frame.dispose {
+            DisposalMethod::Background => Some(Dispose::Clear { x, y, w, h }),
+            DisposalMethod::Previous => Some(Dispose::Restore(self.canvas.clone())),
+            DisposalMethod::Any | DisposalMethod::Keep => None,
+        };
+        for (row, pixels) in frame.buffer.chunks_exact(w * 4).enumerate() {
+            let start = ((y + row) * self.width + x) * 4;
+            for (target, pixel) in self.canvas[start..start + w * 4]
+                .as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .zip(pixels.as_chunks::<4>().0)
+            {
+                if pixel[3] != 0 {
+                    *target = *pixel;
+                }
+            }
+        }
+        Ok(Some(Canvas {
+            rgba: self.canvas.clone(),
+            duration: u32::from(frame.delay) * 10,
+        }))
+    }
+}
+
+impl Iterator for GifCanvases<'_> {
+    type Item = Result<Canvas, Error>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.compose().transpose()
+    }
+}
+
 fn decoder(budget: u64) -> FrameDecoder {
     let mut options = DecodeOptions::new();
     options.check_lzw_end_code(true);
@@ -435,4 +700,176 @@ fn decode(
         return Err(Error::Decode("GIF index outside palette".into()));
     }
     Ok(frame)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gif::{Encoder, Repeat};
+
+    /// Palette: 0 transparent, 1 red, 2 green, 3 blue.
+    const PALETTE: [u8; 12] = [0, 0, 0, 255, 0, 0, 0, 255, 0, 0, 0, 255];
+
+    fn frame(
+        rect: (u16, u16, u16, u16),
+        index: u8,
+        hole: Option<usize>,
+        delay: u16,
+        dispose: DisposalMethod,
+    ) -> Frame<'static> {
+        let (left, top, width, height) = rect;
+        let mut buffer = vec![index; usize::from(width) * usize::from(height)];
+        if let Some(hole) = hole {
+            buffer[hole] = 0;
+        }
+        Frame {
+            left,
+            top,
+            width,
+            height,
+            delay,
+            dispose,
+            transparent: Some(0),
+            buffer: buffer.into(),
+            ..Frame::default()
+        }
+    }
+
+    fn animation(repeat: Option<Repeat>) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut encoder = Encoder::new(&mut out, 4, 4, &PALETTE).expect("encoder");
+        if let Some(repeat) = repeat {
+            encoder.set_repeat(repeat).expect("repeat");
+        }
+        for frame in [
+            frame((0, 0, 4, 4), 1, Some(0), 5, DisposalMethod::Keep),
+            frame((1, 1, 2, 2), 3, None, 0, DisposalMethod::Background),
+            frame((0, 0, 2, 2), 2, Some(3), 7, DisposalMethod::Previous),
+            frame((3, 3, 1, 1), 3, None, 2, DisposalMethod::Keep),
+        ] {
+            encoder.write_frame(&frame).expect("frame");
+        }
+        drop(encoder);
+        out
+    }
+
+    fn pixel(canvas: &Canvas, x: usize, y: usize) -> [u8; 4] {
+        let at = (y * 4 + x) * 4;
+        canvas.rgba[at..at + 4].try_into().expect("pixel")
+    }
+
+    #[test]
+    fn canvases_follow_transparency_and_disposal() {
+        const RED: [u8; 4] = [255, 0, 0, 255];
+        const GREEN: [u8; 4] = [0, 255, 0, 255];
+        const BLUE: [u8; 4] = [0, 0, 255, 255];
+        const CLEAR: [u8; 4] = [0; 4];
+        let bytes = animation(Some(Repeat::Infinite));
+        let gif = Gif::parse(&bytes).expect("parse");
+        assert_eq!(gif.frame_count().expect("count"), 4);
+        assert_eq!(gif.plays().expect("plays"), Plays::Forever);
+        let canvases = gif
+            .canvases(1 << 20)
+            .expect("canvases")
+            .collect::<Result<Vec<_>, _>>()
+            .expect("frames");
+        let durations: Vec<_> = canvases.iter().map(|c| c.duration).collect();
+        assert_eq!(durations, [50, 0, 70, 20]);
+        // A transparent pixel in the first frame leaves the empty canvas.
+        assert_eq!(pixel(&canvases[0], 0, 0), CLEAR);
+        assert_eq!(pixel(&canvases[0], 1, 1), RED);
+        assert_eq!(pixel(&canvases[1], 1, 1), BLUE);
+        // "Restore to background" cleared the blue square before frame 3,
+        // whose own hole shows that cleared area.
+        assert_eq!(pixel(&canvases[2], 0, 0), GREEN);
+        assert_eq!(pixel(&canvases[2], 1, 1), CLEAR);
+        assert_eq!(pixel(&canvases[2], 2, 2), CLEAR);
+        // "Restore to previous" brought back frame 2's result minus the square.
+        assert_eq!(pixel(&canvases[3], 0, 0), CLEAR);
+        assert_eq!(pixel(&canvases[3], 1, 0), RED);
+        assert_eq!(pixel(&canvases[3], 1, 1), CLEAR);
+        assert_eq!(pixel(&canvases[3], 3, 3), BLUE);
+
+        for (repeat, plays) in [
+            (None, Plays::Times(1)),
+            (Some(Repeat::Finite(2)), Plays::Times(3)),
+        ] {
+            let bytes = animation(repeat);
+            assert_eq!(
+                Gif::parse(&bytes).and_then(Gif::plays).expect("plays"),
+                plays
+            );
+        }
+        let bytes = animation(Some(Repeat::Finite(u16::MAX)));
+        assert!(Gif::parse(&bytes).and_then(Gif::plays).is_err());
+        assert!(gif.canvases(16).is_err());
+    }
+
+    #[test]
+    fn animation_encoder_rebuilds_the_canvases() {
+        let canvas = |step: u8, hole: bool, duration| {
+            let mut rgba = Vec::new();
+            for i in 0..48u8 {
+                if hole && i % 7 == 0 {
+                    rgba.extend([0; 4]);
+                } else if i / 6 == step {
+                    rgba.extend([200, step * 40, 30, 255]);
+                } else {
+                    rgba.extend([i * 5, 90, 255 - i, 255]);
+                }
+            }
+            Canvas { rgba, duration }
+        };
+        for clears in [false, true] {
+            let source = [
+                canvas(0, false, 40),
+                canvas(1, false, 0),
+                canvas(1, false, 30),
+                canvas(2, clears, 120),
+            ];
+            for plays in [Plays::Forever, Plays::Times(1), Plays::Times(4)] {
+                let bytes = Gif::encode_animation(
+                    8,
+                    6,
+                    plays,
+                    clears,
+                    source.iter().cloned().map(Ok),
+                    || false,
+                )
+                .expect("encode");
+                let gif = Gif::parse(&bytes).expect("parse");
+                assert_eq!(gif.plays().expect("plays"), plays);
+                // The identical third canvas joins the second.
+                assert_eq!(gif.frame_count().expect("frames"), 3);
+                let shown = gif
+                    .canvases(1 << 20)
+                    .expect("canvases")
+                    .collect::<Result<Vec<_>, _>>()
+                    .expect("frames");
+                assert_eq!(shown[0], source[0]);
+                assert_eq!(shown[1].rgba, source[1].rgba);
+                assert_eq!(shown[1].duration, 30);
+                assert!(super::super::animation::same_shown(
+                    &shown[2].rgba,
+                    &source[3].rgba
+                ));
+            }
+        }
+        let odd = Canvas {
+            rgba: vec![9; 8 * 6 * 4],
+            duration: 15,
+        };
+        assert!(Gif::encode_animation(8, 6, Plays::Forever, false, [Ok(odd)], || false).is_err());
+        assert!(matches!(
+            Gif::encode_animation(
+                8,
+                6,
+                Plays::Forever,
+                false,
+                [Ok(canvas(0, false, 10))],
+                || true
+            ),
+            Err(Error::Cancelled)
+        ));
+    }
 }

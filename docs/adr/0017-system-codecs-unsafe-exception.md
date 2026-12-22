@@ -39,6 +39,17 @@ Interface values release their references before the apartment guard drops.
 macOS specifics: decoding draws into an 8-bit RGB bitmap in the image's own
 colour space, so no colour conversion is applied.
 
+One more module may use unsafe code: `svelpix-codecs`'s
+`lossless::animation::libwebp`, which calls libwebp's animation encoder
+(`WebPAnimEncoder`) through `libwebp-sys`, the same bundled libwebp the
+`webp` crate builds. The `webp` crate's own wrapper holds every frame at
+once, cannot be cancelled and ends the animation at timestamp 0, which libwebp
+rejects, giving the last frame an averaged duration. The module exposes only
+RGBA canvases, durations and bytes; the encoder and each picture have one
+owner that frees them, libwebp's output is copied before it is freed, and its
+errors reach the caller as text. Its output is checked by a separate
+pure-Rust decoder (`image-webp`), never by libwebp itself.
+
 Linux specifics: `heif_init` is called once when present (libheif 1.13 and
 later) and never paired with `heif_deinit`, so plugins stay loaded. Callback
 code that libheif calls never panics.

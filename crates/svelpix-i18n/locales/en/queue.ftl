@@ -42,6 +42,18 @@ queue-selected =
     }
 action-retry = Retry
 action-remove = Remove from list
+remove-confirm-title = Remove from the list?
+remove-confirm-queue =
+    { $count ->
+        [one] Are you sure you want to remove the selected image from the queue?
+       *[other] Are you sure you want to remove the selected { $count } images from the queue?
+    }
+remove-confirm-convert =
+    { $count ->
+        [one] Are you sure you want to remove the selected image from the conversion list?
+       *[other] Are you sure you want to remove the selected { $count } images from the conversion list?
+    }
+remove-confirm-note = Files on disk are not changed.
 action-show-in-folder = Show in folder
 action-clear-selection = Clear selection
 notice-queue-restored =

@@ -96,7 +96,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). BMP is inspectable and can be converted, with same-format optimization disabled. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -120,7 +120,7 @@ IPTC, plus the EXIF orientation value).
 
 `plan_optimization`, `optimize_images`, `validate_image` and `export_images`
 accept the optional `disabled_formats` array. Allowed values are `jpeg`, `png`,
-`webp`, `avif`, `heif`, `jxl`, `tiff` and `gif`. A disabled source
+`webp`, `avif`, `heif`, `jxl`, `tiff`, `gif` and `bmp`. A disabled source
 reports `FORMAT_DISABLED` before container validation or codec availability is checked. An omitted or
 empty array leaves all formats enabled. PNG, GIF, TIFF and VP8L WebP produce
 same-format lossless copies. VP8 WebP uses the selected profile's JPEG score
@@ -136,7 +136,7 @@ enabled format.
 ```
 
 `profile`: `lossless`, `maximum_quality`, `balanced` (default),
-`maximum_compression`. Results have status `would_optimize` or `skipped`, with
+`high_compression`, `maximum_compression`. Results have status `would_optimize` or `skipped`, with
 **measured** sizes and scores (the real candidates are built and validated;
 nothing is estimated).
 
@@ -231,9 +231,9 @@ check that could not run is never reported as passed). Nothing is written.
 them with each photo). An unknown `resize` id or a malformed `aspect` is an
 invalid-params error. Images are never upscaled.
 
-`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif` and
+`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp` and
 `auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
-image to every supported format except its own and writes only the smallest
+image to supported formats other than TIFF, BMP and its own format and writes only the smallest
 accepted copy; formats that cannot keep its transparency, metadata or score
 are left out, and with `lossless: true` only PNG, WebP and JPEG XL are tried.
 The result's validation adds an `auto_format` check listing each format's
@@ -241,12 +241,19 @@ size or skip reason, and `output_format` gives the chosen one. The legacy
 default `jpeg` retains source-format export unless `convert: true` is set.
 Choosing another format enables conversion directly. With no preset or resize
 rules, a conversion keeps the original dimensions. `lossless: true` requires
-exact decoded pixels and is supported for PNG, WebP and JPEG XL. PNG always
-uses lossless coding. JPEG and the bundled AVIF encoder require opaque pixels.
+exact decoded pixels and is supported for PNG, WebP, JPEG XL, TIFF and BMP.
+PNG, TIFF and BMP always use lossless coding. TIFF writes `.tif` copies with 8- or 16-bit
+grayscale or RGB, optional alpha, and supported ICC, EXIF, GPS and XMP.
+BMP writes 8-bit RGB with optional alpha and embeds non-sRGB ICC profiles.
+It rounds 16-bit samples to 8 bits per channel and requires metadata removal
+on inputs with EXIF or XMP.
+JPEG and the bundled AVIF encoder require opaque pixels.
 HEIC uses scored 8-bit RGB output and skips sources carrying alpha.
 Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
 transparency the selected encoder cannot carry with
-`CONVERSION_ALPHA_UNSUPPORTED`. Still conversion refuses animated input.
+`CONVERSION_ALPHA_UNSUPPORTED`. An animated GIF converts only to WebP and an
+animated WebP only to GIF (`auto` picks them), with timing and looping; other
+animated input is refused.
 GIF keeps at most 256 colours: an image with that few is converted exactly,
 otherwise its single palette encoding must reach the score. GIF transparency
 is fully on or off, so partly transparent sources skip with
@@ -265,9 +272,10 @@ presets under `exports`, with `lossless` and `alpha` flags per target.
 When a `tools/call` request for `plan_optimization`, `optimize_images` or
 `export_images` carries `_meta.progressToken`, the server sends
 `notifications/progress` about every 250 ms while it waits (up to
-`wait_seconds`): `progress` (files finished), `total` (files discovered so
-far) and a short `message`. Polling `get_job_status` remains the way to
-follow jobs that outlive the call.
+`wait_seconds`). Updates include `progress` (files finished) and a short
+`message`. If the job completes while the request is waiting, the final
+notification includes `total` (the number of files discovered). Poll
+`get_job_status` to follow jobs that outlive the call.
 
 ### Job status (returned by the submit tools and `get_job_status`)
 
@@ -351,6 +359,6 @@ written are complete and are kept.
   annotations), `inspect_image`, `optimize_images` to completion, and denials
   for read and write escapes.
 
-Not verified yet: MCP Inspector, specific agent clients (MCP-05), packaged
-builds, and progress notifications against a real client (the code path is
-built and type-checked; no automated test sends a progress token yet).
+The MCP integration test checks progress notifications using an in-process
+rmcp client. MCP Inspector, specific agent clients (MCP-05) and packaged
+builds still need verification.

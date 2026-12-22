@@ -22,7 +22,8 @@ fn next_scale(current: u16, direction: i8) -> u16 {
 
 /// The format switches sorted by format name (names are the same in every
 /// language).
-fn alphabetical_formats() -> [svelpix_core::ImageFormat; 8] {
+fn alphabetical_formats() -> [svelpix_core::ImageFormat; svelpix_core::ImageFormat::SWITCHABLE.len()]
+{
     let mut formats = svelpix_core::ImageFormat::SWITCHABLE;
     formats.sort_by_key(|format| format.name());
     formats
@@ -137,6 +138,9 @@ impl SvelpixApp {
         let exclude = self.settings.exclude.join(", ");
         self.exclude_input
             .update(cx, |s, cx| s.set_value(exclude, window, cx));
+        let retention = self.settings.backup_retention_days.to_string();
+        self.backup_retention_input
+            .update(cx, |s, cx| s.set_value(retention, window, cx));
         self.persist_queue();
         cx.notify();
     }

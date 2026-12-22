@@ -11,7 +11,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use svelpix_codecs::lossless::{
-    Error, avif::Avif, gif::Gif, heif::Heif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
+    Error, avif::Avif, bmp::Bmp, gif::Gif, heif::Heif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
 };
 use svelpix_codecs::{
     ColorProfile, DecodedImage, MetricReference, PixelLayout, Samples, resize_samples,
@@ -71,6 +71,10 @@ pub(super) fn source_geometry(
             let tiff = Tiff::parse(data).map_err(failure)?;
             let (w, h) = tiff.dimensions;
             (w, h, tiff.orientation())
+        }
+        ImageFormat::Bmp => {
+            let (w, h) = Bmp::parse(data).map_err(failure)?.dimensions;
+            (w, h, None)
         }
         ImageFormat::Avif => {
             let avif = Avif::parse(data).map_err(failure)?;
@@ -180,7 +184,8 @@ pub(super) fn search_range(
             _ => lo = mid,
         }
     }
-    if lo == quality_range.0 {
+    // A single quality (a fixed custom profile) was already tried.
+    if lo == quality_range.0 && lo < quality_range.1 {
         let (bytes, score) = trial(lo)?;
         if score >= target {
             best = (lo, bytes, score);

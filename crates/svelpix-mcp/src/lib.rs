@@ -105,6 +105,8 @@ pub enum ProfileId {
     /// SSIMULACRA2 >= 90, or lossless.
     #[default]
     Balanced,
+    /// SSIMULACRA2 >= 85, or lossless.
+    HighCompression,
     /// SSIMULACRA2 >= 80, or lossless.
     MaximumCompression,
 }
@@ -115,6 +117,7 @@ impl From<ProfileId> for Profile {
             ProfileId::Lossless => Profile::Lossless,
             ProfileId::MaximumQuality => Profile::MaximumQuality,
             ProfileId::Balanced => Profile::Balanced,
+            ProfileId::HighCompression => Profile::HighCompression,
             ProfileId::MaximumCompression => Profile::MaximumCompression,
         }
     }
@@ -140,6 +143,7 @@ pub enum OptionalFormat {
     Jxl,
     Tiff,
     Gif,
+    Bmp,
 }
 
 fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
@@ -154,6 +158,7 @@ fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
             OptionalFormat::Jxl => ImageFormat::Jxl,
             OptionalFormat::Tiff => ImageFormat::Tiff,
             OptionalFormat::Gif => ImageFormat::Gif,
+            OptionalFormat::Bmp => ImageFormat::Bmp,
         };
         formats.set(format, false);
     }
@@ -467,7 +472,9 @@ pub enum ExportFormatId {
     /// At most 256 colours and on-or-off transparency. Sources with EXIF or
     /// XMP are skipped: GIF cannot carry them.
     Gif,
-    /// Every supported format that accepts the image; keeps the smallest copy.
+    Tiff,
+    Bmp,
+    /// Keeps the smallest accepted copy, excluding TIFF and BMP.
     Auto,
 }
 
@@ -492,7 +499,7 @@ pub struct ExportRequest {
     /// opt in automatically.
     #[serde(default)]
     pub convert: bool,
-    /// Require exact decoded pixels (PNG, WebP or JPEG XL).
+    /// Require exact decoded pixels (PNG, WebP, JPEG XL, TIFF or BMP at 8 bits per channel).
     #[serde(default)]
     pub lossless: bool,
     /// Bounding box in pixels (0 = unlimited); overrides the preset. Never upscales.
@@ -733,17 +740,21 @@ impl SvelpixServer {
                 // discovery may still find more files.
                 let deadline = std::time::Instant::now() + timeout;
                 let mut last = None;
-                while !job.state().is_terminal() && std::time::Instant::now() < deadline {
-                    let (done, found) = job.progress();
-                    if last != Some((done, found)) {
+                while std::time::Instant::now() < deadline {
+                    let (state, done, found) = job.progress();
+                    let completed = state == jobs::JobState::Completed;
+                    if completed || last != Some((done, found)) {
                         last = Some((done, found));
                         let mut p = ProgressNotificationParam::new(token.clone(), done as f64)
                             .with_message(format!("{done} of {found} files processed"));
-                        if done == found && found > 0 {
+                        if completed {
                             p = p.with_total(found as f64);
                         }
                         // A client that stopped listening does not stop the job.
                         let _ = peer.notify_progress(p).await;
+                    }
+                    if state.is_terminal() {
+                        break;
                     }
                     tokio::time::sleep(Duration::from_millis(250)).await;
                 }
@@ -857,7 +868,8 @@ impl SvelpixServer {
                     FormatCapability {
                         format: format.id().into(),
                         can_disable: true,
-                        inspect: supported || format == ImageFormat::Heif,
+                        inspect: supported
+                            || matches!(format, ImageFormat::Heif | ImageFormat::Bmp),
                         optimize_same_format: supported,
                         hdr_gain_map: if jpeg { "ultra_hdr_v1" } else { "unsupported" }.into(),
                         motion_photo: if jpeg {
@@ -1125,7 +1137,7 @@ impl SvelpixServer {
     /// Explicit resized or converted copies into a write root.
     #[tool(
         name = "export_images",
-        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif, jxl and heic when the system codec is available. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP and JPEG XL. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. HDR gain maps and Motion Photos are refused for conversion. Returns a job.",
+        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif, jxl, gif, tiff, bmp and heic when the system codec is available. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP, JPEG XL, TIFF and BMP. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. HDR gain maps and Motion Photos are refused for conversion. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1160,6 +1172,8 @@ impl SvelpixServer {
             ExportFormatId::Webp => ExportFormat::Webp,
             ExportFormatId::Heic => ExportFormat::Heic,
             ExportFormatId::Gif => ExportFormat::Gif,
+            ExportFormatId::Tiff => ExportFormat::Tiff,
+            ExportFormatId::Bmp => ExportFormat::Bmp,
             ExportFormatId::Auto => ExportFormat::Auto,
         };
         if !format.supported() {
@@ -1213,6 +1227,7 @@ impl SvelpixServer {
             drop_unknown_metadata: false,
             always_convert: false,
             require_smaller: false,
+            custom: None,
         };
         if !options.is_valid() {
             return Err(ErrorData::invalid_params(
@@ -1749,7 +1764,7 @@ mod tests {
         );
         for format in c.formats {
             assert!(format.can_disable);
-            if format.format == "avif" {
+            if matches!(format.format.as_str(), "avif" | "bmp") {
                 assert!(format.inspect);
                 assert!(!format.lossless);
             }

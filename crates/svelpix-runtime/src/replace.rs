@@ -934,6 +934,25 @@ pub fn restore(journal: &Journal, id: i64) -> Result<JournalEntry, WriteFailure>
     restored(journal)
 }
 
+/// Apply automatic retention to an open journal. Zero disables cleanup.
+pub fn apply_backup_retention(
+    journal: &Journal,
+    days: u32,
+    now: i64,
+) -> Result<PruneReport, JournalError> {
+    if days == 0 {
+        return Ok(PruneReport::default());
+    }
+    let report = prune_backups(journal, i64::from(days) * 86_400, now)?;
+    if !report.kept.is_empty() {
+        tracing::warn!(
+            count = report.kept.len(),
+            "automatic retention kept backups that could not be verified or removed"
+        );
+    }
+    Ok(report)
+}
+
 /// Result of [`prune_backups`].
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct PruneReport {
@@ -1207,6 +1226,51 @@ mod tests {
         for r in &ids[..2] {
             let b = r.backup_path.as_deref().expect("backup");
             assert_eq!(std::fs::read(b).expect("kept"), ORIGINAL);
+        }
+    }
+
+    #[test]
+    fn automatic_retention_only_removes_old_completed_backups_when_enabled() {
+        let s = setup(true);
+        let photos = s.source.parent().expect("photos folder");
+        let make_backup = |name| {
+            let source = photos.join(name);
+            std::fs::write(&source, ORIGINAL).expect("fixture");
+            let replaced =
+                replace_in_place(&s.inp, &source, ORIGINAL, OUTPUT, || Ok(())).expect("replace");
+            (replaced.journal_id, replaced.backup_path.expect("backup"))
+        };
+        let (old_id, old) = make_backup("old.jpg");
+        let (_, recent) = make_backup("recent.jpg");
+        let (pending_id, pending) = make_backup("pending.jpg");
+        let (attention_id, attention) = make_backup("attention.jpg");
+        let journal = &s.inp.journal;
+        journal
+            .set(pending_id, OpState::Committing, None, None, None)
+            .expect("mark incomplete");
+        journal
+            .set(attention_id, OpState::NeedsAttention, None, None, None)
+            .expect("mark recovery pending");
+        let now = unix_now();
+        journal
+            .with(|conn| {
+                conn.execute(
+                    "UPDATE ops SET updated_at = ?1 WHERE id IN (?2, ?3, ?4)",
+                    params![now - 2 * 86_400, old_id, pending_id, attention_id],
+                )
+            })
+            .expect("age entries");
+
+        assert_eq!(
+            apply_backup_retention(journal, 0, now).expect("disabled retention"),
+            PruneReport::default()
+        );
+        assert!(old.is_file());
+        let report = apply_backup_retention(journal, 1, now).expect("enabled retention");
+        assert_eq!(report.removed, vec![old_id]);
+        assert!(!old.exists());
+        for kept in [recent, pending, attention] {
+            assert_eq!(std::fs::read(kept).expect("kept backup"), ORIGINAL);
         }
     }
 

@@ -35,6 +35,7 @@ settings-recursive = フォルダー追加時にサブフォルダーを含め�
 settings-unsigned-copies = 最適化したコピーからカメラの C2PA 資格情報を除く
 settings-unsigned-in-place = オリジナルを置き換えるときにカメラの C2PA 資格情報を除く
 settings-unsigned-in-place-hint = カメラの署名はオリジナルのファイルから削除されます。署名付きの写真はバックアップにのみ残ります。
+settings-backup-retention-days = 置換バックアップの保持日数（0 は無期限）
 
 settings-section-accessibility = アクセシビリティ
 settings-ui-scale = インターフェイスのサイズ
@@ -56,7 +57,7 @@ settings-format-gif-hint = 可逆です。コメントは保持し、不明な�
 settings-format-webp = WebP
 settings-format-webp-hint = 可逆ファイルのピクセルは完全に保持されます。非可逆ファイルには画質プロファイルを適用します。アニメーション WebP はスキップします。
 settings-format-tiff = TIFF
-settings-format-tiff-hint = 可逆です。複数ページの TIFF、BigTIFF、DNG/RAW、JPEG 圧縮 TIFF、メーカー独自情報付きのファイルはスキップします。
+settings-format-tiff-hint = 可逆です。複数ページの TIFF、DNG/RAW、JPEG 圧縮 TIFF、メーカー独自情報付きのファイルはスキップします。
 settings-format-avif = AVIF
 settings-format-avif-hint = 画質プロファイルで SDR 静止画のみ処理します。透明度、HDR、グリッド画像はスキップします。
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = スマートフォンのカメラがメーカ�
 settings-discard-hdr = SDR で圧縮（HDR を破棄）
 settings-discard-hdr-hint = Ultra HDR JPEG と Apple HEIC のコピーから対応するゲインマップを削除します。HDR モーションフォトはスキップします。
 settings-unsigned-copies-hint = 一部のカメラは写真に C2PA コンテンツ認証情報で署名します。再圧縮するとこの署名は無効になるため、こうした写真は既定でスキップされます。オンにすると、コピーは認証情報なしで書き出され、元の写真はそのまま保持されます。
+
+## Explorer integration
+
+settings-section-explorer = エクスプローラーとの連携
+settings-explorer-send-to = 「送る」メニューに表示
+settings-explorer-send-to-hint = お使いの Windows アカウントで、エクスプローラーの右クリックメニューの「送る」に { $app } を追加します。
+settings-explorer-status-error = 「送る」のショートカットを確認できませんでした。
+settings-explorer-change-error = 「送る」のショートカットを更新できませんでした。
 
 ## Updates
 

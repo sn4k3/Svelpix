@@ -140,10 +140,11 @@ languages. The installer shows no dialogs (only progress), and the app picks
 its language at run time (system language, or Settings), so there is nothing
 to translate per MSI. Per-user scope, no administrator rights: installs to
 `%LOCALAPPDATA%\Programs\<slug>`, adds a Start menu shortcut and the folder to
-the user `PATH`, and nothing else (no file associations, shell extensions or
-services). Upgrades replace older versions through the `installer_upgrade_code`
+the user `PATH`. The `SendTo` feature installs a File Explorer shortcut by
+default. Pass `REMOVE=SendTo` to `msiexec /i` to omit it.
+Upgrades replace older versions through the `installer_upgrade_code`
 in `branding.toml`; downgrades are refused. Uninstall removes the program
-files, shortcut, `PATH` entry and the `HKCU\Software\<slug>\Installer` key; it
+files, shortcuts, `PATH` entry and the `HKCU\Software\<slug>\Installer` key; it
 never touches settings, history, backups or photos. The publisher shown is
 `[distribution] publisher` from `branding.toml` (PTRTECH).
 

@@ -7,12 +7,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.0] - 2026-12-21
+## [1.0.0] - 2026-12-22
 
 First stable release.
 
 ### Added
 
+- **Animated GIF to WebP.** Convert turns an animated GIF into an animated
+  WebP with the same frames, timing and looping, lossless or with lossy
+  frames that meet the profile's SSIMULACRA2 minimum; Auto picks WebP for
+  animated GIFs. Each copy is checked frame by frame by an independent
+  decoder. The other way, an animated WebP converts to an animated GIF
+  (Auto picks GIF): exact when frames have at most 256 colours, otherwise
+  scored, with durations rounded to 10 ms.
+- **Faster Auto for lossy sources.** For JPEG, HEIC, AVIF and lossy WebP
+  or JPEG XL sources, Auto tries PNG and GIF only when no other format gave
+  a copy, since they are always larger there.
+- **High Compression profile** (`high_compression`, CLI `high-compression`):
+  SSIMULACRA2 ≥ 85, between Balanced (90) and Maximum Compression (80), in
+  the app, CLI and MCP. Lossless now heads both profile lists.
+- **BigTIFF.** BigTIFF files (64-bit offsets) are optimized and written
+  back as BigTIFF, with the same checks as classic TIFF, and can be
+  converted to other formats. They were skipped before. TIFF copies that
+  would pass 4 GiB are written as BigTIFF automatically.
+- **List keys.** In the queue and the Convert list, the arrow keys, Home,
+  End, Page Up and Page Down move the selection and scroll (Shift extends
+  it), and Delete removes the selected rows after a confirmation.
+- **Shared profiles.** Convert chooses from the queue's profiles, custom
+  ones included, with its own selection. A custom profile's quality or
+  adaptive range and its JPEG settings now apply to conversions too. The
+  Convert *Lossless* switch became the Lossless profile; older settings are
+  moved over, it is listed first, and choosing a target without lossless
+  coding switches it to Maximum Quality. Convert shows the selected
+  profile's quality range or settings. *Target format* and *Profile* have an
+  (i) hint.
 - **Format conversion.** A new Convert tool in the app, `--format` and
   `--lossless` in the CLI, and `convert` and `lossless` in MCP
   `export_images` write copies in another format, optionally cropped or
@@ -87,6 +115,29 @@ First stable release.
 - Statistics shows optimized files by format, from the local history. The
   history gains a format column; earlier entries get the format their method
   or file name shows.
+- TIFF is a conversion target (`tiff`, `.tif` copies): lossless, 8- or
+  16-bit grey or RGB with optional transparency, ICC, EXIF, GPS and XMP.
+  Camera EXIF is carried and its embedded thumbnail is dropped. Grey TIFFs
+  with transparency are now read too.
+- BMP is a conversion source and target (`bmp`). Files ending in `.bmp` or
+  `.dib` can be converted to any other format (core to V5 headers, palettes,
+  RLE, bit fields and embedded ICC; anything unusual is skipped with a
+  reason); the optimization queue skips them with `UNSUPPORTED_FORMAT`. BMP
+  copies are 8-bit RGB, with transparency when needed, and skip with
+  `UNSUPPORTED_METADATA_LAYOUT` when EXIF or XMP would be lost unless
+  metadata removal is on. BMP can be turned off like the other formats.
+- History in the app: search by file path, **Load more** in pages of 100,
+  and the number of matching entries.
+- **Backup retention** in Settings removes replacement backups after a
+  chosen number of days (0 to 3650; 0, the default, keeps them forever).
+  Only completed entries whose backup still matches are eligible. Importing
+  a settings file always resets it to 0.
+- The Windows MSI adds a **Send to** shortcut for the current user (an
+  optional feature, on by default), and Windows Settings has **Show in the
+  Send to menu** to add or remove it, also for the portable ZIP. Send to
+  queues every selected file in one window.
+- A first libFuzzer campaign, recorded in [FUZZING](docs/FUZZING.md), and a
+  `bmp` fuzz target.
 
 ### Changed
 
@@ -123,6 +174,12 @@ First stable release.
   old and new names.
 - `svelpix.exe` carries the same Windows version information (product name,
   version, publisher, copyright) as `svelpix-desktop.exe`.
+- History times show in local time in the app and in `svelpix history`
+  (JSON output stays UTC).
+- The Convert format list is in alphabetical order, with Auto first. Auto
+  never writes TIFF or BMP.
+- Paths passed on the command line are made absolute before they reach an
+  already-open window.
 
 ### Fixed
 
@@ -138,6 +195,9 @@ First stable release.
   only Vulkan driver is Mesa's software lavapipe. Without a GPU device the
   app now renders through OpenGL (llvmpipe) instead. Setting
   `VK_ICD_FILENAMES` or `VK_DRIVER_FILES` keeps your own Vulkan choice.
+- MCP: the last progress notification of a job could be skipped when it
+  finished between two updates; it now always reports the final count with
+  the total.
 
 ## [0.1.1] - 2026-12-18
 

@@ -12,6 +12,7 @@ name = "svelpix"
 path = "src/main.rs"
 
 [dependencies]
+jiff.workspace = true
 blake3.workspace = true
 clap.workspace = true
 svelpix-core.workspace = true

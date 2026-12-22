@@ -20,6 +20,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-std", "sync", "time"] }
 
 [dev-dependencies]
+rmcp = { workspace = true, features = ["client"] }
 svelpix-codecs.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "io-util", "time"] }

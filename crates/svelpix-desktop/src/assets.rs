@@ -18,6 +18,7 @@ icon_assets!(
         ChevronsLeftRight,
         CircleQuestionMark,
         Download,
+        FoldVertical,
         FolderPlus,
         HandHeart,
         ImagePlus,

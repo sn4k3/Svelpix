@@ -35,6 +35,7 @@ settings-recursive = Incluir subpastas ao adicionar pastas
 settings-unsigned-copies = Omitir credenciais C2PA da câmara nas cópias otimizadas
 settings-unsigned-in-place = Omitir credenciais C2PA da câmara ao substituir os originais
 settings-unsigned-in-place-hint = A assinatura da câmara é removida do ficheiro original. Só uma cópia de segurança mantém a fotografia assinada.
+settings-backup-retention-days = Manter cópias de segurança de substituições durante (dias; 0 mantém para sempre)
 
 settings-section-accessibility = Acessibilidade
 settings-ui-scale = Tamanho da interface
@@ -56,7 +57,7 @@ settings-format-gif-hint = Sem perdas. Os comentários são mantidos; os GIF com
 settings-format-webp = WebP
 settings-format-webp-hint = Os ficheiros sem perdas conservam os píxeis exatos. Os restantes seguem o perfil de qualidade. Os WebP animados são ignorados.
 settings-format-tiff = TIFF
-settings-format-tiff-hint = Sem perdas. Ignora TIFF de várias páginas, BigTIFF, DNG/RAW, TIFF com compressão JPEG e ficheiros com notas do fabricante.
+settings-format-tiff-hint = Sem perdas. Ignora TIFF de várias páginas, DNG/RAW, TIFF com compressão JPEG e ficheiros com notas do fabricante.
 settings-format-avif = AVIF
 settings-format-avif-hint = Apenas imagens SDR estáticas, com perfil de qualidade. Ignora transparência, HDR e grelhas.
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = Remove dados que as câmaras dos telemóveis gu
 settings-discard-hdr = Comprimir em SDR (descartar HDR)
 settings-discard-hdr-hint = Remove os mapas de ganho suportados das cópias Ultra HDR JPEG e Apple HEIC. As fotografias em movimento HDR são ignoradas.
 settings-unsigned-copies-hint = Algumas câmaras assinam as fotografias com credenciais de conteúdo C2PA. Qualquer recompressão invalida essa assinatura, por isso estas fotografias são ignoradas por omissão. Se ativar, as cópias são gravadas sem a credencial; o original mantém-na intacta.
+
+## Explorer integration
+
+settings-section-explorer = Integração com o Explorador de Ficheiros
+settings-explorer-send-to = Mostrar no menu Enviar para
+settings-explorer-send-to-hint = Adiciona { $app } ao menu Enviar para do Explorador de Ficheiros para a sua conta do Windows. Clique com o botão direito para abrir o menu.
+settings-explorer-status-error = Não foi possível verificar o atalho de Enviar para.
+settings-explorer-change-error = Não foi possível atualizar o atalho de Enviar para.
 
 ## Updates
 

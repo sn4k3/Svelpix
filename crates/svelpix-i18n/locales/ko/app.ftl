@@ -54,6 +54,8 @@ profile-maximum-quality = 최고 품질
 profile-maximum-quality-desc = 파일이 더 크더라도 세부 표현을 우선합니다.
 profile-balanced = 균형
 profile-balanced-desc = 대부분의 사진에 권장합니다. 세부 표현을 유지하면서 파일 크기를 줄입니다.
+profile-high-compression = 높은 압축
+profile-high-compression-desc = 원본에 가까운 모습을 유지하면서 파일을 크게 줄입니다.
 profile-maximum-compression = 최대 압축
 profile-maximum-compression-desc = 파일 크기 감소를 우선합니다. 일부 세부 표현이 손실될 수 있습니다.
 profile-tip-custom-desc = 선택한 설정으로 한 번 인코딩하거나 적응형 검색을 합니다.
@@ -200,7 +202,10 @@ settings-history-forever = 무기한
 settings-history-loading = 기록 불러오는 중…
 settings-history-unavailable = 기록을 사용할 수 없습니다: { $error }
 settings-history-empty = 기록이 비어 있습니다.
-settings-history-recent = 최근 항목(최신순, 시간은 UTC)
+settings-history-recent = 최근 항목(최신순, 현지 시간)
+settings-history-search = 파일 이름 또는 경로 검색
+settings-history-matches = 결과 { $total }개 중 { $count }개 표시
+action-history-load-more = 더 불러오기
 settings-history-stats = { $entries ->
        *[other] 항목 { $entries }개
     }, 최적화 { $optimized }개, 총 { $saved } 절약했습니다.
@@ -312,8 +317,8 @@ update-error-not-writable = { $path }에 쓸 수 없습니다. { $app }을(를) 
 update-error-elevation = 관리자 권한이 필요하지만 암호를 요청할 방법이 없습니다. 릴리스 페이지에서 패키지를 설치하세요.
 update-error-install = 설치에 실패했습니다({ $detail }). 현재 버전은 변경되지 않았습니다.
 profile-formats =
-    품질과 적응형 탐색은 JPEG, 손실 WebP 및 JPEG XL, AVIF, HEIC에 적용됩니다.
-    PNG, GIF, TIFF와 무손실 WebP 및 JPEG XL은 무손실로 유지됩니다.
+    품질과 적응형 탐색은 AVIF, HEIC, JPEG, 손실 JPEG XL, 손실 WebP에 적용됩니다.
+    GIF, 무손실 JPEG XL, PNG, TIFF, 무손실 WebP는 무손실로 유지됩니다.
 
 nav-convert = 변환
 convert-files = 변환할 파일 ({ $count })
@@ -321,9 +326,8 @@ convert-drop-hint = 원본을 보존하면서 이미지를 다른 형식으로 �
 convert-status-running = 변환 중…
 convert-status-done = 변환 완료
 convert-output-required = 변환하기 전에 출력 폴더를 선택하세요.
-convert-custom-quality = 사용자 지정 목표값
 convert-copy-queue-files = 대기열에서 파일 복사
-convert-use-queue-quality = 대기열의 품질 설정 사용
+convert-use-queue-quality = 대기열 프로필 사용
 convert-retry-skipped = 건너뛴 파일 다시 시도
 convert-retry-skipped-tooltip = 건너뛴 파일을 변환 목록으로 되돌립니다({ $count }개)
 convert-discard-hdr = HDR을 SDR로 변환
@@ -339,19 +343,35 @@ convert-another-folder = 다른 폴더
 convert-heic-unavailable = HEIC를 사용하려면 Windows에서는 HEIF 이미지 확장 및 HEVC 비디오 확장, macOS에서는 ImageIO, Linux에서는 libde265와 x265를 갖춘 libheif가 필요합니다.
 settings-format-heic = HEIC
 settings-format-auto = 자동(가장 작게)
-convert-auto-hint = 각 이미지를 투명도를 포함해 유지할 수 있는 모든 형식으로 변환하고 가장 작은 사본만 저장합니다. 단일 형식보다 시간이 더 걸립니다.
+convert-auto-hint = 이미지와 투명도를 유지할 수 있는 호환 형식을 시도해 가장 작은 사본을 저장합니다. 자동 선택은 단일 형식을 선택할 때보다 시간이 더 걸립니다.
 convert-gif-hint = GIF는 최대 256색과 완전히 투명하거나 불투명한 투명도만 유지합니다. 사진은 품질 목표에 거의 도달하지 못합니다. GIF는 EXIF나 XMP를 담을 수 없으므로, 이를 포함한 사진에는 ‘{ settings-strip-metadata }’을(를) 켜세요.
 convert-target-format = 대상 형식
+convert-target-format-hint =
+    복사본의 파일 형식입니다. 형식별 용도:
+    자동: 이미지에 맞는 형식 중 가장 작은 복사본.
+    AVIF: 웹용 작은 사진.
+    BMP: 오래된 Windows 프로그램용. 압축하지 않아 크기가 큽니다.
+    GIF: 간단한 그래픽과 애니메이션, 최대 256색.
+    HEIC: Apple 기기용 사진.
+    JPEG: 어디서나 열리는 사진.
+    JPEG XL: 크기 대비 최고 화질. 아직 지원하는 앱이 적습니다.
+    PNG: 스크린샷, 로고, 투명도를 손실 없이.
+    TIFF: 인쇄, 편집, 보관용. 손실 없음.
+    WebP: 웹 페이지용. 투명도와 GIF 애니메이션 지원.
+convert-profile = 프로필
+convert-profile-hint = 대기열과 같은 프로필이며 사용자 지정 프로필도 포함됩니다. 각 사본은 프로필의 최소 SSIMULACRA2 점수를 넘는 가장 작은 파일로 저장됩니다. 약 90점 이상은 차이를 알아보기 어렵고, 70점은 보통 크기에서 보기 좋습니다. 사용자 지정 프로필은 품질(또는 탐색 범위)도 정하며, JPEG 설정은 JPEG 사본에 적용됩니다. 무손실은 지원하는 형식에서 모든 픽셀을 유지합니다.
+convert-quality-range = 적응형 품질 · { $low }–{ $high }
 convert-png-lossless = PNG는 항상 무손실입니다.
+convert-tiff-lossless = TIFF는 항상 무손실입니다.
+convert-format-bmp = BMP
+convert-bmp-lossless = BMP는 압축하지 않은 8비트 RGB를 사용하며 투명도를 유지할 수 있습니다.
 convert-alpha-hint = 투명 영역이 있는 이미지는 건너뜁니다.
-convert-lossless = { profile-lossless }
-convert-lossless-hint = 모든 픽셀을 원본과 정확히 같게 유지합니다. 품질 점수로 평가한 사본보다 보통 크며 점수가 필요하지 않습니다.
 convert-discard-hdr-hint = 지원되는 Ultra HDR JPEG 및 Apple HEIF 게인 맵 사진의 SDR 기본 이미지를 사용하고 게인 맵을 버립니다. 끄면 이러한 사진은 건너뜁니다.
 convert-replace-transparency-hint = 투명한 영역을 선택한 색으로 채워 사본을 완전히 불투명하게 만듭니다. 끄면 대상 형식이 지원하는 경우 투명도를 유지하고, 그렇지 않으면 이미지를 건너뜁니다.
 convert-strip-metadata = { settings-strip-metadata }
 convert-strip-metadata-hint = EXIF와 XMP(카메라, 날짜, 위치 정보)를 사본에서 제외합니다. 색 프로필은 유지되며 방향은 이미 픽셀에 적용됩니다.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = JPEG, PNG, GIF 사본에 { $app }(으)로 변환했다는 짧은 주석(버전, 대상 형식, 크기 포함)을 추가합니다. 변환된 사본을 식별하는 데 도움이 되며, 다른 도구에서도 활용할 수 있습니다. 주석은 약 60바이트입니다. WebP, AVIF, JPEG XL, HEIC 사본에는 추가되지 않습니다.
+convert-comment-hint = JPEG, PNG, GIF 사본에 { $app }(으)로 변환했다는 짧은 주석(버전, 대상 형식, 크기 포함)을 추가합니다. 변환된 사본을 식별하는 데 도움이 되며, 다른 도구에서도 활용할 수 있습니다. 주석은 약 60바이트입니다. WebP, AVIF, JPEG XL, HEIC, TIFF, BMP 사본에는 추가되지 않습니다.
 
 statistics-conversions = 형식 변환
 statistics-conversions-none = 아직 형식을 변환한 파일이 없습니다.

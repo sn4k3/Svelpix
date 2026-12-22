@@ -34,7 +34,7 @@ mod conversion;
 mod raster;
 
 /// Conversion targets. [`ExportFormat::Auto`] is not a file format: it
-/// converts to every compatible format and keeps the smallest copy.
+/// tries compatible size-optimized formats and keeps the smallest copy.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ExportFormat {
@@ -47,19 +47,23 @@ pub enum ExportFormat {
     Heic,
     /// At most 256 colours and on-or-off transparency; no ICC, EXIF or XMP.
     Gif,
+    Tiff,
+    Bmp,
     /// Smallest accepted copy among the supported formats.
     Auto,
 }
 
 impl ExportFormat {
     /// Every file format a conversion can write (not [`Self::Auto`]).
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 9] = [
         Self::Jpeg,
         Self::Avif,
         Self::Jxl,
         Self::Webp,
         Self::Png,
         Self::Gif,
+        Self::Tiff,
+        Self::Bmp,
         Self::Heic,
     ];
 
@@ -72,6 +76,8 @@ impl ExportFormat {
             Self::Webp => "webp",
             Self::Heic => "heic",
             Self::Gif => "gif",
+            Self::Tiff => "tiff",
+            Self::Bmp => "bmp",
             Self::Auto => "auto",
         }
     }
@@ -81,17 +87,36 @@ impl ExportFormat {
         self != Self::Heic || svelpix_codecs::lossless::heif::availability().is_ok()
     }
 
-    /// Formats this target writes: itself, or every supported format for
-    /// [`Self::Auto`].
+    /// Formats this target writes: itself, or the candidates for [`Self::Auto`].
     pub fn outputs(self) -> Vec<Self> {
         match self {
-            Self::Auto => Self::ALL.into_iter().filter(|f| f.supported()).collect(),
+            Self::Auto => Self::ALL
+                .into_iter()
+                .filter(|f| !matches!(f, Self::Tiff | Self::Bmp) && f.supported())
+                .collect(),
             format => vec![format],
         }
     }
 
+    /// Qualities a scored conversion searches. JPEG and HEIC stay in the
+    /// range resizing uses; a custom profile narrows it.
+    pub fn quality_range(self) -> (u8, u8) {
+        if matches!(self, Self::Jpeg | Self::Heic) {
+            QUALITY_RANGE
+        } else {
+            (1, 100)
+        }
+    }
+
     pub fn supports_lossless(self) -> bool {
-        matches!(self, Self::Png | Self::Jxl | Self::Webp | Self::Auto)
+        matches!(
+            self,
+            Self::Png | Self::Jxl | Self::Webp | Self::Tiff | Self::Bmp | Self::Auto
+        )
+    }
+
+    pub fn always_lossless(self) -> bool {
+        matches!(self, Self::Png | Self::Tiff | Self::Bmp)
     }
 
     /// Whether transparency can be kept. GIF keeps only fully transparent
@@ -99,7 +124,7 @@ impl ExportFormat {
     pub fn supports_alpha(self) -> bool {
         matches!(
             self,
-            Self::Png | Self::Jxl | Self::Webp | Self::Gif | Self::Auto
+            Self::Png | Self::Jxl | Self::Webp | Self::Gif | Self::Tiff | Self::Bmp | Self::Auto
         )
     }
 
@@ -107,6 +132,7 @@ impl ExportFormat {
     pub fn extension(self) -> &'static str {
         match self {
             Self::Jpeg => "jpg",
+            Self::Tiff => "tif",
             Self::Auto => "*",
             _ => self.id(),
         }
@@ -122,6 +148,8 @@ impl ExportFormat {
             Self::Webp => ImageFormat::Webp,
             Self::Heic => ImageFormat::Heif,
             Self::Gif => ImageFormat::Gif,
+            Self::Tiff => ImageFormat::Tiff,
+            Self::Bmp => ImageFormat::Bmp,
             Self::Auto => ImageFormat::Unknown,
         }
     }
@@ -175,6 +203,7 @@ impl ExportPreset {
             drop_unknown_metadata: false,
             always_convert: false,
             require_smaller: false,
+            custom: None,
         }
     }
 }
@@ -389,6 +418,12 @@ pub struct ExportOptions {
     /// output is not smaller than the original.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub require_smaller: bool,
+    /// Conversion only, desktop: a custom profile bounds the quality search
+    /// (its one quality, or its adaptive range) and sets the encoder options
+    /// of JPEG copies. `min_score` stays the target. Not part of the MCP or
+    /// CLI schema.
+    #[serde(skip)]
+    pub custom: Option<crate::policy::CustomProfile>,
 }
 
 impl Default for ExportOptions {

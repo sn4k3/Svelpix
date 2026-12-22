@@ -41,9 +41,11 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
   *All*, *In progress*, *Optimized*, *Skipped* or *Failed* rows, and the order
   buttons sort by when files were added, name, size or savings.
 - Click a row to select it, Ctrl+click (Cmd+click) to add or remove rows, and
-  Shift+click to select a range; Ctrl+A selects every visible row. With rows
-  selected you can **Retry** failed, cancelled or skipped files, **Remove
-  from list** (files on disk are not touched) or **Show in folder**.
+  Shift+click to select a range; Ctrl+A selects every visible row. The
+  arrow keys, Home, End, Page Up and Page Down move the selection and scroll
+  the list; hold Shift to extend it. With rows selected you can **Retry**
+  failed, cancelled or skipped files, **Remove from list** (files on disk are
+  not touched; the Delete key asks first) or **Show in folder**.
 - Closing the window while a batch or an update install is running asks
   first. **Close anyway** stops the work: finished files are kept,
   unfinished ones are not written, and the window closes once the work has
@@ -51,6 +53,20 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
 - If the app closes before a batch finishes, the unfinished items are
   restored the next time it starts (turn this off in Settings ›
   Processing). Restored items do not start on their own; press **Optimize**.
+
+### Send to from Windows File Explorer
+
+The Windows MSI installs a **Send to** shortcut for your account by default.
+On Windows, you can add or remove it in **Settings → Explorer integration**
+with **Show in the Send to menu**. This setting also works with the portable ZIP.
+
+Select one or more images or folders in File Explorer, right-click the
+selection, then choose **Send to** and the entry named after the app. On
+Windows 11, first choose **Show more options** if needed.
+
+The selection goes to the desktop queue together, including when the app
+is already open. The usual folder scanning and **Auto-optimize** settings
+apply.
 
 ## Keyboard
 
@@ -66,6 +82,8 @@ focused one (on a row, it selects it).
 | Ctrl+= / Ctrl+- | Make the interface larger or smaller |
 | Ctrl+0 | Reset the interface size to 100% |
 | Ctrl+A | Select every visible row in the queue or the Convert list |
+| Up / Down, Page Up / Page Down, Home / End | In the queue or the Convert list: select the previous or next row, move a page, or go to the first or last row; with Shift, extend the selection |
+| Delete | Ask, then remove the selected rows from the list (files on disk are not touched); Enter confirms |
 | Ctrl+1 / 2 / 3 / 4 | Go to Queue, Convert, Statistics or History |
 | F1 | Open this user guide in the browser |
 | Ctrl, Ctrl | On the queue, open or close **Quick settings** (the queue settings switches) |
@@ -123,6 +141,7 @@ while you compare.
 | Lossless | Optimizes eligible JPEG, PNG, GIF, TIFF, lossless WebP and lossless JPEG XL without changing pixels. It skips AVIF, HEIC, lossy WebP and lossy JPEG XL. |
 | Maximum Quality | Keeps only results that are visually indistinguishable in normal viewing (SSIMULACRA2 ≥ 95). |
 | Balanced | High fidelity with practical savings (≥ 90). Recommended. |
+| High Compression | Noticeably smaller files that still look close to the original (≥ 85). |
 | Maximum Compression | Smaller files with a more aggressive trade-off (≥ 80). |
 | Custom | Encodes once with your chosen settings, or searches adaptively within your quality range. Skips the photo if it falls short of the quality or savings requirements. |
 
@@ -208,8 +227,7 @@ and the tooltip gives the reason. Resized copies show their new size.
 ## Converting image formats
 
 In the desktop app, open **Convert** next to **Queue** and drop images or
-folders into its own file list. Pick a target format, then choose a quality
-target or enable lossless conversion where available. Copies keep their
+folders into its own file list. Pick a target format, then a **Profile**. Copies keep their
 original size by default. Choose a resize preset to change their dimensions
 and use the metadata and optimization comment switches as needed.
 
@@ -217,29 +235,69 @@ and use the metadata and optimization comment switches as needed.
 with suffix** lets you edit the suffix, which starts as `-converted`.
 **Another folder** keeps the source folder structure in a destination you
 choose. Existing names get a numbered copy. **Copy files from queue** adds the
-Queue's files and folders once to the Convert list. The **Use Queue quality**
-icon next to **Minimum SSIMULACRA2** copies the Queue profile. A lossless
-Queue profile selects lossless conversion when the target supports it and
-Maximum quality otherwise. Click **Convert** to start.
+Queue's files and folders once to the Convert list.
+
+**Profile** lists the same profiles as the queue, with their minimum
+SSIMULACRA2 scores, including every custom profile you create, rename or
+delete there. Convert keeps its own choice; the **Use the Queue profile** icon
+selects the queue's. Each copy gets the smallest file that still reaches the
+profile's score. A custom profile also sets the quality (one value, or the
+range adaptive compression searches, within what the format allows), and its
+chroma subsampling, quantization tables and progressive coding apply to JPEG
+copies. Under the list, Convert shows what the selected profile does for
+the target: the quality range it searches, a custom profile's quality or
+range (and its JPEG options for JPEG copies), or identical pixels for
+Lossless. **Lossless**, at the top of both lists, keeps every pixel for
+formats that can be lossless; choosing JPEG, AVIF or HEIC switches it to
+Maximum Quality. Lossless-only targets (PNG, TIFF, BMP) have no profile to
+choose. Click **Convert** to start.
 The list explains any skips. **Retry skipped**, beside **Clear list**, moves
 skipped files back to pending so the next Convert batch uses your current
 settings. The app runs one batch at a time.
 
 The [CLI export command](CLI.md#svelpix-export-paths--o-dir-options) and
 [MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF,
-JPEG XL, HEIC or GIF copies, or the smallest of them with `auto`. For example, `svelpix export Trip -o Trip-png --format png`
+JPEG XL, HEIC, GIF, TIFF or BMP copies. For example, `svelpix export Trip -o Trip-png --format png`
 creates PNG copies at the original dimensions. Add resize rules to crop or
 shrink the copies in the same operation. The original files stay unchanged.
 
-**Auto (smallest)**, the first target format, converts each image to every
-format that can keep it, including its transparency, and saves only the
-smallest copy. It takes longer than a single format. The image's own format
-is left out, and with lossless conversion only PNG, WebP and JPEG XL are
-tried. The copy gets the extension of the format chosen.
+**Auto (smallest)**, the first target format, tries compatible formats and
+saves only the smallest copy. It takes longer than a single format. Choose
+TIFF or BMP directly. Auto skips the source format unless it
+replaces transparency with a background. With lossless conversion, Auto
+tries only PNG, WebP and JPEG XL. For a lossy source (JPEG, HEIC, AVIF, lossy
+WebP or lossy JPEG XL), Auto tries PNG and GIF only when no other format gave
+a copy: a lossless or palette copy of a lossy photo is always the larger one.
+The copy gets the chosen format's extension.
 
-PNG is always lossless. WebP and JPEG XL offer both lossless and quality-scored
+PNG, TIFF and BMP always use lossless coding. TIFF writes `.tif` copies with 8- or 16-bit
+grayscale or RGB, optional alpha, and supported ICC, EXIF, GPS and XMP. A copy
+larger than 4 GiB is written as BigTIFF automatically.
+
+An animated GIF converts only to WebP, as an animated WebP at its own size;
+Auto picks WebP for it. Every frame is shown for as long as in the GIF and
+the animation plays as many times. The Lossless profile keeps every pixel.
+Other profiles also try lossy frames and keep the smaller copy, as long as
+the frame with the lowest SSIMULACRA2 score still meets the profile's
+minimum; transparency stays exact. Very long animations (over 150 million
+pixels across all frames) get a lossless copy only, and animations over a
+billion pixels are skipped with `RESOURCE_LIMIT`.
+
+An animated WebP converts only to GIF, and Auto picks GIF for it. Each frame
+gets its own palette of up to 256 colours: frames with no more colours stay
+exact, others must reach the profile's SSIMULACRA2 minimum on every frame
+(noisy photos rarely do; **Always convert** keeps them anyway). GIF
+transparency is fully on or off, so partly transparent animations need
+**Replace transparency with a colour**. Durations are rounded to GIF's 10 ms
+steps, and the result reports it. EXIF and XMP need **Remove metadata**, and
+a colour profile other than sRGB is skipped. Other targets and resizing skip
+animations with `UNSUPPORTED_OPERATION`.
+BMP files can be opened in Convert, including when Auto chooses the output format. The optimization queue skips BMP files. BMP output uses uncompressed RGB, expands grayscale to RGB, rounds 16-bit samples
+to 8 bits per channel and embeds non-sRGB ICC profiles. If the source has
+EXIF or XMP, turn on **Remove metadata** to convert it to BMP. TIFF and BMP
+copies omit the export comment. WebP and JPEG XL offer both lossless and quality-scored
 output. JPEG, AVIF and HEIC use the selected SSIMULACRA2 threshold. HEIC
-requires a working system codec and writes 8-bit RGB. PNG, WebP and JPEG XL
+requires a working system codec and writes 8-bit RGB. PNG, WebP, JPEG XL, TIFF and BMP
 can preserve transparency. To get an opaque copy in any format, enable
 **Replace transparency with a colour** and pick a background. The default
 colour is white. Blending uses linear-light sRGB. With the switch off,
@@ -258,7 +316,7 @@ Enable **Convert HDR to SDR** to use the SDR base of a supported Ultra HDR
 JPEG or Apple HEIF gain-map image. The output drops the gain map and the
 list shows **HDR → SDR**. The switch is off by default. HDR without a safe
 SDR path, including PQ and HLG sources, is skipped. Motion Photos and
-animated images are always skipped. A photo whose gain map another tool
+animated images other than GIF and WebP are always skipped. A photo whose gain map another tool
 already removed, leaving only its metadata, is converted as SDR when the
 switch is on.
 
@@ -381,9 +439,13 @@ outputs and report totals. It never leaves your computer and never contains
 image contents. In the app, the **History** section of **Settings** turns it
 on or off, switches *privacy mode* (no file paths are stored) and sets how long
 entries are kept (30, 90 or 365 days, or forever). The **History** tab shows
-the totals and the newest entries (time in UTC, result, file name, and the
-size change or the reason a file was skipped), and deletes everything with
-**Clear history** (click twice to confirm). The **Statistics** tab compares
+the totals and the newest entries (local time, result, file name, and the
+size change or the reason a file was skipped). Search for part of a source
+or output file name or path, ignoring case. Entries without stored paths
+appear when the search is empty. The page shows 100 entries at a time and
+the total number of matches. Select **Load more** to see the next 100.
+**Clear history** deletes all entries (click twice to confirm).
+The **Statistics** tab compares
 this session with the whole history (results and space saved) and, below,
 breaks the history down: lossless versus re-encoded photos with their average
 JPEG encoder quality, the average SSIMULACRA2 score across scored formats, the average and largest saving per image,
@@ -395,8 +457,10 @@ change and the most frequent source-to-target pairs. Same-format resized exports
 are excluded. The current session panel also shows totals from the **Convert**
 tab, including runs made while history was disabled. The same
 options are under `[history]` in `settings.toml` (`enabled`,
-`privacy_mode`, `retention_days`, default 365). From the command line, `svelpix history stats` shows totals and `svelpix
-history clear` deletes it. See [PRIVACY.md](PRIVACY.md).
+`privacy_mode`, `retention_days`, default 365). From the command line,
+`svelpix history list` shows recent entries in local time. JSON output and
+stored timestamps remain in UTC. `svelpix history stats` shows totals and
+`svelpix history clear` deletes the history. See [PRIVACY.md](PRIVACY.md).
 
 ## Settings
 
@@ -558,6 +622,12 @@ Choose how to handle the original before starting the batch.
 The comparison requires a retained backup. Changing the backup mode turns
 off automatic replacement. Leaving replacement mode resets the choice to
 folder backups. Unsigned copies remain disabled during replacement.
+
+In desktop Settings, **Backup retention** can automatically remove eligible
+replacement backups after a chosen number of days (0 to 3650; type a value or
+use the − and + buttons or the arrow keys; it is saved as you change it). Set it
+to 0 to keep backups forever. Importing a settings file always resets it to 0. Only completed entries whose backup and replaced file still match
+their recorded hashes are eligible. Unfinished entries are kept.
 
 The CLI equivalent is `svelpix optimize <folder> --replace --yes`. It keeps a verified
 backup of each original in the `backups` folder next to the settings, and

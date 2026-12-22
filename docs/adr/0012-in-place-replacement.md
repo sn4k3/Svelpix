@@ -68,8 +68,12 @@ recoverable; the attribute loss is documented instead.
 - Backups are kept until the user deletes them or runs
   `svelpix journal prune --older-than-days <n> --yes`, which deletes only
   backups of committed or restored entries that still hash to the recorded
-  original (it settles unfinished entries first). There is no automatic
-  retention.
+  original (it settles unfinished entries first). Desktop users may set
+  `backup_retention_days`; zero (the default) keeps backups forever. A
+  positive value prunes at startup and after in-place batches using the same
+  checks. Incomplete and recovery-pending entries remain untouched, and
+  failures are logged without stopping the app or batch. Importing a
+  settings file never turns retention on (it resets to zero).
 - `FileResult` gained `replaced_original` and `backup_path` (additive JSON
   fields, omitted when unused).
 

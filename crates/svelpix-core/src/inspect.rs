@@ -8,7 +8,7 @@ use svelpix_container::{ContainerSignals, analyze, gainmap, motion};
 use crate::policy::{OptimizationPolicy, ResourceLimits};
 use crate::reason::ReasonCode;
 
-/// Detected container format.
+/// Container format used in inspection and output results.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ImageFormat {
@@ -20,11 +20,13 @@ pub enum ImageFormat {
     Jxl,
     Tiff,
     Gif,
+    /// Conversion source and target.
+    Bmp,
     Unknown,
 }
 
 impl ImageFormat {
-    pub const OPTIONAL: [Self; 7] = [
+    pub const OPTIONAL: [Self; 8] = [
         Self::Png,
         Self::Webp,
         Self::Avif,
@@ -32,10 +34,11 @@ impl ImageFormat {
         Self::Jxl,
         Self::Tiff,
         Self::Gif,
+        Self::Bmp,
     ];
 
     /// Recognized formats that the processing policy can disable.
-    pub const SWITCHABLE: [Self; 8] = [
+    pub const SWITCHABLE: [Self; 9] = [
         Self::Jpeg,
         Self::Png,
         Self::Webp,
@@ -44,6 +47,7 @@ impl ImageFormat {
         Self::Jxl,
         Self::Tiff,
         Self::Gif,
+        Self::Bmp,
     ];
 
     pub fn id(self) -> &'static str {
@@ -56,6 +60,7 @@ impl ImageFormat {
             Self::Jxl => "jxl",
             Self::Tiff => "tiff",
             Self::Gif => "gif",
+            Self::Bmp => "bmp",
             Self::Unknown => "unknown",
         }
     }
@@ -81,6 +86,7 @@ impl ImageFormat {
             Self::Jxl => "JPEG XL",
             Self::Tiff => "TIFF",
             Self::Gif => "GIF",
+            Self::Bmp => "BMP",
             Self::Unknown => "?",
         }
     }
@@ -109,6 +115,8 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Jxl
     } else if at(0, b"II*\0") || at(0, b"MM\0*") || at(0, b"II+\0") || at(0, b"MM\0+") {
         ImageFormat::Tiff
+    } else if at(0, b"BM") {
+        ImageFormat::Bmp
     } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
         ImageFormat::Gif
     } else {
@@ -224,7 +232,8 @@ impl Inspection {
             hdr_detected: false,
             motion_detected: false,
             capability: Capability {
-                inspect: format == ImageFormat::Heif || format.supports_optimization(),
+                inspect: matches!(format, ImageFormat::Heif | ImageFormat::Bmp)
+                    || format.supports_optimization(),
                 optimize_same_format: false,
                 reason: Some(reason),
                 detail: Some(detail),
@@ -258,6 +267,7 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
     }
     match format {
         ImageFormat::Jpeg => inspect_jpeg(data, policy),
+        ImageFormat::Bmp => inspect_bmp(data, &policy.limits),
         ImageFormat::Png
         | ImageFormat::Gif
         | ImageFormat::Webp
@@ -272,6 +282,29 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
             format!("{format:?} is not supported in this release"),
         ),
     }
+}
+
+fn inspect_bmp(data: &[u8], limits: &ResourceLimits) -> Inspection {
+    let format = ImageFormat::Bmp;
+    let reject = |reason, detail| Inspection::unsupported(format, data.len(), reason, detail);
+    let limited = || reject(ReasonCode::ResourceLimit, format.name().into());
+    if data.len() as u64 > limits.max_file_bytes {
+        return limited();
+    }
+    let bmp = match svelpix_codecs::lossless::bmp::Bmp::parse(data) {
+        Ok(bmp) => bmp,
+        Err(error) => return reject(crate::optimize::lossless::reason(&error), error.to_string()),
+    };
+    let (width, height) = bmp.dimensions;
+    if u64::from(width) * u64::from(height) > limits.max_pixels
+        || Inspection::raster_memory(format, width, height, data.len() as u64)
+            > limits.memory_budget_bytes
+    {
+        return limited();
+    }
+    let mut inspection = reject(ReasonCode::UnsupportedFormat, format.name().into());
+    inspection.dimensions = Some(bmp.dimensions);
+    inspection
 }
 
 fn inspect_jpeg(data: &[u8], policy: &OptimizationPolicy) -> Inspection {

@@ -4,8 +4,8 @@
   Every name and identifier comes from branding.toml and Cargo.toml through
   preprocessor variables set by scripts/package-msi.ps1; nothing here is a
   literal product name. Installs to %LOCALAPPDATA%\Programs\<slug>, adds a
-  Start menu shortcut and the folder to the user PATH (for the CLI and the
-  MCP server). No file associations, shell extensions or services.
+  Start menu shortcut, an optional Send to shortcut, and the folder to the
+  user PATH (for the CLI and the MCP server).
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="$(var.DisplayName)"
@@ -30,6 +30,7 @@
       </Directory>
     </StandardDirectory>
     <StandardDirectory Id="ProgramMenuFolder" />
+    <StandardDirectory Id="SendToFolder" />
 
     <!-- Per-user components use an HKCU value as key path (ICE38), so WiX
          cannot generate their GUIDs; scripts/package-msi.ps1 derives stable
@@ -76,6 +77,15 @@
 
     <Feature Id="Main">
       <ComponentGroupRef Id="Product" />
+    </Feature>
+    <Feature Id="SendTo" Title="!(loc.SendToFeature)" Level="1">
+      <Component Id="SendToShortcut" Guid="$(var.GuidSendToShortcut)" Directory="SendToFolder">
+        <Shortcut Id="SendToDesktopShortcut"
+                  Name="$(var.DisplayName)"
+                  Target="[INSTALLFOLDER]$(var.Slug)-desktop.exe"
+                  WorkingDirectory="INSTALLFOLDER" />
+        <RegistryValue Root="HKCU" Key="Software\$(var.Slug)\Installer" Name="sendto" Type="integer" Value="1" KeyPath="yes" />
+      </Component>
     </Feature>
   </Package>
 </Wix>

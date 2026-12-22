@@ -128,6 +128,7 @@ pub(crate) enum ProfileArg {
     Lossless,
     MaximumQuality,
     Balanced,
+    HighCompression,
     MaximumCompression,
 }
 
@@ -137,6 +138,7 @@ impl From<ProfileArg> for Profile {
             ProfileArg::Lossless => Self::Lossless,
             ProfileArg::MaximumQuality => Self::MaximumQuality,
             ProfileArg::Balanced => Self::Balanced,
+            ProfileArg::HighCompression => Self::HighCompression,
             ProfileArg::MaximumCompression => Self::MaximumCompression,
         }
     }
@@ -1102,7 +1104,8 @@ enum FormatArg {
     Webp,
     Heic,
     Gif,
-    /// Every compatible format; keeps the smallest copy.
+    Tiff,
+    Bmp,
     Auto,
 }
 
@@ -1120,7 +1123,7 @@ struct ExportArgs {
     /// Convert to a target format. Without this option, keep the source format.
     #[arg(long, value_enum)]
     format: Option<FormatArg>,
-    /// Require lossless conversion (PNG, WebP or JPEG XL).
+    /// Require lossless conversion (PNG, WebP, JPEG XL, TIFF or BMP).
     #[arg(long, requires = "format")]
     lossless: bool,
     /// Maximum width in pixels (0 = unlimited). Never upscales.
@@ -1216,6 +1219,8 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         FormatArg::Webp => ExportFormat::Webp,
         FormatArg::Heic => ExportFormat::Heic,
         FormatArg::Gif => ExportFormat::Gif,
+        FormatArg::Tiff => ExportFormat::Tiff,
+        FormatArg::Bmp => ExportFormat::Bmp,
         FormatArg::Auto => ExportFormat::Auto,
     };
     if !format.supported() {
@@ -1255,6 +1260,7 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         drop_unknown_metadata: false,
         always_convert: false,
         require_smaller: false,
+        custom: None,
     };
     let req = BatchRequest {
         roots: args.paths.clone(),
@@ -1542,7 +1548,16 @@ fn history_line(e: &HistoryEntry, l10n: &Localizer) -> String {
         (None, Some(h)) => format!("#{}", h.get(..12).unwrap_or(h)),
         (None, None) => "-".to_owned(),
     };
-    let mut line = format!("{}  {status}  {what}", iso_utc(e.recorded_at));
+    let stamp = jiff::Timestamp::from_second(e.recorded_at).map_or_else(
+        |_| iso_utc(e.recorded_at),
+        |stamp| {
+            stamp
+                .to_zoned(jiff::tz::TimeZone::system())
+                .strftime("%Y-%m-%dT%H:%M:%S%:z")
+                .to_string()
+        },
+    );
+    let mut line = format!("{stamp}  {status}  {what}");
     if let Some(r) = &e.reason {
         line.push_str(&format!("  [{r}]"));
     } else if e.status == "optimized" {

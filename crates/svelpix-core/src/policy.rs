@@ -71,16 +71,19 @@ pub enum Profile {
     MaximumQuality,
     #[default]
     Balanced,
+    /// Between Balanced and Maximum Compression.
+    HighCompression,
     MaximumCompression,
     Custom(CustomProfile),
 }
 
 impl Profile {
     /// Built-in profiles available by ID. Custom profiles require parameters.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::Lossless,
         Self::MaximumQuality,
         Self::Balanced,
+        Self::HighCompression,
         Self::MaximumCompression,
     ];
 
@@ -90,6 +93,7 @@ impl Profile {
             Self::Lossless => "lossless",
             Self::MaximumQuality => "maximum_quality",
             Self::Balanced => "balanced",
+            Self::HighCompression => "high_compression",
             Self::MaximumCompression => "maximum_compression",
             Self::Custom(_) => "custom",
         }
@@ -106,6 +110,7 @@ impl Profile {
             Self::Lossless => None,
             Self::MaximumQuality => Some(95.0),
             Self::Balanced => Some(90.0),
+            Self::HighCompression => Some(85.0),
             Self::MaximumCompression => Some(80.0),
             Self::Custom(p) => Some(f64::from(p.min_score)),
         }
@@ -118,6 +123,7 @@ impl Profile {
             Self::Lossless => 0,
             Self::MaximumQuality => 14,
             Self::Balanced => 12,
+            Self::HighCompression => 13,
             Self::MaximumCompression => 14,
             Self::Custom(p) if p.adaptive => 12,
             Self::Custom(_) => 1,
@@ -226,6 +232,7 @@ pub struct FormatSet {
     pub jxl: bool,
     pub tiff: bool,
     pub gif: bool,
+    pub bmp: bool,
 }
 
 impl Default for FormatSet {
@@ -239,6 +246,7 @@ impl Default for FormatSet {
             jxl: true,
             tiff: true,
             gif: true,
+            bmp: true,
         }
     }
 }
@@ -259,6 +267,7 @@ impl FormatSet {
             F::Jxl => Some(&self.jxl),
             F::Tiff => Some(&self.tiff),
             F::Gif => Some(&self.gif),
+            F::Bmp => Some(&self.bmp),
             F::Unknown => None,
         }
     }
@@ -278,6 +287,7 @@ impl FormatSet {
             F::Jxl => self.jxl = enabled,
             F::Tiff => self.tiff = enabled,
             F::Gif => self.gif = enabled,
+            F::Bmp => self.bmp = enabled,
             F::Unknown => {}
         }
     }

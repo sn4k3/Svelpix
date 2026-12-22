@@ -35,6 +35,7 @@ settings-recursive = 添加文件夹时包括子文件夹
 settings-unsigned-copies = 从优化副本中移除相机 C2PA 凭证
 settings-unsigned-in-place = 替换原始文件时移除相机 C2PA 凭证
 settings-unsigned-in-place-hint = 相机签名将从原始文件中移除。只有备份会保留带签名的照片。
+settings-backup-retention-days = 替换备份保留天数（0 表示永久保留）
 
 settings-section-accessibility = 辅助功能
 settings-ui-scale = 界面大小
@@ -56,7 +57,7 @@ settings-format-gif-hint = 无损。保留注释，跳过含未知扩展的 GIF�
 settings-format-webp = WebP
 settings-format-webp-hint = 无损文件的像素保持不变。有损文件使用所选质量配置。跳过动画 WebP。
 settings-format-tiff = TIFF
-settings-format-tiff-hint = 无损。跳过多页 TIFF、BigTIFF、DNG/RAW、采用 JPEG 压缩的 TIFF 和含厂商备注的文件。
+settings-format-tiff-hint = 无损。跳过多页 TIFF、DNG/RAW、采用 JPEG 压缩的 TIFF 和含厂商备注的文件。
 settings-format-avif = AVIF
 settings-format-avif-hint = 仅通过质量配置处理静态 SDR 图像。跳过透明图像、HDR 和网格图像。
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = 移除手机相机仅为厂商调试而保存�
 settings-discard-hdr = 以 SDR 压缩（舍弃 HDR）
 settings-discard-hdr-hint = 从 Ultra HDR JPEG 和 Apple HEIC 副本中移除受支持的增益图。跳过 HDR 动态照片。
 settings-unsigned-copies-hint = 部分相机会使用 C2PA 内容凭据为照片签名。任何重新压缩都会使签名失效，因此默认跳过这类照片。开启后，副本将不带凭据写入；原件保持不变。
+
+## Explorer integration
+
+settings-section-explorer = 文件资源管理器集成
+settings-explorer-send-to = 在“发送到”菜单中显示
+settings-explorer-send-to-hint = 为当前 Windows 帐户将 { $app } 添加到文件资源管理器右键菜单中的“发送到”。
+settings-explorer-status-error = 无法检查“发送到”快捷方式。
+settings-explorer-change-error = 无法更新“发送到”快捷方式。
 
 ## Updates
 

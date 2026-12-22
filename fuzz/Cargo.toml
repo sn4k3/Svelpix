@@ -11,6 +11,7 @@ cargo-fuzz = true
 [workspace]
 
 [dependencies]
+svelpix-codecs = { path = "../crates/svelpix-codecs" }
 libfuzzer-sys = "0.4.13"
 svelpix-container = { path = "../crates/svelpix-container" }
 svelpix-core = { path = "../crates/svelpix-core" }
@@ -46,6 +47,13 @@ bench = false
 [[bin]]
 name = "inspect"
 path = "fuzz_targets/inspect.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "bmp"
+path = "fuzz_targets/bmp.rs"
 test = false
 doc = false
 bench = false

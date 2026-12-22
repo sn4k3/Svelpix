@@ -79,6 +79,7 @@ pub(crate) fn reason(error: &Error) -> ReasonCode {
         Error::Auxiliary(_) => ReasonCode::UnknownAuxiliaryData,
         Error::Decode(_) => ReasonCode::DecodeFailed,
         Error::Encode(_) => ReasonCode::EncodeFailed,
+        Error::Resource(_) => ReasonCode::ResourceLimit,
         Error::Cancelled => ReasonCode::Cancelled,
     }
 }

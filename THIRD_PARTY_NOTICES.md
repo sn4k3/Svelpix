@@ -5,9 +5,11 @@ components below keep their own licenses. This file is maintained by hand for
 the components that need specific attribution, and it is backed by a generated
 Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
 
-Status: reviewed for 1.0.0 (2026-12-21; no dependency changes since the
-0.2.0 review on 2026-12-20, `cargo deny check` passes) on every shipped
-target (Windows, Linux, macOS). This file ships in every package. Review it again when
+Status: reviewed for 1.0.0 (2026-12-22; no new shipped crates since the
+0.2.0 review on 2026-12-20: `jiff` became a direct dependency but already
+shipped through GPUI, and `serde_path_to_error` and `tokio-stream` are
+test-only; `cargo deny check` passes) on every shipped target (Windows,
+Linux, macOS). This file ships in every package. Review it again when
 dependencies change, before each release.
 
 ## Components that require attribution in binary distributions
@@ -286,6 +288,8 @@ THE SOFTWARE.
 
 - `webp` 0.3.1 (MIT OR Apache-2.0) provides safe bindings through
   `libwebp-sys` 0.9.6 (MIT), which builds Google's libwebp 1.3.1 (BSD-3-Clause) from bundled source.
+  The animation encoder is called through `libwebp-sys` directly.
+- `image-webp` 0.2.5 (MIT OR Apache-2.0) decodes animated WebP copies to check them.
 - `tiff` 0.11.3 (MIT) decodes TIFF samples.
 - `flate2` 1.1.11 (MIT OR Apache-2.0) compresses TIFF strips.
 

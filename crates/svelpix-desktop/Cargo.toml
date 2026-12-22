@@ -12,6 +12,7 @@ name = "svelpix-desktop"
 path = "src/main.rs"
 
 [dependencies]
+jiff.workspace = true
 async-channel.workspace = true
 directories.workspace = true
 notify.workspace = true

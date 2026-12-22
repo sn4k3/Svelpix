@@ -309,7 +309,7 @@ fn tiff_fixture(big: bool, tiled: bool, photo: u16, depth: u16, channels: u16) -
     if photo == 3 {
         tags.push((320, 3, 768, 0))
     }
-    if channels == 4 {
+    if matches!(channels, 2 | 4) {
         tags.push((338, 3, 1, 2))
     }
     tags.sort_unstable();
@@ -346,7 +346,11 @@ fn tiff_fixture(big: bool, tiled: bool, photo: u16, depth: u16, channels: u16) -
                     b"gpsdata\0"
                 });
             }
-            258 if count > 1 => {
+            258 if count == 2 => {
+                data.extend(short(depth));
+                data.extend(short(depth));
+            }
+            258 if count > 2 => {
                 data.extend(long(offset));
                 for _ in 0..count {
                     extra.extend(short(depth));
@@ -439,6 +443,28 @@ fn tiff_roundtrips_samples_directories_and_endianness() {
 }
 
 #[test]
+fn tiff_optimization_roundtrips_grayscale_alpha() {
+    for big in [false, true] {
+        for depth in [8, 16] {
+            let source = tiff_fixture(big, false, 1, depth, 2);
+            let input = Tiff::parse(&source).expect("grayscale-alpha TIFF");
+            let output = accepted(&source, &policy());
+            let copy = Tiff::parse(&output.bytes).expect("optimized TIFF");
+            let (before, before_depth) = input.samples(1 << 20).expect("input samples");
+            let (after, after_depth) = copy.samples(1 << 20).expect("output samples");
+            assert!(after.alpha);
+            assert_eq!(after.channels, 2);
+            assert_eq!(
+                (before_depth, after_depth),
+                (u32::from(depth), u32::from(depth))
+            );
+            assert_eq!(before.data, after.data);
+            assert!(input.metadata_equal(&copy, false));
+        }
+    }
+}
+
+#[test]
 fn tiff_strips_private_metadata_and_keeps_orientation_and_icc() {
     let strip = OptimizationPolicy {
         strip_metadata: true,
@@ -495,10 +521,12 @@ fn tiff_refuses_unsafe_layouts_and_malformed_inputs() {
     let mut pages = source.clone();
     pages[10 + 12 * usize::from(source[8])] = 8;
     skipped(&pages, &policy(), ReasonCode::UnsupportedOperation);
+    // BigTIFF with no directory, or with 4-byte offsets.
+    skipped(b"II+\0\x08\0\0\0", &policy(), ReasonCode::InvalidContainer);
     skipped(
-        b"II+\0\x08\0\0\0",
+        b"II+\0\x04\0\0\0\x10\0\0\0\0\0\0\0",
         &policy(),
-        ReasonCode::UnsupportedOperation,
+        ReasonCode::UnsupportedMetadataLayout,
     );
     skipped(
         &source[..source.len() - 1],
@@ -508,6 +536,142 @@ fn tiff_refuses_unsafe_layouts_and_malformed_inputs() {
     let mut bad = source;
     bad[exif + 8..exif + 12].fill(255);
     skipped(&bad, &policy(), ReasonCode::InvalidContainer);
+}
+
+/// A 32×32 8-bit grey BigTIFF: LONG8 strip offset and size, inline XMP,
+/// an out-of-line ICC profile and an EXIF directory whose pointer is LONG8
+/// (16) or IFD8 (18).
+fn bigtiff_fixture(big_endian: bool, pointer: u16) -> Vec<u8> {
+    let short = |n: u16| {
+        if big_endian {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        }
+    };
+    let long = |n: u32| {
+        if big_endian {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        }
+    };
+    let long8 = |n: u64| {
+        if big_endian {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        }
+    };
+    let entry = |out: &mut Vec<u8>, tag: u16, kind: u16, count: u64, value: &[u8]| {
+        out.extend(short(tag));
+        out.extend(short(kind));
+        out.extend(long8(count));
+        let mut field = value.to_vec();
+        field.resize(8, 0);
+        out.extend(field);
+    };
+    let pixels: u64 = 4096;
+    let (icc, child, date) = (272u64, 284u64, 320u64);
+    let mut data = if big_endian {
+        b"MM\0+".to_vec()
+    } else {
+        b"II+\0".to_vec()
+    };
+    data.extend(short(8));
+    data.extend(short(0));
+    data.extend(long8(16));
+    data.extend(long8(12));
+    for (tag, kind, count, value) in [
+        (256, 4, 1, long(32).to_vec()),
+        (257, 4, 1, long(32).to_vec()),
+        (258, 3, 1, short(8).to_vec()),
+        (259, 3, 1, short(1).to_vec()),
+        (262, 3, 1, short(1).to_vec()),
+        (273, 16, 1, long8(pixels).to_vec()),
+        (277, 3, 1, short(1).to_vec()),
+        (278, 4, 1, long(32).to_vec()),
+        (279, 16, 1, long8(1024).to_vec()),
+        (700, 1, 8, b"xmpdata\0".to_vec()),
+        (34665, pointer, 1, long8(child).to_vec()),
+        (34675, 7, 12, long8(icc).to_vec()),
+    ] {
+        entry(&mut data, tag, kind, count, &value);
+    }
+    data.extend(long8(0));
+    assert_eq!(data.len() as u64, icc);
+    data.extend(b"profileICC!!");
+    data.extend(long8(1));
+    entry(&mut data, 36867, 2, 20, &long8(date));
+    data.extend(long8(0));
+    assert_eq!(data.len() as u64, date);
+    data.extend(b"2026:12:22 10:00:00\0");
+    data.resize(pixels as usize, 0);
+    data.extend((0..1024u32).map(|i| (i / 32 * 7 + i % 32) as u8));
+    data
+}
+
+#[test]
+fn bigtiff_stays_bigtiff_with_its_metadata() {
+    for big_endian in [false, true] {
+        for pointer in [16, 18] {
+            let source = bigtiff_fixture(big_endian, pointer);
+            assert_eq!(inspect(&source, &policy().limits).format, ImageFormat::Tiff);
+            let output = accepted(&source, &policy());
+            assert_eq!(&source[..8], &output.bytes[..8]);
+            let a = Tiff::parse(&source).expect("source BigTIFF");
+            let b = Tiff::parse(&output.bytes).expect("optimized BigTIFF");
+            assert_eq!(
+                a.decode(1 << 20).expect("source"),
+                b.decode(1 << 20).expect("copy")
+            );
+            assert!(a.metadata_equal(&b, false));
+            for bytes in [&b"profileICC!!"[..], b"xmpdata", b"2026:12:22 10:00:00"] {
+                assert!(output.bytes.windows(bytes.len()).any(|w| w == bytes));
+            }
+            let date = output
+                .bytes
+                .windows(4)
+                .position(|w| w == b"2026")
+                .expect("EXIF date");
+            let mut changed = output.bytes.clone();
+            changed[date] ^= 1;
+            assert_eq!(
+                validate(&source, &changed, &policy()).reason,
+                Some(ReasonCode::MetadataIntegrityFailed)
+            );
+        }
+    }
+}
+
+#[test]
+fn bigtiff_converts_and_refuses_unsafe_values() {
+    use svelpix_core::{ExportFormat, ExportOptions, ExportOutcome, export};
+    let source = bigtiff_fixture(false, 18);
+    let options = ExportOptions {
+        min_score: 70.0,
+        ..ExportOptions::conversion(ExportFormat::Png)
+    };
+    match export(&source, &options, &policy(), &AtomicBool::new(false)).outcome {
+        ExportOutcome::Exported(png) => assert!(png.bytes.starts_with(b"\x89PNG")),
+        ExportOutcome::Skipped(s) => panic!("{s:?}"),
+    }
+    // A LONG8 value of an unknown tag may be a pointer.
+    let mut unknown = source.clone();
+    let xmp = 16 + 8 + 9 * 20;
+    unknown[xmp..xmp + 2].copy_from_slice(&60000u16.to_le_bytes());
+    unknown[xmp + 2..xmp + 4].copy_from_slice(&16u16.to_le_bytes());
+    unknown[xmp + 4..xmp + 12].copy_from_slice(&1u64.to_le_bytes());
+    skipped(&unknown, &policy(), ReasonCode::UnsupportedMetadataLayout);
+    // Counts beyond 32 bits are refused before any allocation.
+    let mut huge = source.clone();
+    huge[xmp + 4..xmp + 12].copy_from_slice(&(u64::from(u32::MAX) + 1).to_le_bytes());
+    skipped(&huge, &policy(), ReasonCode::UnsupportedMetadataLayout);
+    // A strip pointing past the end of the file.
+    let mut strip = source;
+    let offset = 16 + 8 + 5 * 20 + 12;
+    strip[offset..offset + 8].copy_from_slice(&u64::MAX.to_le_bytes());
+    skipped(&strip, &policy(), ReasonCode::InvalidContainer);
 }
 
 #[test]

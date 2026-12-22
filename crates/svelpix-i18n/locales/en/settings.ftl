@@ -35,6 +35,7 @@ settings-recursive = Include subfolders when adding folders
 settings-unsigned-copies = Omit camera C2PA credentials from optimized copies
 settings-unsigned-in-place = Omit camera C2PA credentials when replacing originals
 settings-unsigned-in-place-hint = The camera signature is removed from the original file. Only a backup keeps the signed photo.
+settings-backup-retention-days = Backup retention in days (0 keeps backups forever)
 
 settings-section-accessibility = Accessibility
 settings-ui-scale = Interface size
@@ -56,7 +57,7 @@ settings-format-gif-hint = Lossless. Comments are kept; GIFs with unknown extens
 settings-format-webp = WebP
 settings-format-webp-hint = Lossless files stay exact. Lossy files follow the quality profile. Animated WebP is skipped.
 settings-format-tiff = TIFF
-settings-format-tiff-hint = Lossless. Skips multi-page TIFF, BigTIFF, DNG/RAW, JPEG-compressed TIFF and files with maker notes.
+settings-format-tiff-hint = Lossless. Skips multi-page TIFF, DNG/RAW, JPEG-compressed TIFF and files with maker notes.
 settings-format-avif = AVIF
 settings-format-avif-hint = Still SDR images only, with a quality profile. Skips transparency, HDR and grids.
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = Removes data that phone cameras store only for 
 settings-discard-hdr = Compress as SDR (discard HDR)
 settings-discard-hdr-hint = Drop supported gain maps from Ultra HDR JPEG and Apple HEIC copies. HDR Motion Photos are skipped.
 settings-unsigned-copies-hint = Some cameras sign photos with C2PA Content Credentials. Any recompression breaks that signature, so these photos are skipped by default. When on, copies are written without the credential; the original keeps it unchanged.
+
+## Explorer integration
+
+settings-section-explorer = Explorer integration
+settings-explorer-send-to = Show in the Send to menu
+settings-explorer-send-to-hint = Adds { $app } to File Explorer’s right-click Send to menu for your Windows account.
+settings-explorer-status-error = Could not check the Send to shortcut.
+settings-explorer-change-error = Could not update the Send to shortcut.
 
 ## Updates
 

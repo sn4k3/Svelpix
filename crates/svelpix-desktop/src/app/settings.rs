@@ -133,9 +133,20 @@ impl SvelpixApp {
             | "settings-unsigned-in-place" => self.jpeg_only_label(key),
             _ => self.t(key),
         };
+        h_flex()
+            .min_w_0()
+            .flex_1()
+            .gap_1()
+            .child(div().min_w_0().child(label.clone()))
+            .child(self.info_hint(key, label))
+    }
+
+    /// The (i) button beside a label; hovering it shows the `{key}-hint`
+    /// message under the label as its title.
+    pub(super) fn info_hint(&self, key: &str, label: SharedString) -> HoverCard {
         let hint = self.t(&format!("{key}-hint"));
         let (title, body) = (label.clone(), hint.clone());
-        let info = HoverCard::new(ElementId::from(format!("{key}-info")))
+        HoverCard::new(ElementId::from(format!("{key}-info")))
             .anchor(Anchor::TopLeft)
             .open_delay(Duration::from_millis(200))
             .close_delay(Duration::from_millis(80))
@@ -154,13 +165,7 @@ impl SvelpixApp {
                     .text_sm()
                     .child(div().font_weight(FontWeight::SEMIBOLD).child(title.clone()))
                     .child(body.clone())
-            });
-        h_flex()
-            .min_w_0()
-            .flex_1()
-            .gap_1()
-            .child(div().min_w_0().child(label))
-            .child(info)
+            })
     }
 
     pub(super) fn info_switch_row(&self, key: &str, switch: Switch) -> gpui_kit::Div {
@@ -284,6 +289,49 @@ impl SvelpixApp {
             )
     }
 
+    #[cfg(windows)]
+    pub(super) fn update_explorer_shortcut(
+        &mut self,
+        enabled: Option<bool>,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::explorer_integration::SendToShortcut;
+
+        if self.explorer_busy {
+            return;
+        }
+        self.explorer_busy = true;
+        cx.spawn(async move |this, cx| {
+            let (status, change_failed) = cx
+                .background_executor()
+                .spawn(async move {
+                    let shortcut = SendToShortcut::for_current_user();
+                    let mut change_failed = false;
+                    if let (Ok(shortcut), Some(enabled)) = (&shortcut, enabled)
+                        && let Err(error) = shortcut.set_enabled(enabled)
+                    {
+                        log::warn!("could not change the Explorer Send to shortcut: {error}");
+                        change_failed = true;
+                    }
+                    let status = shortcut.and_then(|shortcut| shortcut.is_enabled());
+                    (status, change_failed)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Err(error) = &status {
+                    log::warn!("could not read the Explorer Send to shortcut: {error}");
+                }
+                this.explorer_enabled = status.ok();
+                this.explorer_busy = false;
+                if change_failed {
+                    this.notice = Some(this.t("settings-explorer-change-error"));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     pub(super) fn render_settings(
         &self,
         compact: bool,
@@ -326,7 +374,7 @@ impl SvelpixApp {
             || self.t("label-output-not-set"),
             |p| p.display().to_string().into(),
         );
-        v_flex()
+        let page = v_flex()
             .w_full()
             .max_w(rems(58.))
             .mx_auto()
@@ -415,7 +463,8 @@ impl SvelpixApp {
                                     .on_click(cx.listener(|this, _, _, cx| this.choose_output(cx))),
                             ),
                     )
-                    .children(self.general_switches(cx)),
+                    .children(self.general_switches(cx))
+                    .child(self.backup_retention_control()),
             )
             .child(
                 section("settings-section-history", IconName::Calendar)
@@ -441,8 +490,43 @@ impl SvelpixApp {
                     ))
                     .child(row("settings-history-retention").child(retention_buttons)),
             )
-            .children(self.render_preferences(compact, cx))
-            .child(self.render_updates_section(compact, cx))
+            .children(self.render_preferences(compact, cx));
+        #[cfg(windows)]
+        let page = page.child(
+            section("settings-section-explorer", IconName::Folder)
+                .child(toggle(
+                    "settings-explorer-send-to",
+                    Switch::new("explorer-send-to")
+                        .checked(self.explorer_enabled.unwrap_or(false))
+                        .disabled(self.explorer_busy || self.explorer_enabled.is_none())
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.update_explorer_shortcut(Some(*checked), cx);
+                            cx.notify();
+                        })),
+                ))
+                .child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.muted_foreground)
+                        .child(self.t("settings-explorer-send-to-hint")),
+                )
+                .when(
+                    !self.explorer_busy && self.explorer_enabled.is_none(),
+                    |section| {
+                        let message = self.t("settings-explorer-status-error");
+                        section.child(
+                            div()
+                                .id("explorer-send-to-error")
+                                .role(Role::Status)
+                                .aria_label(message.clone())
+                                .text_sm()
+                                .text_color(theme.danger)
+                                .child(message),
+                        )
+                    },
+                ),
+        );
+        page.child(self.render_updates_section(compact, cx))
             .child(self.render_about(compact, window, cx))
     }
 }

@@ -37,9 +37,10 @@ ships yet.
 | GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing, looping and comments are preserved; strip removes the comments. Plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
 | Static WebP (VP8L) | Yes | Exact RGBA in every profile | Includes RGB under transparent pixels. ICCP is always retained. For both VP8L and VP8, stripping drops XMP and reduces EXIF to a single orientation tag for values 2–8. Otherwise it removes EXIF. |
 | Static WebP (VP8) | Yes | Scored profiles only | JPEG score thresholds and candidate budgets, exact alpha. Lossless skips with `UNSUPPORTED_OPERATION`. |
-| Animated or extended WebP | Detected | Animation is skipped with `UNSUPPORTED_OPERATION` | Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
-| Classic TIFF | Yes | Single-image 8/16-bit unsigned grayscale, RGB, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
-| Other TIFF layouts | Detected | Multi-page, BigTIFF and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
+| Animated or extended WebP | Detected | Optimization skips animation with `UNSUPPORTED_OPERATION`; it converts to animated GIF, and animated GIFs convert to it | Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
+| BMP (`.bmp`, `.dib`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Core, info, V2 to V5 headers; 1-, 4- and 8-bit palettes, RLE4, RLE8, 16-bit (555, 565 or bit fields), 24- and 32-bit (alpha only with an alpha mask); bottom-up or top-down; embedded V5 ICC. Linked profiles, JPEG or PNG compression, out-of-range palette indexes and trailing data are skipped. |
+| Classic TIFF and BigTIFF | Yes | Single-image 8/16-bit unsigned grayscale, RGB, unassociated grayscale alpha, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction; a BigTIFF stays a BigTIFF (LONG8 strip offsets). BigTIFF is also a conversion source; its EXIF is carried as classic TIFF, and 64-bit values in carried tags skip with `UNSUPPORTED_METADATA_LAYOUT`. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
+| Other TIFF layouts | Detected | Multi-page and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets (including LONG8 values of unknown tags), counts beyond 32 bits and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
 | Static AVIF | Yes | Scored profiles for supported SDR primary images | Keeps bit depth, subsampling, range, colour signalling and image transforms. Preserves EXIF, XMP and ICC by default. Stripping drops XMP and keeps only non-default EXIF orientation. |
 | Other AVIF layouts | Detected | Skipped | Alpha items, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
 | Static JPEG XL | Yes | Exact modular or scored VarDCT, in bare or boxed form | Keeps ICC, EXIF and XMP by default. Stripping removes XMP and keeps only non-default EXIF orientation. JUMBF requires an unsigned-copy opt-in. |
@@ -92,7 +93,7 @@ system codec.
 | <a name="format-png"></a>PNG | Yes | | Still images. Optimization level 2 by default (0–6). |
 | <a name="format-gif"></a>GIF | Yes | | Frames, timing, palettes and comments are preserved. Unknown extensions are skipped. |
 | <a name="format-webp"></a>WebP | VP8L | VP8 | Still images. Encoder method is fixed at 6. |
-| <a name="format-tiff"></a>TIFF | Yes | | Supported single-image classic TIFF. Multi-page, BigTIFF, DNG/RAW and unsafe metadata layouts are skipped. |
+| <a name="format-tiff"></a>TIFF | Yes | | Supported single-image classic TIFF and BigTIFF. Multi-page, DNG/RAW and unsafe metadata layouts are skipped. |
 | <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images. Speed 8 by default (0–10). |
 | <a name="format-jpeg-xl"></a>JPEG XL | Modular | VarDCT | Still SDR images. Effort defaults to 9 for lossless and 7 for lossy (1–10). |
 | <a name="format-heic"></a>HEIC | | Yes | System codecs: Microsoft’s HEIF and HEVC Store codecs on Windows, ImageIO on macOS, libheif on Linux. Supported stills and tile grids. |
@@ -105,6 +106,13 @@ HEIC format conversion requires a working system encoder and decoder. It
 writes scored 8-bit RGB and skips sources carrying alpha. RGB ICC, EXIF and
 XMP are carried in the HEIF container. If requested metadata cannot be
 preserved, conversion skips the file and reports the affected fields.
+
+| Conversion target | Copy |
+| --- | --- |
+| TIFF (`.tif`) | Lossless little-endian classic TIFF with Deflate, or BigTIFF when the copy would pass 4 GiB, and optional horizontal prediction. Supports 8- and 16-bit grayscale or RGB with optional unassociated alpha, ICC, EXIF, GPS and XMP. Orientation is set to 1. Excluded from Auto. |
+| Animated WebP (`.webp`) | From animated GIF only, at the GIF's size. Lossless, or lossy frames with exact alpha when the lowest frame SSIMULACRA2 score meets the target. Checked by an independent decoder (`image-webp`): every canvas, its shown duration (browsers show 10 ms or less as 100 ms) and the play count must match. Disposed areas and the GIF background become transparent, as browsers show them. |
+| Animated GIF (`.gif`) | From animated WebP only, at its size. A palette of up to 256 colours per frame, exact when a frame has no more, otherwise every frame must meet the SSIMULACRA2 target. Transparency must be fully on or off (or replaced by a colour). Durations are rounded to 10 ms. EXIF and XMP need metadata stripping; non-sRGB profiles are skipped. Frames store only the changed rectangle unless pixels turn transparent. |
+| BMP (`.bmp`) | Lossless 8-bit copy: 24-bit RGB, or 32-bit with an alpha mask (V5 header) for transparency. 16-bit sources are rounded to 8 bits. Non-sRGB ICC profiles are embedded; EXIF and XMP cannot be carried, so they cause a skip unless metadata is stripped. Excluded from Auto. |
 
 ## Resizing
 

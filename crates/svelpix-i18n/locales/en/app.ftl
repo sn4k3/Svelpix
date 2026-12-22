@@ -54,6 +54,8 @@ profile-maximum-quality = Maximum Quality
 profile-maximum-quality-desc = Prioritizes fine detail, even if the file stays larger.
 profile-balanced = Balanced
 profile-balanced-desc = Recommended for most photos. Reduces file size while keeping detail.
+profile-high-compression = High Compression
+profile-high-compression-desc = Noticeably smaller files that still look close to the original.
 profile-maximum-compression = Maximum Compression
 profile-maximum-compression-desc = Prioritizes smaller files. Some fine detail may be lost.
 profile-tip-custom-desc = Uses your chosen settings, with one encode or an adaptive search.
@@ -81,7 +83,7 @@ profile-coding-help = Progressive JPEG shows a rough preview that sharpens as th
 profile-help = This profile encodes once with your settings, or searches adaptively when enabled. Photos are skipped if quality or savings fall short. Supported HDR gain maps are preserved.
 profile-invalid-name = Choose a name between 1 and 48 characters.
 profile-duplicate = A profile with this name already exists. Choose another name.
-profile-quality = quality
+profile-quality = Quality
 profile-score = Minimum SSIMULACRA2
 profile-sampling = Chroma subsampling
 profile-source = Source
@@ -207,7 +209,10 @@ settings-history-forever = Forever
 settings-history-loading = Loading history…
 settings-history-unavailable = History is unavailable: { $error }
 settings-history-empty = The history is empty.
-settings-history-recent = Recent entries (newest first, times in UTC)
+settings-history-recent = Recent entries (newest first, local time)
+settings-history-search = Search file names or paths
+settings-history-matches = Showing { $count } of { $total } matches
+action-history-load-more = Load more
 settings-history-stats = { $entries ->
         [one] { $entries } entry
        *[other] { $entries } entries
@@ -241,7 +246,7 @@ help-donate-paypal = PayPal
 profile-mode = Compression
 profile-mode-help = Adaptive compression searches for the lowest quality, up to your maximum, that still meets the minimum SSIMULACRA2 score. When off, the photo is encoded once at the chosen quality.
 profile-adaptive = Adaptive compression
-profile-quality-range = quality range
+profile-quality-range = Quality range
 profile-quality-range-help = The search starts at the top and goes lower while the photo still meets the minimum score, never below the bottom. A higher bottom guarantees more detail.
 profile-summary-adaptive = Adaptive · Quality { $min }–{ $quality } · Minimum SSIMULACRA2 { $score }
 profile-tip-custom-adaptive = Adaptive quality · { $min }–{ $quality }
@@ -321,8 +326,8 @@ update-error-not-writable = Cannot write to { $path }. Move { $app } to a folder
 update-error-elevation = Administrator rights are needed and no password prompt is available. Install the package from the release page.
 update-error-install = The installation failed ({ $detail }). The current version is unchanged.
 profile-formats =
-    Quality and adaptive search apply to JPEG, lossy WebP and JPEG XL, AVIF, and HEIC.
-    PNG, GIF, TIFF and lossless WebP and JPEG XL remain lossless.
+    Quality and adaptive search apply to AVIF, HEIC, JPEG, lossy JPEG XL and lossy WebP.
+    GIF, lossless JPEG XL, PNG, TIFF and lossless WebP remain lossless.
 
 nav-convert = Convert
 convert-files = Files to convert ({ $count })
@@ -330,9 +335,8 @@ convert-drop-hint = Convert images to another format and keep the originals.
 convert-status-running = Converting…
 convert-status-done = Converted
 convert-output-required = Choose an output folder before converting.
-convert-custom-quality = Custom target
 convert-copy-queue-files = Copy files from queue
-convert-use-queue-quality = Use Queue quality
+convert-use-queue-quality = Use the Queue profile
 convert-retry-skipped = Retry skipped
 convert-retry-skipped-tooltip = Return skipped files to the Convert list ({ $count })
 convert-discard-hdr = Convert HDR to SDR
@@ -348,19 +352,35 @@ convert-another-folder = Another folder
 convert-heic-unavailable = HEIC requires HEIF Image Extensions and HEVC Video Extensions on Windows, ImageIO on macOS, or libheif with libde265 and x265 on Linux.
 settings-format-heic = HEIC
 settings-format-auto = Auto (smallest)
-convert-auto-hint = Converts each image to every format that can keep it, including its transparency, and saves only the smallest copy. Takes longer than a single format.
+convert-auto-hint = Tries compatible formats that can preserve the image, including its transparency, and saves the smallest copy. Auto takes longer than choosing a single format.
 convert-gif-hint = GIF keeps up to 256 colours and transparency that is fully on or off. Photos rarely reach the quality target. GIF cannot carry EXIF or XMP, so turn on “{ settings-strip-metadata }” for photos that have them.
 convert-target-format = Target format
+convert-target-format-hint =
+    The file type of the copies. What each one is good for:
+    Auto: the smallest copy among the formats that suit the image.
+    AVIF: small photos for the web.
+    BMP: old Windows programs; uncompressed and large.
+    GIF: simple graphics and animations, up to 256 colours.
+    HEIC: photos for Apple devices.
+    JPEG: photos that open anywhere.
+    JPEG XL: the best quality for the size; few apps open it yet.
+    PNG: screenshots, logos and transparency, without loss.
+    TIFF: printing, editing and archiving, without loss.
+    WebP: web pages, with transparency; keeps GIF animations.
+convert-profile = Profile
+convert-profile-hint = The same profiles as the queue, including your custom ones. Each copy gets the smallest file that still reaches the profile’s minimum SSIMULACRA2 score: around 90 and above is hard to tell apart, 70 looks good at normal size. A custom profile also sets the quality, or the range it searches, and its JPEG settings apply to JPEG copies. Lossless keeps every pixel, for formats that can be lossless.
+convert-quality-range = Adaptive quality · { $low }–{ $high }
 convert-png-lossless = PNG is always lossless.
+convert-tiff-lossless = TIFF is always lossless.
+convert-format-bmp = BMP
+convert-bmp-lossless = BMP uses uncompressed 8-bit RGB and can keep transparency.
 convert-alpha-hint = Images with transparency will be skipped.
-convert-lossless = { profile-lossless }
-convert-lossless-hint = Keeps every pixel exactly as in the original. Copies are usually larger than quality-scored ones and need no score.
 convert-discard-hdr-hint = Uses the SDR base of supported Ultra HDR JPEG and Apple HEIF gain-map photos and drops the gain map. When off, these photos are skipped.
 convert-replace-transparency-hint = Fills transparent areas with the colour you pick, so the copy is fully opaque. When off, transparency is kept where the target format supports it; otherwise the image is skipped.
 convert-strip-metadata = { settings-strip-metadata }
 convert-strip-metadata-hint = Leaves EXIF and XMP (camera, date and location details) out of the copies. The colour profile is kept, and the orientation is already applied to the pixels.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Adds a short comment to JPEG, PNG and GIF copies saying they were converted by { $app }, with its version, target format and size. It helps identify converted copies, including in other tools. The comment adds about 60 bytes. WebP, AVIF, JPEG XL and HEIC copies do not get it.
+convert-comment-hint = Adds a short comment to JPEG, PNG and GIF copies saying they were converted by { $app }, with its version, target format and size. It helps identify converted copies, including in other tools. The comment adds about 60 bytes. WebP, AVIF, JPEG XL, HEIC, TIFF and BMP copies do not get it.
 
 statistics-conversions = Conversions
 statistics-conversions-none = No format conversions yet.

@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use svelpix_core::{EngineInfo, ImageFormat, Profile};
@@ -28,6 +29,8 @@ pub const HISTORY_FILE_NAME: &str = "history.sqlite3";
 pub const HISTORY_SCHEMA_VERSION: i64 = 1;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const SECONDS_PER_DAY: i64 = 86_400;
+const PATH_MATCH: &str = "WHERE ?1 IS NULL OR instr(history_lower(source_path), ?1) > 0
+                      OR instr(history_lower(output_path), ?1) > 0";
 
 /// History preferences (part of the settings file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -190,6 +193,13 @@ pub struct HistoryEntry {
     pub saved_bytes: u64,
 }
 
+/// One page and the number of entries matching its search across all pages.
+#[derive(Debug)]
+pub struct HistoryPage {
+    pub entries: Vec<HistoryEntry>,
+    pub total: u64,
+}
+
 /// An open history database.
 #[derive(Debug)]
 pub struct History {
@@ -275,6 +285,17 @@ impl History {
     }
 
     fn init(conn: Connection) -> Result<Self, HistoryError> {
+        // SQLite's built-in lower() only handles ASCII.
+        conn.create_scalar_function(
+            "history_lower",
+            1,
+            FunctionFlags::SQLITE_UTF8 | FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                Ok(ctx
+                    .get::<Option<String>>(0)?
+                    .map(|path| path.to_lowercase()))
+            },
+        )?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version > HISTORY_SCHEMA_VERSION {
             return Err(HistoryError::NewerSchema(version));
@@ -637,13 +658,44 @@ impl History {
 
     /// The most recent entries, newest first.
     pub fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>, HistoryError> {
-        let mut stmt = self.conn.prepare(
+        Self::query_entries(&self.conn, None, 0, limit)
+    }
+
+    /// Find a literal substring in either stored path, ignoring case.
+    /// An absent or empty search includes entries with no stored paths.
+    pub fn search_page(
+        &self,
+        search: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<HistoryPage, HistoryError> {
+        let search = search.filter(|s| !s.is_empty()).map(str::to_lowercase);
+        // Both reads use the same snapshot if another process records or clears history.
+        let tx = self.conn.unchecked_transaction()?;
+        let total = tx.query_row(
+            &format!("SELECT COUNT(*) FROM files {PATH_MATCH}"),
+            [search.as_deref()],
+            |row| row.get::<_, i64>(0).map(to_u64),
+        )?;
+        let entries = Self::query_entries(&tx, search.as_deref(), offset, limit)?;
+        tx.commit()?;
+        Ok(HistoryPage { entries, total })
+    }
+
+    fn query_entries(
+        conn: &Connection,
+        search: Option<&str>,
+        offset: usize,
+        limit: usize,
+    ) -> Result<Vec<HistoryEntry>, HistoryError> {
+        let mut stmt = conn.prepare(&format!(
             "SELECT recorded_at, interface, profile, engine, source_path, output_path,
                     source_hash, output_hash, status, reason, method, quality, score,
                     original_bytes, output_bytes, saved_bytes
-             FROM files ORDER BY recorded_at DESC, id DESC LIMIT ?1",
-        )?;
-        let rows = stmt.query_map([to_i64(limit as u64)], |r| {
+             FROM files {PATH_MATCH} ORDER BY recorded_at DESC, id DESC LIMIT ?2 OFFSET ?3",
+        ))?;
+        let bounds = params![search, to_i64(limit as u64), to_i64(offset as u64)];
+        let rows = stmt.query_map(bounds, |r| {
             Ok(HistoryEntry {
                 recorded_at: r.get(0)?,
                 interface: r.get(1)?,
@@ -741,6 +793,85 @@ mod tests {
             profile: Profile::Balanced,
             privacy_mode,
         }
+    }
+
+    #[test]
+    fn history_search_matches_either_path_and_treats_wildcards_literally() {
+        let mut h = History::open_in_memory().expect("open");
+        let mut source = result(FileStatus::Skipped, None);
+        source.source_path = PathBuf::from("C:/Fotos/ÁLBUM/100%_A.jpg");
+        let mut output = result(FileStatus::Optimized, Some("out"));
+        output.output_path = Some(PathBuf::from("D:/Processed/álbum-copy.jpg"));
+        h.record(&ctx(false), &[source.clone(), output], 100)
+            .expect("record");
+        h.record(&ctx(true), &[source], 101)
+            .expect("record privately");
+
+        let page = h
+            .search_page(Some("ÁlBuM"), 0, 100)
+            .expect("search either path");
+        assert_eq!(page.total, 2);
+        assert_eq!(
+            page.entries[0].output_path.as_deref(),
+            Some("D:/Processed/álbum-copy.jpg")
+        );
+        assert_eq!(
+            page.entries[1].source_path.as_deref(),
+            Some("C:/Fotos/ÁLBUM/100%_A.jpg")
+        );
+
+        let page = h.search_page(Some("%_a"), 0, 100).expect("search literal");
+        assert_eq!(page.total, 1);
+        assert_eq!(page.entries[0].status, "skipped");
+        assert_eq!(
+            h.search_page(Some(""), 0, 100).expect("unfiltered").total,
+            3
+        );
+    }
+
+    #[test]
+    fn history_page_orders_by_time_then_id_before_applying_bounds() {
+        let mut h = History::open_in_memory().expect("open");
+        for (path, time) in [
+            ("match-first.jpg", 200),
+            ("match-oldest.jpg", 100),
+            ("other.jpg", 250),
+            ("match-second.jpg", 200),
+        ] {
+            let mut row = result(FileStatus::Skipped, None);
+            row.source_path = PathBuf::from(path);
+            h.record(&ctx(false), &[row], time).expect("record");
+        }
+
+        let page = h.search_page(None, 1, 2).expect("page");
+        assert_eq!(page.total, 4);
+        assert_eq!(page.entries.len(), 2);
+        assert_eq!(
+            page.entries[0].source_path.as_deref(),
+            Some("match-second.jpg")
+        );
+        assert_eq!(
+            page.entries[1].source_path.as_deref(),
+            Some("match-first.jpg")
+        );
+
+        let page = h.search_page(Some("MATCH"), 1, 1).expect("filtered page");
+        assert_eq!(page.total, 3);
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(
+            page.entries[0].source_path.as_deref(),
+            Some("match-first.jpg")
+        );
+
+        let end = h.search_page(Some("match"), 3, 1).expect("past the end");
+        assert_eq!(end.total, 3);
+        assert!(end.entries.is_empty());
+        assert!(
+            h.search_page(None, 0, 0)
+                .expect("zero limit")
+                .entries
+                .is_empty()
+        );
     }
 
     #[test]

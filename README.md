@@ -45,7 +45,8 @@
 Svelpix is an open-source, offline image optimizer and converter for Windows 11,
 Linux and macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF,
 WebP, TIFF, AVIF, JPEG XL and, with the system codecs, HEIC, or to convert them
-to JPEG, PNG, WebP, AVIF, JPEG XL, HEIC or GIF, or to whichever is smallest.
+to JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF or BMP. Auto picks the smallest
+accepted copy, excluding TIFF, BMP and the source format.
 Supported lossless paths preserve pixels. Scored paths measure perceptual
 quality before accepting a smaller file. Optimized copies retain their source format. If the file cannot be
 processed safely or the savings fall short, the app explains why it skipped it.
@@ -119,8 +120,9 @@ first rule is to do no harm:
 | Static PNG | Lossless copies in every profile, with full-depth pixel verification and retained chunks copied byte-for-byte |
 | Animated PNG (APNG) | Detected and skipped |
 | GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays, looping and comments preserved. Unrecognized or unsupported extensions are skipped. |
-| Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are skipped. |
+| Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are not optimized; they convert to animated GIF, and animated GIFs convert to animated WebP. |
 | Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
+| BMP | Inspect and convert still BMP files. The optimization queue skips them. |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
 | HEIF/HEIC | Scored optimization of supported HEVC stills and grids through the system codecs: Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its libde265 and x265 plugins on Linux |
@@ -144,6 +146,7 @@ The full matrix, including every skip reason, is in
 | Lossless | Decoded pixels bit-identical to the original | Archives where nothing may change |
 | Maximum quality | Lossless, or SSIMULACRA2 ≥ 95 | Visually lossless archives |
 | Balanced (default) | Lossless, or SSIMULACRA2 ≥ 90 | Everyday photos |
+| High compression | Lossless, or SSIMULACRA2 ≥ 85 | Online albums and storage |
 | Maximum compression | Lossless, or SSIMULACRA2 ≥ 80 | Sharing and the web |
 
 Lossless candidates rebuild only the JPEG's entropy coding (optimized Huffman

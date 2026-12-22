@@ -47,6 +47,8 @@ profile-maximum-quality = Calidad máxima
 profile-maximum-quality-desc = Prioriza los detalles finos aunque el archivo ocupe más espacio.
 profile-balanced = Equilibrado
 profile-balanced-desc = Recomendado para la mayoría de las fotos. Reduce el tamaño y conserva los detalles.
+profile-high-compression = Compresión alta
+profile-high-compression-desc = Archivos bastante más pequeños que siguen pareciéndose al original.
 profile-maximum-compression = Compresión máxima
 profile-maximum-compression-desc = Prioriza archivos más pequeños. Puede perderse algo de detalle.
 profile-tip-custom-desc = Usa los ajustes elegidos, con una codificación o una búsqueda adaptativa.
@@ -185,7 +187,10 @@ settings-history-forever = Siempre
 settings-history-loading = Cargando historial…
 settings-history-unavailable = Historial no disponible: { $error }
 settings-history-empty = Historial vacío.
-settings-history-recent = Entradas recientes (más nuevas primero, UTC)
+settings-history-recent = Entradas recientes (más nuevas primero, hora local)
+settings-history-search = Buscar nombres o rutas de archivos
+settings-history-matches = Se muestran { $count } de { $total } resultados
+action-history-load-more = Cargar más
 settings-history-stats = Entradas: { $entries } · Optimizados: { $optimized } · Ahorro total: { $saved }
 action-clear-history = Borrar historial
 action-clear-history-confirm = Vuelve a pulsar para borrar todo
@@ -293,8 +298,8 @@ update-error-not-writable = No se puede escribir en { $path }. Mueve { $app } a 
 update-error-elevation = Se necesitan permisos de administrador y no hay forma de pedir la contraseña. Instala el paquete desde la página de la versión.
 update-error-install = La instalación falló ({ $detail }). La versión actual no ha cambiado.
 profile-formats =
-    La calidad y la búsqueda adaptativa se aplican a JPEG, WebP y JPEG XL con pérdidas, AVIF y HEIC.
-    PNG, GIF, TIFF y WebP y JPEG XL sin pérdidas se mantienen sin pérdidas.
+    La calidad y la búsqueda adaptativa se aplican a AVIF, HEIC, JPEG, JPEG XL con pérdidas y WebP con pérdidas.
+    GIF, JPEG XL sin pérdidas, PNG, TIFF y WebP sin pérdidas se mantienen sin pérdidas.
 
 nav-convert = Convertir
 convert-files = Archivos para convertir ({ $count })
@@ -302,9 +307,8 @@ convert-drop-hint = Convierte imágenes a otro formato y conserva los originales
 convert-status-running = Convirtiendo…
 convert-status-done = Convertida
 convert-output-required = Elige una carpeta de destino antes de convertir.
-convert-custom-quality = Objetivo personalizado
 convert-copy-queue-files = Copiar archivos de la cola
-convert-use-queue-quality = Usar la calidad de la cola
+convert-use-queue-quality = Usar el perfil de la cola
 convert-retry-skipped = Reintentar omitidos
 convert-retry-skipped-tooltip = Devolver los archivos omitidos a la lista de conversión ({ $count })
 convert-discard-hdr = Convertir HDR a SDR
@@ -320,19 +324,35 @@ convert-another-folder = Otra carpeta
 convert-heic-unavailable = HEIC requiere las Extensiones de imagen HEIF y las Extensiones de vídeo HEVC en Windows, ImageIO en macOS o libheif con libde265 y x265 en Linux.
 settings-format-heic = HEIC
 settings-format-auto = Automático (el más pequeño)
-convert-auto-hint = Convierte cada imagen a todos los formatos que pueden conservarla, incluida su transparencia, y guarda solo la copia más pequeña. Tarda más que un solo formato.
+convert-auto-hint = Prueba formatos compatibles que conservan la imagen, incluida su transparencia, y guarda la copia más pequeña. El modo automático tarda más que elegir un solo formato.
 convert-gif-hint = GIF guarda hasta 256 colores y una transparencia total o nula. Las fotos rara vez alcanzan el objetivo de calidad. GIF no admite EXIF ni XMP, así que activa «{ settings-strip-metadata }» en las fotos que los tengan.
 convert-target-format = Formato de destino
+convert-target-format-hint =
+    El tipo de archivo de las copias. Para qué sirve cada uno:
+    Automático: la copia más pequeña entre los formatos adecuados para la imagen.
+    AVIF: fotos pequeñas para la web.
+    BMP: programas antiguos de Windows; sin compresión y grande.
+    GIF: gráficos sencillos y animaciones, hasta 256 colores.
+    HEIC: fotos para dispositivos Apple.
+    JPEG: fotos que se abren en cualquier sitio.
+    JPEG XL: la mejor calidad para su tamaño; aún pocas aplicaciones lo abren.
+    PNG: capturas de pantalla, logotipos y transparencia, sin pérdida.
+    TIFF: impresión, edición y archivo, sin pérdida.
+    WebP: páginas web, con transparencia; conserva las animaciones GIF.
+convert-profile = Perfil
+convert-profile-hint = Los mismos perfiles que la cola, incluidos los personalizados. Cada copia usa el archivo más pequeño que aún alcanza la puntuación SSIMULACRA2 mínima del perfil: desde unos 90 cuesta notar la diferencia y 70 se ve bien a tamaño normal. Un perfil personalizado también fija la calidad, o el rango que busca, y sus ajustes JPEG se aplican a las copias JPEG. Sin pérdida conserva cada píxel, en los formatos que lo permiten.
+convert-quality-range = Calidad adaptativa · { $low }–{ $high }
 convert-png-lossless = PNG siempre es sin pérdida.
+convert-tiff-lossless = TIFF siempre es sin pérdida.
+convert-format-bmp = BMP
+convert-bmp-lossless = BMP usa RGB de 8 bits sin compresión y puede conservar la transparencia.
 convert-alpha-hint = Se omitirán las imágenes con transparencia.
-convert-lossless = { profile-lossless }
-convert-lossless-hint = Conserva cada píxel exactamente como en el original. Las copias suelen ser más grandes que las evaluadas por calidad y no necesitan puntuación.
 convert-discard-hdr-hint = Usa la base SDR de las fotos Ultra HDR JPEG y Apple HEIF con mapa de ganancia compatibles y descarta el mapa de ganancia. Si está desactivado, estas fotos se omiten.
 convert-replace-transparency-hint = Rellena las zonas transparentes con el color que elijas para que la copia sea totalmente opaca. Si está desactivado, la transparencia se conserva cuando el formato de destino la admite; si no, la imagen se omite.
 convert-strip-metadata = { settings-strip-metadata }
 convert-strip-metadata-hint = Deja fuera de las copias los datos EXIF y XMP (cámara, fecha y ubicación). Se conserva el perfil de color y la orientación ya se aplica a los píxeles.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Añade a las copias JPEG, PNG y GIF un breve comentario que indica que se convirtieron con { $app }, con su versión, el formato de destino y el tamaño. Ayuda a identificar las copias convertidas, también en otras herramientas. El comentario ocupa unos 60 bytes. Las copias WebP, AVIF, JPEG XL y HEIC no lo reciben.
+convert-comment-hint = Añade a las copias JPEG, PNG y GIF un breve comentario que indica que se convirtieron con { $app }, con su versión, el formato de destino y el tamaño. Ayuda a identificar las copias convertidas, también en otras herramientas. El comentario ocupa unos 60 bytes. Las copias WebP, AVIF, JPEG XL, HEIC, TIFF y BMP no lo reciben.
 
 statistics-conversions = Conversiones
 statistics-conversions-none = Aún no hay conversiones de formato.

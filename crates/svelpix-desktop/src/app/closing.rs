@@ -70,11 +70,43 @@ impl SvelpixApp {
     }
 
     pub(super) fn render_close_dialog(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        Self::render_alert(
+            "close-dialog",
+            self.t("close-busy-title"),
+            self.t("close-busy-detail"),
+            [
+                Button::new("close-dialog-quit")
+                    .small()
+                    .danger()
+                    .label(self.t("close-busy-close"))
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.confirm_close(window, cx);
+                    })),
+                Button::new("close-dialog-keep")
+                    .small()
+                    .primary()
+                    .label(self.t("close-busy-keep"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_close_dialog(cx);
+                    })),
+            ],
+            cx,
+        )
+    }
+
+    /// An in-app question in the app's theme, over a dimmed window that
+    /// takes no clicks.
+    pub(super) fn render_alert<const N: usize>(
+        id: &'static str,
+        title: SharedString,
+        detail: SharedString,
+        buttons: [Button; N],
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<N> {
         let theme = cx.theme();
-        let title = self.t("close-busy-title");
         gpui_kit::deferred(
             div()
-                .id("close-dialog-overlay")
+                .id(SharedString::from(format!("{id}-overlay")))
                 .absolute()
                 .inset_0()
                 .occlude()
@@ -84,7 +116,7 @@ impl SvelpixApp {
                 .bg(gpui_kit::black().opacity(0.35))
                 .child(
                     v_flex()
-                        .id("close-dialog")
+                        .id(id)
                         .role(Role::AlertDialog)
                         .aria_label(title.clone())
                         .w(rems(30.))
@@ -103,31 +135,8 @@ impl SvelpixApp {
                                 .child(Icon::new(IconName::TriangleAlert).text_color(theme.warning))
                                 .child(title),
                         )
-                        .child(div().text_sm().child(self.t("close-busy-detail")))
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .justify_end()
-                                .flex_wrap()
-                                .child(
-                                    Button::new("close-dialog-quit")
-                                        .small()
-                                        .danger()
-                                        .label(self.t("close-busy-close"))
-                                        .on_click(cx.listener(|this, _, window, cx| {
-                                            this.confirm_close(window, cx);
-                                        })),
-                                )
-                                .child(
-                                    Button::new("close-dialog-keep")
-                                        .small()
-                                        .primary()
-                                        .label(self.t("close-busy-keep"))
-                                        .on_click(cx.listener(|this, _, _, cx| {
-                                            this.dismiss_close_dialog(cx);
-                                        })),
-                                ),
-                        ),
+                        .child(div().text_sm().child(detail))
+                        .child(h_flex().gap_2().justify_end().flex_wrap().children(buttons)),
                 ),
         )
         .with_priority(3)

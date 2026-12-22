@@ -3,10 +3,10 @@
 Gates follow the private master specification (v1.7, section 18; not in the
 repository). An item is done only with evidence: a command that was run and
 its result, or a recorded manual check. Version 0.1.0 shipped on 2026-12-18
-with Gates A to C. Version 1.0.0 (prepared 2026-12-21, not yet published)
-adds multi-format optimization, HEIC through the system codecs and format
-conversion. Earlier evidence tables are in the Git history of this file.
-Last updated: 2026-12-21.
+with Gates A to C. Version 1.0.0, released on 2026-12-22, adds multi-format
+optimization, HEIC through the system codecs and format conversion. Earlier
+evidence tables are in the Git history of this file.
+Last updated: 2026-12-22.
 
 ## 1.0.0 release evidence (local, Windows 11 x64, Rust 1.100.1, 2026-12-21)
 
@@ -18,6 +18,7 @@ Last updated: 2026-12-21.
 | `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
 | `./scripts/check-branding.ps1 -RequirePublicRelease` | ok |
 | GitHub workflows on `db3d8c7` | CI (Windows x64, Linux x64/ARM64, macOS ARM64), Security and CodeQL pass; the informational macOS step that requires HEIC through ImageIO passes on the hosted macOS 15 runner |
+| Manual checks in the running app (by the owner) | pass: Convert screen, previews and queue import; multi-format queue and comparison (PNG, GIF first frame, WebP, TIFF, AVIF, JPEG XL, HEIC); search, filter, sort, multi-selection, interface size, high contrast, reduced motion, resource settings, persistent queue, settings import/export, MCP page; live theme and language switching and keyboard shortcuts; ICC-converted preview; CJK at other window sizes, display scaling, preview and results screens; interactive MSI installer and install scripts |
 
 ## Shipped
 
@@ -52,23 +53,27 @@ Last updated: 2026-12-21.
   format conversion to every target plus **Auto (smallest)**
   ([0018](adr/0018-format-conversion.md)); shared file picker and per-format
   settings. Covered by automated tests on generated fixtures.
+- **Also in 1.0.0 (added after the first evidence run):** TIFF as an explicit, lossless conversion
+  target (not in Auto; camera EXIF carried, thumbnail dropped); BMP as a
+  conversion source (core to V5 headers, palettes, RLE, bit fields, embedded
+  ICC; optimization skips it) and an explicit target (not in Auto); history
+  search, paging and local-time display; opt-in automatic backup retention
+  (off by default, never enabled by a settings import); MCP progress
+  notifications exercised by a client test (which fixed a missing final
+  update); a per-user "Send to" shortcut in the MSI and a Windows-only
+  Settings switch that adds or removes it (also for the portable ZIP); a first libFuzzer
+  campaign ([FUZZING](FUZZING.md)); the Convert list in alphabetical order
+  with Auto first. Local evidence on 2026-12-22: `cargo fmt
+  --check`, `cargo clippy -D warnings`, `cargo test --workspace` (397 passed,
+  1 ignored), `cargo deny check` and the branding check pass. A shortcut
+  written by the app was launched by Windows with file arguments. The MSI and
+  the new desktop controls are not yet built or checked by hand.
 
 ## Open items
 
-### Checks by hand in the running app
+### Accessibility
 
-- Convert: the screen, its previews and queue import.
-- The multi-format queue and comparison (PNG, GIF first frame, WebP, TIFF,
-  AVIF, JPEG XL, HEIC previews).
-- The v1.7 desktop additions: search, filter, sort, multi-selection,
-  interface size, high contrast, reduced motion, resource settings,
-  persistent queue, settings import/export, MCP page.
-- Live theme and language switching, and the keyboard shortcuts (no manual
-  or screen-reader pass yet).
-- The ICC-converted preview (unit-tested only).
-- CJK: other window sizes, display scaling, preview and results screens.
-- The interactive (non-silent) MSI installer, and the install scripts against
-  a published release.
+- A screen-reader pass of the desktop app.
 
 ### Real files and calibration
 
@@ -90,22 +95,28 @@ Last updated: 2026-12-21.
 
 - HEIC on a physical Mac (only the hosted macOS 15 runner so far).
 - In-place replacement on FAT/exFAT and network drives, real power-loss
-  tests, automatic backup retention (manual `journal prune` exists).
-- MCP: MCP Inspector or real-client verification, progress notifications
-  exercised by a test or client, cross-process reservations.
-- A fuzzing campaign under libFuzzer with recorded results.
+  tests.
+- MCP: MCP Inspector or real-client verification, cross-process
+  reservations.
+- Longer fuzzing with instrumented C codecs and real AVIF, HEIC and JPEG XL
+  seeds, a first run of the new `bmp` target, and a `tiff` target for the
+  classic TIFF and BigTIFF parser, which no target reaches yet
+  ([FUZZING](FUZZING.md) lists the limits of the first campaign).
 - Benchmark numbers from the new runner.
 
 ### Product
 
-- History: search, paging and local-time display (times are in UTC).
 - CLI: clap's parse errors and syntax tokens such as `[default: …]` are
   still English.
 - Native-speaker review of the catalogs (especially `nl`, `ko`, `zh-Hant`
   and CJK).
-- Shell integration.
-- Animated WebP, multi-page TIFF, BigTIFF, AVIF with alpha or HDR, and RAW
-  stay out of scope for now.
+- Explorer context-menu verbs (only the "Send to" shortcut exists). The
+  shortcut the app writes has no shell ID list, so its Properties dialog shows
+  no target; launching and Send to work.
+- Optimizing animated WebP in place (it converts to and from animated GIF),
+  multi-page TIFF, AVIF with alpha or HDR, and RAW stay out of scope for now. AVIF alpha needs an exact alpha plane
+  ([0018](adr/0018-format-conversion.md)), and rav1e 0.8.1 has no lossless
+  mode.
 
 ## Owner-side items
 

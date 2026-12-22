@@ -41,6 +41,10 @@ queue-selected =
     }
 action-retry = 다시 시도
 action-remove = 목록에서 제거
+remove-confirm-title = 목록에서 제거할까요?
+remove-confirm-queue = 선택한 이미지 { $count }개를 대기열에서 제거하시겠습니까?
+remove-confirm-convert = 선택한 이미지 { $count }개를 변환 목록에서 제거하시겠습니까?
+remove-confirm-note = 디스크의 파일은 변경되지 않습니다.
 action-show-in-folder = 폴더에서 보기
 action-clear-selection = 선택 해제
 notice-queue-restored =

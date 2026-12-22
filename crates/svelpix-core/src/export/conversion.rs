@@ -5,11 +5,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use svelpix_codecs::lossless::{
     Metadata,
     avif::{self, Avif},
+    bmp::{self, Bmp},
     gif::Gif,
     heif::{self, Heif},
     jxl::{self, Jxl},
     png::{self, Png},
-    tiff::Tiff,
+    tiff::{self, Tiff},
     webp::{self, Webp},
 };
 use svelpix_codecs::{
@@ -30,8 +31,10 @@ use super::{
 };
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationReport};
-use crate::policy::{OptimizationPolicy, Profile};
+use crate::policy::{CustomProfile, OptimizationPolicy, Profile, Sampling};
 use crate::reason::ReasonCode as R;
+
+mod animation;
 
 const EXIF: &[u8] = b"Exif\0\0";
 const XMP: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
@@ -125,7 +128,7 @@ fn convert_any(
     }
 }
 
-/// Converts to every supported format and keeps the smallest accepted copy.
+/// Tries the Auto candidates and keeps the smallest accepted copy.
 /// Each format applies its own rules, so one that cannot keep the image's
 /// transparency, metadata or quality target is skipped as it would be on its
 /// own. The source format is left out unless transparency is replaced.
@@ -140,14 +143,35 @@ fn auto(
     let mut failure: Option<Failure> = None;
     let mut tried = Vec::new();
     let mut evaluated = 0;
-    for target in ExportFormat::Auto.outputs() {
-        if (options.lossless && !target.supports_lossless())
+    // Only GIF and WebP hold animations. A lossless GIF copy is possible when
+    // every frame has at most 256 colours; its conversion checks that.
+    let animated = animation::is_animated(inspection.format, data)?;
+    let mut targets = if animated {
+        vec![ExportFormat::Gif, ExportFormat::Webp]
+    } else {
+        ExportFormat::Auto.outputs()
+    };
+    // Formats sure to be larger only run when nothing else gave a copy, so
+    // Auto never ends empty-handed where it used to succeed.
+    let larger = |target: ExportFormat| {
+        !animated && sure_to_be_larger(target, data, inspection.format, options)
+    };
+    targets.sort_by_key(|&target| larger(target));
+    for target in targets {
+        if (options.lossless && !target.supports_lossless() && !animated)
             || (target.image_format() == inspection.format && options.background.is_none())
         {
             continue;
         }
         if cancel.load(Ordering::Relaxed) {
             return Err((R::Cancelled, "cancelled".into()));
+        }
+        if best.is_some() && larger(target) {
+            tried.push(format!(
+                "{} not tried (a lossless or palette copy of a lossy source is larger)",
+                target.id()
+            ));
+            continue;
         }
         let single = ExportOptions {
             format: target,
@@ -227,7 +251,14 @@ fn convert(
             "conversion cannot carry the Motion Photo video".into(),
         ));
     }
-    check_capability(inspection)?;
+    let animated = animation::is_animated(inspection.format, data)?;
+    // Inspection refuses animated WebP for optimization; conversion reads it.
+    if !(animated
+        && inspection.format == ImageFormat::Webp
+        && inspection.capability.reason == Some(R::UnsupportedOperation))
+    {
+        check_capability(inspection)?;
+    }
     if discard && !matches!(inspection.format, ImageFormat::Jpeg | ImageFormat::Heif) {
         return Err((
             R::UnsupportedHdrVariant,
@@ -243,6 +274,9 @@ fn convert(
             R::UnsupportedOperation,
             "invalid conversion settings".into(),
         ));
+    }
+    if animated {
+        return animation::convert(inspection.format, data, options, policy, cancel);
     }
     if target == ExportFormat::Heic {
         heif::availability().map_err(|error| (R::UnsupportedOperation, error.to_string()))?;
@@ -386,13 +420,21 @@ fn convert(
     } else if let Some(exif) = &mut metadata.exif {
         normalize_exif(exif);
     }
+    if matches!(target, ExportFormat::Gif | ExportFormat::Bmp)
+        && (metadata.exif.is_some() || metadata.xmp.is_some())
+    {
+        return Err((
+            R::UnsupportedMetadataLayout,
+            format!(
+                "{} cannot carry EXIF or XMP; remove metadata to convert",
+                target.image_format().name()
+            ),
+        ));
+    }
+    if target == ExportFormat::Bmp {
+        resized.quantize(8);
+    }
     if gif {
-        if metadata.exif.is_some() || metadata.xmp.is_some() {
-            return Err((
-                R::UnsupportedMetadataLayout,
-                "GIF cannot carry EXIF or XMP; remove metadata to convert".into(),
-            ));
-        }
         // GIF has no colour profile: its colours are read as sRGB.
         let color = profile(metadata.icc.as_deref())?;
         if color
@@ -413,7 +455,13 @@ fn convert(
         metadata.icc = None;
         resized = gif_raster(resized);
     }
-    let exact = target == ExportFormat::Png || options.lossless;
+    let exact = target.always_lossless() || options.lossless;
+    // Only these reference depths map exactly to all their levels on an 8-bit grid.
+    let tiff_depth = if matches!(depth, 1 | 2 | 4 | 8) {
+        8
+    } else {
+        16
+    };
     let color = if !exact || target == ExportFormat::Webp {
         profile(metadata.icc.as_deref())?
     } else {
@@ -429,7 +477,9 @@ fn convert(
             format!("{} requires an RGB ICC profile", target.id()),
         ));
     }
-    let comment = (!policy.omit_comment).then(|| {
+    let comment = (!policy.omit_comment
+        && !matches!(target, ExportFormat::Tiff | ExportFormat::Bmp))
+    .then(|| {
         format!(
             "Exported by {} {} | format={}-{} size={}x{}",
             crate::identity().display_name,
@@ -494,7 +544,7 @@ fn convert(
             }
             ExportFormat::Jpeg => jpeg_encode(
                 &resized.metric_image().map_err(metric)?,
-                quality,
+                jpeg_params(options.custom, quality, resized.channels <= 2),
                 &metadata,
                 comment.as_deref(),
             ),
@@ -506,6 +556,12 @@ fn convert(
                 comment.as_deref(),
             )
             .map_err(failure),
+            ExportFormat::Tiff => {
+                tiff::encode(&resized, tiff_depth, &metadata, cancelled).map_err(failure)
+            }
+            ExportFormat::Bmp => {
+                bmp::encode(&resized, metadata.icc.as_deref(), cancelled).map_err(failure)
+            }
             ExportFormat::Webp => {
                 webp::encode(&resized, exact, quality, &metadata).map_err(failure)
             }
@@ -530,7 +586,7 @@ fn convert(
             .map_err(failure),
         }
     };
-    let decode = |bytes: &[u8]| -> Result<Samples, Failure> {
+    let decode_other = |bytes: &[u8]| -> Result<(Samples, [bool; 3]), Failure> {
         let (samples, actual) = if target == ExportFormat::Heic {
             let container = Heif::parse(bytes, false).map_err(failure)?;
             let actual =
@@ -562,19 +618,65 @@ fn convert(
                 _ => false,
             })
         };
-        let changed = [
-            (
-                "ICC",
+        Ok((
+            samples,
+            [
                 actual.icc != metadata.icc
                     && (target != ExportFormat::Heic || metadata.icc.is_some())
                     && !named()?,
-            ),
-            ("EXIF", actual.exif != metadata.exif),
-            ("XMP", actual.xmp != metadata.xmp),
-        ];
-        if changed.iter().any(|&(_, changed)| changed) {
-            let fields = changed
+                actual.exif != metadata.exif,
+                actual.xmp != metadata.xmp,
+            ],
+        ))
+    };
+    let mut thumbnail_dropped = false;
+    let mut decode = |bytes: &[u8]| -> Result<Samples, Failure> {
+        let (samples, changed) = if target == ExportFormat::Tiff {
+            let tiff = Tiff::parse_conversion_output(bytes).map_err(failure)?;
+            let (samples, depth) = tiff.samples(budget).map_err(failure)?;
+            if depth != tiff_depth
+                || samples.channels != resized.channels
+                || samples.alpha != resized.alpha
+            {
+                return Err((
+                    R::QualityThresholdNotMet,
+                    "the resized copy does not decode to the resized pixels".into(),
+                ));
+            }
+            let checked = tiff.check_conversion_metadata(&metadata).map_err(failure)?;
+            thumbnail_dropped = checked.thumbnail_dropped;
+            (
+                samples,
+                [
+                    !checked.icc_matches,
+                    !checked.exif_matches,
+                    !checked.xmp_matches,
+                ],
+            )
+        } else if target == ExportFormat::Bmp {
+            let bmp = Bmp::parse(bytes).map_err(failure)?;
+            let samples = bmp.samples(budget).map_err(failure)?;
+            if samples.alpha != resized.alpha().any(|alpha| alpha != u16::MAX) {
+                return Err((
+                    R::QualityThresholdNotMet,
+                    "conversion changed transparency".into(),
+                ));
+            }
+            (
+                samples,
+                [
+                    bmp.icc != bmp::embedded_profile(metadata.icc.as_deref()),
+                    false,
+                    false,
+                ],
+            )
+        } else {
+            decode_other(bytes)?
+        };
+        if changed.into_iter().any(|changed| changed) {
+            let fields = ["ICC", "EXIF", "XMP"]
                 .into_iter()
+                .zip(changed)
                 .filter_map(|(name, changed)| changed.then_some(name))
                 .collect::<Vec<_>>()
                 .join(", ");
@@ -617,11 +719,7 @@ fn convert(
         let reference = reference(&visible(&resized)?, color.as_ref())?;
         // At quality 1.0, macOS ImageIO writes a HEVC coding that HEIC
         // rebuilding refuses, so HEIC stays in the range its resize uses.
-        let quality_range = if matches!(target, ExportFormat::Jpeg | ExportFormat::Heic) {
-            super::QUALITY_RANGE
-        } else {
-            (1, 100)
-        };
+        let quality_range = custom_range(options.custom, target.quality_range());
         search_range(
             options.min_score,
             options.always_convert,
@@ -699,6 +797,11 @@ fn convert(
             Some("source profile rendered to sRGB for compositing".into()),
         ));
     }
+    if thumbnail_dropped {
+        validation
+            .checks
+            .push(check("exif_thumbnail_dropped", CheckStatus::Passed, None));
+    }
     Ok(Exported {
         original_bytes: data.len() as u64,
         output_bytes: encoded.bytes.len() as u64,
@@ -715,12 +818,34 @@ fn convert(
     })
 }
 
+/// Whether `target` is sure to give a larger copy than Auto's scored lossy
+/// formats: a pixel-exact (PNG) or palette (GIF) copy of a source that is
+/// already lossy-coded keeps its coding noise at full cost, while JPEG,
+/// WebP, AVIF, JPEG XL and HEIC encode it at the profile's score.
+fn sure_to_be_larger(
+    target: ExportFormat,
+    data: &[u8],
+    source: ImageFormat,
+    options: &ExportOptions,
+) -> bool {
+    if options.lossless || !matches!(target, ExportFormat::Png | ExportFormat::Gif) {
+        return false;
+    }
+    match source {
+        ImageFormat::Jpeg | ImageFormat::Heif | ImageFormat::Avif => true,
+        ImageFormat::Webp => Webp::parse(data).is_ok_and(|webp| !webp.lossless),
+        ImageFormat::Jxl => Jxl::parse(data).is_ok_and(|jxl| jxl.uses_xyb()),
+        _ => false,
+    }
+}
+
 fn check_capability(inspection: &Inspection) -> Result<(), Failure> {
-    if let Some(reason) = inspection
-        .capability
-        .reason
-        .filter(|&reason| reason != R::AlreadyOptimized)
-    {
+    if let Some(reason) = inspection.capability.reason.filter(|&reason| {
+        reason != R::AlreadyOptimized
+            && !(reason == R::UnsupportedFormat
+                && inspection.format == ImageFormat::Bmp
+                && inspection.dimensions.is_some())
+    }) {
         return Err((
             reason,
             inspection.capability.detail.clone().unwrap_or_default(),
@@ -936,7 +1061,18 @@ fn decode_source(
                 None,
             )
         }
-        ImageFormat::Unknown => return Err((R::UnsupportedFormat, format.name().into())),
+        ImageFormat::Bmp => {
+            let bmp = Bmp::parse(data).map_err(failure)?;
+            (
+                bmp.samples(budget).map_err(failure)?,
+                8,
+                metadata(bmp.icc, None, None, strip),
+                None,
+            )
+        }
+        ImageFormat::Unknown => {
+            return Err((R::UnsupportedFormat, format.name().into()));
+        }
     };
     if let Some(exif) = &mut metadata.exif
         && exif.starts_with(EXIF)
@@ -1000,22 +1136,54 @@ fn jpeg_metadata(data: &[u8], strip: bool) -> Result<Metadata, Failure> {
     Ok(metadata)
 }
 
-fn jpeg_encode(
-    image: &DecodedImage,
-    quality: u8,
-    metadata: &Metadata,
-    comment: Option<&str>,
-) -> Result<Vec<u8>, Failure> {
-    let encoded = encode_jpeg(
-        image,
-        &JpegEncodeParams {
+/// The quality search range: the format's own, narrowed to a custom
+/// profile's quality (fixed) or range (adaptive) where they overlap. A
+/// profile entirely outside the format's range uses the nearest end.
+fn custom_range(custom: Option<CustomProfile>, (low, high): (u8, u8)) -> (u8, u8) {
+    let Some(p) = custom else {
+        return (low, high);
+    };
+    let top = p.quality.clamp(low, high);
+    let floor = if p.adaptive {
+        p.min_quality.min(p.quality)
+    } else {
+        p.quality
+    };
+    (floor.clamp(low, top), top)
+}
+
+/// JPEG encoder options: a custom profile's, or full-resolution colour,
+/// Robidoux tables and progressive coding. Converted copies have no source
+/// subsampling to keep, so "source" means full resolution.
+fn jpeg_params(custom: Option<CustomProfile>, quality: u8, grey: bool) -> JpegEncodeParams {
+    let Some(p) = custom else {
+        return JpegEncodeParams {
             quality,
             sampling: ChromaSampling::FULL,
             tables: QuantTables::Robidoux,
             progressive: true,
+        };
+    };
+    JpegEncodeParams {
+        quality,
+        sampling: match p.sampling {
+            _ if grey => ChromaSampling::FULL,
+            Sampling::Source | Sampling::Full => ChromaSampling::FULL,
+            Sampling::HalfHorizontal => ChromaSampling { h: 2, v: 1 },
+            Sampling::HalfBoth => ChromaSampling { h: 2, v: 2 },
         },
-    )
-    .map_err(codec)?;
+        tables: p.tables,
+        progressive: p.progressive,
+    }
+}
+
+fn jpeg_encode(
+    image: &DecodedImage,
+    params: JpegEncodeParams,
+    metadata: &Metadata,
+    comment: Option<&str>,
+) -> Result<Vec<u8>, Failure> {
+    let encoded = encode_jpeg(image, &params).map_err(codec)?;
     let inv = JpegInventory::parse(&encoded).map_err(|e| (R::InvalidContainer, e.to_string()))?;
     let (prefix, rest) = encoded.split_at(inv.metadata_prefix_end());
     let mut output = prefix.to_vec();

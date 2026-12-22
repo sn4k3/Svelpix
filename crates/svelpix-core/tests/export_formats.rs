@@ -4,11 +4,11 @@
 use std::sync::atomic::AtomicBool;
 
 use svelpix_codecs::lossless::{
-    Metadata, avif::Avif, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
+    Metadata, avif::Avif, bmp::Bmp, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
 };
 use svelpix_core::{
-    ExportFormat, ExportOptions, ExportOutcome, Exported, OptimizationPolicy, Profile, ReasonCode,
-    ResizeRules, Skipped, export,
+    CustomProfile, ExportFormat, ExportOptions, ExportOutcome, Exported, OptimizationPolicy,
+    Profile, ReasonCode, ResizeRules, Sampling, Skipped, export,
 };
 
 /// EXIF with orientation 6 (a quarter turn) and a camera model.
@@ -42,7 +42,7 @@ fn all_conversion_targets_round_trip() {
     let photo = photo_samples();
     let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
         .expect("fixture");
-    // GIF has its own tests: a 256-colour palette is not a photo format.
+    // GIF and HEIC have dedicated tests.
     for format in ExportFormat::ALL
         .into_iter()
         .filter(|&f| !matches!(f, ExportFormat::Heic | ExportFormat::Gif))
@@ -95,6 +95,508 @@ fn all_conversion_targets_round_trip() {
                 .iter()
                 .any(|c| c.id == "perceptual_fidelity")
         );
+    }
+}
+
+#[test]
+fn tiff_conversion_keeps_resized_samples_depth_and_metadata() {
+    use svelpix_codecs::color::test_profiles::{gray_profile, srgb_curve};
+    use svelpix_codecs::{Rect, resize_samples};
+
+    let options = ExportOptions {
+        max_width: 32,
+        max_height: 32,
+        ..conversion_options(ExportFormat::Tiff)
+    };
+    for (color, channels) in [
+        (png::ColorType::Grayscale, 1),
+        (png::ColorType::GrayscaleAlpha, 2),
+        (png::ColorType::Rgb, 3),
+        (png::ColorType::Rgba, 4),
+    ] {
+        for (png_depth, depth) in [(png::BitDepth::Eight, 8), (png::BitDepth::Sixteen, 16)] {
+            let fixture = png_fixture(color, png_depth, &[]);
+            let (source, _) = Png::parse(&fixture)
+                .expect("parse fixture")
+                .samples(64 << 20)
+                .expect("fixture samples");
+            let metadata = Metadata {
+                icc: Some(if channels <= 2 {
+                    gray_profile(&srgb_curve())
+                } else {
+                    phone_display_p3()
+                }),
+                exif: Some(EXIF.to_vec()),
+                xmp: Some(b"<x:xmpmeta>TIFF conversion</x:xmpmeta>".to_vec()),
+            };
+            let png = svelpix_codecs::lossless::png::encode(&source, depth, 0, &metadata, None)
+                .expect("PNG with metadata");
+            let result = exported(&png, &options);
+            assert!(result.validation.all_required_passed());
+            assert!(
+                result
+                    .validation
+                    .checks
+                    .iter()
+                    .any(|c| c.id == "decoded_pixels_exact")
+            );
+            let tiff = Tiff::parse(&result.bytes).expect("converted TIFF");
+            let (back, stored_depth) = tiff.samples(64 << 20).expect("TIFF samples");
+            assert_eq!(stored_depth, depth);
+            assert_eq!(
+                (back.width, back.height, back.channels, back.alpha),
+                (24, 32, channels, source.alpha)
+            );
+            let crop = Rect {
+                x: 0,
+                y: 0,
+                width: 64,
+                height: 48,
+            };
+            let mut reference = resize_samples(&source, crop, 32, 24).expect("resize reference");
+            reference.quantize(depth);
+            let rotated: Vec<_> = (0..32)
+                .flat_map(|y| (0..24).rev().map(move |x| (x * 32 + y) * channels))
+                .flat_map(|i| reference.data[i..i + channels].iter().copied())
+                .collect();
+            assert_eq!(back.data, rotated);
+            let carried = tiff.conversion_metadata(false).expect("TIFF metadata");
+            assert_eq!(carried.icc, metadata.icc);
+            assert_eq!(carried.xmp, metadata.xmp);
+            assert!(
+                carried
+                    .exif
+                    .expect("carried EXIF")
+                    .windows(4)
+                    .any(|value| value == b"Cam\0")
+            );
+            assert_eq!(tiff.orientation(), Some(1));
+            assert!(
+                !result
+                    .bytes
+                    .windows(11)
+                    .any(|bytes| bytes == b"Exported by")
+            );
+        }
+    }
+}
+
+#[test]
+fn tiff_conversion_is_explicit_and_skips_tiff_sources_except_for_compositing() {
+    assert!(ExportFormat::ALL.contains(&ExportFormat::Tiff));
+    assert!(!ExportFormat::Auto.outputs().contains(&ExportFormat::Tiff));
+    assert_eq!(ExportFormat::Tiff.outputs(), [ExportFormat::Tiff]);
+    assert_eq!(ExportFormat::Tiff.extension(), "tif");
+
+    let png = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
+    let options = conversion_options(ExportFormat::Tiff);
+    let source = exported(&png, &options).bytes;
+    let skipped = run(&source, &options, &OptimizationPolicy::default()).expect_err("same target");
+    assert_eq!(skipped.reason, ReasonCode::ConversionSameFormat);
+
+    let flattened = exported(
+        &source,
+        &ExportOptions {
+            background: Some([255; 3]),
+            ..options
+        },
+    );
+    let tiff = Tiff::parse(&flattened.bytes).expect("flattened TIFF");
+    let (samples, _) = tiff.samples(64 << 20).expect("flattened samples");
+    assert!(!samples.alpha);
+}
+
+/// Start of frame of a JPEG: (progressive, luma sampling factors).
+fn jpeg_frame(jpeg: &[u8]) -> (bool, u8) {
+    let at = jpeg
+        .windows(2)
+        .position(|w| w[0] == 0xff && matches!(w[1], 0xc0..=0xc2))
+        .expect("start of frame");
+    (jpeg[at + 1] == 0xc2, jpeg[at + 11])
+}
+
+#[test]
+fn conversion_follows_a_custom_profile() {
+    let png = png_fixture(png::ColorType::Rgb, png::BitDepth::Eight, &[]);
+    let options = |custom| ExportOptions {
+        min_score: 50.0,
+        always_convert: true,
+        custom,
+        ..ExportOptions::conversion(ExportFormat::Jpeg)
+    };
+    let default = exported(&png, &options(None));
+    assert_eq!(jpeg_frame(&default.bytes), (true, 0x11));
+
+    let fixed = CustomProfile {
+        quality: 60,
+        min_score: 50,
+        progressive: false,
+        sampling: Sampling::HalfBoth,
+        adaptive: false,
+        ..CustomProfile::default()
+    };
+    let result = exported(&png, &options(Some(fixed)));
+    assert_eq!((result.quality, result.candidates_evaluated), (60, 1));
+    assert_eq!(jpeg_frame(&result.bytes), (false, 0x22));
+
+    let adaptive = CustomProfile {
+        quality: 90,
+        min_quality: 70,
+        adaptive: true,
+        ..fixed
+    };
+    let result = exported(&png, &options(Some(adaptive)));
+    assert!((70..=90).contains(&result.quality), "{}", result.quality);
+    // A quality outside the format's range uses the nearest end.
+    let result = exported(
+        &png,
+        &options(Some(CustomProfile {
+            quality: 100,
+            ..fixed
+        })),
+    );
+    assert_eq!(result.quality, 95);
+}
+
+#[test]
+fn bmp_conversion_keeps_rgba_at_eight_bits_per_channel() {
+    use svelpix_codecs::resize::{from8, to8};
+    use svelpix_codecs::{Rect, resize_samples};
+
+    for (png_depth, depth) in [(png::BitDepth::Eight, 8), (png::BitDepth::Sixteen, 16)] {
+        let png = png_fixture(png::ColorType::Rgba, png_depth, &[]);
+        let (source, _) = Png::parse(&png)
+            .expect("parse PNG fixture")
+            .samples(64 << 20)
+            .expect("decode samples");
+        let options = ExportOptions {
+            max_width: 31,
+            max_height: 31,
+            lossless: true,
+            ..conversion_options(ExportFormat::Bmp)
+        };
+        let copy = exported(&png, &options);
+        let bmp = Bmp::parse(&copy.bytes).expect("parse BMP");
+        let back = bmp.samples(64 << 20).expect("decode samples");
+        let crop = Rect {
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 48,
+        };
+        let mut expected = resize_samples(&source, crop, 31, 23).expect("resize reference pixels");
+        expected.quantize(depth);
+        expected
+            .data
+            .iter_mut()
+            .for_each(|sample| *sample = from8(to8(*sample)));
+        assert_eq!(back, expected);
+        assert!(copy.validation.all_required_passed());
+        assert_eq!(
+            svelpix_core::inspect::sniff_format(&copy.bytes),
+            svelpix_core::ImageFormat::Bmp
+        );
+        let same = run(&copy.bytes, &options, &OptimizationPolicy::default())
+            .expect_err("BMP to BMP is the same format");
+        assert_eq!(same.reason, ReasonCode::ConversionSameFormat);
+    }
+}
+
+#[test]
+fn bmp_conversion_requires_stripping_exif_and_applies_orientation() {
+    let jpeg = attach_camera_exif(&camera_jpeg(96, 64), EXIF);
+    let options = conversion_options(ExportFormat::Bmp);
+    let skipped =
+        run(&jpeg, &options, &OptimizationPolicy::default()).expect_err("EXIF requires stripping");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedMetadataLayout);
+    let policy = OptimizationPolicy {
+        strip_metadata: true,
+        ..Default::default()
+    };
+    let copy = run(&jpeg, &options, &policy).expect("export with EXIF stripped");
+    let back = Bmp::parse(&copy.bytes)
+        .expect("parse BMP")
+        .samples(64 << 20)
+        .expect("decode samples");
+    let raw = svelpix_codecs::decode_jpeg(&jpeg).expect("decode JPEG fixture");
+    let rotated: Vec<_> = (0..96)
+        .flat_map(|y| (0..64).rev().map(move |x| (x * 96 + y) * 3))
+        .flat_map(|i| raw.pixels[i..i + 3].iter().copied())
+        .map(svelpix_codecs::resize::from8)
+        .collect();
+    assert_eq!((back.width, back.height, back.alpha), (64, 96, false));
+    assert_eq!(back.data, rotated);
+}
+
+#[test]
+fn bmp_conversion_is_explicit_and_keeps_non_srgb_icc() {
+    assert!(ExportFormat::ALL.contains(&ExportFormat::Bmp));
+    assert!(!ExportFormat::Auto.outputs().contains(&ExportFormat::Bmp));
+    assert_eq!(ExportFormat::Bmp.outputs(), [ExportFormat::Bmp]);
+    assert_eq!(ExportFormat::Bmp.extension(), "bmp");
+
+    let icc = phone_display_p3();
+    let png = svelpix_codecs::lossless::png::encode(
+        &photo_samples(),
+        8,
+        0,
+        &Metadata {
+            icc: Some(icc.clone()),
+            ..Default::default()
+        },
+        None,
+    )
+    .expect("encode PNG with ICC");
+    let copy = exported(&png, &conversion_options(ExportFormat::Bmp));
+    let bmp = Bmp::parse(&copy.bytes).expect("parse BMP");
+    assert_eq!(bmp.icc, Some(icc.as_slice()));
+    assert_eq!(
+        bmp.samples(64 << 20).expect("decode samples"),
+        photo_samples()
+    );
+}
+
+const CAMERA_MAKER_NOTE: &[u8] = b"CameraMaker\0\xff\0\x80";
+
+fn camera_jpeg(width: u16, height: u16) -> Vec<u8> {
+    svelpix_codecs::encode_jpeg(
+        &svelpix_codecs::synthetic::photo_like(width, height),
+        &svelpix_codecs::JpegEncodeParams {
+            quality: 95,
+            sampling: svelpix_codecs::ChromaSampling { h: 1, v: 1 },
+            tables: svelpix_codecs::QuantTables::AnnexK,
+            progressive: false,
+        },
+    )
+    .expect("camera JPEG")
+}
+
+fn attach_camera_exif(jpeg: &[u8], exif: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(exif.len() + 8).expect("APP1 length");
+    [
+        &b"\xff\xd8\xff\xe1"[..],
+        &len.to_be_bytes(),
+        b"Exif\0\0",
+        exif,
+        &jpeg[2..],
+    ]
+    .concat()
+}
+
+/// Returns EXIF and the locations of the root and thumbnail next-IFD links.
+fn camera_exif(big: bool, thumbnail: &[u8]) -> (Vec<u8>, usize, usize) {
+    let short = |n: u16| {
+        if big {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        }
+    };
+    let long = |n: u32| {
+        if big {
+            n.to_be_bytes()
+        } else {
+            n.to_le_bytes()
+        }
+    };
+    let mut exif = if big {
+        b"MM\0*".to_vec()
+    } else {
+        b"II*\0".to_vec()
+    };
+    exif.extend([0; 4]);
+    let thumbnail_offset = exif.len() as u32;
+    exif.extend_from_slice(thumbnail);
+    let mut ifd = |next, fields: &[(u16, u16, u32, &[u8])]| {
+        let mut table = short(fields.len() as u16).to_vec();
+        for &(tag, kind, count, value) in fields {
+            table.extend(short(tag));
+            table.extend(short(kind));
+            table.extend(long(count));
+            if value.len() > 4 {
+                if !exif.len().is_multiple_of(2) {
+                    exif.push(0);
+                }
+                table.extend(long(exif.len() as u32));
+                exif.extend_from_slice(value);
+            } else {
+                table.extend_from_slice(value);
+                table.resize(table.len() + 4 - value.len(), 0);
+            }
+        }
+        if !exif.len().is_multiple_of(2) {
+            exif.push(0);
+        }
+        let offset = exif.len() as u32;
+        exif.extend(table);
+        let link = exif.len();
+        exif.extend(long(next));
+        (offset, link)
+    };
+    let (ifd1, thumbnail_link) = ifd(
+        0,
+        &[
+            (259, 3, 1, &short(6)),
+            (513, 4, 1, &long(thumbnail_offset)),
+            (514, 4, 1, &long(thumbnail.len() as u32)),
+        ],
+    );
+    let (interop, _) = ifd(0, &[(1, 2, 4, b"R98\0")]);
+    let (exif_ifd, _) = ifd(
+        0,
+        &[
+            (33434, 5, 1, &[long(1), long(125)].concat()),
+            (36867, 2, 20, b"2026:12:20 10:11:12\0"),
+            (37500, 7, CAMERA_MAKER_NOTE.len() as u32, CAMERA_MAKER_NOTE),
+            (40965, 13, 1, &long(interop)),
+        ],
+    );
+    let (gps, _) = ifd(
+        0,
+        &[
+            (0, 1, 4, &[2, 3, 0, 0]),
+            (1, 2, 2, b"N\0"),
+            (
+                2,
+                5,
+                3,
+                &[long(38), long(1), long(42), long(1), long(0), long(1)].concat(),
+            ),
+        ],
+    );
+    let (root, root_link) = ifd(
+        ifd1,
+        &[
+            (271, 2, 8, b"Example\0"),
+            (272, 2, 8, b"Model X\0"),
+            (274, 3, 1, &short(6)),
+            (282, 5, 1, &[long(300), long(1)].concat()),
+            (283, 5, 1, &[long(300), long(1)].concat()),
+            (296, 3, 1, &short(2)),
+            (305, 2, 9, b"CameraOS\0"),
+            (306, 2, 20, b"2026:12:20 10:11:12\0"),
+            (531, 3, 1, &short(1)),
+            (0x4746, 3, 1, &short(5)),
+            (0x4749, 4, 1, &long(99)),
+            (33432, 2, 8, b"Example\0"),
+            (34665, 4, 1, &long(exif_ifd)),
+            (34853, 4, 1, &long(gps)),
+            (0x9c9b, 1, 6, b"X\0P\0\0\0"),
+            (0xc4a5, 7, 8, b"PrintIM\0"),
+        ],
+    );
+    exif[4..8].copy_from_slice(&long(root));
+    (exif, root_link, thumbnail_link)
+}
+
+#[test]
+fn tiff_converts_camera_exif_and_omits_the_thumbnail() {
+    use std::collections::BTreeMap;
+
+    let long = |value: &[u8]| u32::from_le_bytes(*value.first_chunk().expect("LONG")) as usize;
+    let short = |value: &[u8]| u16::from_le_bytes(*value.first_chunk().expect("SHORT"));
+    let jpeg = camera_jpeg(96, 64);
+    let thumbnail = camera_jpeg(16, 12);
+    let decoded = svelpix_codecs::decode_jpeg(&jpeg).expect("camera pixels");
+    let options = conversion_options(ExportFormat::Tiff);
+    for big in [false, true] {
+        let (exif, _, _) = camera_exif(big, &thumbnail);
+        let output = exported(&attach_camera_exif(&jpeg, &exif), &options);
+        assert!(output.validation.all_required_passed());
+        assert!(
+            output
+                .validation
+                .checks
+                .iter()
+                .any(|c| c.id == "exif_thumbnail_dropped")
+        );
+        let tiff = Tiff::parse_conversion_output(&output.bytes).expect("camera TIFF");
+        assert_eq!(tiff.orientation(), Some(1));
+        let (samples, depth) = tiff.samples(64 << 20).expect("TIFF pixels");
+        assert_eq!(
+            (samples.width, samples.height, samples.channels, depth),
+            (64, 96, 3, 8)
+        );
+        for (i, pixel) in samples.data.as_chunks::<3>().0.iter().enumerate() {
+            let source = ((63 - i % 64) * 96 + i / 64) * 3;
+            let expected =
+                std::array::from_fn(|c| svelpix_codecs::resize::from8(decoded.pixels[source + c]));
+            assert_eq!(*pixel, expected);
+        }
+
+        let bytes = &output.bytes;
+        let directory = |offset: usize| {
+            let count = usize::from(short(&bytes[offset..]));
+            let end = offset + 2 + count * 12;
+            assert_eq!(long(&bytes[end..]), 0, "no next IFD");
+            bytes[offset + 2..end]
+                .as_chunks::<12>()
+                .0
+                .iter()
+                .map(|field| {
+                    let width = match short(&field[2..]) {
+                        1 | 2 | 7 => 1,
+                        3 => 2,
+                        4 | 13 => 4,
+                        5 => 8,
+                        kind => panic!("unexpected field type {kind}"),
+                    };
+                    let size = width * long(&field[4..]);
+                    let value = if size <= 4 {
+                        &field[8..8 + size]
+                    } else {
+                        let start = long(&field[8..]);
+                        &bytes[start..start + size]
+                    };
+                    (short(field), value)
+                })
+                .collect::<BTreeMap<_, _>>()
+        };
+        let root = directory(long(&bytes[4..]));
+        assert_eq!(root[&271], b"Example\0");
+        assert_eq!(root[&272], b"Model X\0");
+        assert_eq!(root[&0xc4a5], b"PrintIM\0");
+        assert_eq!(root[&0x9c9b], b"X\0P\0\0\0");
+        assert_eq!(long(root[&0x4749]), 99);
+        for tag in [513, 514, 531] {
+            assert!(!root.contains_key(&tag));
+        }
+        let exif = directory(long(root[&34665]));
+        assert_eq!(exif[&37500], CAMERA_MAKER_NOTE);
+        assert_eq!((long(exif[&33434]), long(&exif[&33434][4..])), (1, 125));
+        assert_eq!(exif[&36867], b"2026:12:20 10:11:12\0");
+        assert_eq!(directory(long(exif[&40965]))[&1], b"R98\0");
+        let gps = directory(long(root[&34853]));
+        assert_eq!(gps[&0], &[2, 3, 0, 0]);
+        assert_eq!(long(gps[&2]), 38);
+        assert!(!bytes.windows(thumbnail.len()).any(|part| part == thumbnail));
+    }
+}
+
+#[test]
+fn tiff_rejects_malformed_camera_thumbnail_links() {
+    let jpeg = camera_jpeg(96, 64);
+    let thumbnail = camera_jpeg(16, 12);
+    let options = conversion_options(ExportFormat::Tiff);
+    for big in [false, true] {
+        let (exif, root_link, thumbnail_link) = camera_exif(big, &thumbnail);
+        for (at, value) in [
+            (root_link, [255; 4]),
+            (
+                thumbnail_link,
+                *exif[root_link..].first_chunk().expect("IFD1 offset"),
+            ),
+        ] {
+            let mut malformed = exif.clone();
+            malformed[at..at + 4].copy_from_slice(&value);
+            let skipped = run(
+                &attach_camera_exif(&jpeg, &malformed),
+                &options,
+                &OptimizationPolicy::default(),
+            )
+            .expect_err("invalid thumbnail link");
+            assert_eq!(skipped.reason, ReasonCode::UnsupportedMetadataLayout);
+        }
     }
 }
 
@@ -895,6 +1397,296 @@ fn gif_is_requantized_and_animations_are_refused() {
     assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
 }
 
+/// A 48x32 animation: a gradient backdrop, then a square moving over a
+/// transparent hole, with mixed delays, disposals and infinite looping.
+fn animated_gif() -> Vec<u8> {
+    let mut palette: Vec<u8> = (0..32u8)
+        .flat_map(|i| [i * 8, 200 - i * 4, 40 + i * 6])
+        .collect();
+    palette.extend([0, 0, 0]);
+    let mut out = Vec::new();
+    {
+        let mut encoder = gif::Encoder::new(&mut out, 48, 32, &palette).expect("gif");
+        encoder.set_repeat(gif::Repeat::Infinite).expect("repeat");
+        let backdrop: Vec<u8> = (0..48 * 32)
+            .map(|i| {
+                if i % 48 < 6 {
+                    32
+                } else {
+                    ((i % 48 + i / 48) % 32) as u8
+                }
+            })
+            .collect();
+        encoder
+            .write_frame(&gif::Frame {
+                width: 48,
+                height: 32,
+                delay: 8,
+                transparent: Some(32),
+                buffer: std::borrow::Cow::Owned(backdrop),
+                ..Default::default()
+            })
+            .expect("backdrop");
+        for step in 0..5u16 {
+            encoder
+                .write_frame(&gif::Frame {
+                    left: step * 8,
+                    top: step * 4,
+                    width: 8,
+                    height: 8,
+                    delay: [0, 3, 12, 5, 40][usize::from(step)],
+                    dispose: if step % 2 == 0 {
+                        gif::DisposalMethod::Background
+                    } else {
+                        gif::DisposalMethod::Previous
+                    },
+                    transparent: Some(32),
+                    // Uniform squares: the gif reader reports their end codes missing,
+                    // though the frame decoder finds them.
+                    buffer: std::borrow::Cow::Owned(vec![(step * 6) as u8; 64]),
+                    ..Default::default()
+                })
+                .expect("frame");
+        }
+    }
+    out
+}
+
+#[test]
+fn animated_gif_converts_to_an_animated_webp_with_the_same_timing() {
+    use svelpix_codecs::lossless::animation::{self, Plays, WebpFrames};
+
+    let source = animated_gif();
+    let gif = Gif::parse(&source).expect("GIF");
+    let shows_the_gif = |bytes: &[u8]| {
+        let webp = WebpFrames::new(bytes, 1 << 26).expect("animated WebP");
+        assert_eq!(
+            (webp.width, webp.height, webp.plays),
+            (48, 32, Plays::Forever)
+        );
+        let mut exact = true;
+        let same_time = animation::walk(gif.canvases(1 << 26).expect("canvases"), webp, |a, b| {
+            exact &= animation::same_shown(&a.rgba, &b.rgba);
+            Ok(())
+        })
+        .expect("walk");
+        assert!(same_time);
+        exact
+    };
+
+    let lossless = ExportOptions {
+        lossless: true,
+        ..conversion_options(ExportFormat::Webp)
+    };
+    let e = exported(&source, &lossless);
+    assert!(shows_the_gif(&e.bytes));
+    let ids: Vec<_> = e.validation.checks.iter().map(|c| c.id).collect();
+    assert!(ids.contains(&"animation_timing") && ids.contains(&"decoded_pixels_exact"));
+
+    let e = exported(&source, &conversion_options(ExportFormat::Webp));
+    shows_the_gif(&e.bytes);
+    assert!(e.score >= 70.0);
+
+    let e = exported(&source, &conversion_options(ExportFormat::Auto));
+    assert_eq!(e.format, Some(ExportFormat::Webp));
+    shows_the_gif(&e.bytes);
+
+    let replaced = ExportOptions {
+        background: Some([255, 255, 255]),
+        lossless: true,
+        ..conversion_options(ExportFormat::Webp)
+    };
+    let e = exported(&source, &replaced);
+    let opaque = WebpFrames::new(&e.bytes, 1 << 26)
+        .expect("animated WebP")
+        .all(|frame| {
+            frame
+                .expect("frame")
+                .rgba
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .all(|&a| a == 255)
+        });
+    assert!(opaque);
+
+    for format in [ExportFormat::Png, ExportFormat::Jxl, ExportFormat::Avif] {
+        let skipped = run(
+            &source,
+            &conversion_options(format),
+            &OptimizationPolicy::default(),
+        )
+        .expect_err("only WebP holds the animation");
+        assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+    }
+    let smaller = ExportOptions {
+        max_width: 24,
+        max_height: 24,
+        ..conversion_options(ExportFormat::Webp)
+    };
+    let skipped = run(&source, &smaller, &OptimizationPolicy::default())
+        .expect_err("animations keep their size");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+}
+
+/// An animated WebP of 96x64 canvases: `photo` frames carry thousands of
+/// colours, otherwise a few; `alpha` is the transparency of the hole each
+/// frame moves (0 for none, 255 to keep it opaque).
+fn animated_webp(photo: bool, alpha: u8, durations: &[u32]) -> Vec<u8> {
+    use svelpix_codecs::lossless::animation::{self, Canvas, Plays};
+    let photo_pixels = svelpix_codecs::synthetic::photo_like(96, 64).pixels;
+    let frames: Vec<_> = durations
+        .iter()
+        .enumerate()
+        .map(|(step, &duration)| {
+            let mut rgba = Vec::new();
+            for y in 0..64usize {
+                for x in 0..96usize {
+                    if (x / 16 == step % 6) && y < 16 {
+                        rgba.extend([10, 20, 30, alpha]);
+                    } else if photo {
+                        let i = (y * 96 + (x + step * 3) % 96) * 3;
+                        rgba.extend([
+                            photo_pixels[i],
+                            photo_pixels[i + 1],
+                            photo_pixels[i + 2],
+                            255,
+                        ]);
+                    } else {
+                        rgba.extend([(x / 24 * 60) as u8, (step * 40) as u8, 120, 255]);
+                    }
+                }
+            }
+            Ok(Canvas { rgba, duration })
+        })
+        .collect();
+    animation::encode_webp(96, 64, Plays::Times(3), true, 100, frames, || false)
+        .expect("animated WebP fixture")
+}
+
+#[test]
+fn animated_webp_converts_to_an_animated_gif() {
+    use svelpix_codecs::lossless::animation::{self, Plays, WebpFrames};
+
+    let check_gif = |webp: &[u8], gif: &[u8], rounded: bool| {
+        let copy = Gif::parse(gif).expect("GIF");
+        assert_eq!(copy.plays().expect("plays"), Plays::Times(3));
+        let source = WebpFrames::new(webp, 1 << 26).expect("WebP").map(|frame| {
+            frame.map(|mut canvas| {
+                if rounded {
+                    canvas.duration = (canvas.duration + 5) / 10 * 10;
+                }
+                canvas
+            })
+        });
+        let mut exact = true;
+        let same_time =
+            animation::walk(source, copy.canvases(1 << 26).expect("canvases"), |a, b| {
+                exact &= animation::same_shown(&a.rgba, &b.rgba);
+                Ok(())
+            })
+            .expect("walk");
+        assert!(same_time);
+        exact
+    };
+
+    // Few colours, pixels turning transparent: exact, and Auto picks GIF.
+    let webp = animated_webp(false, 0, &[40, 70, 120, 30]);
+    let e = exported(&webp, &conversion_options(ExportFormat::Gif));
+    assert!(check_gif(&webp, &e.bytes, false));
+    let e = exported(&webp, &conversion_options(ExportFormat::Auto));
+    assert_eq!(e.format, Some(ExportFormat::Gif));
+    assert!(
+        e.validation
+            .checks
+            .iter()
+            .any(|c| c.id == "decoded_pixels_exact")
+    );
+    let lossless = ExportOptions {
+        lossless: true,
+        ..conversion_options(ExportFormat::Auto)
+    };
+    assert_eq!(exported(&webp, &lossless).format, Some(ExportFormat::Gif));
+
+    // Durations off GIF's 10 ms grid are rounded and reported.
+    let webp = animated_webp(false, 255, &[33, 33, 34, 1000]);
+    let e = exported(&webp, &conversion_options(ExportFormat::Gif));
+    assert!(check_gif(&webp, &e.bytes, true));
+    let timing = e
+        .validation
+        .checks
+        .iter()
+        .find(|c| c.id == "animation_timing")
+        .and_then(|c| c.detail.clone())
+        .expect("timing");
+    assert!(timing.contains("rounded to 10 ms"), "{timing}");
+
+    // A noisy photo: a palette copy misses the score, so it is skipped
+    // unless "always convert" keeps it, and it is never lossless.
+    let webp = animated_webp(true, 255, &[50, 50, 50]);
+    let skipped = run(
+        &webp,
+        &conversion_options(ExportFormat::Gif),
+        &OptimizationPolicy::default(),
+    )
+    .expect_err("below the score");
+    assert_eq!(skipped.reason, ReasonCode::QualityThresholdNotMet);
+    let always = ExportOptions {
+        always_convert: true,
+        ..conversion_options(ExportFormat::Gif)
+    };
+    let e = exported(&webp, &always);
+    assert!(!check_gif(&webp, &e.bytes, false));
+    assert!(
+        e.validation
+            .checks
+            .iter()
+            .any(|c| c.id == "perceptual_fidelity")
+    );
+    let lossless = ExportOptions {
+        lossless: true,
+        ..conversion_options(ExportFormat::Gif)
+    };
+    let skipped = run(&webp, &lossless, &OptimizationPolicy::default()).expect_err("not exact");
+    assert_eq!(skipped.reason, ReasonCode::QualityThresholdNotMet);
+
+    // Partial transparency needs a background colour.
+    let webp = animated_webp(false, 128, &[50, 50]);
+    let skipped = run(
+        &webp,
+        &conversion_options(ExportFormat::Gif),
+        &OptimizationPolicy::default(),
+    )
+    .expect_err("partial alpha");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
+    let replaced = ExportOptions {
+        background: Some([255, 255, 255]),
+        ..conversion_options(ExportFormat::Gif)
+    };
+    let e = exported(&webp, &replaced);
+    let opaque = Gif::parse(&e.bytes)
+        .and_then(|gif| gif.canvases(1 << 26))
+        .expect("canvases")
+        .all(|frame| {
+            frame
+                .expect("frame")
+                .rgba
+                .iter()
+                .skip(3)
+                .step_by(4)
+                .all(|&a| a == 255)
+        });
+    assert!(opaque);
+
+    let skipped = run(
+        &webp,
+        &conversion_options(ExportFormat::Png),
+        &OptimizationPolicy::default(),
+    )
+    .expect_err("only GIF holds the animation");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+}
+
 /// Little-endian 8-bit RGB TIFF, one uncompressed strip, with an
 /// Orientation and a Software tag.
 fn tiff_fixture(width: u16, height: u16) -> Vec<u8> {
@@ -1146,6 +1938,7 @@ fn auto_conversion_keeps_the_smallest_accepted_format() {
     let result = exported(&png, &conversion_options(ExportFormat::Auto));
     let chosen = result.format.expect("chosen format");
     assert_ne!(chosen, ExportFormat::Png, "the source format is left out");
+    assert_ne!(chosen, ExportFormat::Bmp);
     assert_eq!(
         svelpix_core::inspect::sniff_format(&result.bytes),
         chosen.image_format()
@@ -1216,4 +2009,121 @@ fn gif_conversion_renders_a_wide_gamut_profile_to_srgb() {
             .iter()
             .any(|c| c.id == "color_profile_converted")
     );
+}
+
+#[test]
+fn bmp_is_a_conversion_source_only() {
+    use svelpix_core::{ImageFormat, OptimizeOutcome, inspect, optimize};
+
+    let photo = photo_samples();
+    let bmp = svelpix_codecs::lossless::bmp::encode(&photo, None, || false).expect("BMP fixture");
+    let policy = OptimizationPolicy::default();
+    let cancel = AtomicBool::new(false);
+    let info = inspect(&bmp, &policy.limits);
+    assert_eq!(info.format, ImageFormat::Bmp);
+    assert_eq!(info.dimensions, Some((photo.width, photo.height)));
+    assert!(info.capability.inspect);
+    assert!(!info.capability.optimize_same_format);
+    let OptimizeOutcome::Skipped(skipped) = optimize(&bmp, &policy, &cancel).outcome else {
+        panic!("BMP must be skipped by optimization");
+    };
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedFormat);
+
+    for format in [
+        ExportFormat::Png,
+        ExportFormat::Webp,
+        ExportFormat::Jxl,
+        ExportFormat::Auto,
+    ] {
+        let options = ExportOptions {
+            lossless: true,
+            ..conversion_options(format)
+        };
+        let copy = exported(&bmp, &options);
+        assert!(copy.validation.all_required_passed());
+        let actual = svelpix_core::inspect::sniff_format(&copy.bytes);
+        if format == ExportFormat::Auto {
+            assert!(matches!(
+                actual,
+                ImageFormat::Png | ImageFormat::Webp | ImageFormat::Jxl
+            ));
+        } else {
+            assert_eq!(actual, format.image_format());
+        }
+    }
+
+    let options = conversion_options(ExportFormat::Bmp);
+    let ExportOutcome::Skipped(skipped) = export(&bmp, &options, &policy, &cancel).outcome else {
+        panic!("same-format BMP must be skipped");
+    };
+    assert_eq!(skipped.reason, ReasonCode::ConversionSameFormat);
+
+    let mut rgba = photo;
+    rgba.data = rgba
+        .data
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .flat_map(|&[r, g, b]| [r, g, b, 0])
+        .collect();
+    rgba.channels = 4;
+    rgba.alpha = true;
+    let transparent = svelpix_codecs::lossless::bmp::encode(&rgba, None, || false)
+        .expect("transparent BMP fixture");
+    let copy = exported(
+        &transparent,
+        &ExportOptions {
+            background: Some([255; 3]),
+            ..options
+        },
+    );
+    let decoded = Bmp::parse(&copy.bytes)
+        .expect("flattened BMP")
+        .samples(policy.limits.memory_budget_bytes)
+        .expect("flattened pixels");
+    assert!(!decoded.alpha);
+    assert!(decoded.data.iter().all(|&sample| sample == u16::MAX));
+
+    let mut disabled = policy;
+    disabled.formats.bmp = false;
+    let ExportOutcome::Skipped(skipped) = export(
+        &bmp,
+        &conversion_options(ExportFormat::Png),
+        &disabled,
+        &cancel,
+    )
+    .outcome
+    else {
+        panic!("disabled BMP must be skipped");
+    };
+    assert_eq!(skipped.reason, ReasonCode::FormatDisabled);
+}
+
+#[test]
+fn auto_tries_lossless_and_palette_copies_of_a_lossy_source_only_as_a_fallback() {
+    let jpeg = camera_jpeg(96, 64);
+    let e = exported(&jpeg, &conversion_options(ExportFormat::Auto));
+    let auto = e
+        .validation
+        .checks
+        .iter()
+        .find(|c| c.id == "auto_format")
+        .and_then(|c| c.detail.clone())
+        .expect("auto detail");
+    assert!(
+        auto.contains("png not tried") && auto.contains("gif not tried"),
+        "{auto}"
+    );
+    assert!(!matches!(
+        e.format,
+        Some(ExportFormat::Png | ExportFormat::Gif)
+    ));
+
+    // No lossy format reaches a perfect score; the exact PNG copy still does.
+    let perfect = ExportOptions {
+        min_score: 100.0,
+        ..conversion_options(ExportFormat::Auto)
+    };
+    let e = exported(&jpeg, &perfect);
+    assert_eq!(e.format, Some(ExportFormat::Png));
 }

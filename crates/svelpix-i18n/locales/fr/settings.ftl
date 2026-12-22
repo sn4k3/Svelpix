@@ -35,6 +35,7 @@ settings-recursive = Inclure les sous-dossiers lors de l’ajout
 settings-unsigned-copies = Retirer les certificats C2PA de l’appareil des copies optimisées
 settings-unsigned-in-place = Retirer les certificats C2PA de l’appareil lors du remplacement des originaux
 settings-unsigned-in-place-hint = La signature de l’appareil est retirée du fichier original. Seule une sauvegarde conserve la photo signée.
+settings-backup-retention-days = Conserver les sauvegardes de remplacement (jours ; 0 pour toujours)
 
 settings-section-accessibility = Accessibilité
 settings-ui-scale = Taille de l’interface
@@ -56,7 +57,7 @@ settings-format-gif-hint = Sans perte. Les commentaires sont conservés ; les GI
 settings-format-webp = WebP
 settings-format-webp-hint = Les fichiers sans perte gardent leurs pixels à l’identique. Les fichiers avec perte suivent le profil de qualité. Les WebP animés sont ignorés.
 settings-format-tiff = TIFF
-settings-format-tiff-hint = Sans perte. Ignore les TIFF multipages, les BigTIFF, les DNG/RAW, les TIFF compressés en JPEG et les fichiers avec des notes du fabricant.
+settings-format-tiff-hint = Sans perte. Ignore les TIFF multipages, les DNG/RAW, les TIFF compressés en JPEG et les fichiers avec des notes du fabricant.
 settings-format-avif = AVIF
 settings-format-avif-hint = Images SDR fixes uniquement, avec un profil de qualité. Ignore la transparence, le HDR et les grilles.
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = Supprime les données que les appareils photo d
 settings-discard-hdr = Compresser en SDR (supprimer le HDR)
 settings-discard-hdr-hint = Supprime les cartes de gain compatibles des copies Ultra HDR JPEG et Apple HEIC. Les photos animées HDR sont ignorées.
 settings-unsigned-copies-hint = Certains appareils signent les photos avec des Content Credentials C2PA. Toute recompression invalide cette signature : ces photos sont donc ignorées par défaut. Si l’option est activée, les copies sont écrites sans l’identifiant ; l’original le conserve intact.
+
+## Explorer integration
+
+settings-section-explorer = Intégration à l’Explorateur de fichiers
+settings-explorer-send-to = Afficher dans le menu Envoyer vers
+settings-explorer-send-to-hint = Ajoute { $app } au menu Envoyer vers de l’Explorateur de fichiers pour votre compte Windows. Ce menu est accessible par un clic droit.
+settings-explorer-status-error = Impossible de vérifier le raccourci du menu Envoyer vers.
+settings-explorer-change-error = Impossible de mettre à jour le raccourci du menu Envoyer vers.
 
 ## Updates
 

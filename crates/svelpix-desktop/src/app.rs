@@ -32,7 +32,7 @@ use gpui_kit::accesskit::Role;
 use gpui_kit::assets::IconName as Symbol;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::chart::PieChart;
-use gpui_kit::component::input::InputState;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{
@@ -41,9 +41,9 @@ use gpui_kit::component::{
 use gpui_kit::component::{Icon, IconName};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    App, ClickEvent, Context, Corners, ElementId, Entity, ExternalPaths, FocusHandle, FontWeight,
-    Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement, KeyBinding, ObjectFit,
-    ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
+    App, AppContext as _, ClickEvent, Context, Corners, ElementId, Entity, ExternalPaths,
+    FocusHandle, FontWeight, Hsla, Image, ImageFormat, InteractiveElement as _, IntoElement,
+    KeyBinding, ObjectFit, ParentElement as _, PathPromptOptions, Pixels, Render, SharedString,
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
     canvas, div, img, px, relative, rems, rgb, uniform_list,
 };
@@ -51,7 +51,7 @@ use svelpix_core::{ExportOptions, OptimizationPolicy, Profile, ReasonCode, ident
 use svelpix_i18n::{
     Arg, Localizer, SHIPPED_LOCALES, negotiate, resolve_explicit, system_preferences,
 };
-use svelpix_runtime::history::{HistoryEntry, iso_utc, unix_now};
+use svelpix_runtime::history::{HistoryEntry, HistoryPage, iso_utc, unix_now};
 use svelpix_runtime::settings::{ConvertDestination, UI_SCALE_RANGE, is_valid_copy_suffix};
 use svelpix_runtime::{
     BackupMode, BatchControl, BatchEvent, BatchRequest, CollisionPolicy, CopyDestination,
@@ -59,13 +59,12 @@ use svelpix_runtime::{
     Settings, SettingsStore, ThemePref, run_batch,
 };
 
-/// Newest history entries listed in History.
-const HISTORY_LIST_LIMIT: usize = 12;
+const HISTORY_PAGE_SIZE: usize = 100;
+const HISTORY_SEARCH_DELAY: Duration = Duration::from_millis(200);
 
 /// Snapshot for the history page.
 struct HistoryView {
     stats: HistoryStats,
-    recent: Vec<HistoryEntry>,
     insights: HistoryInsights,
 }
 
@@ -259,6 +258,10 @@ pub struct SvelpixApp {
     batch_no: u64,
     page: Page,
     #[cfg(windows)]
+    explorer_enabled: Option<bool>,
+    #[cfg(windows)]
+    explorer_busy: bool,
+    #[cfg(windows)]
     pinned: bool,
     language: settings::LanguagePicker,
     notice: Option<SharedString>,
@@ -267,9 +270,12 @@ pub struct SvelpixApp {
     _notice_timer: Option<Task<()>>,
     updates: updates::Updates,
     preview: Option<PreviewState>,
-    /// History totals and newest entries shown in History (loaded off the
-    /// UI thread).
+    /// History totals and breakdowns loaded off the UI thread.
     history_stats: Option<Result<HistoryView, String>>,
+    history_search: Entity<InputState>,
+    history_page: Option<Result<HistoryPage, String>>,
+    history_page_task: Option<Task<()>>,
+    clearing_history: bool,
     /// First click on "Clear history" arms it; the second one deletes.
     confirm_clear_history: bool,
     _history_task: Option<Task<()>>,
@@ -294,6 +300,7 @@ pub struct SvelpixApp {
     convert_visible_pending: Vec<usize>,
     /// Exclusion patterns, one per line or separated by commas.
     exclude_input: Entity<InputState>,
+    backup_retention_input: Entity<InputState>,
     /// First click on "Reset all settings" arms it.
     confirm_reset: bool,
     system_high_contrast: bool,
@@ -313,6 +320,8 @@ pub struct SvelpixApp {
     preview_restore: bool,
     /// The "close while busy" question is shown.
     close_dialog: bool,
+    /// The list whose selection the "remove from list" question is about.
+    remove_dialog: Option<Worklist>,
     /// Closing confirmed: work is stopping and the window closes after.
     closing: bool,
     _subscriptions: Vec<Subscription>,
@@ -337,7 +346,15 @@ gpui_kit::actions!(
         ShowQueue,
         ShowConvert,
         ShowStatistics,
-        ShowHistory
+        ShowHistory,
+        SelectPrevious,
+        SelectNext,
+        SelectPageUp,
+        SelectPageDown,
+        SelectFirst,
+        SelectLast,
+        RemoveSelected,
+        Confirm
     ]
 );
 
@@ -380,6 +397,21 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("3"), ShowStatistics, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("4"), ShowHistory, Some(KEY_CONTEXT)),
         KeyBinding::new("f1", OpenUserGuide, Some(KEY_CONTEXT)),
+        // List keys; with Shift they extend the selection from its anchor.
+        KeyBinding::new("up", SelectPrevious, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-up", SelectPrevious, Some(KEY_CONTEXT)),
+        KeyBinding::new("down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-down", SelectNext, Some(KEY_CONTEXT)),
+        KeyBinding::new("pageup", SelectPageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-pageup", SelectPageUp, Some(KEY_CONTEXT)),
+        KeyBinding::new("pagedown", SelectPageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-pagedown", SelectPageDown, Some(KEY_CONTEXT)),
+        KeyBinding::new("home", SelectFirst, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-home", SelectFirst, Some(KEY_CONTEXT)),
+        KeyBinding::new("end", SelectLast, Some(KEY_CONTEXT)),
+        KeyBinding::new("shift-end", SelectLast, Some(KEY_CONTEXT)),
+        KeyBinding::new("delete", RemoveSelected, Some(KEY_CONTEXT)),
+        KeyBinding::new("enter", Confirm, Some(KEY_CONTEXT)),
         KeyBinding::new("1", PreviewNative, Some(PREVIEW_CONTEXT)),
         KeyBinding::new("0", PreviewFit, Some(PREVIEW_CONTEXT)),
         KeyBinding::new("s", PreviewSlider, Some(PREVIEW_CONTEXT)),
@@ -429,7 +461,17 @@ impl SvelpixApp {
         let (convert_background, convert_background_events) =
             Self::convert_background_picker(&settings.convert, window, cx);
         let (search, search_events) = Self::search_input(&l10n, window, cx);
+        let history_search =
+            cx.new(|cx| InputState::new(window, cx).placeholder(l10n.t("settings-history-search")));
+        let history_search_events =
+            cx.subscribe(&history_search, |this, _, event: &InputEvent, cx| {
+                if matches!(event, InputEvent::Change) {
+                    this.load_history_page(0, HISTORY_SEARCH_DELAY, cx);
+                }
+            });
         let (exclude_input, exclude_events) = Self::exclude_input(&settings, &l10n, window, cx);
+        let (backup_retention_input, backup_retention_events) =
+            Self::backup_retention_input(&settings, window, cx);
         let restored = match (&store, settings.restore_queue) {
             (Some(store), true) => svelpix_runtime::queue::load_queue(&store.queue_path()),
             _ => Vec::new(),
@@ -488,6 +530,10 @@ impl SvelpixApp {
             batch_no: 0,
             page: Page::Queue,
             #[cfg(windows)]
+            explorer_enabled: None,
+            #[cfg(windows)]
+            explorer_busy: false,
+            #[cfg(windows)]
             pinned: false,
             language,
             notice,
@@ -496,6 +542,10 @@ impl SvelpixApp {
             updates: updates::Updates::new(),
             preview: None,
             history_stats: None,
+            history_search,
+            history_page: None,
+            history_page_task: None,
+            clearing_history: false,
             confirm_clear_history: false,
             _history_task: None,
             focus_handle: cx.focus_handle(),
@@ -512,6 +562,7 @@ impl SvelpixApp {
             convert_visible: Vec::new(),
             convert_visible_pending: Vec::new(),
             exclude_input,
+            backup_retention_input,
             confirm_reset: false,
             system_high_contrast: crate::theme::system_high_contrast(),
             settings_scroll: gpui_kit::ScrollHandle::new(),
@@ -523,6 +574,7 @@ impl SvelpixApp {
             quick_toggles: false,
             preview_restore: false,
             close_dialog: false,
+            remove_dialog: None,
             closing: false,
             _subscriptions: vec![
                 appearance,
@@ -532,7 +584,9 @@ impl SvelpixApp {
                 convert_suffix_events,
                 convert_background_events,
                 search_events,
+                history_search_events,
                 exclude_events,
+                backup_retention_events,
             ],
         };
         let view = cx.weak_entity();
@@ -577,7 +631,13 @@ impl SvelpixApp {
 
     /// Load history totals in the background (`clear` deletes first).
     fn refresh_history_stats(&mut self, cx: &mut Context<Self>) {
+        if self.clearing_history {
+            return;
+        }
         self.load_history(false, cx);
+        if self.page == Page::History {
+            self.load_history_page(0, Duration::ZERO, cx);
+        }
     }
 
     fn load_history(&mut self, clear: bool, cx: &mut Context<Self>) {
@@ -585,6 +645,11 @@ impl SvelpixApp {
             self.history_stats = Some(Err("no settings folder".into()));
             return;
         };
+        if clear {
+            self.clearing_history = true;
+            self.history_page_task = None;
+            self.history_page = None;
+        }
         let task = cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
@@ -597,7 +662,6 @@ impl SvelpixApp {
                     };
                     let view = HistoryView {
                         stats: h.stats().map_err(|e| e.to_string())?,
-                        recent: h.recent(HISTORY_LIST_LIMIT).map_err(|e| e.to_string())?,
                         insights: h
                             .insights(svelpix_runtime::history::unix_now(), STATISTICS_MONTHS)
                             .map_err(|e| e.to_string())?,
@@ -618,10 +682,59 @@ impl SvelpixApp {
                     }
                     Err(e) => this.history_stats = Some(Err(e)),
                 }
+                if clear {
+                    this.clearing_history = false;
+                    if this.page == Page::History {
+                        this.load_history_page(0, Duration::ZERO, cx);
+                    }
+                }
                 cx.notify();
             });
         });
         self._history_task = Some(task);
+    }
+
+    fn load_history_page(&mut self, offset: usize, delay: Duration, cx: &mut Context<Self>) {
+        if self.clearing_history {
+            return;
+        }
+        let Some(path) = self.history_path() else {
+            return;
+        };
+        if offset == 0 {
+            self.history_page = None;
+        }
+        let search = self.history_search.read(cx).value().trim().to_owned();
+        self.history_page_task = Some(cx.spawn(async move |this, cx| {
+            if !delay.is_zero() {
+                cx.background_executor().timer(delay).await;
+            }
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    History::open(&path)?.search_page(Some(&search), offset, HISTORY_PAGE_SIZE)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.history_page_task = None;
+                match (&mut this.history_page, result) {
+                    (Some(Ok(page)), Ok(next)) if offset > 0 => {
+                        page.entries.extend(next.entries);
+                        page.total = next.total;
+                    }
+                    (_, Ok(page)) => this.history_page = Some(Ok(page)),
+                    (Some(Ok(_)), Err(error)) if offset > 0 => {
+                        this.notice = Some(this.t_args(
+                            "settings-history-unavailable",
+                            &[("error", Arg::from(error.to_string()))],
+                        ));
+                    }
+                    (_, Err(error)) => this.history_page = Some(Err(error.to_string())),
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
     }
 
     fn refresh_language(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -633,6 +746,9 @@ impl SvelpixApp {
             let search = self.l10n.t("queue-search");
             self.search
                 .update(cx, |s, cx| s.set_placeholder(search, window, cx));
+            let history_search = self.l10n.t("settings-history-search");
+            self.history_search
+                .update(cx, |s, cx| s.set_placeholder(history_search, window, cx));
             let exclude = self.l10n.t("settings-exclude-placeholder");
             self.exclude_input
                 .update(cx, |s, cx| s.set_placeholder(exclude, window, cx));
@@ -891,6 +1007,7 @@ impl SvelpixApp {
         cx: &mut Context<Self>,
     ) {
         let backup_mode = self.settings.backup_mode;
+        let backup_retention_days = self.settings.backup_retention_days;
         let backup_dir = replacement.as_ref().and_then(|_| self.backup_directory());
         let recycle_error = Arc::new(Mutex::new(None));
         self.batch_no += 1;
@@ -973,6 +1090,15 @@ impl SvelpixApp {
                             b.push(event);
                         }
                     });
+                    if let Some(inp) = &req.in_place
+                        && let Err(error) = svelpix_runtime::replace::apply_backup_retention(
+                            &inp.journal,
+                            backup_retention_days,
+                            unix_now(),
+                        )
+                    {
+                        log::warn!("automatic backup retention after batch failed: {error}");
+                    }
                     if let Some((h, hs, profile)) = opened.as_mut() {
                         let now = unix_now();
                         let ctx = RunContext {
@@ -1137,6 +1263,10 @@ impl SvelpixApp {
         self.page = page;
         self.confirm_clear_history = false;
         self.quick_toggles = false;
+        #[cfg(windows)]
+        if page == Page::Settings {
+            self.update_explorer_shortcut(None, cx);
+        }
         if matches!(page, Page::History | Page::Statistics) {
             self.refresh_history_stats(cx);
         }
@@ -1168,6 +1298,7 @@ impl SvelpixApp {
     /// switches between the tabs.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dismiss_close_dialog(cx)
+            || self.dismiss_remove_dialog(cx)
             || self.close_update_dialog(cx)
             || self.close_quick_toggles(cx)
         {
@@ -1300,10 +1431,11 @@ impl SvelpixApp {
         let theme = cx.theme();
         let profiles = v_flex().gap_1().children(
             [
-                (Profile::MaximumQuality, IconName::Star),
-                (Profile::Balanced, IconName::Settings2),
-                (Profile::MaximumCompression, IconName::Minimize),
-                (Profile::Lossless, IconName::Frame),
+                (Profile::Lossless, Icon::new(IconName::Frame)),
+                (Profile::MaximumQuality, Icon::new(IconName::Star)),
+                (Profile::Balanced, Icon::new(IconName::Settings2)),
+                (Profile::HighCompression, Icon::new(Symbol::FoldVertical)),
+                (Profile::MaximumCompression, Icon::new(IconName::Minimize)),
             ]
             .into_iter()
             .map(|(profile, icon)| {
@@ -1326,7 +1458,7 @@ impl SvelpixApp {
                                 row.text_color(theme.primary)
                                     .font_weight(FontWeight::SEMIBOLD)
                             })
-                            .child(Icon::new(icon).small())
+                            .child(icon.small())
                             .child(div().flex_1().child(name.clone()))
                             .when(selected, |row| {
                                 row.child(Icon::new(IconName::Check).small())
@@ -2446,25 +2578,58 @@ impl SvelpixApp {
                 ],
             ),
         };
-        let recent = match &self.history_stats {
-            Some(Ok(v)) => v.recent.as_slice(),
-            _ => &[],
+        let can_clear = !self.clearing_history
+            && matches!(&self.history_stats, Some(Ok(view)) if view.stats.entries > 0);
+        let page_status = match &self.history_page {
+            None => self.t("settings-history-loading"),
+            Some(Err(error)) => self.t_args(
+                "settings-history-unavailable",
+                &[("error", Arg::from(error.clone()))],
+            ),
+            Some(Ok(page)) => self.t_args(
+                "settings-history-matches",
+                &[
+                    ("count", Arg::from(page.entries.len())),
+                    ("total", Arg::from(page.total)),
+                ],
+            ),
         };
-        let recent_list = (!recent.is_empty()).then(|| {
-            v_flex()
-                .gap_1()
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(self.t("settings-history-recent")),
-                )
-                .children(
-                    recent
-                        .iter()
-                        .map(|e| self.render_history_entry(e, theme.muted_foreground)),
-                )
-        });
+        let recent_list = self
+            .history_page
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .map(|page| {
+                let zone = jiff::tz::TimeZone::system();
+                let offset = page.entries.len();
+                v_flex()
+                    .gap_1()
+                    .when(offset > 0, |list| {
+                        list.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(self.t("settings-history-recent")),
+                        )
+                    })
+                    .children(
+                        page.entries
+                            .iter()
+                            .map(|e| self.render_history_entry(e, &zone, theme.muted_foreground)),
+                    )
+                    .when((offset as u64) < page.total, |list| {
+                        list.child(
+                            Button::new("history-load-more")
+                                .small()
+                                .label(self.t("action-history-load-more"))
+                                .disabled(self.history_page_task.is_some())
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if this.history_page_task.is_none() {
+                                        this.load_history_page(offset, Duration::ZERO, cx);
+                                    }
+                                })),
+                        )
+                    })
+            });
         v_flex()
             .flex_shrink_0()
             .p_4()
@@ -2492,7 +2657,7 @@ impl SvelpixApp {
                     .child(
                         Button::new("history-clear")
                             .small()
-                            .disabled(recent.is_empty())
+                            .disabled(!can_clear)
                             .label(if self.confirm_clear_history {
                                 self.t("action-clear-history-confirm")
                             } else {
@@ -2510,12 +2675,37 @@ impl SvelpixApp {
                             })),
                     ),
             )
+            .children(self.store.as_ref().map(|_| {
+                h_flex()
+                    .flex_wrap()
+                    .gap_3()
+                    .child(
+                        div().w(rems(18.)).child(
+                            Input::new(&self.history_search)
+                                .small()
+                                .cleanable(true)
+                                .prefix(Icon::new(IconName::Search).small())
+                                .aria_label(self.t("settings-history-search")),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(page_status),
+                    )
+            }))
             .children(recent_list)
     }
 
-    /// One line of the recent-history list: time (UTC), status, file and
+    /// One line of the recent-history list: local time, status, file and
     /// either the size change or the localized skip/failure reason.
-    fn render_history_entry(&self, e: &HistoryEntry, muted: Hsla) -> impl IntoElement {
+    fn render_history_entry(
+        &self,
+        e: &HistoryEntry,
+        zone: &jiff::tz::TimeZone,
+        muted: Hsla,
+    ) -> impl IntoElement {
         let status = match e.status.as_str() {
             "optimized" => self.t("history-status-optimized"),
             "skipped" => self.t("history-status-skipped"),
@@ -2541,10 +2731,14 @@ impl SvelpixApp {
             .into(),
             None => SharedString::default(),
         };
-        let stamp = iso_utc(e.recorded_at);
-        let stamp = format!(
-            "{} UTC",
-            stamp.get(..16).unwrap_or(&stamp).replace('T', " ")
+        let stamp = jiff::Timestamp::from_second(e.recorded_at).map_or_else(
+            |_| iso_utc(e.recorded_at),
+            |stamp| {
+                stamp
+                    .to_zoned(zone.clone())
+                    .strftime("%Y-%m-%d %H:%M")
+                    .to_string()
+            },
         );
         h_flex()
             .gap_3()
@@ -2621,6 +2815,30 @@ impl Render for SvelpixApp {
                     this.select_all_visible(this.worklist(), cx)
                 }
             }))
+            .on_action(cx.listener(|this, _: &SelectPrevious, window, cx| {
+                this.list_key(queue_tools::ListMove::Up, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| {
+                this.list_key(queue_tools::ListMove::Down, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageUp, window, cx| {
+                this.list_key(queue_tools::ListMove::PageUp, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageDown, window, cx| {
+                this.list_key(queue_tools::ListMove::PageDown, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectFirst, window, cx| {
+                this.list_key(queue_tools::ListMove::Home, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectLast, window, cx| {
+                this.list_key(queue_tools::ListMove::End, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.ask_remove(cx)))
+            .on_action(cx.listener(|this, _: &Confirm, _, cx| {
+                if !this.confirm_remove(cx) {
+                    cx.propagate();
+                }
+            }))
             .size_full()
             .relative()
             .bg(bg)
@@ -2633,6 +2851,9 @@ impl Render for SvelpixApp {
         }
         if self.updates.dialog {
             root = root.child(self.render_update_dialog(cx));
+        }
+        if let Some(list) = self.remove_dialog {
+            root = root.child(self.render_remove_dialog(list, cx));
         }
         if self.close_dialog {
             root = root.child(self.render_close_dialog(cx));
@@ -2716,6 +2937,6 @@ mod tests {
     /// list here catches that before the app starts.
     #[test]
     fn key_bindings_parse() {
-        assert_eq!(key_bindings().len(), 18);
+        assert_eq!(key_bindings().len(), 32);
     }
 }

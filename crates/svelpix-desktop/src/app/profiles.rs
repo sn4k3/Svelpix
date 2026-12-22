@@ -152,6 +152,10 @@ impl SvelpixApp {
         };
         if let Some(old) = &editor.original {
             self.settings.custom_profiles.remove(old);
+            // Convert keeps a renamed profile selected.
+            if self.settings.convert.active_custom.as_ref() == Some(old) {
+                self.settings.convert.active_custom = Some(name.clone());
+            }
         }
         self.settings.custom_profiles.insert(name.clone(), params);
         self.settings.active_custom = Some(name);
@@ -173,6 +177,9 @@ impl SvelpixApp {
         if self.settings.active_custom.as_ref() == Some(name) {
             self.settings.active_custom = None;
         }
+        if self.settings.convert.active_custom.as_ref() == Some(name) {
+            self.settings.convert.active_custom = None;
+        }
         self.save();
         self.close_editor(window, cx);
     }
@@ -192,7 +199,7 @@ impl SvelpixApp {
         )
     }
 
-    fn encoding_details(&self, profile: Profile) -> SharedString {
+    pub(super) fn encoding_details(&self, profile: Profile) -> SharedString {
         match profile {
             Profile::Lossless => self.t("profile-tip-lossless"),
             Profile::Custom(p) => {
@@ -314,7 +321,7 @@ impl SvelpixApp {
             // Leave room for the inspector inset and the integrated title bar.
             .left(-rems(1.5))
             .when(
-                matches!(profile, Profile::MaximumQuality | Profile::Balanced),
+                matches!(profile, Profile::Lossless | Profile::MaximumQuality),
                 |card| card.mt_12(),
             )
             .content(move |_, _, cx| {

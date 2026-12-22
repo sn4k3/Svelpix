@@ -12,7 +12,8 @@ the target format is skipped with `CONVERSION_SAME_FORMAT` unless replacing
 its alpha channel with a background colour. By default the
 desktop Convert page changes the extension beside the source. It can also
 append a user-defined suffix or write to another folder. Unsupported
-auxiliary data, animations and Motion Photos are refused.
+auxiliary data, animations and Motion Photos are refused, except animated
+GIF to animated WebP (below).
 
 HDR is refused by default. Conversion honors `OptimizationPolicy::discard_hdr`
 using the same verified JPEG gain-map removal and Apple HEIF SDR base paths
@@ -32,7 +33,7 @@ usual rule, so the option never admits trailing data or any other skip; the
 result records the `unknown_metadata_dropped` check. Conversion could not
 carry such segments into another format in any case.
 
-PNG always uses lossless coding. WebP and JPEG XL support both lossless and
+PNG, TIFF and BMP always use lossless coding. WebP and JPEG XL support both lossless and
 SSIMULACRA2-scored coding. JPEG and AVIF use scored coding. The bundled AVIF
 encoder produces a single opaque image. JPEG and AVIF reject non-opaque
 input with `CONVERSION_ALPHA_UNSUPPORTED`. Lossless output must decode to
@@ -54,6 +55,16 @@ skips a copy that is not smaller than the original with
 `INSUFFICIENT_SAVINGS`. The Convert page's "Only keep smaller files" toggle,
 off by default, selects `require_smaller`; with it off the page sets
 `always_convert`.
+
+The Convert page chooses from the queue's profiles, custom ones included,
+with its own selection. The profile's score becomes `min_score`. A custom
+profile also travels as `ExportOptions::custom` (skipped by serde, so not
+part of the CLI or MCP schema): its fixed quality or adaptive range narrows
+the format's quality search (the nearest end when they do not overlap), and
+its sampling, tables and progressive coding set the JPEG encoder. Without
+one, JPEG copies use full-resolution colour, Robidoux tables and progressive
+coding. The Lossless profile selects `lossless` where the target supports it
+and Maximum Quality otherwise.
 
 `ExportOptions::background` is an optional 8-bit sRGB triple, defaulting to
 absent. For an alpha source, conversion blends resized, unassociated alpha
@@ -86,15 +97,92 @@ resizing round at one half), so partly transparent sources skip with
 skips with `UNSUPPORTED_METADATA_LAYOUT` unless metadata is stripped, and an
 opaque image with a non-sRGB profile is rendered to sRGB.
 
-`auto` is a target choice, not a format. It runs the single-format
-conversion for every supported format except the source's (kept when
-transparency is replaced) and, with `lossless`, only for lossless-capable
+TIFF writes a little-endian classic TIFF (`.tif`) with 8- or 16-bit grayscale
+or RGB samples and optional unassociated alpha. It compares Deflate strips
+with and without horizontal prediction and keeps the smaller encoding.
+The writer stores ICC and XMP in IFD0, relocates the EXIF, GPS and
+interoperability directories, and sets Orientation to 1. It drops image
+structure tags specific to the source raster and reports a dropped EXIF
+thumbnail in validation. TIFF copies omit the export comment.
+
+BMP writes bottom-up rows padded to four-byte boundaries. Opaque output
+uses 24-bit BI_RGB with BITMAPINFOHEADER. Transparent output uses 32-bit
+BI_BITFIELDS with BITMAPV5HEADER and an unassociated alpha mask. Grayscale
+expands to RGB, and 16-bit samples round to eight bits per channel. Verification
+decodes the written subset and compares the rounded samples, including alpha.
+EXIF or XMP requires metadata stripping to avoid `UNSUPPORTED_METADATA_LAYOUT`
+and EXIF orientation is applied to the raster. An ICC profile also selects
+BITMAPV5HEADER for opaque output. V5 marks sRGB as LCS_sRGB and stores
+non-sRGB ICC profiles after the pixel array as PROFILE_EMBEDDED with an
+offset relative to the DIB header. BMP copies omit the export comment.
+BMP is a conversion source and target. The reader accepts Windows BMP files
+with CORE, INFO, V2, V3, V4 and V5 headers, indexed palettes (including RLE4
+and RLE8), RGB and bitfields, and embedded V5 ICC profiles. It normalizes
+rows to top-down order and expands packed channels to eight bits using
+nearest rounding. Writer verification uses the same reader. BMP carries no
+EXIF or XMP. Optimization skips BMP with `UNSUPPORTED_FORMAT`.
+
+The parser adds an untrusted-input surface. It bounds header, palette, pixel,
+RLE and ICC ranges, caps dimensions and decoded memory, and rejects linked
+profiles, unsupported compression and unknown trailing data.
+
+JPEG-to-PNG and JPEG-to-WebP conversion embed the EXIF payload with its
+directory offsets intact and update orientation in place. TIFF merges the
+source IFD0 into the new raster's directory and relocates its metadata.
+MakerNote bytes are preserved as an opaque blob. Absolute offsets inside
+that blob may break after relocation, as with other tools that rewrite EXIF.
+
+`auto` runs single-format conversion for the supported targets, excluding
+TIFF, BMP and the source format (eligible when transparency is replaced).
+With `lossless`, it tries only lossless-capable
 formats, then writes the smallest accepted copy. Each format keeps its own
 skip rules, so transparency, metadata and score decide eligibility. The
 chosen format is reported on the result (`output_format`, and `format` on the
 export), names the output extension, and an `auto_format` check lists every
 format's size or skip reason. When none is accepted, the most specific skip
-reason is reported.
+reason is reported. For a lossy-coded source (JPEG, HEIC, AVIF, lossy WebP,
+XYB JPEG XL) outside lossless mode, PNG and GIF run last and only when no
+other format gave a copy, since an exact or palette copy keeps the source's
+coding noise at full cost; `auto_format` lists them as not tried. Animated
+sources try only GIF and WebP.
+
+### Animated GIF to animated WebP
+
+An animated GIF converts only to WebP (Auto picks it) and only at its own
+size. The GIF is composed into whole RGBA canvases as browsers show them:
+transparent pixels keep what is below, the background colour is ignored
+(cleared areas become transparent) and each disposal applies before the next
+frame. Every index stream is first checked, end code included, by the frame
+decoder the GIF optimizer uses. Canvases stream into libwebp's animation
+encoder one at a time ([ADR 0017](0017-system-codecs-unsafe-exception.md));
+GIF delays become the same milliseconds, and a GIF loop count of n becomes n + 1
+plays (no loop extension plays once, 0 plays forever), matching browsers.
+
+The copy is decoded by `image-webp`, independent of the libwebp that wrote it,
+and both animations are walked along the time browsers show them (frames of
+10 ms or less last 100 ms), so frames merged by the encoder still compare.
+Size, play count and total time must match. The Lossless profile requires
+every shown canvas to match; other profiles also binary-search a lossy
+quality, scored by the lowest per-canvas SSIMULACRA2 with exact alpha, and
+keep the smaller of the two copies. Above 150 million pixels across all
+frames only the lossless copy is tried; above a billion the file is skipped
+with `RESOURCE_LIMIT`. GIF metadata blocks other than comments are already
+refused when parsed, and WebP takes no export comment, so nothing else is
+carried.
+
+The reverse, animated WebP to animated GIF, reads the WebP with `image-webp`
+after refusing unknown chunks and trailing data. Each frame gets its own
+palette from the gif crate (exact up to 256 colours, NeuQuant beyond), so a
+copy is exact or scored by its lowest frame SSIMULACRA2; the Lossless profile
+accepts only an exact copy, which is why Auto tries GIF for animations even
+then. Partial transparency needs a background colour. Durations go to the
+nearest 10 ms (kept above 10 ms when the source is, so browsers do not show
+100 ms) and the check is made against those rounded durations, reported in
+`animation_timing`. Frames store only the changed rectangle; when some pixel
+turns transparent between frames, every frame is a whole canvas restored to
+the background. The copy is reparsed and composed with the same GIF code used
+for sources, and it gets the export comment unless comments are omitted.
+EXIF, XMP and non-sRGB profiles cannot be carried and skip as for still GIF.
 
 Core tests exercise the target encoders, decoded fidelity, metadata and skip
 rules. The batch test checks target extensions, collision handling and

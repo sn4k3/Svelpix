@@ -47,6 +47,8 @@ profile-maximum-quality = 最高画质
 profile-maximum-quality-desc = 优先保留精细的图像细节，即使文件稍大。
 profile-balanced = 均衡
 profile-balanced-desc = 适合大多数照片。在保留细节的同时减小文件。
+profile-high-compression = 高压缩
+profile-high-compression-desc = 文件明显更小，观感仍接近原图。
 profile-maximum-compression = 最大压缩
 profile-maximum-compression-desc = 优先减小文件，可能会损失一些细节。
 profile-tip-custom-desc = 使用您选择的设置，编码一次或进行自适应搜索。
@@ -95,7 +97,7 @@ profile-tip-adaptive = 自适应 JPEG 质量 · { $low }–{ $high }
 profile-tip-lossless = 像素不变 · 不重新量化
     原始子采样和量化表
     尝试 2 次 · 顺序式和渐进式 JPEG
-profile-tip-custom = 固定 质量 · { $quality }
+profile-tip-custom = 固定质量 · { $quality }
     子采样 · { $sampling }
     量化表 · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 局部 ≥ { $region }
@@ -181,7 +183,10 @@ settings-history-forever = 永久
 settings-history-loading = 正在加载历史记录…
 settings-history-unavailable = 历史记录不可用：{ $error }
 settings-history-empty = 暂无历史记录。
-settings-history-recent = 最近记录（从新到旧，UTC）
+settings-history-recent = 最近记录（从新到旧，本地时间）
+settings-history-search = 搜索文件名或路径
+settings-history-matches = 共 { $total } 条匹配，已显示 { $count } 条
+action-history-load-more = 加载更多
 settings-history-stats = 共 { $entries } 条，已优化 { $optimized } 个，共节省 { $saved }。
 action-clear-history = 清空历史记录
 action-clear-history-confirm = 再次点击以清空历史记录
@@ -212,7 +217,7 @@ profile-adaptive = 自适应压缩
 profile-quality-range = 质量范围
 profile-quality-range-help = 搜索从上限开始，只要照片仍满足最低分数就继续降低，但不会低于下限。下限越高，保留的细节越有保证。
 profile-summary-adaptive = 自适应 · 质量 { $min }–{ $quality } · 最低 SSIMULACRA2 { $score }
-profile-tip-custom-adaptive = 自适应 质量 · { $min }–{ $quality }
+profile-tip-custom-adaptive = 自适应质量 · { $min }–{ $quality }
     子采样 · { $sampling }
     量化表 · { $tables } · { $coding }
 label-resize = 调整尺寸
@@ -289,8 +294,8 @@ update-error-not-writable = 无法写入 { $path }。请将 { $app } 移到可�
 update-error-elevation = 需要管理员权限，但没有可用的密码提示。请从发布页面安装软件包。
 update-error-install = 安装失败（{ $detail }）。当前版本未改变。
 profile-formats =
-    质量和自适应搜索适用于 JPEG、有损 WebP 和 JPEG XL、AVIF 及 HEIC。
-    PNG、GIF、TIFF 和无损 WebP、JPEG XL 始终保持无损。
+    质量和自适应搜索适用于 AVIF、HEIC、JPEG、有损 JPEG XL 和有损 WebP。
+    GIF、无损 JPEG XL、PNG、TIFF 和无损 WebP 始终保持无损。
 
 nav-convert = 转换
 convert-files = 待转换文件（{ $count }）
@@ -298,9 +303,8 @@ convert-drop-hint = 将图像转换为其他格式并保留原始文件。
 convert-status-running = 正在转换…
 convert-status-done = 已转换
 convert-output-required = 请先选择输出文件夹，再开始转换。
-convert-custom-quality = 自定义目标分数
 convert-copy-queue-files = 从队列复制文件
-convert-use-queue-quality = 使用队列的画质设置
+convert-use-queue-quality = 使用队列的配置文件
 convert-retry-skipped = 重试已跳过的文件
 convert-retry-skipped-tooltip = 将已跳过的文件移回转换列表（{ $count } 个）
 convert-discard-hdr = 将 HDR 转换为 SDR
@@ -316,19 +320,35 @@ convert-another-folder = 其他文件夹
 convert-heic-unavailable = 使用 HEIC 时，Windows 需要 HEIF 图像扩展和 HEVC 视频扩展，macOS 需要 ImageIO，Linux 需要带有 libde265 和 x265 的 libheif。
 settings-format-heic = HEIC
 settings-format-auto = 自动（最小）
-convert-auto-hint = 将每张图像转换为所有能保留它（包括透明度）的格式，只保存最小的副本。比单一格式耗时更长。
+convert-auto-hint = 尝试能保留图像及其透明度的兼容格式，并保存最小的副本。自动选择比指定单一格式更耗时。
 convert-gif-hint = GIF 最多保留 256 种颜色，透明度只能是完全透明或完全不透明。照片很少能达到质量目标。GIF 无法包含 EXIF 或 XMP，因此对含有这些数据的照片请开启“{ settings-strip-metadata }”。
 convert-target-format = 目标格式
+convert-target-format-hint =
+    副本的文件类型。各格式的用途：
+    自动：在适合该图像的格式中选出最小的副本。
+    AVIF：用于网页的小体积照片。
+    BMP：旧版 Windows 程序；未压缩，体积大。
+    GIF：简单图形和动画，最多 256 色。
+    HEIC：用于 Apple 设备的照片。
+    JPEG：在任何地方都能打开的照片。
+    JPEG XL：同等大小下画质最佳；目前支持的应用较少。
+    PNG：截图、标志和透明背景，无损。
+    TIFF：打印、编辑和存档，无损。
+    WebP：网页，支持透明和 GIF 动画。
+convert-profile = 配置文件
+convert-profile-hint = 与队列相同的配置文件，包括自定义配置文件。每个副本都会取仍能达到该配置文件最低 SSIMULACRA2 分数的最小文件：约 90 及以上很难看出差别，70 在正常尺寸下效果良好。自定义配置文件还会设定质量（或搜索范围），其 JPEG 设置用于 JPEG 副本。无损会在支持的格式中保留每个像素。
+convert-quality-range = 自适应质量 · { $low }–{ $high }
 convert-png-lossless = PNG 始终使用无损压缩。
+convert-tiff-lossless = TIFF 始终使用无损压缩。
+convert-format-bmp = BMP
+convert-bmp-lossless = BMP 使用未压缩的 8 位 RGB，可保留透明度。
 convert-alpha-hint = 含透明区域的图像将被跳过。
-convert-lossless = { profile-lossless }
-convert-lossless-hint = 让每个像素与原图完全一致。副本通常比按质量评分的副本更大，且无需评分。
 convert-discard-hdr-hint = 使用受支持的 Ultra HDR JPEG 和 Apple HEIF 增益图照片的 SDR 基础图像，并丢弃增益图。关闭时将跳过这些照片。
 convert-replace-transparency-hint = 用所选颜色填充透明区域，使副本完全不透明。关闭时，如果目标格式支持透明度则保留，否则跳过该图像。
 convert-strip-metadata = { settings-strip-metadata }
 convert-strip-metadata-hint = 副本中不包含 EXIF 和 XMP（相机、日期和位置信息）。保留颜色配置文件，方向已应用到像素。
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = 在 JPEG、PNG 和 GIF 副本中添加一条简短注释，说明它们由 { $app } 转换，并注明版本、目标格式和尺寸。这有助于识别转换后的副本，其他工具也能使用。注释约占 60 字节。WebP、AVIF、JPEG XL 和 HEIC 副本不会添加。
+convert-comment-hint = 在 JPEG、PNG 和 GIF 副本中添加一条简短注释，说明它们由 { $app } 转换，并注明版本、目标格式和尺寸。这有助于识别转换后的副本，其他工具也能使用。注释约占 60 字节。WebP、AVIF、JPEG XL 、HEIC、TIFF 和 BMP 副本不会添加。
 
 statistics-conversions = 格式转换
 statistics-conversions-none = 尚未转换任何文件格式。

@@ -124,10 +124,14 @@ impl Job {
         lock(&self.inner).state
     }
 
-    /// `(processed, discovered)` counts for progress notifications.
-    pub fn progress(&self) -> (u64, u64) {
+    /// State and counts from one snapshot for progress notifications.
+    pub fn progress(&self) -> (JobState, u64, u64) {
         let inner = lock(&self.inner);
-        (inner.summary.processed, inner.discovered)
+        (
+            inner.state,
+            inner.summary.processed,
+            inner.discovered.max(inner.summary.discovered),
+        )
     }
 
     pub fn status(&self) -> JobStatus {

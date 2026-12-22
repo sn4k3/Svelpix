@@ -197,7 +197,14 @@ pub enum ConvertDestination {
 #[serde(default)]
 pub struct ConvertSettings {
     pub format: ExportFormat,
+    /// Built-in profile, used when `active_custom` names no saved profile.
     pub profile: Profile,
+    /// A custom profile from `Settings::custom_profiles`, shared with the
+    /// queue; Convert keeps its own selection.
+    pub active_custom: Option<String>,
+    /// Older settings only: the Lossless switch, now the Lossless profile.
+    /// Read, moved into `profile` by `sanitize`, never written.
+    #[serde(skip_serializing)]
     pub lossless: bool,
     pub active_resize: Option<ResizeChoice>,
     pub strip_metadata: bool,
@@ -221,6 +228,7 @@ impl Default for ConvertSettings {
         Self {
             format: ExportFormat::default(),
             profile: Profile::Balanced,
+            active_custom: None,
             lossless: false,
             active_resize: None,
             strip_metadata: false,
@@ -271,6 +279,8 @@ pub struct Settings {
     /// Desktop replacement mode, restored on the next start.
     pub replace_originals: bool,
     pub backup_mode: BackupMode,
+    /// Days to keep verified in-place replacement backups; zero keeps them forever.
+    pub backup_retention_days: u32,
     /// Automatic replacement. Kept apart from `auto_optimize`, so enabling
     /// replacement never inherits automatic runs from copy mode.
     pub auto_replace: bool,
@@ -342,6 +352,7 @@ impl Default for Settings {
             backup_folder: None,
             replace_originals: false,
             backup_mode: BackupMode::Folder,
+            backup_retention_days: 0,
             auto_replace: false,
             // Auto-optimize only takes effect once an output folder exists.
             auto_optimize: true,
@@ -403,11 +414,7 @@ impl Settings {
         {
             self.convert.active_resize = None;
         }
-        if let Profile::Custom(profile) = self.convert.profile
-            && !profile.is_valid()
-        {
-            self.convert.profile = Profile::Balanced;
-        }
+        self.sanitize_convert_profile();
         if self
             .updates
             .skipped_version
@@ -457,6 +464,8 @@ impl Settings {
     pub fn for_import(mut self) -> Self {
         self.replace_originals = false;
         self.auto_replace = false;
+        // Automatic deletion of backups is never turned on by an import.
+        self.backup_retention_days = 0;
         if self.backup_mode == BackupMode::None {
             self.backup_mode = BackupMode::Folder;
         }
@@ -473,6 +482,52 @@ impl Settings {
         self.sanitize();
         self.schema_version = SETTINGS_SCHEMA_VERSION;
         self
+    }
+
+    /// Convert shares the queue's profiles. Older settings stored the
+    /// Lossless switch apart, or a copy of a profile's values: the switch
+    /// becomes the Lossless profile, a copy selects the saved profile with
+    /// the same values or else the built-in profile with its score, and an
+    /// unknown name selects the built-in profile.
+    fn sanitize_convert_profile(&mut self) {
+        let convert = &mut self.convert;
+        if std::mem::take(&mut convert.lossless) {
+            convert.profile = Profile::Lossless;
+            convert.active_custom = None;
+        }
+        if let Profile::Custom(copy) = convert.profile {
+            convert.active_custom = self
+                .custom_profiles
+                .iter()
+                .find(|(_, saved)| **saved == copy)
+                .map(|(name, _)| name.clone());
+            convert.profile = match copy.min_score {
+                95.. => Profile::MaximumQuality,
+                90.. => Profile::Balanced,
+                85.. => Profile::HighCompression,
+                _ => Profile::MaximumCompression,
+            };
+        }
+        if convert
+            .active_custom
+            .as_ref()
+            .is_some_and(|name| !self.custom_profiles.contains_key(name))
+        {
+            convert.active_custom = None;
+        }
+        // Lossless is offered only for targets that can be lossless.
+        if convert.profile == Profile::Lossless && !convert.format.supports_lossless() {
+            convert.profile = Profile::MaximumQuality;
+        }
+    }
+
+    /// The profile conversions use, resolved like [`Self::selected_profile`].
+    pub fn convert_profile(&self) -> Profile {
+        self.convert
+            .active_custom
+            .as_ref()
+            .and_then(|name| self.custom_profiles.get(name))
+            .map_or(self.convert.profile, |p| Profile::Custom(*p))
     }
 
     /// Resolve a saved selection once per batch. Unknown names fall back
@@ -697,9 +752,10 @@ mod tests {
 
         let settings = Settings {
             convert: ConvertSettings {
-                format: ExportFormat::Webp,
-                profile: Profile::MaximumQuality,
-                lossless: true,
+                format: ExportFormat::Tiff,
+                profile: Profile::Lossless,
+                active_custom: None,
+                lossless: false,
                 active_resize: Some(ResizeChoice::Preset("web".into())),
                 strip_metadata: true,
                 optimization_comment: false,
@@ -715,9 +771,60 @@ mod tests {
             ..Settings::default()
         };
         let text = toml::to_string_pretty(&settings).expect("serialize conversion settings");
+        assert!(text.contains("format = \"tiff\""));
         let (loaded, warning) = parse(&text);
         assert!(warning.is_none());
         assert_eq!(loaded, settings);
+
+        let bmp = text.replace("format = \"tiff\"", "format = \"bmp\"");
+        let (loaded, warning) = parse(&bmp);
+        assert!(warning.is_none());
+        assert_eq!(loaded.convert.format, ExportFormat::Bmp);
+        assert_eq!(
+            toml::to_string_pretty(&loaded).expect("serialize BMP settings"),
+            bmp
+        );
+    }
+
+    #[test]
+    fn convert_shares_the_queue_profiles() {
+        let (old, _) = parse(
+            "schema_version = 2\n[convert]\nformat = 'webp'\nprofile = 'balanced'\nlossless = true",
+        );
+        assert_eq!(old.convert.profile, Profile::Lossless);
+        assert!(!old.convert.lossless);
+        let (jpeg, _) =
+            parse("schema_version = 2\n[convert]\nformat = 'jpeg'\nprofile = 'lossless'");
+        assert_eq!(jpeg.convert.profile, Profile::MaximumQuality);
+        let text = toml::to_string_pretty(&old).expect("serialize");
+        assert!(!text.contains("lossless = "));
+
+        let saved = CustomProfile {
+            quality: 70,
+            min_score: 85,
+            ..CustomProfile::default()
+        };
+        let mut settings = Settings {
+            custom_profiles: BTreeMap::from([("Web".into(), saved)]),
+            ..Settings::default()
+        };
+        settings.convert.profile = Profile::Custom(saved);
+        settings.sanitize();
+        assert_eq!(settings.convert.active_custom.as_deref(), Some("Web"));
+        assert_eq!(settings.convert_profile(), Profile::Custom(saved));
+        // The queue keeps its own selection.
+        assert_eq!(settings.selected_profile(), Profile::Balanced);
+
+        // A copy with no saved match falls back to the built-in profile
+        // with its score; an unknown name to the built-in selection.
+        settings.convert.active_custom = Some("Gone".into());
+        settings.convert.profile = Profile::Custom(CustomProfile {
+            min_score: 92,
+            ..saved
+        });
+        settings.sanitize();
+        assert_eq!(settings.convert.active_custom, None);
+        assert_eq!(settings.convert_profile(), Profile::Balanced);
     }
 
     #[test]
@@ -804,6 +911,7 @@ mod tests {
         assert_eq!(s.copy_suffix, default_copy_suffix());
         assert!(!s.replace_originals && !s.auto_replace);
         assert_eq!(s.backup_mode, BackupMode::Folder);
+        assert_eq!(s.backup_retention_days, 0);
         let dir = tempfile::tempdir().expect("tmp");
         let store = SettingsStore::at(dir.path().join("settings.toml"));
         let s = Settings {
@@ -811,15 +919,20 @@ mod tests {
             copy_suffix: "_small".into(),
             replace_originals: true,
             backup_mode: BackupMode::Trash,
+            backup_retention_days: 30,
             auto_replace: true,
             ..Settings::default()
         };
         store.save(&s).expect("save");
         assert_eq!(store.load(), (s, None));
         // Files written before these fields existed keep the safe defaults.
-        let (old, _) = parse("output_dir = 'C:/Out'\nauto_optimize = true");
+        std::fs::write(&store.path, "output_dir = 'C:/Out'\nauto_optimize = true")
+            .expect("write previous settings");
+        let (old, warning) = store.load();
+        assert!(warning.is_none());
         assert!(!old.replace_originals && !old.auto_replace);
         assert_eq!(old.copy_destination, CopyDestination::SameFolder);
+        assert_eq!(old.backup_retention_days, 0);
     }
 
     #[test]
@@ -865,6 +978,7 @@ mod tests {
         );
         assert!(settings.formats.jpeg);
         settings.formats.jpeg = false;
+        settings.formats.bmp = false;
         settings.codecs = svelpix_core::CodecOptions {
             png_level: 6,
             avif_speed: 4,
@@ -916,6 +1030,7 @@ mod tests {
             replace_originals: true,
             auto_replace: true,
             backup_mode: BackupMode::None,
+            backup_retention_days: 45,
             output_dir: Some(dir.path().join("missing")),
             ui_scale: 500,
             theme: ThemePref::Dark,
@@ -927,6 +1042,7 @@ mod tests {
         let imported = import_settings(&path).expect("import");
         assert!(!imported.replace_originals && !imported.auto_replace);
         assert_eq!(imported.backup_mode, BackupMode::Folder);
+        assert_eq!(imported.backup_retention_days, 0);
         assert_eq!(imported.output_dir, None);
         assert_eq!(imported.ui_scale, UI_SCALE_RANGE.1);
         assert_eq!(imported.theme, ThemePref::Dark);

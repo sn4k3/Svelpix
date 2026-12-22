@@ -127,8 +127,8 @@ cli-help-export = Enregistre les copies redimensionnées ou converties dans un d
 cli-help-export-arg-paths = Fichiers et/ou dossiers.
 cli-help-export-arg-output = Dossier de sortie (obligatoire). L’arborescence relative est conservée.
 cli-help-export-arg-preset = Préréglage d’exportation : web (2560 px), email (1600 px), original-size ou custom.
-cli-help-export-arg-format = Convertit en JPEG, PNG, WebP, AVIF, JPEG XL, HEIC ou GIF, ou utilisez auto pour garder le plus léger. Omettez cette option pour conserver le format d’origine.
-cli-help-export-arg-lossless = Exige une conversion sans perte. Disponible pour PNG, WebP et JPEG XL ; avec auto, seuls ceux-ci sont essayés.
+cli-help-export-arg-format = Convertit en JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF ou BMP. Utilisez auto pour garder la copie la plus légère, hors TIFF et BMP. Omettez cette option pour conserver le format d’origine.
+cli-help-export-arg-lossless = Exige une conversion sans perte. Disponible pour PNG, WebP, JPEG XL, TIFF et BMP. Avec auto, seuls PNG, WebP et JPEG XL sont essayés.
 cli-help-export-arg-max_width = Largeur maximale en pixels (0 = illimitée). N’agrandit jamais.
 cli-help-export-arg-max_height = Hauteur maximale en pixels (0 = illimitée). N’agrandit jamais.
 cli-help-export-arg-min_score = Score SSIMULACRA2 minimal de l’encodage par rapport à l’image redimensionnée (50–100).

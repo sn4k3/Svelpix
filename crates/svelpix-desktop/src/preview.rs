@@ -69,6 +69,23 @@ fn load_one(
     ) {
         info.dimensions
             .ok_or_else(|| info.capability.detail.clone().unwrap_or_default())?;
+        // Animated WebP (a converted GIF) is not optimized, but its first
+        // frame can still be shown.
+        if info.format == ImageFormat::Webp
+            && let Ok(mut frames) = svelpix_codecs::lossless::animation::WebpFrames::new(
+                &data,
+                limits.memory_budget_bytes,
+            )
+        {
+            let (width, height) = (frames.width, frames.height);
+            let first = frames
+                .next()
+                .ok_or_else(|| "animated WebP without frames".to_owned())?
+                .map_err(|e| e.to_string())?;
+            let image = ImageBuffer::from_raw(width, height, first.rgba)
+                .ok_or_else(|| "invalid WebP preview".to_owned())?;
+            return Ok(Arc::new(prepare_rgba(image)));
+        }
         if let Some(detail) = info.capability.detail {
             return Err(detail);
         }
@@ -77,6 +94,37 @@ fn load_one(
             .map_err(|error| error.to_string())?
             .into_rgba8();
         return Ok(Arc::new(prepare_rgba(rgba)));
+    }
+    if info.format == ImageFormat::Bmp {
+        info.dimensions
+            .ok_or_else(|| info.capability.detail.unwrap_or_default())?;
+        let source = svelpix_codecs::lossless::bmp::Bmp::parse(&data).map_err(|e| e.to_string())?;
+        let samples = source
+            .samples(limits.memory_budget_bytes)
+            .map_err(|e| e.to_string())?;
+        let decoded = samples.metric_image().map_err(|e| e.to_string())?;
+        let rgb = match source.icc.and_then(|icc| ColorProfile::from_icc(icc).ok()) {
+            Some(profile) => profile.to_srgb8(&decoded).map_err(|e| e.to_string())?,
+            None => decoded,
+        };
+        let rgba = rgb
+            .pixels
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .zip(samples.data.chunks_exact(samples.channels))
+            .flat_map(|(rgb, pixel)| {
+                let alpha = if samples.alpha {
+                    svelpix_codecs::resize::to8(pixel[3])
+                } else {
+                    255
+                };
+                [rgb[0], rgb[1], rgb[2], alpha]
+            })
+            .collect();
+        let image = ImageBuffer::from_raw(samples.width, samples.height, rgba)
+            .ok_or_else(|| "invalid BMP preview".to_owned())?;
+        return Ok(Arc::new(prepare_rgba(image)));
     }
     if info.format == ImageFormat::Jxl {
         if let Some(detail) = info.capability.detail {

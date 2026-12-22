@@ -35,6 +35,7 @@ settings-recursive = Includi sottocartelle quando aggiungi cartelle
 settings-unsigned-copies = Ometti le credenziali C2PA della fotocamera nelle copie ottimizzate
 settings-unsigned-in-place = Ometti le credenziali C2PA della fotocamera quando sostituisci gli originali
 settings-unsigned-in-place-hint = La firma della fotocamera viene rimossa dal file originale. Solo un backup conserva la foto firmata.
+settings-backup-retention-days = Conserva i backup delle sostituzioni per (giorni; 0 per sempre)
 
 settings-section-accessibility = Accessibilità
 settings-ui-scale = Dimensione dell’interfaccia
@@ -56,7 +57,7 @@ settings-format-gif-hint = Senza perdita. I commenti vengono mantenuti; i GIF co
 settings-format-webp = WebP
 settings-format-webp-hint = I file senza perdita conservano i pixel esatti. Quelli con perdita seguono il profilo di qualità. I WebP animati vengono ignorati.
 settings-format-tiff = TIFF
-settings-format-tiff-hint = Senza perdita. Ignora TIFF multipagina, BigTIFF, DNG/RAW, TIFF con compressione JPEG e file con note del produttore.
+settings-format-tiff-hint = Senza perdita. Ignora TIFF multipagina, DNG/RAW, TIFF con compressione JPEG e file con note del produttore.
 settings-format-avif = AVIF
 settings-format-avif-hint = Solo immagini SDR statiche con un profilo di qualità. Ignora trasparenza, HDR e griglie.
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = Rimuove i dati che le fotocamere degli smartpho
 settings-discard-hdr = Comprimi in SDR (scarta HDR)
 settings-discard-hdr-hint = Rimuove le mappe di guadagno supportate dalle copie Ultra HDR JPEG e Apple HEIC. Le foto in movimento HDR vengono ignorate.
 settings-unsigned-copies-hint = Alcune fotocamere firmano le foto con credenziali di contenuto C2PA. Qualsiasi ricompressione invalida la firma, quindi queste foto vengono saltate per impostazione predefinita. Se attivato, le copie vengono scritte senza la credenziale; l’originale la conserva intatta.
+
+## Explorer integration
+
+settings-section-explorer = Integrazione con Esplora file
+settings-explorer-send-to = Mostra nel menu Invia a
+settings-explorer-send-to-hint = Aggiunge { $app } al menu Invia a di Esplora file per il tuo account Windows. Il menu si apre con il tasto destro del mouse.
+settings-explorer-status-error = Impossibile verificare il collegamento di Invia a.
+settings-explorer-change-error = Impossibile aggiornare il collegamento di Invia a.
 
 ## Updates
 

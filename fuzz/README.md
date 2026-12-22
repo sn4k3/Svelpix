@@ -21,3 +21,4 @@ Seed a corpus with your own JPEGs in `fuzz/corpus/<target>/` (ignored by Git;
 never commit personal photos). A crash reproduces with
 `cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<file>`; add the
 input as a regression test in the crate that owns the parser.
+The `bmp` target exercises the shared BMP parser and budgeted decoder. It was added after the 2026-12-21 campaign and has not yet been run.

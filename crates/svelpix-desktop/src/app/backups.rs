@@ -1,6 +1,19 @@
 //! Desktop backup choices are explicitly scoped to replacement mode.
 use super::*;
+use gpui_kit::AppContext as _;
+use gpui_kit::component::input::{InputEvent, NumberInput};
 use gpui_kit::component::radio::{Radio, RadioGroup};
+
+/// Ten years; longer periods are better served by keeping backups forever (0).
+const MAX_RETENTION_DAYS: u32 = 3650;
+
+/// A whole number of days within the supported range.
+fn parse_retention(text: &str) -> Option<u32> {
+    if !text.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    text.parse().ok().filter(|days| *days <= MAX_RETENTION_DAYS)
+}
 
 pub(super) fn hint(mode: BackupMode) -> &'static str {
     match mode {
@@ -11,6 +24,52 @@ pub(super) fn hint(mode: BackupMode) -> &'static str {
 }
 
 impl SvelpixApp {
+    pub(super) fn backup_retention_input(
+        settings: &Settings,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (Entity<InputState>, Subscription) {
+        let days = settings.backup_retention_days.to_string();
+        let state = cx.new(|cx| {
+            InputState::new(window, cx)
+                .validate(|text, _| text.is_empty() || parse_retention(text).is_some())
+                .step(1.)
+                .min(0.)
+                .max(f64::from(MAX_RETENTION_DAYS))
+                .default_value(days)
+        });
+        // Saved as typed or stepped; pruning only runs at startup and after
+        // in-place batches, so intermediate values delete nothing.
+        let events = cx.subscribe(&state, |this, state, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change)
+                && let Some(days) = parse_retention(&state.read(cx).value())
+                && days != this.settings.backup_retention_days
+            {
+                this.settings.backup_retention_days = days;
+                this.save();
+                cx.notify();
+            }
+        });
+        (state, events)
+    }
+
+    pub(super) fn backup_retention_control(&self) -> impl IntoElement {
+        let label = self.t("settings-backup-retention-days");
+        // Same layout as `switch_row`: label on the left, control on the right.
+        h_flex()
+            .gap_3()
+            .text_sm()
+            .child(div().min_w_0().flex_1().child(label.clone()))
+            .child(
+                div().flex_shrink_0().w(rems(9.)).child(
+                    NumberInput::new(&self.backup_retention_input)
+                        .small()
+                        .accessibility_label(label)
+                        .disabled(self.running.is_some()),
+                ),
+            )
+    }
+
     pub(super) fn backup_directory(&self) -> Option<PathBuf> {
         let local = || self.store.as_ref().map(SettingsStore::backup_dir);
         match self.settings.backup_mode {
@@ -104,5 +163,20 @@ impl SvelpixApp {
                     })
                     .child(self.t(hint(self.settings.backup_mode))),
             )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{MAX_RETENTION_DAYS, parse_retention};
+
+    #[test]
+    fn retention_accepts_only_whole_days_in_range() {
+        assert_eq!(parse_retention("0"), Some(0));
+        assert_eq!(parse_retention("30"), Some(30));
+        assert_eq!(parse_retention("3650"), Some(MAX_RETENTION_DAYS));
+        for rejected in ["", "3651", "-1", "+5", "1.5", " 7", "1e3", "99999999999"] {
+            assert_eq!(parse_retention(rejected), None, "{rejected:?}");
+        }
     }
 }

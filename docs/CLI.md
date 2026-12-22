@@ -52,7 +52,7 @@ including the marker inventory summary and `capability`) or `error`.
 | Option | Meaning |
 | --- | --- |
 | `-o, --output <DIR>` | Output folder. Required unless `--dry-run` or `--replace`. The input layout is mirrored under it, starting with each input folder's name. |
-| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `maximum-compression`. |
+| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `high-compression`, `maximum-compression`. |
 | `--recursive` / `--no-recursive` | Recurse into subfolders (default: recursive). Links and junctions are never followed. |
 | `--dry-run` | Run the full search in memory; write nothing. Status `would_optimize`. |
 | `--no-clobber-fail` | If the output name exists, fail with `OUTPUT_COLLISION` instead of adding ` (1)` before the source extension. Either way, an existing file with exactly the same bytes is reused: the file is skipped with `IDENTICAL_OUTPUT_EXISTS` and `output_path` points to it. |
@@ -64,7 +64,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--memory-budget-mib <MIB>` | Working memory all workers may reserve at once (default 8192). Large photos run with fewer files in parallel; a photo needing more than the whole budget is skipped with `RESOURCE_LIMIT`. See [BENCHMARKS.md](BENCHMARKS.md). |
 | `--exclude <PATTERN>` | Skip discovered files matching the pattern (repeatable, at most 256 characters each). `*` matches within a name, `**` across folders, `?` one character; matching is case-insensitive. A pattern without `/` matches the file name; with `/` it matches the path below the added folder (for example `Raw/**`). Files named explicitly are never excluded. |
 | `--strip-metadata` | Remove private metadata such as EXIF location, camera and date details, XMP, IPTC and comments where supported. Colour profiles and display orientation are preserved. JPEG, PNG, WebP, AVIF, JPEG XL and HEIC keep non-default orientation in one-tag EXIF. TIFF keeps the Orientation tag. JPEG keeps the required HDR gain-map or Motion Photo structure. Camera C2PA credentials still need `--unsigned-copies`/`--unsigned-in-place`. |
-| `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, or `gif`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
+| `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, or `bmp`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--no-comment` | Leave out the "Optimized by" comment (application, version and profile) that JPEG, PNG and GIF89a copies otherwise carry. |
 | `--include-externally-optimized` | JPEG only. Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--keep-debug-data` | JPEG only. Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
@@ -97,8 +97,8 @@ Saved 33.0 KiB of 68.2 KiB (48.4%).
 ```
 
 Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
-`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`).
-The file content determines the format. Static PNG, supported GIF, TIFF and VP8L WebP
+`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`, `bmp`, `dib`).
+The file content determines the format. BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. Static PNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
 uses the same threshold and budget with rav1e speed 8 by default. AVIF uses one codec
@@ -169,8 +169,8 @@ conversion defaults to the original dimensions.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic` or `gif`, or `auto` to try every supported format except the source's and keep the smallest accepted copy. Copies use the extension of the format written. HEIC requires a working system encoder and decoder. |
-| `--lossless` | Require exact decoded pixels with PNG, WebP or JPEG XL (with `auto`, only these are tried). PNG always uses lossless coding. |
+| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff` or `bmp`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
+| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF or BMP. PNG, TIFF and BMP always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. With `auto`, lossless conversion tries PNG, WebP and JPEG XL. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
 
 Rules work in the displayed orientation (EXIF rotation included): crop
@@ -181,8 +181,10 @@ To convert a folder to lossless WebP at its original dimensions, run
 `svelpix export Trip -o Trip-webp --format webp --lossless`. Conversion
 skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
 JPEG and the bundled AVIF encoder require opaque pixels
-(`CONVERSION_ALPHA_UNSUPPORTED`). Animated sources are skipped with
-`UNSUPPORTED_OPERATION`. Use `--min-score` to set the SSIMULACRA2
+(`CONVERSION_ALPHA_UNSUPPORTED`). An animated GIF converts only to
+`--format webp` and an animated WebP only to `--format gif` (`auto` picks
+them), keeping timing and looping; other animated sources and targets are
+skipped with `UNSUPPORTED_OPERATION`. Use `--min-score` to set the SSIMULACRA2
 threshold for lossy conversions. GIF keeps at most 256 colours: an image with that few is converted exactly,
 otherwise its single palette encoding must reach the score. GIF transparency
 is fully on or off, so partly transparent sources skip with

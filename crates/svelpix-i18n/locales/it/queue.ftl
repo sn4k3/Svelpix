@@ -40,6 +40,18 @@ queue-selected =
     }
 action-retry = Riprova
 action-remove = Rimuovi dall’elenco
+remove-confirm-title = Rimuovere dall’elenco?
+remove-confirm-queue =
+    { $count ->
+        [one] Vuoi davvero rimuovere l’immagine selezionata dalla coda?
+       *[other] Vuoi davvero rimuovere le { $count } immagini selezionate dalla coda?
+    }
+remove-confirm-convert =
+    { $count ->
+        [one] Vuoi davvero rimuovere l’immagine selezionata dall’elenco di conversione?
+       *[other] Vuoi davvero rimuovere le { $count } immagini selezionate dall’elenco di conversione?
+    }
+remove-confirm-note = I file sul disco non vengono modificati.
 action-show-in-folder = Mostra nella cartella
 action-clear-selection = Annulla selezione
 notice-queue-restored =

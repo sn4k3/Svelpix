@@ -255,7 +255,8 @@ fn strength(id: &str) -> Option<u8> {
         Profile::Lossless => Some(0),
         Profile::MaximumQuality => Some(1),
         Profile::Balanced => Some(2),
-        Profile::MaximumCompression => Some(3),
+        Profile::HighCompression => Some(3),
+        Profile::MaximumCompression => Some(4),
         Profile::Custom(_) => None,
     }
 }
@@ -923,6 +924,7 @@ fn run(
         // quality first. A failed probe still brackets against the top rung.
         let start = match policy.profile {
             Profile::MaximumCompression => 80,
+            Profile::HighCompression => 86,
             Profile::Balanced => 92,
             _ => 98,
         };
@@ -1206,6 +1208,10 @@ mod tests {
             (Profile::Balanced, Profile::Lossless, true),
             (Profile::MaximumCompression, Profile::Balanced, true),
             (Profile::Balanced, Profile::MaximumCompression, false),
+            (Profile::HighCompression, Profile::Balanced, true),
+            (Profile::Balanced, Profile::HighCompression, false),
+            (Profile::MaximumCompression, Profile::HighCompression, true),
+            (Profile::HighCompression, Profile::MaximumCompression, false),
             (Profile::Lossless, Profile::MaximumQuality, false),
         ] {
             assert_eq!(

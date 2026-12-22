@@ -1,7 +1,9 @@
 //! Codecs for same-format optimizations that preserve all decoded samples.
 
+pub mod animation;
 pub mod avif;
 mod bmff;
+pub mod bmp;
 pub mod gif;
 pub mod heif;
 pub mod jxl;
@@ -40,6 +42,8 @@ pub enum Error {
     Encode(String),
     #[error("{0}")]
     Layout(&'static str),
+    #[error("{0}")]
+    Resource(&'static str),
     #[error("cancelled")]
     Cancelled,
 }

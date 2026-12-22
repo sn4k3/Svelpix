@@ -157,8 +157,8 @@ cli-help-export = Slaat verkleinde of geconverteerde kopieën op in een aparte m
 cli-help-export-arg-paths = Bestanden en/of mappen.
 cli-help-export-arg-output = Uitvoermap (vereist). De relatieve maplay-out blijft behouden.
 cli-help-export-arg-preset = Exportvoorinstelling: web (2560 px), email (1600 px), original-size of custom.
-cli-help-export-arg-format = Converteert naar JPEG, PNG, WebP, AVIF, JPEG XL, HEIC of GIF, of gebruik auto om de kleinste te houden. Laat deze optie weg om de bronindeling te behouden.
-cli-help-export-arg-lossless = Vereist verliesloze conversie. Beschikbaar voor PNG, WebP en JPEG XL; met auto worden alleen deze geprobeerd.
+cli-help-export-arg-format = Converteert naar JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF of BMP. Gebruik auto om de kleinste kopie te bewaren, met uitzondering van TIFF en BMP. Laat deze optie weg om de bronindeling te behouden.
+cli-help-export-arg-lossless = Vereist verliesloze conversie. Beschikbaar voor PNG, WebP, JPEG XL, TIFF en BMP. Met auto worden alleen PNG, WebP en JPEG XL geprobeerd.
 cli-help-export-arg-max_width = Maximale breedte in pixels (0 = onbeperkt). Vergroot nooit.
 cli-help-export-arg-max_height = Maximale hoogte in pixels (0 = onbeperkt). Vergroot nooit.
 cli-help-export-arg-min_score = Minimale SSIMULACRA2-score van de codering ten opzichte van de verkleinde afbeelding (50–100).

@@ -119,10 +119,12 @@ impl SvelpixApp {
                 let (a, b) = (a.min(b), a.max(b));
                 selection.keys.extend(visible[a..=b].iter().cloned());
             }
+            selection.cursor = Some(key);
         } else if toggle {
             if !selection.keys.remove(&key) {
                 selection.keys.insert(key.clone());
             }
+            selection.cursor = Some(key.clone());
             selection.anchor = Some(key);
         } else {
             let only = selection.keys.len() == 1 && selection.contains(&key);
@@ -130,9 +132,157 @@ impl SvelpixApp {
             if !only {
                 selection.keys.insert(key.clone());
             }
+            selection.cursor = Some(key.clone());
             selection.anchor = Some(key);
         }
         cx.notify();
+    }
+
+    /// The list the list keys act on: the Queue or Convert page with its
+    /// list showing and nothing on top of it.
+    fn keyboard_list(&self) -> Option<Worklist> {
+        let blocked = self.editor.is_some()
+            || self.active_preview().is_some()
+            || self.close_dialog
+            || self.remove_dialog.is_some()
+            || self.updates.dialog;
+        (!blocked && matches!(self.page, Page::Queue | Page::Convert)).then(|| self.worklist())
+    }
+
+    fn scroll_handle(&self, list: Worklist) -> &gpui_kit::UniformListScrollHandle {
+        match list {
+            Worklist::Queue => &self.queue_scroll,
+            Worklist::Convert => &self.convert_scroll,
+        }
+    }
+
+    /// Whole rows the list shows at once, from its last layout.
+    fn rows_per_page(&self, list: Worklist, rows: usize) -> usize {
+        let state = self.scroll_handle(list).0.borrow();
+        let Some(size) = state.last_item_size else {
+            return 1;
+        };
+        let content = size.contents.height.to_f64();
+        if content <= 0. {
+            return 1;
+        }
+        // `item` is the viewport; every row has the same height.
+        let row = content / rows.max(1) as f64;
+        (size.item.height.to_f64() / row).floor().max(1.) as usize
+    }
+
+    /// Home, End, Page Up, Page Down and the arrows: select the row moved
+    /// to and scroll it into view; with Shift, select from the anchor to it.
+    pub(super) fn list_key(&mut self, step: ListMove, window: &Window, cx: &mut Context<Self>) {
+        let Some(list) = self.keyboard_list() else {
+            cx.propagate();
+            return;
+        };
+        let visible = self.visible_keys(list);
+        let page = self.rows_per_page(list, visible.len());
+        let pos = |key: Option<&RowKey>| key.and_then(|k| visible.iter().position(|v| v == k));
+        let selection = self.selection(list);
+        let current = pos(selection.cursor.as_ref().or(selection.anchor.as_ref()));
+        let anchor = pos(selection.anchor.as_ref());
+        let Some(target) = step.target(current, visible.len(), page) else {
+            return;
+        };
+        let key = visible[target].clone();
+        let selection = self.selection_mut(list);
+        match anchor.filter(|_| window.modifiers().shift) {
+            Some(a) => {
+                selection.keys = visible[a.min(target)..=a.max(target)]
+                    .iter()
+                    .cloned()
+                    .collect();
+            }
+            None => {
+                selection.keys.clear();
+                selection.keys.insert(key.clone());
+                selection.anchor = Some(key.clone());
+            }
+        }
+        selection.cursor = Some(key);
+        self.scroll_handle(list)
+            .scroll_to_item(target, gpui_kit::ScrollStrategy::Nearest);
+        cx.notify();
+    }
+
+    /// Rows Remove would take out of the list.
+    fn removable_count(&self, list: Worklist) -> usize {
+        self.selected_pending(list).count()
+            + self
+                .selected_rows(list)
+                .filter(|r| matches!(r.state, RowState::Done(_)))
+                .count()
+    }
+
+    /// Delete: ask before removing the selected rows from the list.
+    pub(super) fn ask_remove(&mut self, cx: &mut Context<Self>) {
+        let Some(list) = self.keyboard_list() else {
+            cx.propagate();
+            return;
+        };
+        if self.can_remove(list) {
+            self.remove_dialog = Some(list);
+            cx.notify();
+        }
+    }
+
+    /// Enter while the question is open. Returns whether it was open.
+    pub(super) fn confirm_remove(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(list) = self.remove_dialog.take() else {
+            return false;
+        };
+        self.remove_selected(list, cx);
+        true
+    }
+
+    /// Esc or Cancel. Returns whether the question was open.
+    pub(super) fn dismiss_remove_dialog(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.remove_dialog.take().is_none() {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn render_remove_dialog(
+        &self,
+        list: Worklist,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let key = match list {
+            Worklist::Queue => "remove-confirm-queue",
+            Worklist::Convert => "remove-confirm-convert",
+        };
+        let count = Arg::from(self.removable_count(list));
+        Self::render_alert(
+            "remove-dialog",
+            self.t("remove-confirm-title"),
+            format!(
+                "{} {}",
+                self.t_args(key, &[("count", count)]),
+                self.t("remove-confirm-note")
+            )
+            .into(),
+            [
+                Button::new("remove-dialog-remove")
+                    .small()
+                    .danger()
+                    .label(self.t("action-remove"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.confirm_remove(cx);
+                    })),
+                Button::new("remove-dialog-cancel")
+                    .small()
+                    .label(self.t("action-cancel"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.dismiss_remove_dialog(cx);
+                    })),
+            ],
+            cx,
+        )
     }
 
     pub(super) fn select_all_visible(&mut self, list: Worklist, cx: &mut Context<Self>) {
@@ -254,6 +404,7 @@ impl SvelpixApp {
             selection.keys.clear();
             selection.keys.insert(key.clone());
             selection.anchor = Some(key.clone());
+            selection.cursor = Some(key.clone());
             cx.notify();
         }
     }
@@ -547,6 +698,39 @@ pub(super) struct Selection {
     keys: HashSet<RowKey>,
     /// Last plainly clicked row, the start of a Shift+click range.
     anchor: Option<RowKey>,
+    /// Row the list keys last moved to or that was last clicked.
+    cursor: Option<RowKey>,
+}
+
+/// A list key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ListMove {
+    Up,
+    Down,
+    PageUp,
+    PageDown,
+    Home,
+    End,
+}
+
+impl ListMove {
+    /// Row a key moves to among `len` rows, from `current` (none yet: the
+    /// first row, or the last for End), `page` rows at a time.
+    fn target(self, current: Option<usize>, len: usize, page: usize) -> Option<usize> {
+        let last = len.checked_sub(1)?;
+        let page = page.max(1);
+        let Some(i) = current.map(|i| i.min(last)) else {
+            return Some(if self == Self::End { last } else { 0 });
+        };
+        Some(match self {
+            Self::Home => 0,
+            Self::End => last,
+            Self::Up => i.saturating_sub(1),
+            Self::Down => (i + 1).min(last),
+            Self::PageUp => i.saturating_sub(page),
+            Self::PageDown => i.saturating_add(page).min(last),
+        })
+    }
 }
 
 impl Selection {
@@ -573,5 +757,32 @@ impl Selection {
             RowKey::Row(key) => rows.contains(key),
             RowKey::Pending(path) => pending.contains(path),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ListMove::{self, *};
+
+    #[test]
+    fn list_keys_stay_inside_the_list() {
+        let at = |step: ListMove, current| step.target(current, 10, 4);
+        assert_eq!(at(Home, Some(7)), Some(0));
+        assert_eq!(at(End, Some(2)), Some(9));
+        assert_eq!(at(Up, Some(0)), Some(0));
+        assert_eq!(at(Down, Some(9)), Some(9));
+        assert_eq!(at(Down, Some(3)), Some(4));
+        assert_eq!(at(PageDown, Some(3)), Some(7));
+        assert_eq!(at(PageDown, Some(8)), Some(9));
+        assert_eq!(at(PageUp, Some(5)), Some(1));
+        assert_eq!(at(PageUp, Some(2)), Some(0));
+        // No current row yet: start at the top, or the bottom for End.
+        assert_eq!(at(Down, None), Some(0));
+        assert_eq!(at(PageUp, None), Some(0));
+        assert_eq!(at(End, None), Some(9));
+        // A stale row past the end counts as the last one.
+        assert_eq!(at(Up, Some(20)), Some(8));
+        assert_eq!(PageDown.target(Some(0), 3, 0), Some(1));
+        assert_eq!(Home.target(None, 0, 4), None);
     }
 }

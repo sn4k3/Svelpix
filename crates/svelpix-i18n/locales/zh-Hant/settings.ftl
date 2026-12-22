@@ -35,6 +35,7 @@ settings-recursive = 新增資料夾時包含子資料夾
 settings-unsigned-copies = 從最佳化副本中移除相機的 C2PA 憑證
 settings-unsigned-in-place = 取代原始檔案時移除相機的 C2PA 憑證
 settings-unsigned-in-place-hint = 相機簽章會從原始檔案中移除。只有備份會保留已簽署的相片。
+settings-backup-retention-days = 替換備份保留天數（0 表示永久保留）
 
 settings-section-accessibility = 協助工具
 settings-ui-scale = 介面大小
@@ -56,7 +57,7 @@ settings-format-gif-hint = 無損。保留註解，略過包含未知擴充資�
 settings-format-webp = WebP
 settings-format-webp-hint = 無損檔案的像素維持不變。有損檔案使用所選的品質設定檔。略過動畫 WebP。
 settings-format-tiff = TIFF
-settings-format-tiff-hint = 無損。略過多頁 TIFF、BigTIFF、DNG/RAW、使用 JPEG 壓縮的 TIFF，以及含相機廠商備註的檔案。
+settings-format-tiff-hint = 無損。略過多頁 TIFF、DNG/RAW、使用 JPEG 壓縮的 TIFF，以及含相機廠商備註的檔案。
 settings-format-avif = AVIF
 settings-format-avif-hint = 僅透過品質設定檔處理靜態 SDR 影像。略過透明影像、HDR 和網格影像。
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = 移除手機相機僅為廠商偵錯而儲存�
 settings-discard-hdr = 以 SDR 壓縮（捨棄 HDR）
 settings-discard-hdr-hint = 從 Ultra HDR JPEG 和 Apple HEIC 副本中移除支援的增益圖。HDR 動態相片會略過。
 settings-unsigned-copies-hint = 部分相機會以 C2PA 內容憑證為相片簽署。任何重新壓縮都會使簽署失效，因此預設略過這類相片。開啟後，副本會在不含憑證的情況下寫入；原始檔保持不變。
+
+## Explorer integration
+
+settings-section-explorer = 檔案總管整合
+settings-explorer-send-to = 在「傳送到」選單中顯示
+settings-explorer-send-to-hint = 為目前的 Windows 帳戶將 { $app } 加入檔案總管按右鍵時出現的「傳送到」選單。
+settings-explorer-status-error = 無法檢查「傳送到」捷徑。
+settings-explorer-change-error = 無法更新「傳送到」捷徑。
 
 ## Updates
 

@@ -47,6 +47,8 @@ profile-maximum-quality = 最高画質
 profile-maximum-quality-desc = ファイルサイズよりも細部の再現を優先します。
 profile-balanced = バランス
 profile-balanced-desc = ほとんどの写真におすすめです。細部を保ちながらファイルサイズを抑えます。
+profile-high-compression = 高圧縮
+profile-high-compression-desc = 元の画像に近い見た目のまま、ファイルを大きく小さくします。
 profile-maximum-compression = 最大圧縮
 profile-maximum-compression-desc = ファイルサイズの削減を優先します。細部が失われることがあります。
 profile-tip-custom-desc = 選んだ設定で、1回のエンコードまたは適応探索を行います。
@@ -95,7 +97,7 @@ profile-tip-adaptive = 自動 JPEG 画質 · { $low }–{ $high }
 profile-tip-lossless = 同一画素 · 再量子化なし
     元のサブサンプリングとテーブル
     試行 2 回 · シーケンシャルとプログレッシブ JPEG
-profile-tip-custom = 固定 画質 · { $quality }
+profile-tip-custom = 固定画質 · { $quality }
     サブサンプリング · { $sampling }
     テーブル · { $tables } · { $coding }
 profile-tip-score = SSIMULACRA2 ≥ { $score } · 領域 ≥ { $region }
@@ -181,7 +183,10 @@ settings-history-forever = 無期限
 settings-history-loading = 履歴を読み込み中…
 settings-history-unavailable = 履歴を取得できません：{ $error }
 settings-history-empty = 履歴はありません。
-settings-history-recent = 最近の履歴（新しい順、UTC）
+settings-history-recent = 最近の履歴（新しい順、現地時刻）
+settings-history-search = ファイル名またはパスで検索
+settings-history-matches = { $total } 件中 { $count } 件を表示
+action-history-load-more = さらに読み込む
 settings-history-stats = 履歴 { $entries } 件、最適化 { $optimized } 件、合計 { $saved } 削減。
 action-clear-history = 履歴を消去
 action-clear-history-confirm = 再度クリックして履歴をすべて削除
@@ -212,7 +217,7 @@ profile-adaptive = 適応圧縮
 profile-quality-range = 画質の範囲
 profile-quality-range-help = 上限から探索を始め、写真が下限スコアを満たす限り画質を下げますが、範囲の下限より下げません。下限を高くすると細部がより確実に残ります。
 profile-summary-adaptive = 適応 · 画質 { $min }–{ $quality } · SSIMULACRA2 下限 { $score }
-profile-tip-custom-adaptive = 適応 画質 · { $min }–{ $quality }
+profile-tip-custom-adaptive = 適応画質 · { $min }–{ $quality }
     サブサンプリング · { $sampling }
     テーブル · { $tables } · { $coding }
 label-resize = サイズ変更
@@ -289,8 +294,8 @@ update-error-not-writable = { $path } に書き込めません。{ $app } を書
 update-error-elevation = 管理者権限が必要ですが、パスワードを求める手段がありません。リリースページからパッケージをインストールしてください。
 update-error-install = インストールに失敗しました（{ $detail }）。現在のバージョンは変更されていません。
 profile-formats =
-    画質と適応探索は JPEG、非可逆の WebP と JPEG XL、AVIF、HEIC に適用されます。
-    PNG、GIF、TIFF、可逆の WebP と JPEG XL は可逆のままです。
+    画質と適応探索は AVIF、HEIC、JPEG、非可逆の JPEG XL、非可逆の WebP に適用されます。
+    GIF、可逆の JPEG XL、PNG、TIFF、可逆の WebP は可逆のままです。
 
 nav-convert = 変換
 convert-files = 変換するファイル（{ $count }）
@@ -298,9 +303,8 @@ convert-drop-hint = 元の画像を残したまま、別の形式に変換しま
 convert-status-running = 変換中…
 convert-status-done = 変換済み
 convert-output-required = 変換する前に出力フォルダーを選択してください。
-convert-custom-quality = カスタム目標値
 convert-copy-queue-files = キューからファイルをコピー
-convert-use-queue-quality = キューの画質設定を使う
+convert-use-queue-quality = キューのプロファイルを使う
 convert-retry-skipped = スキップしたファイルを再試行
 convert-retry-skipped-tooltip = スキップしたファイルを変換リストに戻します（{ $count } 件）
 convert-discard-hdr = HDR を SDR に変換
@@ -316,19 +320,35 @@ convert-another-folder = 別のフォルダー
 convert-heic-unavailable = HEIC には、Windows では HEIF 画像拡張機能と HEVC ビデオ拡張機能、macOS では ImageIO、Linux では libde265 と x265 を備えた libheif が必要です。
 settings-format-heic = HEIC
 settings-format-auto = 自動（最小）
-convert-auto-hint = 各画像を、透明度を含めて保持できるすべての形式に変換し、最も小さいコピーだけを保存します。単一の形式より時間がかかります。
+convert-auto-hint = 画像と透明度を保持できる互換形式を試し、最小のコピーを保存します。自動選択は単一の形式を選ぶより時間がかかります。
 convert-gif-hint = GIF は最大 256 色と、完全に透明か不透明かのどちらかの透明度のみを保持します。写真が品質目標に達することはまれです。GIF は EXIF や XMP を保持できないため、これらを含む写真では「{ settings-strip-metadata }」をオンにしてください。
 convert-target-format = 変換先の形式
+convert-target-format-hint =
+    コピーのファイル形式です。それぞれの用途:
+    自動: 画像に合う形式のうち最も小さいコピー。
+    AVIF: Web 向けの小さな写真。
+    BMP: 古い Windows プログラム向け。非圧縮でサイズが大きい。
+    GIF: シンプルな画像やアニメーション。最大 256 色。
+    HEIC: Apple デバイス向けの写真。
+    JPEG: どこでも開ける写真。
+    JPEG XL: サイズあたりの画質が最も高い。対応アプリはまだ少ない。
+    PNG: スクリーンショット、ロゴ、透明部分を劣化なしで。
+    TIFF: 印刷、編集、保存用。劣化なし。
+    WebP: Web ページ向け。透明部分と GIF アニメーションに対応。
+convert-profile = プロファイル
+convert-profile-hint = キューと同じプロファイル（カスタムを含む）です。各コピーは、プロファイルの SSIMULACRA2 下限を満たす最小のファイルになります。約 90 以上は見分けが難しく、70 は通常サイズで十分きれいです。カスタム プロファイルでは画質（または探索範囲）も決まり、JPEG 設定は JPEG のコピーに適用されます。可逆は対応形式ですべてのピクセルを保ちます。
+convert-quality-range = 適応画質 · { $low }–{ $high }
 convert-png-lossless = PNG は常に可逆圧縮です。
+convert-tiff-lossless = TIFF は常に可逆圧縮です。
+convert-format-bmp = BMP
+convert-bmp-lossless = BMP は非圧縮の 8 ビット RGB を使用し、透明度を保持できます。
 convert-alpha-hint = 透過部分のある画像はスキップされます。
-convert-lossless = { profile-lossless }
-convert-lossless-hint = すべてのピクセルを元の画像とまったく同じに保ちます。品質スコアで評価したコピーより通常は大きくなり、スコアは不要です。
 convert-discard-hdr-hint = 対応する Ultra HDR JPEG と Apple HEIF のゲインマップ写真の SDR ベースを使用し、ゲインマップを破棄します。オフの場合、これらの写真はスキップされます。
 convert-replace-transparency-hint = 透明な部分を選んだ色で塗りつぶし、コピーを完全に不透明にします。オフの場合、変換先の形式が対応していれば透明度を保持し、対応していなければ画像をスキップします。
 convert-strip-metadata = { settings-strip-metadata }
 convert-strip-metadata-hint = EXIF と XMP（カメラ、日付、位置情報）をコピーに含めません。カラープロファイルは保持され、向きはすでにピクセルに適用されています。
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = JPEG、PNG、GIF のコピーに、{ $app } で変換したことを示す短いコメント（バージョン、変換先の形式、サイズ）を追加します。変換したコピーを見分けるのに役立ち、他のツールでも利用できます。コメントは約 60 バイトです。WebP、AVIF、JPEG XL、HEIC のコピーには追加されません。
+convert-comment-hint = JPEG、PNG、GIF のコピーに、{ $app } で変換したことを示す短いコメント（バージョン、変換先の形式、サイズ）を追加します。変換したコピーを見分けるのに役立ち、他のツールでも利用できます。コメントは約 60 バイトです。WebP、AVIF、JPEG XL、HEIC、TIFF、BMP のコピーには追加されません。
 
 statistics-conversions = 形式変換
 statistics-conversions-none = 形式を変換したファイルはまだありません。

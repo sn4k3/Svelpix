@@ -35,6 +35,7 @@ settings-recursive = Beim Hinzufügen Unterordner einbeziehen
 settings-unsigned-copies = C2PA-Kameranachweise in optimierten Kopien weglassen
 settings-unsigned-in-place = C2PA-Kameranachweise beim Ersetzen der Originale weglassen
 settings-unsigned-in-place-hint = Die Kamerasignatur wird aus der Originaldatei entfernt. Nur eine Sicherung behält das signierte Foto.
+settings-backup-retention-days = Ersatzsicherungen aufbewahren (Tage; 0 für immer)
 
 settings-section-accessibility = Barrierefreiheit
 settings-ui-scale = Größe der Oberfläche
@@ -56,7 +57,7 @@ settings-format-gif-hint = Verlustfrei. Kommentare bleiben erhalten; GIF-Dateien
 settings-format-webp = WebP
 settings-format-webp-hint = Verlustfreie Dateien behalten ihre Pixel exakt. Für verlustbehaftete Dateien gilt das Qualitätsprofil. Animierte WebP-Dateien werden übersprungen.
 settings-format-tiff = TIFF
-settings-format-tiff-hint = Verlustfrei. Überspringt mehrseitige TIFF-Dateien, BigTIFF, DNG/RAW, JPEG-komprimierte TIFF-Dateien und Dateien mit Herstellernotizen.
+settings-format-tiff-hint = Verlustfrei. Überspringt mehrseitige TIFF-Dateien, DNG/RAW, JPEG-komprimierte TIFF-Dateien und Dateien mit Herstellernotizen.
 settings-format-avif = AVIF
 settings-format-avif-hint = Nur statische SDR-Bilder mit Qualitätsprofil. Überspringt Transparenz, HDR und Rasterbilder aus Kacheln.
 settings-format-jxl = JPEG XL
@@ -108,6 +109,14 @@ settings-strip-debug-data-hint = Entfernt Daten, die Smartphone-Kameras nur für
 settings-discard-hdr = Als SDR komprimieren (HDR verwerfen)
 settings-discard-hdr-hint = Entfernt unterstützte Gain-Maps aus Ultra-HDR-JPEG- und Apple-HEIC-Kopien. HDR-Bewegungsfotos werden übersprungen.
 settings-unsigned-copies-hint = Manche Kameras signieren Fotos mit C2PA-Inhaltsnachweisen. Jede Neukomprimierung macht diese Signatur ungültig, daher werden solche Fotos standardmäßig übersprungen. Wenn aktiviert, werden Kopien ohne den Nachweis geschrieben; das Original behält ihn unverändert.
+
+## Explorer integration
+
+settings-section-explorer = Integration in den Datei-Explorer
+settings-explorer-send-to = Im Menü „Senden an“ anzeigen
+settings-explorer-send-to-hint = Fügt { $app } für Ihr Windows-Konto zum Menü „Senden an“ im Rechtsklickmenü des Datei-Explorers hinzu.
+settings-explorer-status-error = Die Verknüpfung für „Senden an“ konnte nicht geprüft werden.
+settings-explorer-change-error = Die Verknüpfung für „Senden an“ konnte nicht aktualisiert werden.
 
 ## Updates
 
