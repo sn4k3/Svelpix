@@ -23,6 +23,9 @@ cargo run -p svelpix-desktop          # desktop app
 cargo run -p svelpix-cli -- --help    # CLI
 ```
 
+On Windows, run `cargo build` first: `cargo run -p svelpix-desktop` alone does
+not put `svelpix_shell.dll` (the Explorer menu) next to the app.
+
 ## Before you open a pull request
 
 Run the same checks as CI:

@@ -520,7 +520,8 @@ impl SvelpixApp {
             while let Ok(error) = errors.recv().await {
                 log::warn!("Explorer menu: {error}");
                 let shown = this.update(cx, |this, cx| {
-                    this.notice = Some(this.t("settings-explorer-change-error"));
+                    let message = this.t("settings-explorer-change-error");
+                    this.notice = Some(format!("{message} ({error})").into());
                     cx.notify();
                 });
                 if shown.is_err() {

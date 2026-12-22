@@ -24,7 +24,11 @@ cargo run -p svelpix-desktop      # desktop app
 cargo run -p svelpix-cli -- --help
 ```
 
-Outputs: `target\<profile>\svelpix.exe` and `target\<profile>\svelpix-desktop.exe`.
+Outputs: `target\<profile>\svelpix.exe`, `svelpix-desktop.exe` and
+`svelpix_shell.dll`. The desktop app needs the DLL beside it for the Explorer
+menu. `cargo run -p svelpix-desktop` alone does not put it there, so run
+`cargo build` (with the same profile) first, and again after changing
+`svelpix-shell`.
 Release builds of the desktop app use the Windows GUI subsystem (no console
 window).
 

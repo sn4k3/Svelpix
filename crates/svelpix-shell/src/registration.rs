@@ -98,7 +98,8 @@ pub fn disable<'a>(extensions: impl IntoIterator<Item = &'a str>) -> io::Result<
 }
 
 fn copy_dll(dll: &Path, folder: &Path) -> io::Result<PathBuf> {
-    let bytes = std::fs::read(dll)?;
+    let bytes = std::fs::read(dll)
+        .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", dll.display())))?;
     let mut hash = DefaultHasher::new();
     hash.write(&bytes);
     let copy = folder.join(format!("{COPY_PREFIX}{:016x}.dll", hash.finish()));
