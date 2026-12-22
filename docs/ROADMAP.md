@@ -63,11 +63,18 @@ Last updated: 2026-12-22.
   update); a per-user "Send to" shortcut in the MSI and a Windows-only
   Settings switch that adds or removes it (also for the portable ZIP); a first libFuzzer
   campaign ([FUZZING](FUZZING.md)); the Convert list in alphabetical order
-  with Auto first. Local evidence on 2026-12-22: `cargo fmt
-  --check`, `cargo clippy -D warnings`, `cargo test --workspace` (397 passed,
-  1 ignored), `cargo deny check` and the branding check pass. A shortcut
-  written by the app was launched by Windows with file arguments. The MSI and
-  the new desktop controls are not yet built or checked by hand.
+  with Auto first; animated GIF to animated WebP and back, through a libwebp
+  FFI module ([0017](adr/0017-system-codecs-unsafe-exception.md),
+  [0018](adr/0018-format-conversion.md)); Auto trying PNG and GIF last for
+  lossy sources; BigTIFF read and write (automatic over 4 GiB); the High
+  Compression profile and profiles shared with Convert; list keys and Delete
+  with a confirmation; the backup choice kept when Replace originals is
+  toggled. Local evidence on 2026-12-22 (commit `081a340`): `cargo fmt
+  --check`, `cargo clippy -D warnings`, `cargo test --workspace` (410 passed,
+  1 ignored), `cargo deny check` and `check-branding.ps1
+  -RequirePublicRelease` pass. A shortcut written by the app was launched by
+  Windows with file arguments. The MSI and the new desktop controls are not
+  yet built or checked by hand.
 
 ## Open items
 

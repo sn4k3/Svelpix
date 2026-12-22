@@ -18,3 +18,5 @@ ALPH = "ALPH"
 ue = "ue"
 # The flate2 crate.
 flate = "flate"
+# Pengwin, a WSL distribution (docs/FUZZING.md).
+Pengwin = "Pengwin"
