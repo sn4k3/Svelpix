@@ -329,6 +329,10 @@ pub struct Settings {
     /// Maximize the window while comparing and restore it afterwards. On by
     /// default.
     pub preview_maximize: bool,
+    /// Windows Explorer menu, chosen by the user on this computer; `None`
+    /// follows the installer. Not taken from an imported file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub explorer_menu: Option<bool>,
     pub updates: UpdateSettings,
     #[serde(default)]
     pub convert: ConvertSettings,
@@ -377,6 +381,7 @@ impl Default for Settings {
             restore_queue: true,
             preview_slider: false,
             preview_maximize: true,
+            explorer_menu: None,
             updates: UpdateSettings::default(),
             convert: ConvertSettings::default(),
         }

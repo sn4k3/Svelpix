@@ -54,19 +54,36 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
   restored the next time it starts (turn this off in Settings ›
   Processing). Restored items do not start on their own; press **Optimize**.
 
-### Send to from Windows File Explorer
-
-The Windows MSI installs a **Send to** shortcut for your account by default.
-On Windows, you can add or remove it in **Settings → Explorer integration**
-with **Show in the Send to menu**. This setting also works with the portable ZIP.
+### Right-click menu in Windows File Explorer
 
 Select one or more images or folders in File Explorer, right-click the
-selection, then choose **Send to** and the entry named after the app. On
-Windows 11, first choose **Show more options** if needed.
+selection and open **Optimize with** followed by the app's name. On Windows 11
+it is under **Show more options** (or hold Shift while right-clicking).
 
-The selection goes to the desktop queue together, including when the app
-is already open. The usual folder scanning and **Auto-optimize** settings
-apply.
+- **Compress › Open in queue** and **Convert › Open in queue** add the files
+  to the Queue or the Convert list. Nothing starts on its own, even with
+  Auto-optimize on.
+- **Compress ›** a profile optimizes the files right away with the settings
+  saved in the app: destination, metadata, resizing and so on.
+- **Convert ›** a format **›** a profile converts them right away with the
+  settings of the Convert page. PNG, TIFF and BMP copies are always lossless,
+  so they offer only that profile.
+
+The menu lists the same profiles (also your custom ones), formats and
+language as the app, and follows them when they change. If **Replace
+originals** is on, Compress is called **Optimize and replace**, and it does
+replace them, with the backup you chose. Convert always writes copies.
+
+A small window shows the progress. It closes by itself when every file
+succeeded and stays open to list files that were skipped or failed. **Cancel**,
+or closing it, stops the work. Several clicks run one after the other. If a
+decision is missing, such as the output folder, the app opens with the files
+and says so.
+
+The installed version turns the menu on by default; the portable ZIP does not.
+Change it in **Settings → Explorer integration** with **Show in the
+right-click menu**. Turn it off before you delete a portable folder. After an
+update, the menu returns when the app starts.
 
 ## Keyboard
 

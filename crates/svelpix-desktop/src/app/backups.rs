@@ -70,20 +70,6 @@ impl SvelpixApp {
             )
     }
 
-    pub(super) fn backup_directory(&self) -> Option<PathBuf> {
-        let local = || self.store.as_ref().map(SettingsStore::backup_dir);
-        match self.settings.backup_mode {
-            BackupMode::None => None,
-            BackupMode::Trash => local(),
-            BackupMode::Folder => self
-                .settings
-                .backup_folder
-                .as_ref()
-                .map(|p| p.join(svelpix_runtime::settings::backup_folder_name()))
-                .or_else(local),
-        }
-    }
-
     fn choose_backup_folder(&mut self, cx: &mut Context<Self>) {
         let picker = rfd::AsyncFileDialog::new()
             .set_title(self.t("backup-folder").to_string())
@@ -129,7 +115,8 @@ impl SvelpixApp {
                 }
             }));
         let folder = self
-            .backup_directory()
+            .settings
+            .backup_directory(self.store.as_ref())
             .filter(|_| self.settings.backup_mode == BackupMode::Folder);
         v_flex()
             .gap_2()

@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = Alcune fotocamere firmano le foto con credenzial
 ## Explorer integration
 
 settings-section-explorer = Integrazione con Esplora file
-settings-explorer-send-to = Mostra nel menu Invia a
-settings-explorer-send-to-hint = Aggiunge { $app } al menu Invia a di Esplora file per il tuo account Windows. Il menu si apre con il tasto destro del mouse.
-settings-explorer-status-error = Impossibile verificare il collegamento di Invia a.
-settings-explorer-change-error = Impossibile aggiornare il collegamento di Invia a.
+settings-explorer-menu = Mostra nel menu contestuale
+settings-explorer-menu-hint = Aggiunge { $app } al menu del tasto destro di immagini e cartelle per il tuo account Windows. In Windows 11 si trova in Mostra altre opzioni. I profili di quel menu usano queste impostazioni e partono subito.
+settings-explorer-change-error = Impossibile aggiornare il menu contestuale.
+explorer-menu = Ottimizza con { $app }
+explorer-compress = Comprimi
+explorer-open-queue = Apri nella coda
+explorer-waiting = In attesa che termini un’altra elaborazione…
+explorer-no-files = Nessuna immagine supportata trovata.
+explorer-profile-missing = Questo profilo non esiste più. Scegline un altro.
+explorer-stopped = L’elaborazione si è interrotta in modo imprevisto.
 
 ## Updates
 

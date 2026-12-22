@@ -7632,12 +7632,14 @@ dependencies = [
  "resvg 0.51.0",
  "rfd",
  "semver",
+ "serde",
  "serde_json",
  "svelpix-codecs",
  "svelpix-container",
  "svelpix-core",
  "svelpix-i18n",
  "svelpix-runtime",
+ "svelpix-shell",
  "svelpix-update",
  "tempfile",
  "trash",
@@ -7692,6 +7694,22 @@ dependencies = [
  "tracing",
  "walkdir 3.1.1",
  "winapi-util",
+]
+
+[[package]]
+name = "svelpix-shell"
+version = "1.0.0"
+dependencies = [
+ "directories",
+ "embed-resource",
+ "image",
+ "resvg 0.51.0",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "windows-registry",
 ]
 
 [[package]]

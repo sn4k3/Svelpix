@@ -140,8 +140,10 @@ languages. The installer shows no dialogs (only progress), and the app picks
 its language at run time (system language, or Settings), so there is nothing
 to translate per MSI. Per-user scope, no administrator rights: installs to
 `%LOCALAPPDATA%\Programs\<slug>`, adds a Start menu shortcut and the folder to
-the user `PATH`. The `SendTo` feature installs a File Explorer shortcut by
-default. Pass `REMOVE=SendTo` to `msiexec /i` to omit it.
+the user `PATH`. The `ExplorerMenu` feature turns the File Explorer menu on
+by default ([0019](adr/0019-explorer-context-menu.md)); the desktop app
+registers it at its next start. Pass `REMOVE=ExplorerMenu` to `msiexec /i` to
+leave it off.
 Upgrades replace older versions through the `installer_upgrade_code`
 in `branding.toml`; downgrades are refused. Uninstall removes the program
 files, shortcuts, `PATH` entry and the `HKCU\Software\<slug>\Installer` key; it

@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = 部分相机会使用 C2PA 内容凭据为照片
 ## Explorer integration
 
 settings-section-explorer = 文件资源管理器集成
-settings-explorer-send-to = 在“发送到”菜单中显示
-settings-explorer-send-to-hint = 为当前 Windows 帐户将 { $app } 添加到文件资源管理器右键菜单中的“发送到”。
-settings-explorer-status-error = 无法检查“发送到”快捷方式。
-settings-explorer-change-error = 无法更新“发送到”快捷方式。
+settings-explorer-menu = 在右键菜单中显示
+settings-explorer-menu-hint = 为当前 Windows 帐户将 { $app } 添加到图片和文件夹的右键菜单。在 Windows 11 中，它位于“显示更多选项”下。菜单中的配置文件使用这里的设置并立即开始。
+settings-explorer-change-error = 无法更新右键菜单。
+explorer-menu = 使用 { $app } 优化
+explorer-compress = 压缩
+explorer-open-queue = 在队列中打开
+explorer-waiting = 正在等待另一项处理完成…
+explorer-no-files = 未找到支持的图片。
+explorer-profile-missing = 此配置文件已不存在。请选择其他配置文件。
+explorer-stopped = 处理意外停止。
 
 ## Updates
 

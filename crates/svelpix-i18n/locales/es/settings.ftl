@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = Algunas cámaras firman las fotos con credencial
 ## Explorer integration
 
 settings-section-explorer = Integración con el Explorador de archivos
-settings-explorer-send-to = Mostrar en el menú Enviar a
-settings-explorer-send-to-hint = Añade { $app } al menú Enviar a del Explorador de archivos para tu cuenta de Windows. Haz clic con el botón derecho para abrir el menú.
-settings-explorer-status-error = No se pudo comprobar el acceso directo de Enviar a.
-settings-explorer-change-error = No se pudo actualizar el acceso directo de Enviar a.
+settings-explorer-menu = Mostrar en el menú contextual
+settings-explorer-menu-hint = Añade { $app } al menú que se abre al hacer clic con el botón derecho en imágenes y carpetas, para tu cuenta de Windows. En Windows 11 está en Mostrar más opciones. Los perfiles de ese menú usan esta configuración y empiezan de inmediato.
+settings-explorer-change-error = No se pudo actualizar el menú contextual.
+explorer-menu = Optimizar con { $app }
+explorer-compress = Comprimir
+explorer-open-queue = Abrir en la cola
+explorer-waiting = Esperando a que termine otro proceso…
+explorer-no-files = No se encontraron imágenes compatibles.
+explorer-profile-missing = Este perfil ya no existe. Elige otro.
+explorer-stopped = El proceso se detuvo de forma inesperada.
 
 ## Updates
 

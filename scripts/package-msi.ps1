@@ -81,7 +81,7 @@ function New-UuidV5([string] $Namespace, [string] $Name) {
     [Array]::Reverse($h, 0, 4); [Array]::Reverse($h, 4, 2); [Array]::Reverse($h, 6, 2)
     ([Guid]::new([byte[]] $h)).ToString().ToUpperInvariant()
 }
-$componentGuids = foreach ($id in 'DesktopApp', 'Cli', 'Documents', 'StartMenuShortcut', 'UserPath', 'InstallerKey', 'SendToShortcut') {
+$componentGuids = foreach ($id in 'DesktopApp', 'Cli', 'Documents', 'StartMenuShortcut', 'UserPath', 'InstallerKey', 'ExplorerExtension', 'ExplorerMenuDefault') {
     '-d'; "Guid$id=$(New-UuidV5 $upgradeCode "component:${slug}:$id")"
 }
 

@@ -8,34 +8,37 @@ use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::{AppContext as _, Rgba};
 use svelpix_core::ExportFormat;
+use svelpix_runtime::request::ProfileChoice;
 use svelpix_runtime::settings::ConvertSettings;
 
-fn invalid_suffix(settings: &ConvertSettings) -> bool {
-    settings.copy_destination == ConvertDestination::SameFolderSuffix
-        && !is_valid_copy_suffix(&settings.copy_suffix)
-}
-
-/// Whether copies are lossless: always for lossless-only formats, and with
-/// the Lossless profile for formats that can be either.
-fn lossless(format: ExportFormat, profile: Profile) -> bool {
-    format.always_lossless() || (format.supports_lossless() && profile == Profile::Lossless)
-}
-
-/// The scored profile for formats without lossless coding: Lossless falls
-/// back to Maximum Quality.
-fn quality_profile(profile: Profile) -> Profile {
-    if profile == Profile::Lossless {
-        Profile::MaximumQuality
-    } else {
-        profile
+/// The name of a profile: built-in ones are translated.
+pub(crate) fn profile_label(l10n: &Localizer, choice: &ProfileChoice) -> String {
+    match choice {
+        ProfileChoice::Builtin(profile) => {
+            l10n.t(&format!("profile-{}", profile.id().replace('_', "-")))
+        }
+        ProfileChoice::Custom(name) => name.clone(),
     }
 }
 
-/// A Convert profile choice: a built-in profile or a saved custom one.
-#[derive(Clone, PartialEq)]
-enum ProfileChoice {
-    Builtin(Profile),
-    Custom(String),
+/// The target formats with their names. Auto first: it is not a file format
+/// but a choice among them. The formats follow in alphabetical order.
+pub(crate) fn format_choices(l10n: &Localizer) -> Vec<(ExportFormat, String)> {
+    let mut formats: Vec<_> = ExportFormat::ALL
+        .into_iter()
+        .chain([ExportFormat::Auto])
+        .map(|format| {
+            let name = if format == ExportFormat::Bmp {
+                l10n.t("convert-format-bmp")
+            } else {
+                l10n.t(&format!("settings-format-{}", format.id()))
+            };
+            (format, name)
+        })
+        .collect();
+    formats
+        .sort_by_cached_key(|(format, name)| (*format != ExportFormat::Auto, name.to_lowercase()));
+    formats
 }
 
 impl SvelpixApp {
@@ -65,58 +68,17 @@ impl SvelpixApp {
             return;
         }
         let profile = self.settings.convert_profile();
-        let settings = &self.settings.convert;
-        let output_dir = self.output_folder(Worklist::Convert).cloned();
-        if invalid_suffix(settings) || !settings.format.supported() {
-            return;
-        }
-        let copy_suffix = match settings.copy_destination {
-            ConvertDestination::SameFolder => Some(String::new()),
-            ConvertDestination::SameFolderSuffix => Some(settings.copy_suffix.clone()),
-            ConvertDestination::Folder => None,
-        };
-        if copy_suffix.is_none() && output_dir.is_none() {
-            self.notice = Some(self.t("convert-output-required"));
-            cx.notify();
-            return;
-        }
-        let mut options = ExportOptions::conversion(settings.format);
-        options.lossless = lossless(settings.format, profile);
-        options.background = settings.replace_transparency.then_some(settings.background);
-        options.drop_unknown_metadata = settings.drop_unknown_metadata;
-        // Either every file is converted, or only smaller copies that meet the score.
-        options.always_convert = !settings.only_smaller;
-        options.require_smaller = settings.only_smaller;
-        let scored = quality_profile(profile);
-        options.min_score = scored.min_ssimulacra2().unwrap_or(95.);
-        // A custom profile also sets the quality and the JPEG encoder options.
-        options.custom = match scored {
-            Profile::Custom(custom) => Some(custom),
-            _ => None,
-        };
-        options.rules = self
+        let format = self.settings.convert.format;
+        match self
             .settings
-            .resize_rules(settings.active_resize.as_ref())
-            .unwrap_or_default();
-        let req = BatchRequest {
-            output_dir,
-            copy_suffix,
-            policy: OptimizationPolicy {
-                codecs: self.settings.codecs,
-                profile: if options.lossless {
-                    Profile::Lossless
-                } else {
-                    scored
-                },
-                strip_metadata: settings.strip_metadata,
-                discard_hdr: settings.discard_hdr,
-                omit_comment: !settings.optimization_comment,
-                ..Default::default()
-            },
-            operation: Operation::Export(options),
-            ..self.batch_request(Worklist::Convert)
-        };
-        self.run_request(Worklist::Convert, req, None, cx);
+            .convert_request(self.pending_conversions.clone(), format, profile)
+        {
+            Ok(req) => self.run_request(Worklist::Convert, req, None, cx),
+            Err(error) => {
+                self.notice = Some(self.t(request_error_key(error, true)));
+                cx.notify();
+            }
+        }
     }
 
     pub(super) fn copy_queue_files(&mut self, cx: &mut Context<Self>) {
@@ -257,37 +219,20 @@ impl SvelpixApp {
             }
             _ => ProfileChoice::Builtin(convert.profile),
         };
-        let with_score = |name: SharedString, profile: Profile| -> SharedString {
-            match profile.min_ssimulacra2() {
-                Some(score) => format!("{name} · {}", self.l10n.decimal(score, 0)).into(),
-                None => name,
-            }
-        };
-        let mut options: Vec<(ProfileChoice, SharedString, bool)> = [
-            Profile::Lossless,
-            Profile::MaximumQuality,
-            Profile::Balanced,
-            Profile::HighCompression,
-            Profile::MaximumCompression,
-        ]
-        .into_iter()
-        .map(|profile| {
-            let name = self.t(&format!("profile-{}", profile.id().replace('_', "-")));
-            let enabled = profile != Profile::Lossless || convert.format.supports_lossless();
-            (
-                ProfileChoice::Builtin(profile),
-                with_score(name, profile),
-                enabled,
-            )
-        })
-        .collect();
-        options.extend(self.settings.custom_profiles.iter().map(|(name, custom)| {
-            (
-                ProfileChoice::Custom(name.clone()),
-                with_score(name.clone().into(), Profile::Custom(*custom)),
-                true,
-            )
-        }));
+        let options = self
+            .settings
+            .profile_choices()
+            .into_iter()
+            .map(|(choice, profile)| {
+                let name = profile_label(&self.l10n, &choice);
+                let label = match profile.min_ssimulacra2() {
+                    Some(score) => format!("{name} · {}", self.l10n.decimal(score, 0)),
+                    None => name,
+                };
+                let enabled = profile != Profile::Lossless || convert.format.supports_lossless();
+                (choice, label.into(), enabled)
+            })
+            .collect();
         let copy = self.t("convert-use-queue-quality");
         v_flex()
             .gap_2()
@@ -417,25 +362,14 @@ impl SvelpixApp {
         let needs_folder = settings.copy_destination == ConvertDestination::Folder
             && settings.output_dir.is_none();
         let use_suffix = settings.copy_destination == ConvertDestination::SameFolderSuffix;
-        let invalid = invalid_suffix(settings);
+        let invalid = settings.has_invalid_suffix();
         let heic_available = ExportFormat::Heic.supported();
-        let label = |format: ExportFormat| {
-            if format == ExportFormat::Bmp {
-                self.t("convert-format-bmp")
-            } else {
-                self.t(&format!("settings-format-{}", format.id()))
-            }
-        };
-        // Auto first: it is not a file format but a choice among them. The
-        // formats follow in alphabetical order of their names.
-        let mut named: Vec<_> = ExportFormat::ALL
+        let formats = format_choices(&self.l10n)
             .into_iter()
-            .map(|format| (format, label(format)))
-            .collect();
-        named.sort_by_cached_key(|(_, name)| name.to_lowercase());
-        let formats = std::iter::once((ExportFormat::Auto, label(ExportFormat::Auto)))
-            .chain(named)
-            .map(|(format, name)| (format, name, format != ExportFormat::Heic || heic_available))
+            .map(|(format, name)| {
+                let enabled = format != ExportFormat::Heic || heic_available;
+                (format, name.into(), enabled)
+            })
             .collect();
         let suffix = if use_suffix {
             &settings.copy_suffix

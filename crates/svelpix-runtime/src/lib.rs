@@ -9,6 +9,7 @@ pub mod paths;
 pub mod queue;
 pub mod replace;
 pub mod report;
+pub mod request;
 pub mod settings;
 pub mod watch;
 pub mod writer;
@@ -23,6 +24,7 @@ pub use history::{
     ReasonCount, RunContext,
 };
 pub use replace::{InPlace, Journal, JournalEntry, JournalError, OpState, PruneReport, Replaced};
+pub use request::RequestError;
 pub use settings::{
     AccessibilityPref, BackupMode, CopyDestination, LanguagePref, ResizeChoice, Settings,
     SettingsStore, SettingsWarning, ThemePref, UI_SCALE_RANGE, UpdateSettings, export_settings,

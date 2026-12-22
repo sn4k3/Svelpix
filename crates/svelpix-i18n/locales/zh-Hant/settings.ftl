@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = 部分相機會以 C2PA 內容憑證為相片簽
 ## Explorer integration
 
 settings-section-explorer = 檔案總管整合
-settings-explorer-send-to = 在「傳送到」選單中顯示
-settings-explorer-send-to-hint = 為目前的 Windows 帳戶將 { $app } 加入檔案總管按右鍵時出現的「傳送到」選單。
-settings-explorer-status-error = 無法檢查「傳送到」捷徑。
-settings-explorer-change-error = 無法更新「傳送到」捷徑。
+settings-explorer-menu = 在右鍵選單中顯示
+settings-explorer-menu-hint = 為目前的 Windows 帳戶將 { $app } 加入圖片和資料夾的右鍵選單。在 Windows 11 中，它位於「顯示其他選項」下。選單中的設定檔使用這裡的設定並立即開始。
+settings-explorer-change-error = 無法更新右鍵選單。
+explorer-menu = 使用 { $app } 最佳化
+explorer-compress = 壓縮
+explorer-open-queue = 在佇列中開啟
+explorer-waiting = 正在等待另一項處理完成…
+explorer-no-files = 找不到支援的圖片。
+explorer-profile-missing = 此設定檔已不存在。請選擇其他設定檔。
+explorer-stopped = 處理意外停止。
 
 ## Updates
 

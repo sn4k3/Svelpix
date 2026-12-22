@@ -60,8 +60,8 @@ Last updated: 2026-12-22.
   search, paging and local-time display; opt-in automatic backup retention
   (off by default, never enabled by a settings import); MCP progress
   notifications exercised by a client test (which fixed a missing final
-  update); a per-user "Send to" shortcut in the MSI and a Windows-only
-  Settings switch that adds or removes it (also for the portable ZIP); a first libFuzzer
+  update); a per-user "Send to" shortcut on Windows (since replaced by the
+  File Explorer menu, [0019](adr/0019-explorer-context-menu.md)); a first libFuzzer
   campaign ([FUZZING](FUZZING.md)); the Convert list in alphabetical order
   with Auto first; animated GIF to animated WebP and back, through a libwebp
   FFI module ([0017](adr/0017-system-codecs-unsafe-exception.md),
@@ -126,9 +126,9 @@ Last updated: 2026-12-22.
   still English.
 - Native-speaker review of the catalogs (especially `nl`, `ko`, `zh-Hant`
   and CJK).
-- Explorer context-menu verbs (only the "Send to" shortcut exists). The
-  shortcut the app writes has no shell ID list, so its Properties dialog shows
-  no target; launching and Send to work.
+- The File Explorer menu in the first level of the Windows 11 right-click menu
+  (it is under Show more options). That needs a signed package identity
+  ([0019](adr/0019-explorer-context-menu.md)).
 - Optimizing animated WebP in place (it converts to and from animated GIF),
   multi-page TIFF, AVIF with alpha or HDR, and RAW stay out of scope for now. AVIF alpha needs an exact alpha plane
   ([0018](adr/0018-format-conversion.md)), and rav1e 0.8.1 has no lossless

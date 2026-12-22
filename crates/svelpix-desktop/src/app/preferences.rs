@@ -203,10 +203,13 @@ impl SvelpixApp {
             let result = import_settings(file.path());
             let _ = this.update_in(cx, |this, window, cx| match result {
                 Ok(imported) => {
-                    // The first-run choice is this computer's, not the file's.
+                    // The first-run and Explorer choices are this
+                    // computer's, not the file's.
                     let onboarding = this.settings.onboarding_complete;
+                    let explorer_menu = this.settings.explorer_menu;
                     this.settings = Settings {
                         onboarding_complete: onboarding,
+                        explorer_menu,
                         ..imported
                     };
                     this.notice = Some(this.t("notice-settings-imported"));

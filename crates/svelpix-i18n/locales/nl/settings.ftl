@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = Sommige camera’s ondertekenen foto’s met C2P
 ## Explorer integration
 
 settings-section-explorer = Integratie met Verkenner
-settings-explorer-send-to = Tonen in het menu Kopiëren naar
-settings-explorer-send-to-hint = Voegt { $app } voor je Windows-account toe aan het menu Kopiëren naar in Verkenner. Klik met de rechtermuisknop om het menu te openen.
-settings-explorer-status-error = Kan de snelkoppeling voor Kopiëren naar niet controleren.
-settings-explorer-change-error = Kan de snelkoppeling voor Kopiëren naar niet bijwerken.
+settings-explorer-menu = Tonen in het snelmenu
+settings-explorer-menu-hint = Voegt { $app } voor je Windows-account toe aan het rechtsklikmenu van afbeeldingen en mappen. In Windows 11 staat het onder Meer opties weergeven. De profielen daar gebruiken deze instellingen en starten meteen.
+settings-explorer-change-error = Kan het snelmenu niet bijwerken.
+explorer-menu = Optimaliseren met { $app }
+explorer-compress = Comprimeren
+explorer-open-queue = Openen in wachtrij
+explorer-waiting = Wachten tot een andere taak klaar is…
+explorer-no-files = Geen ondersteunde afbeeldingen gevonden.
+explorer-profile-missing = Dit profiel bestaat niet meer. Kies een ander profiel.
+explorer-stopped = De verwerking is onverwacht gestopt.
 
 ## Updates
 

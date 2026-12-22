@@ -16,6 +16,7 @@ jiff.workspace = true
 async-channel.workspace = true
 directories.workspace = true
 notify.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 trash.workspace = true
@@ -33,6 +34,7 @@ semver.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true
+svelpix-shell.workspace = true
 winsafe.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

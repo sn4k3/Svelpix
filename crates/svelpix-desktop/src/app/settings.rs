@@ -289,49 +289,6 @@ impl SvelpixApp {
             )
     }
 
-    #[cfg(windows)]
-    pub(super) fn update_explorer_shortcut(
-        &mut self,
-        enabled: Option<bool>,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::explorer_integration::SendToShortcut;
-
-        if self.explorer_busy {
-            return;
-        }
-        self.explorer_busy = true;
-        cx.spawn(async move |this, cx| {
-            let (status, change_failed) = cx
-                .background_executor()
-                .spawn(async move {
-                    let shortcut = SendToShortcut::for_current_user();
-                    let mut change_failed = false;
-                    if let (Ok(shortcut), Some(enabled)) = (&shortcut, enabled)
-                        && let Err(error) = shortcut.set_enabled(enabled)
-                    {
-                        log::warn!("could not change the Explorer Send to shortcut: {error}");
-                        change_failed = true;
-                    }
-                    let status = shortcut.and_then(|shortcut| shortcut.is_enabled());
-                    (status, change_failed)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if let Err(error) = &status {
-                    log::warn!("could not read the Explorer Send to shortcut: {error}");
-                }
-                this.explorer_enabled = status.ok();
-                this.explorer_busy = false;
-                if change_failed {
-                    this.notice = Some(this.t("settings-explorer-change-error"));
-                }
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
     pub(super) fn render_settings(
         &self,
         compact: bool,
@@ -495,12 +452,12 @@ impl SvelpixApp {
         let page = page.child(
             section("settings-section-explorer", IconName::Folder)
                 .child(toggle(
-                    "settings-explorer-send-to",
-                    Switch::new("explorer-send-to")
-                        .checked(self.explorer_enabled.unwrap_or(false))
-                        .disabled(self.explorer_busy || self.explorer_enabled.is_none())
+                    "settings-explorer-menu",
+                    Switch::new("explorer-menu")
+                        .checked(crate::explorer_menu::wanted(&self.settings))
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.update_explorer_shortcut(Some(*checked), cx);
+                            this.settings.explorer_menu = Some(*checked);
+                            this.save();
                             cx.notify();
                         })),
                 ))
@@ -508,22 +465,7 @@ impl SvelpixApp {
                     div()
                         .text_sm()
                         .text_color(theme.muted_foreground)
-                        .child(self.t("settings-explorer-send-to-hint")),
-                )
-                .when(
-                    !self.explorer_busy && self.explorer_enabled.is_none(),
-                    |section| {
-                        let message = self.t("settings-explorer-status-error");
-                        section.child(
-                            div()
-                                .id("explorer-send-to-error")
-                                .role(Role::Status)
-                                .aria_label(message.clone())
-                                .text_sm()
-                                .text_color(theme.danger)
-                                .child(message),
-                        )
-                    },
+                        .child(self.t("settings-explorer-menu-hint")),
                 ),
         );
         page.child(self.render_updates_section(compact, cx))

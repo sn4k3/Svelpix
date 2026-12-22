@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = Some cameras sign photos with C2PA Content Crede
 ## Explorer integration
 
 settings-section-explorer = Explorer integration
-settings-explorer-send-to = Show in the Send to menu
-settings-explorer-send-to-hint = Adds { $app } to File Explorer’s right-click Send to menu for your Windows account.
-settings-explorer-status-error = Could not check the Send to shortcut.
-settings-explorer-change-error = Could not update the Send to shortcut.
+settings-explorer-menu = Show in the right-click menu
+settings-explorer-menu-hint = Adds { $app } to the right-click menu of images and folders for your Windows account. On Windows 11, it is under Show more options. The profiles there use these settings and start right away.
+settings-explorer-change-error = Could not update the right-click menu.
+explorer-menu = Optimize with { $app }
+explorer-compress = Compress
+explorer-open-queue = Open in queue
+explorer-waiting = Waiting for another run to finish…
+explorer-no-files = No supported images found.
+explorer-profile-missing = This profile no longer exists. Choose another one.
+explorer-stopped = The work stopped unexpectedly.
 
 ## Updates
 

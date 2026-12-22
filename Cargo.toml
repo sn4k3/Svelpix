@@ -11,6 +11,7 @@ members = [
     "crates/svelpix-i18n",
     "crates/svelpix-mcp",
     "crates/svelpix-update",
+    "crates/svelpix-shell",
     "crates/svelpix-cli",
     "crates/svelpix-desktop",
 ]
@@ -23,6 +24,7 @@ default-members = [
     "crates/svelpix-i18n",
     "crates/svelpix-mcp",
     "crates/svelpix-update",
+    "crates/svelpix-shell",
     "crates/svelpix-cli",
     "crates/svelpix-desktop",
 ]
@@ -43,6 +45,7 @@ svelpix-runtime = { path = "crates/svelpix-runtime" }
 svelpix-i18n = { path = "crates/svelpix-i18n" }
 svelpix-mcp = { path = "crates/svelpix-mcp" }
 svelpix-update = { path = "crates/svelpix-update" }
+svelpix-shell = { path = "crates/svelpix-shell" }
 
 async-channel = "2.5.0"
 blake3 = "1.8.9"

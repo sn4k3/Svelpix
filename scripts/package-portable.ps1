@@ -4,8 +4,8 @@
   Build the unsigned Windows portable ZIP (x64 or ARM64) with an SBOM and a checksum.
 
 .DESCRIPTION
-  Builds svelpix.exe and svelpix-desktop.exe in release mode (unless -NoBuild),
-  stages them with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and README.md,
+  Builds svelpix.exe, svelpix-desktop.exe and svelpix_shell.dll (the File
+  Explorer menu) in release mode (unless -NoBuild), stages them with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md and README.md,
   writes a CycloneDX 1.5 SBOM (sbom.cdx.json) of the crates linked into the
   two programs, smoke-tests `svelpix --version` from the staged folder (when
   this machine can run the target), then writes <name>.zip and
@@ -72,7 +72,7 @@ try {
             cargo test --locked --release --target $triple --workspace --config $flags
             if ($LASTEXITCODE -ne 0) { throw "cargo test failed ($LASTEXITCODE)" }
         }
-        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop --config $flags
+        cargo build --locked --release --target $triple -p svelpix-cli -p svelpix-desktop -p svelpix-shell --config $flags
         if ($LASTEXITCODE -ne 0) { throw "cargo build failed ($LASTEXITCODE)" }
     }
 
@@ -89,7 +89,7 @@ try {
     $meta = cargo metadata --locked --format-version 1 --filter-platform $triple | ConvertFrom-Json -AsHashtable
     if ($LASTEXITCODE -ne 0) { throw "cargo metadata failed ($LASTEXITCODE)" }
     $release = Join-Path $meta.target_directory $triple 'release'
-    Copy-Item -LiteralPath (Join-Path $release 'svelpix.exe'), (Join-Path $release 'svelpix-desktop.exe') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $release 'svelpix.exe'), (Join-Path $release 'svelpix-desktop.exe'), (Join-Path $release 'svelpix_shell.dll') -Destination $stage
     Copy-Item LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, README.md $stage
 
     # --- SBOM (CycloneDX 1.5) -------------------------------------------

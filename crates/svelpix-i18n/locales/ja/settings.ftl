@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = 一部のカメラは写真に C2PA コンテン
 ## Explorer integration
 
 settings-section-explorer = エクスプローラーとの連携
-settings-explorer-send-to = 「送る」メニューに表示
-settings-explorer-send-to-hint = お使いの Windows アカウントで、エクスプローラーの右クリックメニューの「送る」に { $app } を追加します。
-settings-explorer-status-error = 「送る」のショートカットを確認できませんでした。
-settings-explorer-change-error = 「送る」のショートカットを更新できませんでした。
+settings-explorer-menu = 右クリックメニューに表示
+settings-explorer-menu-hint = お使いの Windows アカウントで、画像とフォルダーの右クリックメニューに { $app } を追加します。Windows 11 では「その他のオプションを確認」の中にあります。メニューのプロファイルはこの設定を使い、すぐに処理を始めます。
+settings-explorer-change-error = 右クリックメニューを更新できませんでした。
+explorer-menu = { $app } で最適化
+explorer-compress = 圧縮
+explorer-open-queue = キューで開く
+explorer-waiting = ほかの処理が終わるのを待っています…
+explorer-no-files = 対応する画像が見つかりませんでした。
+explorer-profile-missing = このプロファイルはもうありません。別のものを選んでください。
+explorer-stopped = 処理が予期せず停止しました。
 
 ## Updates
 

@@ -25,26 +25,6 @@ impl SvelpixApp {
         (state, events)
     }
 
-    pub(super) fn same_folder_copies(&self) -> bool {
-        !self.settings.replace_originals
-            && self.settings.copy_destination == CopyDestination::SameFolder
-    }
-
-    /// Chosen output folder, only when copies go to a folder.
-    pub(super) fn copy_output_dir(&self) -> Option<&PathBuf> {
-        self.settings.output_dir.as_ref().filter(|_| {
-            !self.settings.replace_originals
-                && self.settings.copy_destination == CopyDestination::Folder
-        })
-    }
-
-    /// Copies to a folder that has not been chosen yet.
-    pub(super) fn needs_output_dir(&self) -> bool {
-        !self.settings.replace_originals
-            && self.settings.copy_destination == CopyDestination::Folder
-            && self.settings.output_dir.is_none()
-    }
-
     pub(super) fn copy_destination_controls(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let options = [
             (CopyDestination::SameFolder, "copy-destination-same-folder"),
@@ -80,11 +60,9 @@ impl SvelpixApp {
         } else {
             self.t("copy-suffix-invalid")
         };
-        v_flex()
-            .gap_2()
-            .flex_shrink_0()
-            .child(group)
-            .when(self.same_folder_copies(), |el| {
+        v_flex().gap_2().flex_shrink_0().child(group).when(
+            self.settings.same_folder_copies(),
+            |el| {
                 el.child(
                     h_flex()
                         .gap_2()
@@ -109,6 +87,7 @@ impl SvelpixApp {
                         })
                         .child(hint),
                 )
-            })
+            },
+        )
     }
 }

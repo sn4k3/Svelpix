@@ -3,13 +3,36 @@
 use std::ffi::OsString;
 use std::fs::{self, File, TryLockError};
 use std::io::{self, Read, Write};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use async_channel::Sender;
 use directories::BaseDirs;
 use notify::{EventKind, RecursiveMode, Watcher};
+use serde::{Deserialize, Serialize};
 use svelpix_runtime::settings::STORAGE_KEY;
 use tempfile::{NamedTempFile, TempDir};
+
+/// Where the files of a launch go.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Open {
+    /// The queue, starting on its own when automatic runs are on.
+    #[default]
+    Auto,
+    /// The queue, waiting for an explicit start.
+    Queue,
+    /// The Convert list, which never starts on its own.
+    Convert,
+}
+
+/// What a start of the app asks for; sent to the running app if there is one.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Launch {
+    /// `OsString`, so names that are not valid Unicode survive.
+    pub paths: Vec<OsString>,
+    pub open: Open,
+    /// Localized message to show with the files.
+    pub notice: Option<String>,
+}
 
 pub struct Instance {
     // Drop the watcher before its directory and release ownership last.
@@ -18,7 +41,7 @@ pub struct Instance {
     _owner: File,
 }
 
-pub fn acquire(paths: &[PathBuf], sender: Sender<Vec<PathBuf>>) -> io::Result<Option<Instance>> {
+pub fn acquire(launch: &Launch, sender: Sender<Launch>) -> io::Result<Option<Instance>> {
     let dirs = BaseDirs::new().ok_or_else(|| io::Error::other("missing user directory"))?;
     let root = dirs
         .runtime_dir()
@@ -32,13 +55,13 @@ pub fn acquire(paths: &[PathBuf], sender: Sender<Vec<PathBuf>>) -> io::Result<Op
         builder.mode(0o700);
     }
     builder.recursive(true).create(&root)?;
-    acquire_in(&root, paths, sender)
+    acquire_in(&root, launch, sender)
 }
 
 fn acquire_in(
     root: &Path,
-    paths: &[PathBuf],
-    sender: Sender<Vec<PathBuf>>,
+    launch: &Launch,
+    sender: Sender<Launch>,
 ) -> io::Result<Option<Instance>> {
     let open = |name| {
         File::options()
@@ -62,7 +85,7 @@ fn acquire_in(
             if !name.starts_with("launch-") || Path::new(&name).file_name() != Some(name.as_ref()) {
                 return Err(io::Error::other("invalid desktop endpoint"));
             }
-            forward(root, &root.join(name), paths)?;
+            forward(root, &root.join(name), launch)?;
             return Ok(None);
         }
     }
@@ -103,14 +126,14 @@ fn acquire_in(
     }))
 }
 
-fn forward(root: &Path, inbox: &Path, paths: &[PathBuf]) -> io::Result<()> {
+fn forward(root: &Path, inbox: &Path, launch: &Launch) -> io::Result<()> {
     // Resolve in the caller's working directory, preserving non-UTF-8 names.
-    let names = paths
-        .iter()
-        .map(|p| std::path::absolute(p).map(PathBuf::into_os_string))
-        .collect::<io::Result<Vec<_>>>()?;
+    let mut launch = launch.clone();
+    for path in &mut launch.paths {
+        *path = std::path::absolute(&*path)?.into_os_string();
+    }
     let mut request = NamedTempFile::new_in(root)?;
-    serde_json::to_writer(&mut request, &names)?;
+    serde_json::to_writer(&mut request, &launch)?;
     let destination = inbox.join(request.path().file_name().expect("temporary file"));
     request
         .persist_noclobber(destination)
@@ -118,15 +141,12 @@ fn forward(root: &Path, inbox: &Path, paths: &[PathBuf]) -> io::Result<()> {
     Ok(())
 }
 
-fn drain(dir: &Path, sender: &Sender<Vec<PathBuf>>) -> io::Result<()> {
+fn drain(dir: &Path, sender: &Sender<Launch>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
-        let names: Vec<OsString> = serde_json::from_slice(&fs::read(&path)?)?;
+        let launch: Launch = serde_json::from_slice(&fs::read(&path)?)?;
         fs::remove_file(path)?;
-        if sender
-            .try_send(names.into_iter().map(PathBuf::from).collect())
-            .is_err()
-        {
+        if sender.try_send(launch).is_err() {
             break;
         }
     }
@@ -142,23 +162,27 @@ mod tests {
     fn forwards_launch_and_releases_ownership() -> io::Result<()> {
         let dir = tempfile::tempdir()?;
         let (sender, receiver) = async_channel::unbounded();
-        let launch = |paths: &[PathBuf]| acquire_in(dir.path(), paths, sender.clone());
-        let primary = launch(&[])?.expect("first launch");
-        let photo = PathBuf::from("férias 01.jpg");
-        for paths in [vec![photo], vec![]] {
-            assert!(launch(&paths)?.is_none());
+        let start = |launch: &Launch| acquire_in(dir.path(), launch, sender.clone());
+        let primary = start(&Launch::default())?.expect("first launch");
+        let photos = Launch {
+            paths: vec!["férias 01.jpg".into()],
+            open: Open::Convert,
+            notice: Some("é".into()),
+        };
+        for launch in [photos, Launch::default()] {
+            assert!(start(&launch)?.is_none());
             let deadline = Instant::now() + Duration::from_secs(8);
             while receiver.is_empty() && Instant::now() < deadline {
                 std::thread::sleep(Duration::from_millis(20));
             }
-            let expected = paths
-                .iter()
-                .map(std::path::absolute)
-                .collect::<io::Result<Vec<_>>>()?;
+            let mut expected = launch;
+            for path in &mut expected.paths {
+                *path = std::path::absolute(&*path)?.into_os_string();
+            }
             assert_eq!(receiver.try_recv().expect("forwarded request"), expected);
         }
         drop(primary);
-        assert!(launch(&[])?.is_some());
+        assert!(start(&Launch::default())?.is_some());
         Ok(())
     }
 }

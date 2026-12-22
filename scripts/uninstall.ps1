@@ -117,6 +117,31 @@ function Remove-PortableFolder {
     }
 }
 
+# The File Explorer menu of a copy that is gone. The installer removes its own
+# registry keys; this also covers a deleted portable folder.
+function Remove-ExplorerMenu {
+    $folder = Join-Path $env:LOCALAPPDATA "$ApplicationSlug\explorer"
+    $menu = Join-Path $folder 'menu.json'
+    if (-not (Test-Path -LiteralPath $menu)) { return }
+    try {
+        $program = [string] (Get-Content -LiteralPath $menu -Raw -Encoding UTF8 | ConvertFrom-Json).program
+        # Another copy still uses the menu.
+        if ($program -and (Test-Path -LiteralPath $program)) { return }
+        $classes = 'HKCU:\Software\Classes'
+        $keys = @("$classes\CLSID\{7E1C5B0A-3F0D-4C8E-A1B6-52D94E0F7C31}")
+        $keys += @('Directory') + @('jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'tif', 'tiff', 'dng', 'bmp', 'dib', 'avif', 'jxl', 'heic', 'heif' |
+                ForEach-Object { "SystemFileAssociations\.$_" }) |
+            ForEach-Object { "$classes\$_\shellex\ContextMenuHandlers\$ApplicationSlug" }
+        $keys | Where-Object { Test-Path -LiteralPath $_ } | Remove-Item -Recurse -Force
+        # File Explorer keeps the DLL open until the next sign-in.
+        Get-ChildItem -LiteralPath $folder -File | Remove-Item -Force -ErrorAction SilentlyContinue
+        if (@(Get-ChildItem -LiteralPath $folder -Force).Count -eq 0) { Remove-Item -LiteralPath $folder -Force }
+        Register-Removed 'the File Explorer menu'
+    } catch {
+        Register-Failure 'the File Explorer menu' $_.Exception.Message
+    }
+}
+
 if ($Help -or $Command -in 'help', '-h', '--help', '/?') { Show-Help; return }
 if ($Command -ne 'uninstall') { throw "Unknown command '$Command'. Run with -Help." }
 
@@ -124,6 +149,7 @@ Stop-RunningApp
 Uninstall-WinGet
 Uninstall-Msi
 if ($Portable) { Remove-PortableFolder }
+Remove-ExplorerMenu
 
 $data = if ($env:SVELPIX_CONFIG_DIR) { $env:SVELPIX_CONFIG_DIR } else { Join-Path $env:APPDATA $ApplicationSlug }
 if ($script:Removed -eq 0 -and $script:Failed -eq 0) {

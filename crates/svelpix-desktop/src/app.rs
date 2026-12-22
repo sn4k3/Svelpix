@@ -24,7 +24,7 @@ mod updates;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -47,16 +47,15 @@ use gpui_kit::{
     StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription, Task, Window,
     canvas, div, img, px, relative, rems, rgb, uniform_list,
 };
-use svelpix_core::{ExportOptions, OptimizationPolicy, Profile, ReasonCode, identity};
+use svelpix_core::{Profile, ReasonCode, identity};
 use svelpix_i18n::{
     Arg, Localizer, SHIPPED_LOCALES, negotiate, resolve_explicit, system_preferences,
 };
-use svelpix_runtime::history::{HistoryEntry, HistoryPage, iso_utc, unix_now};
+use svelpix_runtime::history::{HistoryEntry, HistoryPage, iso_utc};
 use svelpix_runtime::settings::{ConvertDestination, UI_SCALE_RANGE, is_valid_copy_suffix};
 use svelpix_runtime::{
-    BackupMode, BatchControl, BatchEvent, BatchRequest, CollisionPolicy, CopyDestination,
-    FileStatus, History, HistoryInsights, HistoryStats, LanguagePref, Operation, RunContext,
-    Settings, SettingsStore, ThemePref, run_batch,
+    BackupMode, BatchControl, BatchEvent, BatchRequest, CopyDestination, FileStatus, History,
+    HistoryInsights, HistoryStats, LanguagePref, RequestError, Settings, SettingsStore, ThemePref,
 };
 
 const HISTORY_PAGE_SIZE: usize = 100;
@@ -71,12 +70,23 @@ struct HistoryView {
 /// Calendar months shown in the Statistics savings chart.
 const STATISTICS_MONTHS: usize = 12;
 
-fn set_history_error(slot: &Mutex<Option<String>>, error: String) {
-    if let Ok(mut e) = slot.lock() {
-        *e = Some(error);
+pub(crate) use convert::{format_choices, profile_label};
+
+/// How a batch ended, with its sources to queue again if it never started.
+type Ended = (Outcome, Vec<PathBuf>);
+
+/// Message for settings that cannot start a batch.
+pub(crate) fn request_error_key(error: RequestError, convert: bool) -> &'static str {
+    match error {
+        RequestError::OutputRequired if convert => "convert-output-required",
+        RequestError::OutputRequired => "notice-output-required",
+        RequestError::InvalidSuffix => "copy-suffix-invalid",
+        RequestError::UnsupportedFormat => "convert-heic-unavailable",
     }
 }
 
+use crate::instance::{Launch, Open};
+use crate::job::{Job, Outcome};
 use crate::model::{
     Compression, QueueFilter, QueueModel, QueueRow, QueueSort, RowState, SortOrder, display_name,
 };
@@ -243,8 +253,6 @@ pub struct SvelpixApp {
     artwork: Arc<Image>,
     settings: Settings,
     store: Option<SettingsStore>,
-    /// Last history problem from a batch thread, shown once as a notice.
-    history_error: Arc<Mutex<Option<String>>>,
     l10n: Localizer,
     queue: QueueModel,
     pending: Vec<PathBuf>,
@@ -257,10 +265,12 @@ pub struct SvelpixApp {
     running: Option<RunningBatch>,
     batch_no: u64,
     page: Page,
+    /// Files added with "Open in queue" wait for an explicit start.
+    hold_queue: bool,
     #[cfg(windows)]
-    explorer_enabled: Option<bool>,
+    explorer_menu: crate::explorer_menu::Sync,
     #[cfg(windows)]
-    explorer_busy: bool,
+    _explorer_errors: Task<()>,
     #[cfg(windows)]
     pinned: bool,
     language: settings::LanguagePicker,
@@ -423,8 +433,8 @@ impl SvelpixApp {
         settings: Settings,
         store: Option<SettingsStore>,
         settings_recovered: bool,
-        initial_paths: Vec<PathBuf>,
-        requests: async_channel::Receiver<Vec<PathBuf>>,
+        launch: Launch,
+        requests: async_channel::Receiver<Launch>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -486,20 +496,34 @@ impl SvelpixApp {
             })
         });
         let launches = cx.spawn_in(window, async move |this, cx| {
-            while let Ok(paths) = requests.recv().await {
+            while let Ok(launch) = requests.recv().await {
                 if this
                     .update_in(cx, |this, window, cx| {
                         window.activate_window();
-                        if !paths.is_empty() {
+                        if !launch.paths.is_empty() {
                             if this.preview.is_some() {
                                 this.close_preview(window, cx);
                             }
-                            this.navigate(Page::Queue, cx);
-                            this.add_paths(paths, cx);
+                            this.open_launch(launch, cx);
                         }
                     })
                     .is_err()
                 {
+                    break;
+                }
+            }
+        });
+        #[cfg(windows)]
+        let (explorer_menu, errors) = crate::explorer_menu::Sync::start();
+        #[cfg(windows)]
+        let explorer_errors = cx.spawn(async move |this, cx| {
+            while let Ok(error) = errors.recv().await {
+                log::warn!("Explorer menu: {error}");
+                let shown = this.update(cx, |this, cx| {
+                    this.notice = Some(this.t("settings-explorer-change-error"));
+                    cx.notify();
+                });
+                if shown.is_err() {
                     break;
                 }
             }
@@ -517,7 +541,6 @@ impl SvelpixApp {
             )),
             settings,
             store,
-            history_error: Arc::default(),
             l10n,
             queue: QueueModel::default(),
             conversions: QueueModel::default(),
@@ -529,10 +552,11 @@ impl SvelpixApp {
             running: None,
             batch_no: 0,
             page: Page::Queue,
+            hold_queue: false,
             #[cfg(windows)]
-            explorer_enabled: None,
+            explorer_menu,
             #[cfg(windows)]
-            explorer_busy: false,
+            _explorer_errors: explorer_errors,
             #[cfg(windows)]
             pinned: false,
             language,
@@ -603,8 +627,15 @@ impl SvelpixApp {
         app.schedule_update_checks(cx);
         // Files passed on the command line ("Open with") are queued once the
         // window exists, exactly as if they had been dropped.
-        if !initial_paths.is_empty() {
-            cx.defer_in(window, move |this, _, cx| this.add_paths(initial_paths, cx));
+        if !launch.paths.is_empty() {
+            cx.defer_in(window, move |this, _, cx| this.open_launch(launch, cx));
+        }
+        #[cfg(windows)]
+        {
+            app.sync_explorer_menu();
+            cx.background_executor()
+                .spawn(async { crate::explorer_menu::remove_send_to_shortcut() })
+                .detach();
         }
         app
     }
@@ -623,6 +654,18 @@ impl SvelpixApp {
         {
             self.notice = Some(format!("{}: {e}", store.path().display()).into());
         }
+        #[cfg(windows)]
+        self.sync_explorer_menu();
+    }
+
+    /// Bring the Explorer menu in line with the settings and language.
+    #[cfg(windows)]
+    fn sync_explorer_menu(&self) {
+        self.explorer_menu.update(
+            &self.settings,
+            self.store.as_ref().map(SettingsStore::path),
+            self.l10n.locale(),
+        );
     }
 
     fn history_path(&self) -> Option<PathBuf> {
@@ -752,6 +795,8 @@ impl SvelpixApp {
             let exclude = self.l10n.t("settings-exclude-placeholder");
             self.exclude_input
                 .update(cx, |s, cx| s.set_placeholder(exclude, window, cx));
+            #[cfg(windows)]
+            self.sync_explorer_menu();
             cx.notify();
         }
     }
@@ -790,15 +835,43 @@ impl SvelpixApp {
         }
     }
 
+    /// Files from the command line, "Open with" or the Explorer menu.
+    fn open_launch(&mut self, launch: Launch, cx: &mut Context<Self>) {
+        let paths = launch.paths.into_iter().map(PathBuf::from).collect();
+        match launch.open {
+            Open::Auto => {
+                self.navigate(Page::Queue, cx);
+                self.add_paths(paths, cx);
+            }
+            Open::Queue => {
+                self.navigate(Page::Queue, cx);
+                self.hold_queue = true;
+                self.pending.extend(paths);
+                self.persist_queue();
+            }
+            Open::Convert => {
+                self.navigate(Page::Convert, cx);
+                self.add_to_list(Worklist::Convert, paths, cx);
+            }
+        }
+        if let Some(notice) = launch.notice {
+            self.notice = Some(notice.into());
+        }
+        cx.notify();
+    }
+
     fn add_paths(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         if paths.is_empty() {
             return;
         }
+        if self.pending.is_empty() {
+            self.hold_queue = false;
+        }
         self.pending.extend(paths);
         self.persist_queue();
-        if self.needs_output_dir() {
+        if self.settings.needs_output_dir() {
             self.notice = Some(self.t("notice-output-required"));
-        } else if self.auto_optimize() {
+        } else if self.auto_optimize() && !self.hold_queue {
             self.start_batch(cx);
         }
         cx.notify();
@@ -904,6 +977,7 @@ impl SvelpixApp {
                     if list == Worklist::Queue
                         && this.settings.auto_optimize
                         && !this.settings.replace_originals
+                        && !this.hold_queue
                     {
                         this.start_batch(cx);
                     }
@@ -931,190 +1005,49 @@ impl SvelpixApp {
             };
             Some(store)
         } else {
-            if self.needs_output_dir() {
-                self.notice = Some(self.t("notice-output-required"));
-                cx.notify();
-                return;
-            }
-            if self.same_folder_copies() && !is_valid_copy_suffix(&self.settings.copy_suffix) {
-                self.notice = Some(self.t("copy-suffix-invalid"));
-                cx.notify();
-                return;
-            }
             None
         };
-        let mut req = BatchRequest {
-            output_dir: self.copy_output_dir().cloned(),
-            copy_suffix: self
-                .same_folder_copies()
-                .then(|| self.settings.copy_suffix.clone()),
-            policy: OptimizationPolicy {
-                formats: self.settings.formats,
-                codecs: self.settings.codecs,
-                unsigned_copies: if self.settings.replace_originals {
-                    self.settings.unsigned_in_place
-                } else {
-                    self.settings.unsigned_copies
-                },
-                profile: self.settings.selected_profile(),
-                min_savings: self.settings.min_savings,
-                strip_metadata: self.settings.strip_metadata,
-                keep_debug_data: !self.settings.strip_debug_data,
-                include_externally_optimized: !self.settings.skip_externally_optimized,
-                omit_comment: !self.settings.optimization_comment,
-                discard_hdr: self.settings.discard_hdr,
-                ..Default::default()
-            },
-            unsigned_in_place: self.settings.replace_originals && self.settings.unsigned_in_place,
-            ..self.batch_request(Worklist::Queue)
-        };
-        // Resize rules apply to copies only; photos they leave untouched are
-        // optimized as usual.
-        if !self.settings.replace_originals
-            && let Some(rules) = self.settings.selected_resize()
+        let profile = self.settings.selected_profile();
+        match self
+            .settings
+            .optimize_request(self.pending.clone(), profile)
         {
-            let target = req.policy.profile.min_ssimulacra2().unwrap_or(95.0);
-            req.operation = Operation::Export(ExportOptions {
-                optimize_fallback: true,
-                ..ExportOptions::with_rules(rules, target)
-            });
-        }
-        self.run_request(Worklist::Queue, req, replacement, cx);
-    }
-
-    fn batch_request(&self, list: Worklist) -> BatchRequest {
-        BatchRequest {
-            roots: self.files(list).1.to_vec(),
-            recursive: self.settings.recursive,
-            collision: CollisionPolicy::Rename,
-            workers: self
-                .settings
-                .resource_mode
-                .workers(self.settings.max_workers),
-            filter: svelpix_runtime::DiscoveryFilter {
-                exclude: self.settings.exclude.clone(),
-                ..Default::default()
-            },
-            ..Default::default()
+            Ok(req) => self.run_request(Worklist::Queue, req, replacement, cx),
+            Err(error) => {
+                self.notice = Some(self.t(request_error_key(error, false)));
+                cx.notify();
+            }
         }
     }
 
     fn run_request(
         &mut self,
         list: Worklist,
-        mut req: BatchRequest,
+        req: BatchRequest,
         replacement: Option<SettingsStore>,
         cx: &mut Context<Self>,
     ) {
-        let backup_mode = self.settings.backup_mode;
-        let backup_retention_days = self.settings.backup_retention_days;
-        let backup_dir = replacement.as_ref().and_then(|_| self.backup_directory());
-        let recycle_error = Arc::new(Mutex::new(None));
         self.batch_no += 1;
         let batch = self.batch_no;
         let roots = req.roots.clone();
         let control = Arc::new(BatchControl::default());
         let buffer: Arc<Mutex<Vec<BatchEvent>>> = Arc::default();
-        let done = Arc::new(AtomicBool::new(false));
-        let history_error = self.history_error.clone();
-        let startup_error = Arc::new(Mutex::new(None));
-        let history = self
-            .settings
-            .history
-            .enabled
-            .then(|| self.store.as_ref().map(SettingsStore::history_path))
-            .flatten()
-            .map(|path| (path, self.settings.history.clone(), req.policy.profile));
+        // Set once the batch has ended.
+        let done: Arc<Mutex<Option<Ended>>> = Arc::default();
+        let mut job = Job::new(&self.settings, self.store.as_ref(), req, replacement);
         let spawned = {
-            let startup_error = startup_error.clone();
-            let recycle_error = recycle_error.clone();
             let (control, buffer, done) = (control.clone(), buffer.clone(), done.clone());
             std::thread::Builder::new()
                 .name("svelpix-batch".into())
                 .spawn(move || {
-                    if let Some(store) = replacement {
-                        match svelpix_runtime::InPlace::with_backups(&store) {
-                            Ok(mut replacement) => {
-                                replacement.backup_dir = backup_dir;
-                                req.in_place = Some(Arc::new(replacement));
-                            }
-                            Err(e) => {
-                                if let Ok(mut error) = startup_error.lock() {
-                                    *error = Some((req.roots, e.to_string()));
-                                }
-                                done.store(true, Ordering::SeqCst);
-                                return;
-                            }
-                        }
-                    }
-                    // History is advisory: problems become a notice, never a stop.
-                    let mut opened = history.and_then(|(path, hs, profile)| {
-                        match History::open(&path).and_then(|h| {
-                            req.known_outputs = Arc::new(h.known_outputs()?);
-                            Ok(h)
-                        }) {
-                            Ok(h) => Some((h, hs, profile)),
-                            Err(e) => {
-                                set_history_error(&history_error, e.to_string());
-                                None
-                            }
-                        }
-                    });
-                    let results = Mutex::new(Vec::new());
-                    let record = opened.is_some();
-                    run_batch(&req, &control, &|mut event| {
-                        if backup_mode == BackupMode::Trash
-                            && let Some(inp) = &req.in_place
-                            && let BatchEvent::Finished(result) = &mut event
-                            && let Some(path) = &result.backup_path
-                        {
-                            match inp.recycle_backup(path, |p| {
-                                trash::delete(p).map_err(std::io::Error::other)
-                            }) {
-                                Ok(()) => result.backup_path = None,
-                                Err(error) => {
-                                    eprintln!("recycle backup: {error}");
-                                    if let Ok(mut failed) = recycle_error.lock() {
-                                        *failed = Some(path.clone());
-                                    }
-                                }
-                            }
-                        }
-                        if record
-                            && let BatchEvent::Finished(r) = &event
-                            && let Ok(mut v) = results.lock()
-                        {
-                            v.push((**r).clone());
-                        }
+                    let outcome = job.run(&control, &|event| {
                         if let Ok(mut b) = buffer.lock() {
                             b.push(event);
                         }
                     });
-                    if let Some(inp) = &req.in_place
-                        && let Err(error) = svelpix_runtime::replace::apply_backup_retention(
-                            &inp.journal,
-                            backup_retention_days,
-                            unix_now(),
-                        )
-                    {
-                        log::warn!("automatic backup retention after batch failed: {error}");
+                    if let Ok(mut done) = done.lock() {
+                        *done = Some((outcome, job.into_roots()));
                     }
-                    if let Some((h, hs, profile)) = opened.as_mut() {
-                        let now = unix_now();
-                        let ctx = RunContext {
-                            interface: "desktop",
-                            profile: *profile,
-                            privacy_mode: hs.privacy_mode,
-                        };
-                        let results = results.into_inner().unwrap_or_default();
-                        if let Err(e) = h
-                            .record(&ctx, &results, now)
-                            .and_then(|_| h.prune(hs.retention_days, now))
-                        {
-                            set_history_error(&history_error, e.to_string());
-                        }
-                    }
-                    done.store(true, Ordering::SeqCst);
                 })
         };
         if let Err(e) = spawned {
@@ -1125,9 +1058,10 @@ impl SvelpixApp {
         let task = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(UI_TICK).await;
-                // Read `done` before draining: every event pushed before the
-                // flag was set is then guaranteed to be drained below.
-                let finished = done.load(Ordering::SeqCst);
+                // Read `done` before draining: every event pushed before it
+                // was set is then guaranteed to be drained below.
+                let mut outcome = done.lock().ok().and_then(|mut done| done.take());
+                let finished = outcome.is_some();
                 let events = buffer
                     .lock()
                     .map(|mut b| std::mem::take(&mut *b))
@@ -1141,27 +1075,17 @@ impl SvelpixApp {
                         for e in events {
                             model.apply(batch, e);
                         }
-                        if finished {
-                            if let Some((paths, error)) =
-                                startup_error.lock().ok().and_then(|mut e| e.take())
-                            {
+                        if let Some((outcome, paths)) = outcome.take() {
+                            if let Some(error) = outcome.unavailable {
                                 this.running = None;
                                 this.pending.extend(paths);
                                 this.persist_queue();
                                 this.notice = Some(this.t_args(
                                     "cli-replace-unavailable",
-                                    &[("error", Arg::from(error))],
+                                    &[("error", Arg::from(error.to_string()))],
                                 ));
                             } else {
-                                this.batch_finished(cx);
-                                if let Ok(mut failed) = recycle_error.lock()
-                                    && let Some(path) = failed.take()
-                                {
-                                    this.notice = Some(this.t_args(
-                                        "backup-trash-error",
-                                        &[("path", Arg::from(path.display().to_string()))],
-                                    ));
-                                }
+                                this.batch_finished(outcome, cx);
                             }
                         }
                         cx.notify();
@@ -1182,6 +1106,7 @@ impl SvelpixApp {
         match list {
             Worklist::Queue => {
                 self.pending.clear();
+                self.hold_queue = false;
                 self.persist_queue();
             }
             Worklist::Convert => self.pending_conversions.clear(),
@@ -1190,7 +1115,7 @@ impl SvelpixApp {
         cx.notify();
     }
 
-    fn batch_finished(&mut self, cx: &mut Context<Self>) {
+    fn batch_finished(&mut self, outcome: Outcome, cx: &mut Context<Self>) {
         if self.closing {
             // Leave the saved queue as it is, so the stopped batch's files
             // are restored on the next launch.
@@ -1202,12 +1127,19 @@ impl SvelpixApp {
         if matches!(self.page, Page::History | Page::Statistics) {
             self.refresh_history_stats(cx);
         }
-        if let Some(error) = self.history_error.lock().ok().and_then(|mut e| e.take()) {
+        if let Some(error) = outcome.history_error {
             self.notice =
                 Some(self.t_args("notice-history-unavailable", &[("error", Arg::from(error))]));
         }
-        if self.auto_optimize() {
+        // Files queued with "Open in queue" wait for an explicit start.
+        if self.auto_optimize() && !self.hold_queue {
             self.start_batch(cx);
+        }
+        if let Some(path) = outcome.recycle_failed {
+            self.notice = Some(self.t_args(
+                "backup-trash-error",
+                &[("path", Arg::from(path.display().to_string()))],
+            ));
         }
     }
 
@@ -1236,7 +1168,7 @@ impl SvelpixApp {
 
     fn output_folder(&self, list: Worklist) -> Option<&PathBuf> {
         match list {
-            Worklist::Queue => self.copy_output_dir(),
+            Worklist::Queue => self.settings.copy_output_dir(),
             Worklist::Convert
                 if self.settings.convert.copy_destination == ConvertDestination::Folder =>
             {
@@ -1263,10 +1195,6 @@ impl SvelpixApp {
         self.page = page;
         self.confirm_clear_history = false;
         self.quick_toggles = false;
-        #[cfg(windows)]
-        if page == Page::Settings {
-            self.update_explorer_shortcut(None, cx);
-        }
         if matches!(page, Page::History | Page::Statistics) {
             self.refresh_history_stats(cx);
         }
@@ -1551,7 +1479,7 @@ impl SvelpixApp {
                             .into_iter()
                             .flatten(),
                     )
-                    .when(self.needs_output_dir(), |el| {
+                    .when(self.settings.needs_output_dir(), |el| {
                         el.child(
                             div()
                                 .text_sm()
@@ -1593,7 +1521,7 @@ impl SvelpixApp {
                     .overflow_y_scrollbar(),
             )
             .child(div().p_4().border_t_1().border_color(theme.border).child(
-                if self.needs_output_dir() {
+                if self.settings.needs_output_dir() {
                     Button::new("choose-output")
                         .primary()
                         .w_full()

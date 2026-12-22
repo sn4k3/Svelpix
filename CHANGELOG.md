@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **File Explorer menu on Windows.** Right-click images or folders to
+  compress them with any profile, or convert them to any format and profile,
+  without opening the app: a small window shows the progress. **Open in
+  queue** adds them to the Queue or the Convert list instead, without
+  starting. The menu has the same profiles, custom ones included, formats and
+  language as the app. It is on by default with the installer, and **Settings →
+  Explorer integration** turns it on or off, also for the portable ZIP. On
+  Windows 11 it is under **Show more options**.
+
+### Removed
+
+- The Windows **Send to** shortcut and its setting; the File Explorer menu
+  replaces them. A shortcut that the app created is deleted at the next start.
+
 ## [1.0.0] - 2026-12-22
 
 First stable release.

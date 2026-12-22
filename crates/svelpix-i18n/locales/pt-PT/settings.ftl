@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = Algumas câmaras assinam as fotografias com cred
 ## Explorer integration
 
 settings-section-explorer = Integração com o Explorador de Ficheiros
-settings-explorer-send-to = Mostrar no menu Enviar para
-settings-explorer-send-to-hint = Adiciona { $app } ao menu Enviar para do Explorador de Ficheiros para a sua conta do Windows. Clique com o botão direito para abrir o menu.
-settings-explorer-status-error = Não foi possível verificar o atalho de Enviar para.
-settings-explorer-change-error = Não foi possível atualizar o atalho de Enviar para.
+settings-explorer-menu = Mostrar no menu de contexto
+settings-explorer-menu-hint = Adiciona { $app } ao menu do botão direito de imagens e pastas para a sua conta do Windows. No Windows 11, está em Mostrar mais opções. Os perfis desse menu usam estas definições e começam de imediato.
+settings-explorer-change-error = Não foi possível atualizar o menu de contexto.
+explorer-menu = Otimizar com { $app }
+explorer-compress = Comprimir
+explorer-open-queue = Abrir na fila
+explorer-waiting = A aguardar que termine outro processamento…
+explorer-no-files = Não foram encontradas imagens suportadas.
+explorer-profile-missing = Este perfil já não existe. Escolha outro.
+explorer-stopped = O processamento parou inesperadamente.
 
 ## Updates
 

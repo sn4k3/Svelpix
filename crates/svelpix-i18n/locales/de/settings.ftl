@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = Manche Kameras signieren Fotos mit C2PA-Inhaltsn
 ## Explorer integration
 
 settings-section-explorer = Integration in den Datei-Explorer
-settings-explorer-send-to = Im Menü „Senden an“ anzeigen
-settings-explorer-send-to-hint = Fügt { $app } für Ihr Windows-Konto zum Menü „Senden an“ im Rechtsklickmenü des Datei-Explorers hinzu.
-settings-explorer-status-error = Die Verknüpfung für „Senden an“ konnte nicht geprüft werden.
-settings-explorer-change-error = Die Verknüpfung für „Senden an“ konnte nicht aktualisiert werden.
+settings-explorer-menu = Im Kontextmenü anzeigen
+settings-explorer-menu-hint = Fügt { $app } für Ihr Windows-Konto zum Kontextmenü (Rechtsklick) von Bildern und Ordnern hinzu. Unter Windows 11 finden Sie es unter „Weitere Optionen anzeigen“. Die Profile dort verwenden diese Einstellungen und starten sofort.
+settings-explorer-change-error = Das Kontextmenü konnte nicht aktualisiert werden.
+explorer-menu = Mit { $app } optimieren
+explorer-compress = Komprimieren
+explorer-open-queue = In Warteschlange öffnen
+explorer-waiting = Warten auf das Ende eines anderen Vorgangs …
+explorer-no-files = Keine unterstützten Bilder gefunden.
+explorer-profile-missing = Dieses Profil existiert nicht mehr. Wählen Sie ein anderes.
+explorer-stopped = Die Verarbeitung wurde unerwartet beendet.
 
 ## Updates
 

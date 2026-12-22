@@ -113,10 +113,16 @@ settings-unsigned-copies-hint = 일부 카메라는 C2PA 콘텐츠 자격 증명
 ## Explorer integration
 
 settings-section-explorer = 파일 탐색기 통합
-settings-explorer-send-to = 보내기 메뉴에 표시
-settings-explorer-send-to-hint = 현재 Windows 계정에서 파일 탐색기의 마우스 오른쪽 버튼 메뉴에 있는 보내기에 { $app }을 추가합니다.
-settings-explorer-status-error = 보내기 바로 가기를 확인할 수 없습니다.
-settings-explorer-change-error = 보내기 바로 가기를 업데이트할 수 없습니다.
+settings-explorer-menu = 마우스 오른쪽 버튼 메뉴에 표시
+settings-explorer-menu-hint = 현재 Windows 계정에서 이미지와 폴더의 마우스 오른쪽 버튼 메뉴에 { $app } 항목을 추가합니다. Windows 11에서는 추가 옵션 표시 안에 있습니다. 메뉴의 프로필은 이 설정을 사용하며 바로 시작됩니다.
+settings-explorer-change-error = 마우스 오른쪽 버튼 메뉴를 업데이트할 수 없습니다.
+explorer-menu = { $app }(으)로 최적화
+explorer-compress = 압축
+explorer-open-queue = 대기열에서 열기
+explorer-waiting = 다른 작업이 끝나기를 기다리는 중…
+explorer-no-files = 지원되는 이미지를 찾을 수 없습니다.
+explorer-profile-missing = 이 프로필은 더 이상 없습니다. 다른 프로필을 선택하세요.
+explorer-stopped = 작업이 예기치 않게 중단되었습니다.
 
 ## Updates
 
