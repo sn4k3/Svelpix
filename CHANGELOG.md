@@ -183,6 +183,8 @@ First stable release.
 
 ### Fixed
 
+- Turning **Replace originals** on or off in the queue keeps the chosen
+  backup (folder, trash or none) instead of resetting it to a folder.
 - HEIC on macOS: ImageIO output (light level and mastering display hints on
   SDR files, a zero rotation, small pictures padded to the encoder's minimum
   size) and Apple hvcC with several PPS or declarative SEI units are
