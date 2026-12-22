@@ -1531,8 +1531,10 @@ impl SvelpixApp {
                             .disabled(self.running.is_some())
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
                                 this.settings.replace_originals = *checked;
+                                // The backup choice is kept and shown again with
+                                // the switch; automatic replacement never resumes
+                                // by itself.
                                 this.settings.auto_replace = false;
-                                this.settings.backup_mode = BackupMode::Folder;
                                 this.notice = None;
                                 this.save();
                                 cx.notify();
