@@ -75,6 +75,15 @@ Last updated: 2026-12-22.
   -RequirePublicRelease` pass. A shortcut written by the app was launched by
   Windows with file arguments. The MSI and the new desktop controls are not
   yet built or checked by hand.
+- **Also in 1.0.0 (after commit `081a340`):** GIF XMP read, kept by
+  optimization and carried by conversion in both directions (GIF to WebP and
+  back, still and animated); **Drop unrecognised metadata** extended from
+  JPEG to GIF application extensions, WebP chunks and JPEG XL boxes (AVIF
+  and HEIF stay out, see [0018](adr/0018-format-conversion.md)); a
+  `drop_unknown` fuzz target, not yet run. Local evidence on 2026-12-22:
+  `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`,
+  `cargo deny check` and `check-branding.ps1` pass, and a real Photoshop GIF
+  with XMP (155 frames) converts losslessly to WebP in a CLI dry run.
 
 ## Open items
 
@@ -106,7 +115,7 @@ Last updated: 2026-12-22.
 - MCP: MCP Inspector or real-client verification, cross-process
   reservations.
 - Longer fuzzing with instrumented C codecs and real AVIF, HEIC and JPEG XL
-  seeds, a first run of the new `bmp` target, and a `tiff` target for the
+  seeds, a first run of the new `bmp` and `drop_unknown` targets, and a `tiff` target for the
   classic TIFF and BigTIFF parser, which no target reaches yet
   ([FUZZING](FUZZING.md) lists the limits of the first campaign).
 - Benchmark numbers from the new runner.

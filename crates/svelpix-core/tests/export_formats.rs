@@ -1719,6 +1719,22 @@ fn gif_xmp_is_carried_into_webp() {
         let e = run(&still, &lossless, &policy).expect("still GIF with XMP converts");
         assert_eq!(Webp::parse(&e.bytes).expect("WebP").xmp(), kept);
     }
+
+    // And back: WebP's XMP returns to GIF, still and animated.
+    let policy = OptimizationPolicy::default();
+    for (source, gif_options) in [
+        (&still, conversion_options(ExportFormat::Gif)),
+        (&animated, conversion_options(ExportFormat::Gif)),
+    ] {
+        let lossless = ExportOptions {
+            lossless: true,
+            ..conversion_options(ExportFormat::Webp)
+        };
+        let webp = run(source, &lossless, &policy).expect("to WebP").bytes;
+        let e = run(&webp, &gif_options, &policy).expect("WebP with XMP converts to GIF");
+        let gif = Gif::parse(&e.bytes).expect("GIF");
+        assert_eq!(gif.xmp().expect("xmp"), Some(packet.as_slice()));
+    }
 }
 
 /// An animated WebP of 96x64 canvases: `photo` frames carry thousands of

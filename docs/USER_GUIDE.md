@@ -308,8 +308,8 @@ alpha channel.
 GIF keeps up to 256 colours. An image with that few converts exactly;
 others must reach the quality target with a single palette, which photos
 rarely do. GIF transparency is fully on or off, so partly transparent images
-are skipped. GIF cannot carry EXIF or XMP: photos that have them are skipped
-unless **Remove metadata** is on. An opaque image with a wide-gamut colour
+are skipped. GIF keeps XMP but cannot carry EXIF: photos with EXIF are
+skipped unless **Remove metadata** is on. An opaque image with a wide-gamut colour
 profile is converted to sRGB.
 
 Enable **Convert HDR to SDR** to use the SDR base of a supported Ultra HDR

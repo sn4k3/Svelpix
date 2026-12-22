@@ -11,6 +11,8 @@ needs a nightly toolchain.
 | `gain_map` | UltraHDR / ISO 21496-1 gain maps and MPF |
 | `motion_photo` | Motion Photo XMP and trailing video |
 | `inspect` | The full inspection every interface runs |
+| `bmp` | BMP parser and budgeted decoder |
+| `drop_unknown` | Drop unrecognised metadata for GIF, WebP and JPEG XL, and GIF XMP reading and writing |
 
 ```powershell
 cargo install cargo-fuzz
@@ -21,4 +23,5 @@ Seed a corpus with your own JPEGs in `fuzz/corpus/<target>/` (ignored by Git;
 never commit personal photos). A crash reproduces with
 `cargo +nightly fuzz run <target> fuzz/artifacts/<target>/<file>`; add the
 input as a regression test in the crate that owns the parser.
-The `bmp` target exercises the shared BMP parser and budgeted decoder. It was added after the 2026-12-21 campaign and has not yet been run.
+The `bmp` and `drop_unknown` targets were added after the 2026-12-21 campaign
+and have not yet been run.

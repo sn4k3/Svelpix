@@ -188,8 +188,8 @@ skipped with `UNSUPPORTED_OPERATION`. Use `--min-score` to set the SSIMULACRA2
 threshold for lossy conversions. GIF keeps at most 256 colours: an image with that few is converted exactly,
 otherwise its single palette encoding must reach the score. GIF transparency
 is fully on or off, so partly transparent sources skip with
-`CONVERSION_ALPHA_UNSUPPORTED`. GIF has no EXIF, XMP or colour profile:
-sources with EXIF or XMP skip with `UNSUPPORTED_METADATA_LAYOUT` unless
+`CONVERSION_ALPHA_UNSUPPORTED`. GIF keeps XMP but has no EXIF or colour
+profile: sources with EXIF skip with `UNSUPPORTED_METADATA_LAYOUT` unless
 `--strip-metadata` is set, and an opaque image with a wide-gamut profile is
 rendered to sRGB.
 

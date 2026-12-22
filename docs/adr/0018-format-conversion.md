@@ -34,7 +34,10 @@ extensions, top-level WebP chunks and JPEG XL container boxes (plain or
 extensions are never removed, because that would change how often the
 animation plays. AVIF and HEIF are not covered: their item locations are
 file offsets and unknown properties may be essential, so removing a box
-safely would mean rewriting the item tables.
+safely would mean rewriting the item tables. Unknown top-level boxes after
+the image data are not removed either: that is where ISO BMFF files keep
+appended data, such as the video of a Samsung Motion Photo (`mpvd`), so
+they count as data after the image and still skip.
 That copy is inspected again with every
 usual rule, so the option never admits trailing data or any other skip; the
 result records the `unknown_metadata_dropped` check. Conversion could not
@@ -100,7 +103,8 @@ GIF is a target with no quality setting: one 256-colour palette encoding,
 accepted as exact when it decodes to the resized pixels and otherwise only
 when it reaches the score. It keeps on-or-off transparency (soft edges from
 resizing round at one half), so partly transparent sources skip with
-`CONVERSION_ALPHA_UNSUPPORTED`. GIF carries no ICC, EXIF or XMP: EXIF or XMP
+`CONVERSION_ALPHA_UNSUPPORTED`. GIF carries XMP (an `XMP DataXMP`
+application extension after any loop extension) but no ICC or EXIF: EXIF
 skips with `UNSUPPORTED_METADATA_LAYOUT` unless metadata is stripped, and an
 opaque image with a non-sRGB profile is rendered to sRGB.
 

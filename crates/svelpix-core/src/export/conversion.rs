@@ -430,15 +430,16 @@ fn convert(
     } else if let Some(exif) = &mut metadata.exif {
         normalize_exif(exif);
     }
-    if matches!(target, ExportFormat::Gif | ExportFormat::Bmp)
-        && (metadata.exif.is_some() || metadata.xmp.is_some())
-    {
+    if target == ExportFormat::Bmp && (metadata.exif.is_some() || metadata.xmp.is_some()) {
         return Err((
             R::UnsupportedMetadataLayout,
-            format!(
-                "{} cannot carry EXIF or XMP; remove metadata to convert",
-                target.image_format().name()
-            ),
+            "BMP cannot carry EXIF or XMP; remove metadata to convert".into(),
+        ));
+    }
+    if gif && metadata.exif.is_some() {
+        return Err((
+            R::UnsupportedMetadataLayout,
+            "GIF cannot carry EXIF; remove metadata to convert".into(),
         ));
     }
     if target == ExportFormat::Bmp {
@@ -544,11 +545,16 @@ fn convert(
                 Err((R::UnsupportedOperation, "auto is not a file format".into()))
             }
             ExportFormat::Gif => {
-                let bytes = Gif::encode_rgba(&resized).map_err(failure)?;
-                match comment.as_deref() {
-                    Some(text) => Gif::parse(&bytes)
+                let mut bytes = Gif::encode_rgba(&resized).map_err(failure)?;
+                if let Some(text) = comment.as_deref() {
+                    bytes = Gif::parse(&bytes)
                         .and_then(|gif| gif.optimize(budget, false, Some(text), cancelled))
-                        .map_err(failure),
+                        .map_err(failure)?;
+                }
+                match &metadata.xmp {
+                    Some(xmp) => Gif::parse(&bytes)
+                        .and_then(|gif| gif.with_xmp(xmp))
+                        .map_err(|error| (R::UnsupportedMetadataLayout, error.to_string())),
                     None => Ok(bytes),
                 }
             }

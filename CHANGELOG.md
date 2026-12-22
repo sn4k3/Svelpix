@@ -7,22 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added
-
-- **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are no
-  longer skipped as `UNKNOWN_AUXILIARY_DATA`. Optimizing keeps the XMP
-  unless metadata is removed, and conversion carries it into the new format,
-  including animated WebP.
-- **Drop unrecognised metadata for GIF, WebP and JPEG XL.** The Convert
-  switch now also removes unrecognised GIF application extensions, WebP
-  chunks and JPEG XL boxes. GIF loop settings are always kept, and data
-  after the image still skips.
-
 ## [1.0.0] - 2026-12-22
 
 First stable release.
 
 ### Added
+
+- **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are
+  optimized and converted instead of skipped as `UNKNOWN_AUXILIARY_DATA`.
+  Optimizing keeps the XMP unless metadata is removed. Conversion carries it
+  both ways: from GIF into the new format, animated WebP included, and from
+  any source with XMP into GIF.
 
 - **Animated GIF to WebP.** Convert turns an animated GIF into an animated
   WebP with the same frames, timing and looping, lossless or with lossy
@@ -67,8 +62,8 @@ First stable release.
   the availability probe.
 - GIF is a conversion target (`gif`): up to 256 colours, exact when the
   image has no more, and on-or-off transparency. Partly transparent sources
-  skip with `CONVERSION_ALPHA_UNSUPPORTED`, and sources with EXIF or XMP skip
-  with `UNSUPPORTED_METADATA_LAYOUT` unless metadata removal is on.
+  skip with `CONVERSION_ALPHA_UNSUPPORTED`, and sources with EXIF skip with
+  `UNSUPPORTED_METADATA_LAYOUT` unless metadata removal is on. XMP is kept.
 - **Auto (smallest)** (`auto`) converts each image to every supported format
   that can keep it, transparency included, and writes only the smallest
   accepted copy. The `auto_format` validation check lists every format's
@@ -84,8 +79,10 @@ First stable release.
 - Convert options in the app: **Convert HDR to SDR** (Ultra HDR and
   supported gain-map HEIF convert from their SDR base), **Replace
   transparency with a colour**, **Drop unrecognised metadata** (removes
-  unrecognised JPEG APP segments from an in-memory copy, which is then
-  inspected with every usual rule) and **Only keep smaller files**.
+  unrecognised JPEG APP segments, GIF application extensions, WebP chunks
+  and JPEG XL boxes from an in-memory copy, which is then inspected with
+  every usual rule; GIF loop settings are always kept and data after the
+  image still skips) and **Only keep smaller files**.
 - Statistics gains a Conversions card, and the history records the output
   format of each copy.
 - Queue and Convert lists have a Format column and sort ("PNG → WebP" for

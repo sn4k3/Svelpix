@@ -373,12 +373,13 @@ fn webp_to_gif(
     same_size(width, height, options)?;
     check_work(frames as usize, w, h)?;
     let metadata = &probe.metadata;
-    if !policy.strip_metadata && (metadata.exif.is_some() || metadata.xmp.is_some()) {
+    if !policy.strip_metadata && metadata.exif.is_some() {
         return Err((
             R::UnsupportedMetadataLayout,
-            "GIF cannot carry EXIF or XMP; remove metadata to convert".into(),
+            "GIF cannot carry EXIF; remove metadata to convert".into(),
         ));
     }
+    let xmp = metadata.xmp.clone().filter(|_| !policy.strip_metadata);
     // GIF colours are read as sRGB.
     if profile(metadata.icc.as_deref())?.is_some_and(|p| p.is_gray() || !p.is_srgb_equivalent()) {
         return Err((
@@ -476,7 +477,18 @@ fn webp_to_gif(
             .and_then(|gif| gif.optimize(budget, false, Some(&text), cancelled))
             .map_err(failure)?;
     }
+    if let Some(xmp) = &xmp {
+        bytes = Gif::parse(&bytes)
+            .and_then(|gif| gif.with_xmp(xmp))
+            .map_err(|error| (R::UnsupportedMetadataLayout, error.to_string()))?;
+    }
     let copy = Gif::parse(&bytes).map_err(failure)?;
+    if copy.xmp().map_err(failure)? != xmp.as_deref() {
+        return Err((
+            R::MetadataIntegrityFailed,
+            "the GIF copy did not keep the WebP's XMP".into(),
+        ));
+    }
     if copy.plays().map_err(failure)? != plays {
         return Err((
             R::QualityThresholdNotMet,
@@ -547,7 +559,7 @@ fn webp_to_gif(
             describe(plays)
         )
     };
-    Ok(finish(
+    let mut exported = finish(
         data,
         (width, height),
         ExportFormat::Gif,
@@ -555,5 +567,13 @@ fn webp_to_gif(
         1,
         options.min_score,
         timing,
-    ))
+    );
+    if xmp.is_some() {
+        exported.validation.checks.push(check(
+            "metadata_carried",
+            CheckStatus::Passed,
+            Some("XMP".into()),
+        ));
+    }
+    Ok(exported)
 }

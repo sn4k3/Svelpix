@@ -130,7 +130,6 @@ pub fn without_unknown_applications(data: &[u8]) -> Option<(Vec<u8>, usize)> {
 }
 
 /// An XMP application extension holding `packet`.
-#[cfg(test)]
 fn xmp_extension(packet: &[u8]) -> Vec<u8> {
     let mut out = vec![0x21, 0xff];
     out.extend_from_slice(XMP_ID);
@@ -581,6 +580,32 @@ impl<'a> Gif<'a> {
                 _ => {}
             }
         }
+    }
+
+    /// This GIF89a with `packet` as its XMP extension, after the screen
+    /// header and any loop extension. Refused when the file already has XMP
+    /// or the packet cannot be stored raw: empty, not UTF-8, or holding a
+    /// NUL byte (which would end the extension early).
+    pub fn with_xmp(self, packet: &[u8]) -> Result<Vec<u8>, Error> {
+        if !self.takes_comments() {
+            return Err(Error::Layout("GIF87a cannot carry XMP"));
+        }
+        if packet.is_empty() || packet.contains(&0) || std::str::from_utf8(packet).is_err() {
+            return Err(Error::Layout("XMP packet cannot be stored in a GIF"));
+        }
+        if self.xmp()?.is_some() {
+            return Err(Error::Layout("GIF already has XMP"));
+        }
+        let mut rest = self.body;
+        let at = match self.block(&mut rest)? {
+            Block::Extension(raw) if raw[1] == 0xff => self.header.len() + raw.len(),
+            _ => self.header.len(),
+        };
+        let out = [&self.data[..at], &xmp_extension(packet), &self.data[at..]].concat();
+        if Gif::parse(&out)?.xmp()? != Some(packet) {
+            return Err(Error::Layout("XMP packet cannot be stored in a GIF"));
+        }
+        Ok(out)
     }
 
     /// Recompress every index stream, keeping the other blocks. `strip`
@@ -1067,6 +1092,36 @@ mod tests {
             without_unknown_applications(&bytes[..bytes.len() / 2]),
             None
         );
+    }
+
+    #[test]
+    fn xmp_is_written_after_the_loop_extension() {
+        let looped = animation(Some(Repeat::Infinite));
+        let gif = Gif::parse(&looped).expect("parse");
+        let written = gif.with_xmp(PACKET).expect("with XMP");
+        let at = gif.header.len() + 19;
+        assert_eq!(
+            written,
+            [&looped[..at], &xmp_extension(PACKET), &looped[at..]].concat()
+        );
+        let copy = Gif::parse(&written).expect("copy");
+        assert_eq!(copy.plays().expect("plays"), Plays::Forever);
+        assert!(gif.frames_equal(copy, 1 << 20).expect("compare"));
+
+        let plain = animation(None);
+        let gif = Gif::parse(&plain).expect("parse");
+        let written = gif.with_xmp(PACKET).expect("with XMP");
+        assert!(written[gif.header.len()..].starts_with(&xmp_extension(PACKET)));
+
+        assert!(copy.with_xmp(PACKET).is_err(), "already has XMP");
+        for bad in [&b""[..], b"a\0b", b"\xc3("] {
+            assert!(gif.with_xmp(bad).is_err());
+        }
+        let mut old = plain.clone();
+        old[..6].copy_from_slice(b"GIF87a");
+        // GIF87a files have no extensions; this one is only parsed, so its
+        // GIF89a blocks do not matter here.
+        assert!(Gif::parse(&old).expect("parse").with_xmp(PACKET).is_err());
     }
 
     #[test]
