@@ -419,7 +419,12 @@ pub(crate) fn checks(
                     .map(str::to_owned),
                 _ => None,
             };
-            let metadata = stamp.is_some() || comments == kept;
+            let xmp = if policy.strip_metadata {
+                None
+            } else {
+                a.xmp()?
+            };
+            let metadata = (stamp.is_some() || comments == kept) && b.xmp()? == xmp;
             Ok((a.frames_equal(b, budget)?, metadata, stamp))
         }
         _ => Err(Error::Invalid("candidate")),

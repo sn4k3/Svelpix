@@ -322,9 +322,11 @@ switch is on.
 
 Photos with private camera data that cannot be verified, often left behind
 when another optimizer changed a camera file, are skipped with
-`UNKNOWN_AUXILIARY_DATA`. Enable **Drop unrecognised metadata** to remove
-that data and convert them; every other check still applies, and data after
-the image is still skipped. The switch is off by default.
+`UNKNOWN_AUXILIARY_DATA`. So are GIF, WebP and JPEG XL files with private
+data blocks from other tools. Enable **Drop unrecognised metadata** to remove that data and convert
+them; every other check still applies, and data after the image is still
+skipped. A GIF's loop setting is never removed. The switch is off by
+default.
 
 Conversion carries ICC, EXIF and XMP in compatible layouts. It applies EXIF
 orientation to the pixels and normalizes the orientation tag. Metadata

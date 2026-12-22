@@ -50,6 +50,52 @@ pub fn encode(
     Ok(output)
 }
 
+/// Box kinds [`Jxl::parse`] recognises, compressed (`brob`) or not.
+fn known_box(kind: &[u8; 4]) -> bool {
+    matches!(
+        kind,
+        b"ftyp"
+            | b"jxlc"
+            | b"jxlp"
+            | b"jbrd"
+            | b"jhgm"
+            | b"jumb"
+            | b"jxll"
+            | b"Exif"
+            | b"xml "
+            | b"free"
+            | b"skip"
+    )
+}
+
+/// A container without top-level boxes of unknown kind (plain or
+/// compressed), and how many were removed; `None` for a bare codestream,
+/// when there are none, or when the boxes cannot be walked. The codestream
+/// lives in its own boxes and nothing refers to a box by offset. The result
+/// still faces every rule of [`Jxl::parse`].
+pub fn without_unknown_boxes(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let mut rest = data.strip_prefix(SIGNATURE)?;
+    let mut out = SIGNATURE.to_vec();
+    let mut dropped = 0;
+    while !rest.is_empty() {
+        let frame = bmff::take(&mut rest)?;
+        let known = if frame.kind == *b"brob" {
+            matches!(
+                frame.body.first_chunk::<4>()?,
+                b"Exif" | b"xml " | b"jumb" | b"jbrd"
+            )
+        } else {
+            known_box(&frame.kind)
+        };
+        if known {
+            out.extend_from_slice(frame.raw);
+        } else {
+            dropped += 1;
+        }
+    }
+    (dropped > 0).then_some((out, dropped))
+}
+
 #[derive(Debug)]
 struct BoxEntry<'a> {
     frame: BoxRef<'a>,

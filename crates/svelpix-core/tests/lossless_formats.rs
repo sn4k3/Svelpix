@@ -418,6 +418,44 @@ fn gif_comments_are_kept_or_stripped_and_stamped() {
 }
 
 #[test]
+fn gif_xmp_is_kept_or_stripped() {
+    const PACKET: &[u8] = b"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"/>";
+    let mut xmp = b"\x21\xff\x0bXMP DataXMP".to_vec();
+    xmp.extend_from_slice(PACKET);
+    xmp.push(1);
+    xmp.extend((0..=255u8).rev());
+    xmp.push(0);
+    let mut source = gif_fixture();
+    source.splice(19..19, xmp.iter().copied());
+    for strip_metadata in [false, true] {
+        let policy = OptimizationPolicy {
+            strip_metadata,
+            ..policy()
+        };
+        let OptimizeOutcome::Optimized(output) = run(&source, &policy) else {
+            panic!("GIF with XMP should optimize");
+        };
+        assert!(validate(&source, &output.bytes, &policy).passed);
+        let kept = Gif::parse(&output.bytes).expect("GIF").xmp().expect("xmp");
+        assert_eq!(kept, (!strip_metadata).then_some(PACKET));
+    }
+    // A copy that lost the XMP does not pass when metadata is kept.
+    let OptimizeOutcome::Optimized(stripped) = run(
+        &source,
+        &OptimizationPolicy {
+            strip_metadata: true,
+            ..policy()
+        },
+    ) else {
+        panic!("GIF with XMP should optimize");
+    };
+    assert_eq!(
+        validate(&source, &stripped.bytes, &policy()).reason,
+        Some(ReasonCode::MetadataIntegrityFailed)
+    );
+}
+
+#[test]
 fn omit_comment_leaves_copies_unstamped() {
     let policy = OptimizationPolicy {
         omit_comment: true,

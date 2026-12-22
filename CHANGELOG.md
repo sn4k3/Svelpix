@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are no
+  longer skipped as `UNKNOWN_AUXILIARY_DATA`. Optimizing keeps the XMP
+  unless metadata is removed, and conversion carries it into the new format,
+  including animated WebP.
+- **Drop unrecognised metadata for GIF, WebP and JPEG XL.** The Convert
+  switch now also removes unrecognised GIF application extensions, WebP
+  chunks and JPEG XL boxes. GIF loop settings are always kept, and data
+  after the image still skips.
+
 ## [1.0.0] - 2026-12-22
 
 First stable release.

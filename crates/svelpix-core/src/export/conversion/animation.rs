@@ -118,6 +118,11 @@ fn gif_to_webp(
     same_size(width, height, options)?;
     let frames = gif.frame_count().map_err(failure)?;
     let plays = gif.plays().map_err(failure)?;
+    let xmp = if policy.strip_metadata {
+        None
+    } else {
+        gif.xmp().map_err(failure)?
+    };
     let (w, h) = (u32::from(width), u32::from(height));
     let work = check_work(frames, w, h)?;
     let budget = policy.limits.memory_budget_bytes;
@@ -137,7 +142,12 @@ fn gif_to_webp(
         }))
     };
     let encode = |exact: bool, quality: u8| -> Result<Vec<u8>, Failure> {
-        animation::encode_webp(w, h, plays, exact, quality, source()?, cancelled).map_err(failure)
+        let bytes = animation::encode_webp(w, h, plays, exact, quality, source()?, cancelled)
+            .map_err(failure)?;
+        match xmp {
+            Some(xmp) => animation::with_xmp(bytes, xmp).map_err(failure),
+            None => Ok(bytes),
+        }
     };
     // Decode the copy independently and walk both along their shown time.
     let check_copy = |bytes: &[u8],
@@ -148,6 +158,12 @@ fn gif_to_webp(
             return Err((
                 R::QualityThresholdNotMet,
                 "the WebP copy changed the animation's size or play count".into(),
+            ));
+        }
+        if output.metadata.xmp.as_deref() != xmp {
+            return Err((
+                R::MetadataIntegrityFailed,
+                "the WebP copy did not keep the GIF's XMP".into(),
             ));
         }
         let same_time = animation::walk(
@@ -251,7 +267,7 @@ fn gif_to_webp(
     if cancelled() {
         return Err((R::Cancelled, "cancelled".into()));
     }
-    Ok(finish(
+    let mut exported = finish(
         data,
         (width, height),
         ExportFormat::Webp,
@@ -262,7 +278,15 @@ fn gif_to_webp(
             "{frames} frames shown for the same time; {}",
             describe(plays)
         ),
-    ))
+    );
+    if xmp.is_some() {
+        exported.validation.checks.push(check(
+            "metadata_carried",
+            CheckStatus::Passed,
+            Some("XMP".into()),
+        ));
+    }
+    Ok(exported)
 }
 
 fn describe(plays: Plays) -> String {

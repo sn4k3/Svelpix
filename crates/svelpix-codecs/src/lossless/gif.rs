@@ -60,6 +60,87 @@ fn comment_extension(text: &[u8]) -> Vec<u8> {
     out
 }
 
+/// Identifier of the application extension that holds XMP.
+const XMP_ID: &[u8; 12] = b"\x0bXMP DataXMP";
+/// After the XMP packet: the 257-byte "magic trailer" (0x01, then 0xFF down
+/// to 0x00) and the block terminator, so readers that walk sub-blocks skip
+/// the raw packet.
+const XMP_TRAILER: usize = 258;
+
+/// The packet of an XMP application extension; `None` unless the extension
+/// has the exact XMP layout and the packet is non-empty UTF-8.
+fn xmp_packet(raw: &[u8]) -> Option<&[u8]> {
+    let body = raw.get(2..)?.strip_prefix(XMP_ID)?;
+    let (packet, trailer) = body.split_at_checked(body.len().checked_sub(XMP_TRAILER)?)?;
+    let magic = trailer[0] == 1
+        && trailer[1..257]
+            .iter()
+            .rev()
+            .enumerate()
+            .all(|(i, &b)| usize::from(b) == i)
+        && trailer[257] == 0;
+    (magic && !packet.is_empty() && std::str::from_utf8(packet).is_ok()).then_some(packet)
+}
+
+/// `data` without the application extensions [`Gif::parse`] refuses as
+/// unknown, and how many were removed; `None` when there are none or the
+/// blocks cannot be walked. Loop extensions (`NETSCAPE…`, `ANIMEXTS…`) and
+/// XMP stay, even when malformed, since they change how the file plays or
+/// are carried; other extension kinds and data after the trailer stay too.
+/// The result still faces every rule of [`Gif::parse`].
+pub fn without_unknown_applications(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let mut rest = data;
+    let header = take(&mut rest, 13).ok()?;
+    take(&mut rest, 3 * table_entries(header[10])).ok()?;
+    let mut out = data[..data.len() - rest.len()].to_vec();
+    let mut dropped = 0;
+    loop {
+        let start = rest;
+        match take(&mut rest, 1).ok()?[0] {
+            0x3b => {
+                out.extend_from_slice(start);
+                break;
+            }
+            0x21 => {
+                let label = take(&mut rest, 1).ok()?[0];
+                subblocks(&mut rest, |_| {}).ok()?;
+                let raw = &start[..start.len() - rest.len()];
+                let id = raw.get(3..3 + usize::from(raw[2])).unwrap_or_default();
+                let kept = label != 0xff
+                    || raw[2..].starts_with(XMP_ID)
+                    || id.starts_with(b"NETSCAPE")
+                    || id.starts_with(b"ANIMEXTS");
+                if kept {
+                    out.extend_from_slice(raw);
+                } else {
+                    dropped += 1;
+                }
+            }
+            0x2c => {
+                let frame = take(&mut rest, 9).ok()?;
+                take(&mut rest, 3 * table_entries(frame[8])).ok()?;
+                take(&mut rest, 1).ok()?;
+                subblocks(&mut rest, |_| {}).ok()?;
+                out.extend_from_slice(&start[..start.len() - rest.len()]);
+            }
+            _ => return None,
+        }
+    }
+    (dropped > 0).then_some((out, dropped))
+}
+
+/// An XMP application extension holding `packet`.
+#[cfg(test)]
+fn xmp_extension(packet: &[u8]) -> Vec<u8> {
+    let mut out = vec![0x21, 0xff];
+    out.extend_from_slice(XMP_ID);
+    out.extend_from_slice(packet);
+    out.push(1);
+    out.extend((0..=255u8).rev());
+    out.push(0);
+    out
+}
+
 /// The text of a comment extension's sub-blocks.
 fn comment_text(raw: &[u8]) -> Result<Vec<u8>, Error> {
     let mut rest = raw.get(2..).ok_or(INVALID)?;
@@ -72,6 +153,10 @@ fn comment_text(raw: &[u8]) -> Result<Vec<u8>, Error> {
 enum Block<'a> {
     Extension(&'a [u8]),
     Comment(&'a [u8]),
+    Xmp {
+        raw: &'a [u8],
+        packet: &'a [u8],
+    },
     Image {
         prefix: &'a [u8],
         code: &'a [u8],
@@ -107,6 +192,7 @@ impl<'a> Gif<'a> {
         };
         let mut rest = body;
         let mut seen_loop = false;
+        let mut seen_xmp = false;
         let mut seen_image = false;
         let mut pending_control = false;
         loop {
@@ -127,6 +213,12 @@ impl<'a> Gif<'a> {
                     seen_image = true;
                     pending_control = false;
                 }
+                Block::Xmp { .. } => {
+                    if seen_xmp || pending_control {
+                        return Err(UNKNOWN);
+                    }
+                    seen_xmp = true;
+                }
                 Block::Comment(_) => {}
                 Block::Trailer if seen_image && !pending_control => return Ok(gif),
                 Block::Trailer => return Err(INVALID),
@@ -145,6 +237,10 @@ impl<'a> Gif<'a> {
                 let raw = &start[..start.len() - rest.len()];
                 if label == 0xfe {
                     return Ok(Block::Comment(raw));
+                }
+                if label == 0xff && raw[2..].starts_with(XMP_ID) {
+                    let packet = xmp_packet(raw).ok_or(UNKNOWN)?;
+                    return Ok(Block::Xmp { raw, packet });
                 }
                 match (label, &raw[2..]) {
                     (0xf9, [4, flags, _, _, _, 0]) if flags & 0xf0 == 0 => {}
@@ -475,8 +571,21 @@ impl<'a> Gif<'a> {
         }
     }
 
+    /// The packet of the XMP application extension, if there is one.
+    pub fn xmp(self) -> Result<Option<&'a [u8]>, Error> {
+        let mut rest = self.body;
+        loop {
+            match self.block(&mut rest)? {
+                Block::Xmp { packet, .. } => return Ok(Some(packet)),
+                Block::Trailer => return Ok(None),
+                _ => {}
+            }
+        }
+    }
+
     /// Recompress every index stream, keeping the other blocks. `strip`
-    /// drops the comments; `comment` adds one before the trailer of a GIF89a.
+    /// drops the comments and XMP; `comment` adds one before the trailer of a
+    /// GIF89a.
     pub fn optimize(
         self,
         budget: u64,
@@ -493,8 +602,10 @@ impl<'a> Gif<'a> {
             }
             match self.block(&mut rest)? {
                 Block::Extension(bytes) => output.extend_from_slice(bytes),
-                Block::Comment(_) if strip => {}
-                Block::Comment(bytes) => output.extend_from_slice(bytes),
+                Block::Comment(_) | Block::Xmp { .. } if strip => {}
+                Block::Comment(bytes) | Block::Xmp { raw: bytes, .. } => {
+                    output.extend_from_slice(bytes);
+                }
                 Block::Image {
                     prefix,
                     code,
@@ -533,7 +644,8 @@ impl<'a> Gif<'a> {
     /// screen, frame rectangle, palette, transparency, index stream, and
     /// disposal produce the same displayed and next canvas at every frame.
     /// This also compares timing and looping and avoids storing whole canvases.
-    /// Comments do not affect the display and are compared by [`Self::comments`].
+    /// Comments and XMP do not affect the display and are compared by
+    /// [`Self::comments`] and [`Self::xmp`].
     pub fn frames_equal(self, candidate: Self, budget: u64) -> Result<bool, Error> {
         if self.header != candidate.header {
             return Ok(false);
@@ -543,7 +655,7 @@ impl<'a> Gif<'a> {
         let mut decoder = decoder(budget);
         let next = |gif: Self, rest: &mut &'a [u8]| loop {
             match gif.block(rest) {
-                Ok(Block::Comment(_)) => {}
+                Ok(Block::Comment(_) | Block::Xmp { .. }) => {}
                 other => return other,
             }
         };
@@ -871,5 +983,115 @@ mod tests {
             ),
             Err(Error::Cancelled)
         ));
+    }
+
+    const PACKET: &[u8] = br#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"/><?xpacket end="r"?>"#;
+
+    /// `bytes` with `blocks` inserted after the header and global table.
+    fn with_blocks(bytes: &[u8], blocks: &[&[u8]]) -> Vec<u8> {
+        let at = Gif::parse(bytes).expect("parse").header.len();
+        [&bytes[..at], &blocks.concat(), &bytes[at..]].concat()
+    }
+
+    #[test]
+    fn xmp_extension_is_read_kept_and_stripped() {
+        let source = animation(Some(Repeat::Infinite));
+        // Photoshop writes the loop extension first, then XMP.
+        let loop_start = Gif::parse(&source).expect("parse").header.len();
+        assert_eq!(source[loop_start..loop_start + 3], [0x21, 0xff, 11]);
+        let loop_end = loop_start + 19;
+        let xmp = xmp_extension(PACKET);
+        let bytes = [&source[..loop_end], &xmp, &source[loop_end..]].concat();
+        let gif = Gif::parse(&bytes).expect("parse");
+        assert_eq!(gif.xmp().expect("xmp"), Some(PACKET));
+        assert_eq!(gif.plays().expect("plays"), Plays::Forever);
+        assert_eq!(gif.frame_count().expect("count"), 4);
+        let shown = |gif: Gif<'_>| {
+            gif.canvases(1 << 20)
+                .expect("canvases")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("frames")
+        };
+        assert_eq!(
+            shown(gif),
+            shown(Gif::parse(&source).expect("parse")),
+            "XMP does not change the display"
+        );
+        for strip in [false, true] {
+            let out = gif
+                .optimize(1 << 20, strip, None, || false)
+                .expect("optimize");
+            let copy = Gif::parse(&out).expect("copy");
+            assert_eq!(copy.xmp().expect("xmp"), (!strip).then_some(PACKET));
+            assert!(gif.frames_equal(copy, 1 << 20).expect("compare"));
+        }
+        // XMP before the loop extension is fine too.
+        let first = with_blocks(&source, &[&xmp]);
+        assert_eq!(
+            Gif::parse(&first).and_then(Gif::xmp).expect("xmp"),
+            Some(PACKET)
+        );
+        assert_eq!(Gif::parse(&source).and_then(Gif::xmp).expect("xmp"), None);
+    }
+
+    #[test]
+    fn unknown_applications_are_removed_and_loops_kept() {
+        const MAGICK: &[u8] = b"\x21\xff\x0bImageMagick\x07gamma=1\0";
+        const BUFFERING: &[u8] = b"\x21\xff\x0bNETSCAPE2.0\x05\x02\x00\x10\x00\x00\0";
+        let source = animation(Some(Repeat::Infinite));
+        let xmp = xmp_extension(PACKET);
+        assert_eq!(without_unknown_applications(&source), None);
+
+        let bytes = with_blocks(&source, &[MAGICK, &xmp, MAGICK]);
+        assert!(matches!(Gif::parse(&bytes), Err(Error::Auxiliary(_))));
+        let (cleaned, dropped) = without_unknown_applications(&bytes).expect("cleaned");
+        assert_eq!(dropped, 2);
+        assert_eq!(cleaned, with_blocks(&source, &[&xmp]));
+        let gif = Gif::parse(&cleaned).expect("parse");
+        assert_eq!(gif.plays().expect("plays"), Plays::Forever);
+        assert_eq!(gif.xmp().expect("xmp"), Some(PACKET));
+
+        // An unusual loop extension changes playback, so it is never removed.
+        let bytes = with_blocks(&source, &[BUFFERING, MAGICK]);
+        let (cleaned, dropped) = without_unknown_applications(&bytes).expect("cleaned");
+        assert_eq!(dropped, 1);
+        assert!(matches!(Gif::parse(&cleaned), Err(Error::Auxiliary(_))));
+
+        // Comments, data after the trailer and broken files are left alone.
+        let comment = comment_extension(b"note");
+        let bytes = [&with_blocks(&source, &[&comment, MAGICK])[..], b"tail"].concat();
+        let (cleaned, _) = without_unknown_applications(&bytes).expect("cleaned");
+        assert!(cleaned.ends_with(b"\x3btail"));
+        assert_eq!(Gif::parse(&cleaned).and_then(Gif::comments).ok(), None);
+        assert_eq!(
+            without_unknown_applications(&bytes[..bytes.len() / 2]),
+            None
+        );
+    }
+
+    #[test]
+    fn malformed_or_repeated_xmp_is_refused() {
+        let source = animation(None);
+        let xmp = xmp_extension(PACKET);
+        let refused = |bytes: &[u8]| matches!(Gif::parse(bytes), Err(Error::Auxiliary(_)));
+        assert!(refused(&with_blocks(&source, &[&xmp, &xmp])));
+        // A changed magic trailer byte.
+        let mut broken = xmp.clone();
+        let at = broken.len() - 100;
+        broken[at] ^= 1;
+        assert!(Gif::parse(&with_blocks(&source, &[&broken])).is_err());
+        // Not UTF-8, empty, and a sub-blocked (non-XMP) layout.
+        assert!(refused(&with_blocks(&source, &[&xmp_extension(b"\xc3(")])));
+        assert!(refused(&with_blocks(&source, &[&xmp_extension(b"")])));
+        let mut sub_blocked = vec![0x21, 0xff];
+        sub_blocked.extend_from_slice(XMP_ID);
+        sub_blocked.extend_from_slice(&[3, b'a', b'b', b'c', 0]);
+        assert!(refused(&with_blocks(&source, &[&sub_blocked])));
+        // Between a graphic control extension and its image.
+        let gif = Gif::parse(&source).expect("parse");
+        let control = gif.header.len();
+        assert_eq!(source[control..control + 2], [0x21, 0xf9]);
+        let bytes = [&source[..control + 8], &xmp[..], &source[control + 8..]].concat();
+        assert!(refused(&bytes));
     }
 }

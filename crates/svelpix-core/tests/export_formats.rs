@@ -714,6 +714,100 @@ fn conversion_refuses_transparency_animation_and_same_format() {
     );
 }
 
+/// `source` is skipped as unknown data, converts to `target` once the option
+/// drops it, and still skips with data after the file.
+fn drops_unknown_blocks(source: &[u8], target: ExportFormat) {
+    let policy = OptimizationPolicy::default();
+    let strict = ExportOptions {
+        lossless: true,
+        ..conversion_options(target)
+    };
+    let skipped = run(source, &strict, &policy).expect_err("unknown block");
+    assert_eq!(skipped.reason, ReasonCode::UnknownAuxiliaryData);
+    let lenient = ExportOptions {
+        drop_unknown_metadata: true,
+        ..strict
+    };
+    let result = run(source, &lenient, &policy).expect("dropped and converted");
+    assert_eq!(result.original_bytes, source.len() as u64);
+    assert!(
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "unknown_metadata_dropped")
+    );
+    let trailing = [source, b"tail"].concat();
+    assert!(run(&trailing, &lenient, &policy).is_err(), "trailing data");
+}
+
+/// `webp` with `chunks` appended and its RIFF size updated.
+fn with_webp_chunks(webp: &[u8], chunks: &[&[u8]]) -> Vec<u8> {
+    let mut out = [webp, &chunks.concat()].concat();
+    let size = u32::try_from(out.len() - 8).expect("size");
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    out
+}
+
+#[test]
+fn conversion_drops_unknown_webp_chunks_and_jxl_boxes_on_request() {
+    use svelpix_codecs::lossless::{jxl, webp};
+
+    let png =
+        svelpix_codecs::lossless::png::encode(&photo_samples(), 8, 0, &Metadata::default(), None)
+            .expect("fixture");
+    let lossless = |format| ExportOptions {
+        lossless: true,
+        ..conversion_options(format)
+    };
+    // An odd-length private chunk (padded) and an even one.
+    let unknown: [&[u8]; 2] = [b"PRIV\x03\0\0\0abc\0", b"MISC\x02\0\0\0xy"];
+
+    let still = exported(&png, &lossless(ExportFormat::Webp)).bytes;
+    let source = with_webp_chunks(&still, &unknown);
+    let (cleaned, dropped) = webp::without_unknown_chunks(&source).expect("cleaned");
+    assert_eq!((cleaned.as_slice(), dropped), (still.as_slice(), 2));
+    assert_eq!(webp::without_unknown_chunks(&still), None);
+    assert_eq!(
+        webp::without_unknown_chunks(&[&source[..], b"tail"].concat()),
+        None
+    );
+    drops_unknown_blocks(&source, ExportFormat::Png);
+
+    let animated = animated_webp(false, 0, &[40, 70, 120, 30]);
+    drops_unknown_blocks(&with_webp_chunks(&animated, &unknown), ExportFormat::Gif);
+
+    // A JPEG XL container around a bare codestream, with an unknown box and
+    // an unknown compressed box.
+    let codestream = exported(&png, &lossless(ExportFormat::Jxl)).bytes;
+    assert!(codestream.starts_with(&[0xff, 0x0a]), "bare codestream");
+    let boxed = |kind: &[u8; 4], body: &[u8]| {
+        [
+            &u32::try_from(body.len() + 8).expect("size").to_be_bytes(),
+            kind.as_slice(),
+            body,
+        ]
+        .concat()
+    };
+    let container = [
+        b"\0\0\0\x0cJXL \r\n\x87\n".as_slice(),
+        &boxed(b"ftyp", b"jxl \0\0\0\0jxl "),
+        &boxed(b"jxlc", &codestream),
+    ]
+    .concat();
+    let source = [
+        container.as_slice(),
+        &boxed(b"priv", b"vendor data"),
+        &boxed(b"brob", b"zzzzcompressed"),
+    ]
+    .concat();
+    let (cleaned, dropped) = jxl::without_unknown_boxes(&source).expect("cleaned");
+    assert_eq!((cleaned.as_slice(), dropped), (container.as_slice(), 2));
+    assert_eq!(jxl::without_unknown_boxes(&container), None);
+    assert_eq!(jxl::without_unknown_boxes(&codestream), None);
+    drops_unknown_blocks(&source, ExportFormat::Png);
+}
+
 #[test]
 fn conversion_drops_unknown_app_segments_only_on_request() {
     let png =
@@ -1527,6 +1621,104 @@ fn animated_gif_converts_to_an_animated_webp_with_the_same_timing() {
     let skipped = run(&source, &smaller, &OptimizationPolicy::default())
         .expect_err("animations keep their size");
     assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+}
+
+/// `gif` with an XMP application extension ("XMP DataXMP", raw packet, magic
+/// trailer) inserted after the header, global table and any loop extension,
+/// as Photoshop writes it.
+fn gif_with_xmp(gif: &[u8], packet: &[u8]) -> Vec<u8> {
+    let mut at = 13 + 3 * (2usize << (gif[10] & 7));
+    if gif[at..].starts_with(b"\x21\xff\x0bNETSCAPE2.0") {
+        at += 19;
+    }
+    let mut xmp = b"\x21\xff\x0bXMP DataXMP".to_vec();
+    xmp.extend_from_slice(packet);
+    xmp.push(1);
+    xmp.extend((0..=255u8).rev());
+    xmp.push(0);
+    [&gif[..at], &xmp, &gif[at..]].concat()
+}
+
+#[test]
+fn unknown_gif_applications_are_dropped_on_request() {
+    use svelpix_codecs::lossless::animation::{Plays, WebpFrames};
+
+    let at = 13 + 3 * (2usize << (animated_gif()[10] & 7)) + 19;
+    let source = animated_gif();
+    let source = [
+        &source[..at],
+        b"\x21\xff\x0bMGK8BIM0000\x04abcd\0".as_slice(),
+        &source[at..],
+    ]
+    .concat();
+    let policy = OptimizationPolicy::default();
+    let strict = ExportOptions {
+        lossless: true,
+        ..conversion_options(ExportFormat::Webp)
+    };
+    let skipped = run(&source, &strict, &policy).expect_err("unknown extension");
+    assert_eq!(skipped.reason, ReasonCode::UnknownAuxiliaryData);
+
+    let lenient = ExportOptions {
+        drop_unknown_metadata: true,
+        ..strict
+    };
+    let result = run(&source, &lenient, &policy).expect("dropped and converted");
+    assert_eq!(result.original_bytes, source.len() as u64);
+    assert_eq!(
+        WebpFrames::new(&result.bytes, 1 << 26)
+            .expect("animated WebP")
+            .plays,
+        Plays::Forever,
+        "the loop extension stays"
+    );
+    assert!(
+        result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "unknown_metadata_dropped")
+    );
+
+    let mut trailing = source;
+    trailing.extend_from_slice(b"tail");
+    let skipped = run(&trailing, &lenient, &policy).expect_err("trailing data");
+    assert_eq!(skipped.reason, ReasonCode::UnknownAuxiliaryData);
+}
+
+#[test]
+fn gif_xmp_is_carried_into_webp() {
+    use svelpix_codecs::lossless::animation::WebpFrames;
+
+    let packet = br#"<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"/></x:xmpmeta><?xpacket end="r"?>"#;
+    let animated = gif_with_xmp(&animated_gif(), packet);
+    let still = gif_with_xmp(&gif_fixture(1), packet);
+    for strip_metadata in [false, true] {
+        let policy = OptimizationPolicy {
+            strip_metadata,
+            ..Default::default()
+        };
+        let kept = (!strip_metadata).then_some(packet.as_slice());
+
+        let e = run(&animated, &conversion_options(ExportFormat::Webp), &policy)
+            .expect("animated GIF with XMP converts");
+        let webp = WebpFrames::new(&e.bytes, 1 << 26).expect("animated WebP");
+        assert_eq!(webp.metadata.xmp.as_deref(), kept);
+        assert_eq!(
+            e.validation
+                .checks
+                .iter()
+                .any(|c| c.id == "metadata_carried"),
+            !strip_metadata
+        );
+
+        let lossless = ExportOptions {
+            lossless: true,
+            ..conversion_options(ExportFormat::Webp)
+        };
+        let e = run(&still, &lossless, &policy).expect("still GIF with XMP converts");
+        assert_eq!(Webp::parse(&e.bytes).expect("WebP").xmp(), kept);
+    }
 }
 
 /// An animated WebP of 96x64 canvases: `photo` frames carry thousands of

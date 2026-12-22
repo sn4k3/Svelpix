@@ -6,7 +6,7 @@ use svelpix_codecs::lossless::{
     Metadata,
     avif::{self, Avif},
     bmp::{self, Bmp},
-    gif::Gif,
+    gif::{self, Gif},
     heif::{self, Heif},
     jxl::{self, Jxl},
     png::{self, Png},
@@ -54,11 +54,21 @@ pub(super) fn run(
     let inspection = inspect_for_optimization(data, &policy);
     let cleaned = options
         .drop_unknown_metadata
-        .then(|| without_unknown_app_segments(data))
+        .then(|| match inspection.format {
+            ImageFormat::Jpeg => without_unknown_app_segments(data)
+                .map(|(bytes, n)| (bytes, format!("{n} unrecognized application segment(s)"))),
+            ImageFormat::Gif => gif::without_unknown_applications(data)
+                .map(|(bytes, n)| (bytes, format!("{n} unrecognized application extension(s)"))),
+            ImageFormat::Webp => webp::without_unknown_chunks(data)
+                .map(|(bytes, n)| (bytes, format!("{n} unrecognized chunk(s)"))),
+            ImageFormat::Jxl => jxl::without_unknown_boxes(data)
+                .map(|(bytes, n)| (bytes, format!("{n} unrecognized box(es)"))),
+            _ => None,
+        })
         .flatten();
     let converted = match &cleaned {
         // The remaining bytes face every usual rule again; only the dropped
-        // segments themselves are no longer a reason to skip.
+        // blocks themselves are no longer a reason to skip.
         Some((bytes, dropped)) => {
             let inner = inspect_for_optimization(bytes, &policy);
             convert_any(bytes, &inner, options, &policy, cancel).map(|mut image| {
@@ -66,7 +76,7 @@ pub(super) fn run(
                 image.validation.checks.push(check(
                     "unknown_metadata_dropped",
                     CheckStatus::Passed,
-                    Some(format!("{dropped} unrecognized application segment(s)")),
+                    Some(dropped.clone()),
                 ));
                 image
             })
@@ -991,14 +1001,15 @@ fn decode_source(
             let (samples, depth) = png.samples(budget).map_err(failure)?;
             (samples, depth, metadata, None)
         }
-        ImageFormat::Gif => (
-            Gif::parse(data)
-                .and_then(|gif| gif.single_frame(budget))
-                .map_err(failure)?,
-            8,
-            Metadata::default(),
-            None,
-        ),
+        ImageFormat::Gif => {
+            let gif = Gif::parse(data).map_err(failure)?;
+            (
+                gif.single_frame(budget).map_err(failure)?,
+                8,
+                metadata(None, None, gif.xmp().map_err(failure)?, strip),
+                None,
+            )
+        }
         ImageFormat::Webp => {
             let webp = Webp::parse(data).map_err(failure)?;
             (

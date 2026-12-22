@@ -95,6 +95,40 @@ pub fn encode(
     Ok(result)
 }
 
+/// `data` without top-level chunks of unknown kind, and how many were
+/// removed; `None` when there are none or the RIFF envelope is broken or
+/// followed by other data. Unknown chunks are ignorable by the WebP
+/// specification and nothing points to them by offset, so only the RIFF size
+/// changes. The result still faces every usual rule.
+pub fn without_unknown_chunks(data: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let (header, mut rest) = data.split_first_chunk::<12>()?;
+    if &header[..4] != b"RIFF"
+        || &header[8..] != b"WEBP"
+        || le32(&header[4..8]).ok()? as usize != data.len() - 8
+    {
+        return None;
+    }
+    let mut out = header.to_vec();
+    let mut dropped = 0;
+    while !rest.is_empty() {
+        let (head, _) = rest.split_first_chunk::<8>()?;
+        let len = le32(&head[4..]).ok()? as usize;
+        let (raw, tail) = rest.split_at_checked(len.checked_add(8 + len % 2)?)?;
+        rest = tail;
+        if matches!(
+            &head[..4],
+            b"VP8X" | b"ICCP" | b"ANIM" | b"ANMF" | b"EXIF" | b"XMP " | b"ALPH" | b"VP8 " | b"VP8L"
+        ) {
+            out.extend_from_slice(raw);
+        } else {
+            dropped += 1;
+        }
+    }
+    let size = u32::try_from(out.len() - 8).ok()?;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    (dropped > 0).then_some((out, dropped))
+}
+
 #[derive(Debug)]
 pub struct Webp<'a> {
     data: &'a [u8],

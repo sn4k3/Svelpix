@@ -210,7 +210,8 @@ pub struct ConvertSettings {
     pub strip_metadata: bool,
     pub optimization_comment: bool,
     pub discard_hdr: bool,
-    /// Remove unrecognized JPEG metadata instead of skipping. Off by default.
+    /// Remove unrecognized JPEG, GIF, WebP and JPEG XL metadata instead of
+    /// skipping. Off by default.
     pub drop_unknown_metadata: bool,
     /// Keep a copy only when it is smaller than the original. Off by default:
     /// every file is converted, at the highest quality when the score target

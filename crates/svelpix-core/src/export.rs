@@ -404,8 +404,9 @@ pub struct ExportOptions {
     pub background: Option<[u8; 3]>,
     /// Conversion only, opt-in: remove unrecognized JPEG APP segments
     /// (private camera data, a camera credential another tool invalidated)
-    /// instead of skipping the file. The rest is inspected with every usual
-    /// rule; data after the image still skips.
+    /// and unrecognized GIF application extensions, WebP chunks and JPEG XL
+    /// boxes instead of skipping the file. The rest is inspected with every usual rule; data after the
+    /// image still skips.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub drop_unknown_metadata: bool,
     /// Conversion only, opt-in: when even the highest quality misses

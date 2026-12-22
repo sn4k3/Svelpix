@@ -27,8 +27,15 @@ for optimization too; without it the file still skips.
 
 `ExportOptions::drop_unknown_metadata` (off by default, desktop only for now)
 removes unrecognized JPEG APP segments, such as private camera records or a
-camera credential that an earlier recompression invalidated, from an
-in-memory copy before conversion. That copy is inspected again with every
+camera credential that an earlier recompression invalidated, and GIF
+application extensions other than loop (`NETSCAPE…`, `ANIMEXTS…`) and XMP
+extensions, top-level WebP chunks and JPEG XL container boxes (plain or
+`brob`) of unknown kind, from an in-memory copy before conversion. Loop
+extensions are never removed, because that would change how often the
+animation plays. AVIF and HEIF are not covered: their item locations are
+file offsets and unknown properties may be essential, so removing a box
+safely would mean rewriting the item tables.
+That copy is inspected again with every
 usual rule, so the option never admits trailing data or any other skip; the
 result records the `unknown_metadata_dropped` check. Conversion could not
 carry such segments into another format in any case.

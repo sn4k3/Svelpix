@@ -73,6 +73,38 @@ pub fn encode_webp(
     encoder.finish()
 }
 
+/// An animated WebP from [`encode_webp`] with `xmp` appended as an `XMP `
+/// chunk and flagged in its VP8X header.
+pub fn with_xmp(mut webp: Vec<u8>, xmp: &[u8]) -> Result<Vec<u8>, Error> {
+    const INVALID: Error = Error::Invalid("WebP");
+    const XMP_FLAG: u8 = 0x04;
+    let riff = webp
+        .get(4..8)
+        .and_then(|size| size.try_into().ok())
+        .map(u32::from_le_bytes)
+        .ok_or(INVALID)?;
+    if webp.get(..4) != Some(b"RIFF")
+        || webp.get(8..16) != Some(b"WEBPVP8X")
+        || webp.len() < 30
+        || riff as usize + 8 != webp.len()
+        || webp[20] & XMP_FLAG != 0
+    {
+        return Err(INVALID);
+    }
+    let too_large = || Error::Unsupported("XMP too large for WebP");
+    let len = u32::try_from(xmp.len()).map_err(|_| too_large())?;
+    webp[20] |= XMP_FLAG;
+    webp.extend_from_slice(b"XMP ");
+    webp.extend_from_slice(&len.to_le_bytes());
+    webp.extend_from_slice(xmp);
+    if xmp.len() % 2 == 1 {
+        webp.push(0);
+    }
+    let riff = u32::try_from(webp.len() - 8).map_err(|_| too_large())?;
+    webp[4..8].copy_from_slice(&riff.to_le_bytes());
+    Ok(webp)
+}
+
 /// The canvases an animated WebP shows, decoded by `image-webp` (pure Rust,
 /// memory-limited) rather than libwebp, which wrote it.
 pub struct WebpFrames<'a> {
