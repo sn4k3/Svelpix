@@ -202,7 +202,7 @@ impl SvelpixApp {
         )
     }
 
-    /// The formats with their own quality, such as `WebP 85 · AVIF 40–60`.
+    /// The formats with their own quality, such as `AVIF 40–60 · WebP 85`.
     pub(super) fn own_qualities(&self, p: CustomProfile) -> Option<String> {
         let own: Vec<String> = FormatQualities::FORMATS
             .into_iter()
@@ -491,7 +491,10 @@ impl SvelpixApp {
             )
             .child(
                 div()
-                    .w_12()
+                    // Fits `100–100` on one line.
+                    .w(rems(4.5))
+                    .flex_shrink_0()
+                    .whitespace_nowrap()
                     .text_right()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.primary)
@@ -628,7 +631,7 @@ impl SvelpixApp {
                     .child(self.t("profile-group-formats-help")),
             )
             .children(format_rows)
-            .child(group(ImageFormat::Jpeg.name().into()))
+            .child(group(self.t("settings-jpeg-only")))
             .child(field("profile-sampling").child(h_flex().gap_1().children(sampling)))
             .child(field("profile-tables").child(h_flex().gap_1().children(tables)))
             .child(

@@ -41,13 +41,13 @@ pub struct FormatQualities {
 }
 
 impl FormatQualities {
-    /// The formats with a quality setting.
+    /// The formats with a quality setting, by displayed name.
     pub const FORMATS: [crate::ImageFormat; 5] = [
-        crate::ImageFormat::Jpeg,
-        crate::ImageFormat::Webp,
         crate::ImageFormat::Avif,
-        crate::ImageFormat::Jxl,
         crate::ImageFormat::Heif,
+        crate::ImageFormat::Jpeg,
+        crate::ImageFormat::Jxl,
+        crate::ImageFormat::Webp,
     ];
 
     fn is_empty(&self) -> bool {
