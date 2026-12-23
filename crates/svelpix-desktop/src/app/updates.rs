@@ -10,6 +10,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
 use gpui_kit::component::progress::Progress;
+use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
 use gpui_kit::component::text::TextView;
 use svelpix_core::identity::{ENGINE_VERSION, links};
 use svelpix_update::{
@@ -51,6 +52,8 @@ pub(super) enum UpdateState {
 pub(super) struct Updates {
     pub(super) state: UpdateState,
     pub(super) dialog: bool,
+    /// Release notes scroll position, shared with their scrollbar.
+    notes_scroll: gpui_kit::ScrollHandle,
     kind: InstallKind,
     cancel: Arc<AtomicBool>,
     _task: Option<Task<()>>,
@@ -62,6 +65,7 @@ impl Updates {
         Self {
             state: UpdateState::Idle,
             dialog: false,
+            notes_scroll: gpui_kit::ScrollHandle::new(),
             kind: InstallKind::detect(&identity().slug),
             cancel: Arc::new(AtomicBool::new(false)),
             _task: None,
@@ -195,6 +199,7 @@ impl SvelpixApp {
                 self.updates.state = match found {
                     None => UpdateState::UpToDate,
                     Some(found) => {
+                        self.updates.notes_scroll = gpui_kit::ScrollHandle::new();
                         if !manual && !self.update_skipped(&found) {
                             self.notice = Some(self.update_title(&found));
                         }
@@ -474,8 +479,8 @@ impl SvelpixApp {
         let muted = theme.muted_foreground;
         let app = Arg::from(identity().display_name.as_str());
         let release_page = links().repository_page("releases/latest");
-        let mut buttons = h_flex().gap_2().justify_end().flex_wrap();
-        let mut body = v_flex().gap_3().text_sm();
+        let mut buttons = h_flex().flex_none().gap_2().justify_end().flex_wrap();
+        let mut body = v_flex().min_h_0().gap_3().text_sm();
         let mut title = self.t("update-check-now");
         match &self.updates.state {
             UpdateState::Idle | UpdateState::Checking => {
@@ -594,6 +599,8 @@ impl SvelpixApp {
             }
         }
         let closable = !matches!(self.updates.state, UpdateState::Available(_));
+        // Release notes need room to read; the other states are one line.
+        let width = if closable { 34. } else { 48. };
         if let Some(url) = release_page.filter(|_| {
             !matches!(
                 self.updates.state,
@@ -634,8 +641,8 @@ impl SvelpixApp {
                         .id("update-dialog")
                         .role(Role::Dialog)
                         .aria_label(title.clone())
-                        .w(rems(34.))
-                        .max_w_full()
+                        .w(rems(width))
+                        .max_w(relative(0.9))
                         .max_h(relative(0.9))
                         .gap_3()
                         .p_4()
@@ -646,6 +653,7 @@ impl SvelpixApp {
                         .shadow_lg()
                         .child(
                             h_flex()
+                                .flex_none()
                                 .gap_2()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .child(Icon::new(Symbol::Download).text_color(theme.primary))
@@ -660,29 +668,51 @@ impl SvelpixApp {
 
     fn update_notes(&self, found: &Found, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
+        // The notes take the height the dialog has left and scroll inside it.
         v_flex()
+            .min_h_0()
             .gap_1()
             .child(
                 div()
+                    .flex_none()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted_foreground)
                     .child(self.t("update-whats-new")),
             )
             .child(
-                div()
-                    .id("update-notes")
-                    .max_h(rems(18.))
-                    .overflow_y_scroll()
-                    .p_2()
+                // The scrollbar sits on a fixed parent: on the scrolled element
+                // itself it would scroll away with the content.
+                v_flex()
+                    .relative()
+                    .min_h_0()
                     .rounded_md()
                     .border_1()
                     .border_color(theme.border)
                     .bg(theme.group_box)
-                    .child(TextView::markdown(
-                        "update-notes-text",
-                        found.changelog.clone(),
-                    )),
+                    .child(
+                        div()
+                            .id("update-notes")
+                            .min_h_0()
+                            .overflow_y_scroll()
+                            .track_scroll(&self.updates.notes_scroll)
+                            .p_2()
+                            // Keep the text clear of the scrollbar.
+                            .pr_4()
+                            .child(TextView::markdown(
+                                "update-notes-text",
+                                found.changelog.clone(),
+                            )),
+                    )
+                    // Always visible: the default one hides until the pointer
+                    // is over it, so nothing showed there is more to read.
+                    .child(
+                        div().absolute().inset_0().child(
+                            Scrollbar::vertical(&self.updates.notes_scroll)
+                                .mode(ScrollbarMode::Always)
+                                .viewport_from_layout(),
+                        ),
+                    ),
             )
     }
 }

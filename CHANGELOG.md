@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The update dialog is larger and its release notes have a visible scrollbar.
+
 ## [1.0.0] - 2026-12-23
 
 First stable release.
