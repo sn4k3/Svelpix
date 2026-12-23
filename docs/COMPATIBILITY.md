@@ -94,7 +94,7 @@ system codec.
 | <a name="format-gif"></a>GIF | Yes | | Frames, timing, palettes and comments are preserved. Unknown extensions are skipped. |
 | <a name="format-webp"></a>WebP | VP8L | VP8 | Still images. Encoder method is fixed at 6. |
 | <a name="format-tiff"></a>TIFF | Yes | | Supported single-image classic TIFF and BigTIFF. Multi-page, DNG/RAW and unsafe metadata layouts are skipped. |
-| <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images. Speed 8 by default (0–10). |
+| <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images. Speed 8 by default (0–10). Colour copies made by conversion are 10-bit 4:4:4. |
 | <a name="format-jpeg-xl"></a>JPEG XL | Modular | VarDCT | Still SDR images. Effort defaults to 9 for lossless and 7 for lossy (1–10). |
 | <a name="format-heic"></a>HEIC | | Yes | System codecs: Microsoft’s HEIF and HEVC Store codecs on Windows, ImageIO on macOS, libheif on Linux. Supported stills and tile grids. |
 

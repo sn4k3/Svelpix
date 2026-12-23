@@ -598,6 +598,7 @@ fn ladder_search(
 /// never returns an output.
 pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -> OptimizeResult {
     let inspection = inspect_for_optimization(data, policy);
+    let policy = &policy.for_format(inspection.format);
     let outcome = match inspection.format {
         crate::ImageFormat::Jpeg => optimize_jpeg(data, policy, cancel, &inspection),
         crate::ImageFormat::Png
@@ -1362,6 +1363,7 @@ mod tests {
             progressive: true,
             adaptive: false,
             min_quality: CustomProfile::lowest_quality(),
+            ..CustomProfile::default()
         };
         let run = |p| {
             optimize(
@@ -1405,6 +1407,7 @@ mod tests {
             progressive: true,
             adaptive: true,
             min_quality: CustomProfile::lowest_quality(),
+            ..CustomProfile::default()
         };
         let policy = OptimizationPolicy {
             profile: Profile::Custom(custom),

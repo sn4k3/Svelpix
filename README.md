@@ -114,7 +114,7 @@ first rule is to do no harm:
 | JPEG (baseline and progressive, 8-bit, gray or YCbCr) | Lossless transcoding (pixel-exact) and adaptive lossy recompression with SSIMULACRA2 validation |
 | Ultra HDR JPEG (gray or RGB gain map) | Optimized, gain map kept byte-for-byte, HDR result checked (RGB tested on synthetic files and vivo X200 Ultra photos) |
 | Motion Photo 1.0 (JPEG + MP4) | Optimized, video kept byte-for-byte (tested on synthetic files only) |
-| [Custom profiles](docs/USER_GUIDE.md#saving-a-custom-profile) | Adjustable quality and minimum score for scored formats. Subsampling, quantization tables and progressive mode are JPEG only. |
+| [Custom profiles](docs/USER_GUIDE.md#saving-a-custom-profile) | Adjustable quality and minimum score for scored formats, with an optional quality of its own for each format. Subsampling, quantization tables and progressive mode are JPEG only. |
 | Other HDR gain-map JPEGs | Detected and **skipped** |
 | CMYK, 12-bit, arithmetic-coded, lossless or hierarchical JPEG | Detected and skipped |
 | Static PNG | Lossless copies in every profile, with full-depth pixel verification and retained chunks copied byte-for-byte |

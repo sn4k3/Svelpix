@@ -177,8 +177,11 @@ delete it. An active batch keeps its original settings.
   existing profiles behave as before. Sampling, tables and progressive
   coding stay as you set them.
 - **Quality** (1–100) applies to JPEG, lossy WebP and JPEG XL, AVIF and
-  HEIC. Each encoder uses its own quality scale. Lower values often produce
-  smaller files with more visible artifacts.
+  HEIC. Lower values often produce smaller files with more visible artifacts.
+- **Quality per format** gives JPEG, WebP, AVIF, JPEG XL or HEIC a quality of
+  its own, or a range of its own with adaptive compression. Each encoder has
+  its own quality scale: at the same number, WebP usually scores lower than
+  JPEG, and AVIF and JPEG XL higher. Formats left off use the quality above.
 - **Minimum SSIMULACRA2** (50–100) sets the acceptance threshold for the
   whole image and, where applicable, the reconstructed HDR image. The
   regional quality check also runs. Increase encoder quality if too many files
@@ -259,9 +262,11 @@ SSIMULACRA2 scores, including every custom profile you create, rename or
 delete there. Convert keeps its own choice; the **Use the Queue profile** icon
 selects the queue's. Each copy gets the smallest file that still reaches the
 profile's score. A custom profile also sets the quality (one value, or the
-range adaptive compression searches, within what the format allows), and its
+range adaptive compression searches, within what the format allows; a format
+with its own quality uses that one), and its
 chroma subsampling, quantization tables and progressive coding apply to JPEG
-copies. Under the list, Convert shows what the selected profile does for
+copies. With a built-in profile, JPEG copies use full or halved (4:2:0) colour
+resolution, whichever gives the smaller file that meets the score. Under the list, Convert shows what the selected profile does for
 the target: the quality range it searches, a custom profile's quality or
 range (and its JPEG options for JPEG copies), or identical pixels for
 Lossless. **Lossless**, at the top of both lists, keeps every pixel for

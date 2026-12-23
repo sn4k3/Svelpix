@@ -71,9 +71,14 @@ with its own selection. The profile's score becomes `min_score`. A custom
 profile also travels as `ExportOptions::custom` (skipped by serde, so not
 part of the CLI or MCP schema): its fixed quality or adaptive range narrows
 the format's quality search (the nearest end when they do not overlap), and
-its sampling, tables and progressive coding set the JPEG encoder. Without
-one, JPEG copies use full-resolution colour, Robidoux tables and progressive
-coding. The Lossless profile selects `lossless` where the target supports it
+its sampling, tables and progressive coding set the JPEG encoder. Its
+`format_qualities` replace the quality for single formats, because every
+encoder has its own quality scale. Without a custom profile, JPEG copies use
+Robidoux tables and progressive coding. Conversion first finds the lowest
+quality at full colour resolution (4:4:4), then searches 4:2:0 from that
+quality upwards and keeps the smaller copy that meets the score. Photos whose
+colour detail does not survive 4:2:0 cost one extra trial. The Lossless
+profile selects `lossless` where the target supports it
 and Maximum Quality otherwise.
 
 `ExportOptions::background` is an optional 8-bit sRGB triple, defaulting to
@@ -85,6 +90,10 @@ constraints. Supported non-sRGB ICC profiles are rendered into sRGB for the
 blend, and their source profiles are removed from the copy. Unsupported
 profiles still cause a skip. The Convert toggle defaults to off with white
 as the remembered colour. CLI and MCP export inputs are unchanged.
+
+Colour AVIF copies are coded as 10-bit full-range BT.601 YCbCr at full colour
+resolution (AV1 High profile, as the 8-bit RGB planes used before were).
+Grayscale copies stay 8-bit.
 
 Targets carry ICC, EXIF and XMP in their native metadata structures. For
 HEIC, the ICC profile is a primary image property and EXIF/XMP are metadata

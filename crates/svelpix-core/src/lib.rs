@@ -24,8 +24,8 @@ pub use optimize::{
     Optimized, Skipped, ValidationCheck, ValidationReport, optimize,
 };
 pub use policy::{
-    CodecOptions, CustomProfile, FormatSet, MinSavings, OptimizationPolicy, Profile,
-    ResourceLimits, Sampling, estimate_job_memory,
+    CodecOptions, CustomProfile, FormatQualities, FormatQuality, FormatSet, MinSavings,
+    OptimizationPolicy, Profile, ResourceLimits, Sampling, estimate_job_memory,
 };
 pub use reason::ReasonCode;
 pub use validate::{SecondaryMetric, ValidationOutcome, validate};

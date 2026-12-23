@@ -51,6 +51,14 @@ First stable release.
   1% larger. AVIF encodes in parallel tiles, for files up to 2% larger on the
   photos tested. Conversions and scored WebP, AVIF, JPEG XL and HEIC need
   fewer trial encodes to find the lowest quality that meets the profile.
+- **Smaller AVIF and JPEG conversions.** AVIF copies are now 10-bit YCbCr
+  instead of 8-bit RGB: on eight test photos they were 20% smaller at an
+  SSIMULACRA2 score of 80 and 11% smaller at 90. With a built-in profile, JPEG
+  copies also try halved colour resolution (4:2:0) and keep the smaller file
+  that meets the score: 17% and 5% smaller on the same photos.
+- **Quality per format.** A custom profile can give JPEG, WebP, AVIF, JPEG XL
+  and HEIC a quality or adaptive range of their own, since every encoder has
+  its own quality scale. The editor groups its settings accordingly.
 - **List keys.** In the queue and the Convert list, the arrow keys, Home,
   End, Page Up and Page Down move the selection and scroll (Shift extends
   it), and Delete removes the selected rows after a confirmation.

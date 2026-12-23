@@ -7,7 +7,9 @@ use gpui_kit::component::{
     slider::{Slider, SliderEvent, SliderState, SliderValue},
 };
 use gpui_kit::{Anchor, AppContext as _, Entity, StyleRefinement};
-use svelpix_core::{CustomProfile, Sampling, policy::QuantTables};
+use svelpix_core::{
+    CustomProfile, FormatQualities, FormatQuality, ImageFormat, Sampling, policy::QuantTables,
+};
 use svelpix_runtime::is_valid_profile_name;
 
 const SAMPLING_OPTIONS: [(Sampling, &str); 4] = [
@@ -32,6 +34,8 @@ pub(super) struct ProfileEditor {
     original: Option<String>,
     name: Entity<InputState>,
     quality: Entity<SliderState>,
+    /// One slider per format, used while `params` gives it its own quality.
+    format_qualities: Vec<(ImageFormat, Entity<SliderState>)>,
     score: Entity<SliderState>,
     params: CustomProfile,
     error: Option<&'static str>,
@@ -63,13 +67,20 @@ impl SvelpixApp {
         });
         let name = cx.new(|cx| InputState::new(window, cx).default_value(name));
         // Adaptive profiles edit a range (floor and ceiling), fixed ones a value.
-        let quality = cx.new(|_| {
-            SliderState::new()
-                .min(1.)
-                .max(100.)
-                .step(1.)
-                .default_value(quality_value(params))
-        });
+        let quality_slider = |params, cx: &mut Context<Self>| {
+            cx.new(|_| {
+                SliderState::new()
+                    .min(1.)
+                    .max(100.)
+                    .step(1.)
+                    .default_value(quality_value(params))
+            })
+        };
+        let quality = quality_slider(params, cx);
+        let format_qualities: Vec<_> = FormatQualities::FORMATS
+            .into_iter()
+            .map(|format| (format, quality_slider(params.for_format(format), cx)))
+            .collect();
         let score = cx.new(|_| {
             SliderState::new()
                 .min(50.)
@@ -79,12 +90,14 @@ impl SvelpixApp {
         });
         let subscriptions = [&quality, &score]
             .into_iter()
+            .chain(format_qualities.iter().map(|(_, slider)| slider))
             .map(|state| cx.subscribe(state, |_, _, _: &SliderEvent, cx| cx.notify()))
             .collect();
         self.editor = Some(Editor::Profile(ProfileEditor {
             original,
             name,
             quality,
+            format_qualities,
             score,
             params,
             error: None,
@@ -139,17 +152,7 @@ impl SvelpixApp {
             cx.notify();
             return;
         }
-        let quality = editor.quality.read(cx).value();
-        let params = CustomProfile {
-            quality: quality.end().round() as u8,
-            min_quality: if quality.is_range() {
-                quality.start().round() as u8
-            } else {
-                editor.params.min_quality
-            },
-            min_score: editor.score.read(cx).value().end().round() as u8,
-            ..editor.params
-        };
+        let params = editor.current(cx);
         if let Some(old) = &editor.original {
             self.settings.custom_profiles.remove(old);
             // Convert keeps a renamed profile selected.
@@ -199,13 +202,38 @@ impl SvelpixApp {
         )
     }
 
+    /// The formats with their own quality, such as `WebP 85 · AVIF 40–60`.
+    pub(super) fn own_qualities(&self, p: CustomProfile) -> Option<String> {
+        let own: Vec<String> = FormatQualities::FORMATS
+            .into_iter()
+            .filter_map(|format| {
+                let own = p.format_qualities.get(format)?;
+                let name = self.quality_format_name(format);
+                Some(if p.adaptive {
+                    let floor = own.min_quality.min(own.quality);
+                    format!("{name} {floor}–{}", own.quality)
+                } else {
+                    format!("{name} {}", own.quality)
+                })
+            })
+            .collect();
+        (!own.is_empty()).then(|| own.join(" · "))
+    }
+
+    fn quality_format_name(&self, format: ImageFormat) -> SharedString {
+        match format {
+            ImageFormat::Heif => self.t("settings-format-heic"),
+            _ => format.name().into(),
+        }
+    }
+
     pub(super) fn encoding_details(&self, profile: Profile) -> SharedString {
         match profile {
             Profile::Lossless => self.t("profile-tip-lossless"),
             Profile::Custom(p) => {
                 let sampling = SAMPLING_OPTIONS.into_iter().find(|(s, _)| *s == p.sampling);
                 let tables = TABLE_OPTIONS.into_iter().find(|(t, _)| *t == p.tables);
-                self.t_args(
+                let details = self.t_args(
                     if p.adaptive {
                         "profile-tip-custom-adaptive"
                     } else {
@@ -231,7 +259,11 @@ impl SvelpixApp {
                             })),
                         ),
                     ],
-                )
+                );
+                match self.own_qualities(p) {
+                    Some(own) => format!("{details}\n{own}").into(),
+                    None => details,
+                }
             }
             _ => {
                 let (low, high) = svelpix_core::optimize::ADAPTIVE_QUALITY_RANGE;
@@ -414,10 +446,7 @@ impl SvelpixApp {
 
     /// A labelled editor row with a help card; callers append the control.
     pub(super) fn editor_field(&self, key: &'static str) -> gpui_kit::Div {
-        let label = match key {
-            "profile-sampling" | "profile-tables" | "profile-coding" => self.jpeg_only_label(key),
-            _ => self.t(key),
-        };
+        let label = self.t(key);
         let description = self.t(&format!("{key}-help"));
         let title = label.clone();
         let help = HoverCard::new(key)
@@ -454,25 +483,67 @@ impl SvelpixApp {
     fn render_editor(&self, editor: &ProfileEditor, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let field = |key| self.editor_field(key);
-        let slider = |key, state: &Entity<SliderState>| {
-            field(key)
-                .child(
-                    div()
-                        .flex_1()
-                        .child(Slider::new(state).accessibility_label(self.t(key))),
-                )
-                .child(
-                    div()
-                        .w_12()
-                        .text_right()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.primary)
-                        .child(match state.read(cx).value() {
-                            v if v.is_range() => format!("{:.0}–{:.0}", v.start(), v.end()),
-                            v => format!("{:.0}", v.end()),
-                        }),
-                )
+        let with_slider = |row: gpui_kit::Div, label: SharedString, state: &Entity<SliderState>| {
+            row.child(
+                div()
+                    .flex_1()
+                    .child(Slider::new(state).accessibility_label(label)),
+            )
+            .child(
+                div()
+                    .w_12()
+                    .text_right()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.primary)
+                    .child(match state.read(cx).value() {
+                        v if v.is_range() => format!("{:.0}–{:.0}", v.start(), v.end()),
+                        v => format!("{:.0}", v.end()),
+                    }),
+            )
         };
+        let slider = |key, state| with_slider(field(key), self.t(key), state);
+        let group = |label: SharedString| {
+            div()
+                .pt_3()
+                .border_t_1()
+                .border_color(theme.border)
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(label)
+        };
+        let format_rows: Vec<_> = editor
+            .format_qualities
+            .iter()
+            .map(|(format, state)| {
+                let format = *format;
+                let name = self.quality_format_name(format);
+                let own = editor.params.format_qualities.get(format).is_some();
+                let row = h_flex().gap_4().child(
+                    div().w(rems(14.)).flex_shrink_0().text_sm().child(
+                        Switch::new(ElementId::from(format!("own-quality-{}", format.id())))
+                            .label(name.clone())
+                            .checked(own)
+                            .on_change(cx.listener(move |this, own: &bool, window, cx| {
+                                if let Some(Editor::Profile(e)) = &mut this.editor {
+                                    e.set_own_quality(format, *own, window, cx);
+                                    cx.notify();
+                                }
+                            })),
+                    ),
+                );
+                if own {
+                    let label = format!("{name}: {}", self.t("profile-quality"));
+                    with_slider(row, label.into(), state)
+                } else {
+                    row.child(
+                        div()
+                            .flex_1()
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(self.t("profile-format-shared")),
+                    )
+                }
+            })
+            .collect();
         let sampling = SAMPLING_OPTIONS.into_iter().map(|(value, key)| {
             Button::new(key)
                 .label(self.t(key))
@@ -526,6 +597,7 @@ impl SvelpixApp {
             .when_some(editor.error, |panel, key| {
                 panel.child(div().text_sm().text_color(theme.danger).child(self.t(key)))
             })
+            .child(group(self.t("profile-group-all")))
             .child(
                 field("profile-mode").child(
                     Switch::new("adaptive")
@@ -533,15 +605,7 @@ impl SvelpixApp {
                         .checked(editor.params.adaptive)
                         .on_change(cx.listener(|this, enabled: &bool, window, cx| {
                             if let Some(Editor::Profile(e)) = &mut this.editor {
-                                // Keep the edited ceiling; the floor comes back as it was.
-                                let ceiling = e.quality.read(cx).value().end().round() as u8;
-                                e.params.adaptive = *enabled;
-                                let value = quality_value(CustomProfile {
-                                    quality: ceiling,
-                                    ..e.params
-                                });
-                                e.quality
-                                    .update(cx, |state, cx| state.set_value(value, window, cx));
+                                e.set_adaptive(*enabled, window, cx);
                                 cx.notify();
                             }
                         })),
@@ -556,6 +620,15 @@ impl SvelpixApp {
                 &editor.quality,
             ))
             .child(slider("profile-score", &editor.score))
+            .child(group(self.t("profile-group-formats")))
+            .child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(self.t("profile-group-formats-help")),
+            )
+            .children(format_rows)
+            .child(group(ImageFormat::Jpeg.name().into()))
             .child(field("profile-sampling").child(h_flex().gap_1().children(sampling)))
             .child(field("profile-tables").child(h_flex().gap_1().children(tables)))
             .child(
@@ -608,6 +681,76 @@ impl SvelpixApp {
                             ),
                     ),
             )
+    }
+}
+
+impl ProfileEditor {
+    /// The profile as edited so far. A fixed quality keeps the saved floor.
+    fn current(&self, cx: &App) -> CustomProfile {
+        let read = |slider: &Entity<SliderState>, min_quality| {
+            let value = slider.read(cx).value();
+            FormatQuality {
+                quality: value.end().round() as u8,
+                min_quality: if value.is_range() {
+                    value.start().round() as u8
+                } else {
+                    min_quality
+                },
+            }
+        };
+        let shared = read(&self.quality, self.params.min_quality);
+        let mut format_qualities = self.params.format_qualities;
+        for (format, slider) in &self.format_qualities {
+            if let Some(Some(own)) = format_qualities.slot(*format) {
+                *own = read(slider, own.min_quality);
+            }
+        }
+        CustomProfile {
+            quality: shared.quality,
+            min_quality: shared.min_quality,
+            min_score: self.score.read(cx).value().end().round() as u8,
+            format_qualities,
+            ..self.params
+        }
+    }
+
+    /// Switch between one quality and a range. Edited ceilings are kept, and
+    /// floors come back as they were.
+    fn set_adaptive(&mut self, adaptive: bool, window: &mut Window, cx: &mut App) {
+        self.params = CustomProfile {
+            adaptive,
+            ..self.current(cx)
+        };
+        let value = quality_value(self.params);
+        self.quality
+            .update(cx, |state, cx| state.set_value(value, window, cx));
+        for (format, slider) in &self.format_qualities {
+            let value = quality_value(self.params.for_format(*format));
+            slider.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
+    }
+
+    /// Give `format` its own quality, starting from the shared one, or
+    /// return it to the shared one.
+    fn set_own_quality(
+        &mut self,
+        format: ImageFormat,
+        own: bool,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        self.params = self.current(cx);
+        let shared = FormatQuality {
+            quality: self.params.quality,
+            min_quality: self.params.min_quality,
+        };
+        if let Some(slot) = self.params.format_qualities.slot(format) {
+            *slot = own.then_some(shared);
+        }
+        if let Some((_, slider)) = self.format_qualities.iter().find(|(f, _)| *f == format) {
+            let value = quality_value(self.params.for_format(format));
+            slider.update(cx, |state, cx| state.set_value(value, window, cx));
+        }
     }
 }
 

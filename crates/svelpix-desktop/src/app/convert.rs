@@ -290,11 +290,17 @@ impl SvelpixApp {
                 .next()
                 .map(|line| line.to_owned().into()),
             Profile::Custom(p) => {
-                let details = self.encoding_details(Profile::Custom(p));
-                Some(if format == ExportFormat::Jpeg {
-                    details
-                } else {
-                    details.lines().next().unwrap_or_default().to_owned().into()
+                // The quality this target uses, without the other formats'.
+                let used = p.for_format(format.image_format());
+                let details = self.encoding_details(Profile::Custom(used));
+                if format == ExportFormat::Jpeg {
+                    return Some(details);
+                }
+                let quality = details.lines().next().unwrap_or_default();
+                Some(match self.own_qualities(p) {
+                    // Auto may write any of them.
+                    Some(own) if format == ExportFormat::Auto => format!("{quality}\n{own}").into(),
+                    _ => quality.to_owned().into(),
                 })
             }
             // Auto searches each candidate format in its own range.

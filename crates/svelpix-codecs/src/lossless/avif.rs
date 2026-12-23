@@ -40,7 +40,7 @@ pub fn encode(
     let (pixi, matrix): (&[u8], u8) = if image.layout == crate::PixelLayout::Gray {
         (b"\0\0\0\0\x01\x08", 1)
     } else {
-        (b"\0\0\0\0\x03\x08\x08\x08", 0)
+        (b"\0\0\0\0\x03\x0a\x0a\x0a", 6)
     };
     push(&mut properties, b"pixi", pixi)?;
     push(

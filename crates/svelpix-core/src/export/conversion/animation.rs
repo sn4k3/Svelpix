@@ -185,7 +185,10 @@ fn gif_to_webp(
         Ok(())
     };
 
-    let range = custom_range(options.custom, ExportFormat::Webp.quality_range());
+    let range = custom_range(
+        options.custom.map(|p| p.for_format(ImageFormat::Webp)),
+        ExportFormat::Webp.quality_range(),
+    );
     let exact_copy = || -> Result<Encoded, Failure> {
         let bytes = encode(true, 100)?;
         let mut exact = true;

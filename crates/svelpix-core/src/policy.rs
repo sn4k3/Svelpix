@@ -13,6 +13,65 @@ pub enum Sampling {
     HalfBoth,
 }
 
+/// The quality one format uses instead of a custom profile's own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct FormatQuality {
+    pub quality: u8,
+    /// Floor of the adaptive search, as in [`CustomProfile::min_quality`].
+    #[serde(default = "CustomProfile::lowest_quality")]
+    pub min_quality: u8,
+}
+
+/// Per-format qualities of a custom profile. Every encoder has its own
+/// quality scale, so one number rarely suits them all. `None` uses the
+/// profile's quality.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FormatQualities {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jpeg: Option<FormatQuality>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub webp: Option<FormatQuality>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avif: Option<FormatQuality>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub jxl: Option<FormatQuality>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub heif: Option<FormatQuality>,
+}
+
+impl FormatQualities {
+    /// The formats with a quality setting.
+    pub const FORMATS: [crate::ImageFormat; 5] = [
+        crate::ImageFormat::Jpeg,
+        crate::ImageFormat::Webp,
+        crate::ImageFormat::Avif,
+        crate::ImageFormat::Jxl,
+        crate::ImageFormat::Heif,
+    ];
+
+    fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// `None` for formats without a quality setting.
+    pub fn slot(&mut self, format: crate::ImageFormat) -> Option<&mut Option<FormatQuality>> {
+        use crate::ImageFormat as F;
+        match format {
+            F::Jpeg => Some(&mut self.jpeg),
+            F::Webp => Some(&mut self.webp),
+            F::Avif => Some(&mut self.avif),
+            F::Jxl => Some(&mut self.jxl),
+            F::Heif => Some(&mut self.heif),
+            _ => None,
+        }
+    }
+
+    pub fn get(mut self, format: crate::ImageFormat) -> Option<FormatQuality> {
+        self.slot(format).and_then(|slot| *slot)
+    }
+}
+
 /// An explicitly configured encode. All integrity checks still apply.
 ///
 /// Fixed (`adaptive = false`): exactly one encode at `quality`.
@@ -34,6 +93,10 @@ pub struct CustomProfile {
     /// down to the engine's lowest quality.
     #[serde(default = "CustomProfile::lowest_quality")]
     pub min_quality: u8,
+    /// Qualities that replace the two above for single formats. Absent in
+    /// older settings.
+    #[serde(default, skip_serializing_if = "FormatQualities::is_empty")]
+    pub format_qualities: FormatQualities,
 }
 
 impl Default for CustomProfile {
@@ -46,6 +109,7 @@ impl Default for CustomProfile {
             tables: QuantTables::Robidoux,
             adaptive: false,
             min_quality: Self::lowest_quality(),
+            format_qualities: FormatQualities::default(),
         }
     }
 }
@@ -57,9 +121,31 @@ impl CustomProfile {
     }
 
     pub fn is_valid(self) -> bool {
-        (1..=100).contains(&self.quality)
+        let valid = |quality: u8, min_quality: u8| {
+            (1..=100).contains(&quality) && (1..=100).contains(&min_quality)
+        };
+        valid(self.quality, self.min_quality)
             && (50..=100).contains(&self.min_score)
-            && (1..=100).contains(&self.min_quality)
+            && FormatQualities::FORMATS
+                .into_iter()
+                .filter_map(|format| self.format_qualities.get(format))
+                .all(|own| valid(own.quality, own.min_quality))
+    }
+
+    /// The profile as `format` uses it: its own quality, if set, becomes the
+    /// profile's, and no per-format qualities remain.
+    #[must_use]
+    pub fn for_format(self, format: crate::ImageFormat) -> Self {
+        let own = self.format_qualities.get(format).unwrap_or(FormatQuality {
+            quality: self.quality,
+            min_quality: self.min_quality,
+        });
+        Self {
+            quality: own.quality,
+            min_quality: own.min_quality,
+            format_qualities: FormatQualities::default(),
+            ..self
+        }
     }
 }
 
@@ -101,6 +187,15 @@ impl Profile {
 
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|p| p.id() == id)
+    }
+
+    /// See [`CustomProfile::for_format`]; built-in profiles are unchanged.
+    #[must_use]
+    pub fn for_format(self, format: crate::ImageFormat) -> Self {
+        match self {
+            Self::Custom(p) => Self::Custom(p.for_format(format)),
+            built_in => built_in,
+        }
     }
 
     /// Provisional minimum SDR SSIMULACRA2 score (uncalibrated; see
@@ -368,9 +463,61 @@ pub struct OptimizationPolicy {
     pub limits: ResourceLimits,
 }
 
+impl OptimizationPolicy {
+    /// This policy with the profile resolved by [`Profile::for_format`].
+    #[must_use]
+    pub(crate) fn for_format(&self, format: crate::ImageFormat) -> Self {
+        Self {
+            profile: self.profile.for_format(format),
+            ..*self
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_format_quality_replaces_only_that_formats_quality() {
+        use crate::ImageFormat as F;
+        let plain = CustomProfile::default();
+        let own = FormatQuality {
+            quality: 60,
+            min_quality: 30,
+        };
+        let custom = CustomProfile {
+            format_qualities: FormatQualities {
+                avif: Some(own),
+                ..FormatQualities::default()
+            },
+            ..plain
+        };
+        assert_eq!(custom.for_format(F::Jpeg), plain);
+        assert_eq!(custom.for_format(F::Png), plain);
+        let avif = custom.for_format(F::Avif);
+        assert_eq!((avif.quality, avif.min_quality), (60, 30));
+        assert_eq!(avif.for_format(F::Avif), avif);
+        assert!(custom.is_valid());
+        let mut invalid = custom;
+        *invalid.format_qualities.slot(F::Avif).expect("slot") =
+            Some(FormatQuality { quality: 0, ..own });
+        assert!(!invalid.is_valid());
+
+        // Settings without the field, and with a quality but no floor.
+        let old = serde_json::to_string(&plain).expect("json");
+        assert!(!old.contains("format_qualities"));
+        assert_eq!(
+            serde_json::from_str::<CustomProfile>(&old).expect("old"),
+            plain
+        );
+        let part: FormatQualities =
+            serde_json::from_str(r#"{"webp":{"quality":85}}"#).expect("partial");
+        assert_eq!(
+            part.get(F::Webp).map(|q| q.min_quality),
+            Some(CustomProfile::lowest_quality())
+        );
+    }
 
     #[test]
     fn min_savings_requires_both_thresholds() {

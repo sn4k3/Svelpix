@@ -518,7 +518,11 @@ fn convert(
     } else {
         None
     };
-    let encode = |quality| -> Result<Vec<u8>, Failure> {
+    let custom = options
+        .custom
+        .map(|profile| profile.for_format(target.image_format()));
+    // `half_chroma` applies to JPEG with a built-in profile.
+    let encode = |quality, half_chroma: bool| -> Result<Vec<u8>, Failure> {
         if let Some(rgb) = &heic_rgb {
             let bytes = heif::encode_heic(rgb, f32::from(quality) / 100., None)
                 .map_err(|error| (R::EncodeFailed, error.to_string()))?;
@@ -560,7 +564,7 @@ fn convert(
             }
             ExportFormat::Jpeg => jpeg_encode(
                 &resized.metric_image().map_err(metric)?,
-                jpeg_params(options.custom, quality, resized.channels <= 2),
+                jpeg_params(custom, quality, resized.channels <= 2, half_chroma),
                 &metadata,
                 comment.as_deref(),
             ),
@@ -709,14 +713,15 @@ fn convert(
         }
         Ok(samples)
     };
+    let mut chroma = "";
     let encoded = if exact {
-        let bytes = encode(100)?;
+        let bytes = encode(100, false)?;
         let back = decode(&bytes)?;
         lossless(bytes, back.same_pixels(&resized))?
     } else if gif {
         // GIF has no quality setting: one palette encoding, exact when the
         // image has at most 256 colours.
-        let bytes = encode(100)?;
+        let bytes = encode(100, false)?;
         let back = decode(&bytes)?;
         if !alpha_equal(&back, &resized) {
             return Err((
@@ -735,25 +740,55 @@ fn convert(
         let reference = reference(&visible(&resized)?, color.as_ref())?;
         // At quality 1.0, macOS ImageIO writes a HEVC coding that HEIC
         // rebuilding refuses, so HEIC stays in the range its resize uses.
-        let quality_range = custom_range(options.custom, target.quality_range());
-        search_range(
+        let quality_range = custom_range(custom, target.quality_range());
+        let mut trial = |quality, half_chroma| {
+            let bytes = encode(quality, half_chroma)?;
+            let back = decode(&bytes)?;
+            if !alpha_equal(&back, &resized) {
+                return Err((
+                    R::QualityThresholdNotMet,
+                    "conversion changed transparency".into(),
+                ));
+            }
+            let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+            Ok((bytes, score))
+        };
+        let mut encoded = search_range(
             options.min_score,
             options.always_convert,
             cancel,
             quality_range,
-            |quality| {
-                let bytes = encode(quality)?;
-                let back = decode(&bytes)?;
-                if !alpha_equal(&back, &resized) {
-                    return Err((
-                        R::QualityThresholdNotMet,
-                        "conversion changed transparency".into(),
-                    ));
+            |quality| trial(quality, false),
+        )?;
+        // A JPEG copy may also halve the colour resolution. It is smaller for
+        // many photos, but loses more, so it needs at least the same quality.
+        if target == ExportFormat::Jpeg
+            && custom.is_none()
+            && resized.channels > 2
+            && encoded.score >= options.min_score
+        {
+            chroma = "; 4:4:4 chroma";
+            match search_range(
+                options.min_score,
+                false,
+                cancel,
+                (encoded.quality, quality_range.1),
+                |quality| trial(quality, true),
+            ) {
+                Ok(mut half) => {
+                    let candidates = encoded.candidates + half.candidates;
+                    if half.bytes.len() < encoded.bytes.len() {
+                        chroma = "; 4:2:0 chroma";
+                        std::mem::swap(&mut encoded, &mut half);
+                    }
+                    encoded.candidates = candidates;
                 }
-                let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
-                Ok((bytes, score))
-            },
-        )?
+                // The highest quality misses the target: that was one trial.
+                Err((R::QualityThresholdNotMet, _)) => encoded.candidates += 1,
+                Err(error) => return Err(error),
+            }
+        }
+        encoded
     };
     if cancelled() {
         return Err((R::Cancelled, "cancelled".into()));
@@ -792,7 +827,7 @@ fn convert(
                     "perceptual_fidelity",
                     CheckStatus::Passed,
                     Some(format!(
-                        "ssimulacra2 {:.2} >= {:.1} against the conversion reference",
+                        "ssimulacra2 {:.2} >= {:.1} against the conversion reference{chroma}",
                         encoded.score, options.min_score
                     )),
                 )
@@ -1169,14 +1204,24 @@ fn custom_range(custom: Option<CustomProfile>, (low, high): (u8, u8)) -> (u8, u8
     (floor.clamp(low, top), top)
 }
 
-/// JPEG encoder options: a custom profile's, or full-resolution colour,
-/// Robidoux tables and progressive coding. Converted copies have no source
-/// subsampling to keep, so "source" means full resolution.
-fn jpeg_params(custom: Option<CustomProfile>, quality: u8, grey: bool) -> JpegEncodeParams {
+/// JPEG encoder options: a custom profile's, or full or halved
+/// (`half_chroma`) colour resolution, Robidoux tables and progressive coding.
+/// Converted copies have no source subsampling to keep, so "source" in a
+/// custom profile means full resolution.
+fn jpeg_params(
+    custom: Option<CustomProfile>,
+    quality: u8,
+    grey: bool,
+    half_chroma: bool,
+) -> JpegEncodeParams {
     let Some(p) = custom else {
         return JpegEncodeParams {
             quality,
-            sampling: ChromaSampling::FULL,
+            sampling: if half_chroma && !grey {
+                ChromaSampling { h: 2, v: 2 }
+            } else {
+                ChromaSampling::FULL
+            },
             tables: QuantTables::Robidoux,
             progressive: true,
         };

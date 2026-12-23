@@ -257,6 +257,7 @@ pub fn inspect(data: &[u8], limits: &ResourceLimits) -> Inspection {
 /// Check the same eligibility gates using this batch's copy policy.
 pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
     let format = sniff_format(data);
+    let policy = &policy.for_format(format);
     if !policy.formats.enabled(format) {
         return Inspection::unsupported(
             format,

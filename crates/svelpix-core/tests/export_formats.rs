@@ -7,8 +7,9 @@ use svelpix_codecs::lossless::{
     Metadata, avif::Avif, bmp::Bmp, gif::Gif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
 };
 use svelpix_core::{
-    CustomProfile, ExportFormat, ExportOptions, ExportOutcome, Exported, OptimizationPolicy,
-    Profile, ReasonCode, ResizeRules, Sampling, Skipped, export,
+    CustomProfile, ExportFormat, ExportOptions, ExportOutcome, Exported, FormatQualities,
+    FormatQuality, OptimizationPolicy, OptimizeOutcome, Profile, ReasonCode, ResizeRules, Sampling,
+    Skipped, export, optimize,
 };
 
 /// EXIF with orientation 6 (a quarter turn) and a camera model.
@@ -256,6 +257,112 @@ fn conversion_follows_a_custom_profile() {
         })),
     );
     assert_eq!(result.quality, 95);
+}
+
+#[test]
+fn jpeg_conversion_keeps_the_smaller_chroma_sampling() {
+    // Detailed brightness with slowly changing colour, as in many photos.
+    let mut smooth = photo_samples();
+    for (i, pixel) in smooth.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        let (y, tint) = (pixel[1] / 2 + 16_384, (i % 96) as u16 * 100);
+        *pixel = [y + tint, y, y - tint];
+    }
+    let photo = svelpix_codecs::lossless::png::encode(&smooth, 8, 0, &Metadata::default(), None)
+        .expect("fixture");
+    let copy = |custom| {
+        exported(
+            &photo,
+            &ExportOptions {
+                custom,
+                ..conversion_options(ExportFormat::Jpeg)
+            },
+        )
+    };
+    let with = |sampling| {
+        copy(Some(CustomProfile {
+            quality: 95,
+            adaptive: true,
+            progressive: true,
+            sampling,
+            ..CustomProfile::default()
+        }))
+    };
+    let (chosen, full, half) = (copy(None), with(Sampling::Full), with(Sampling::HalfBoth));
+    assert!(
+        half.output_bytes < full.output_bytes,
+        "fixture favours 4:2:0"
+    );
+    assert_eq!(jpeg_frame(&chosen.bytes), (true, 0x22));
+    assert!(chosen.output_bytes < full.output_bytes);
+    assert!(chosen.score >= 70.0);
+    assert!(chosen.candidates_evaluated > full.candidates_evaluated);
+
+    // One-pixel red and blue stripes do not survive halved colour.
+    let mut stripes = photo_samples();
+    for (i, pixel) in stripes.data.as_chunks_mut::<3>().0.iter_mut().enumerate() {
+        *pixel = if i % 96 % 2 == 0 {
+            [u16::MAX, 0, 0]
+        } else {
+            [0, 0, u16::MAX]
+        };
+    }
+    let stripes = svelpix_codecs::lossless::png::encode(&stripes, 8, 0, &Metadata::default(), None)
+        .expect("fixture");
+    let options = ExportOptions {
+        min_score: 60.0,
+        ..conversion_options(ExportFormat::Jpeg)
+    };
+    let copy = exported(&stripes, &options);
+    assert_eq!(jpeg_frame(&copy.bytes), (true, 0x11));
+}
+
+#[test]
+fn a_custom_profile_can_set_the_quality_of_one_format() {
+    let png = png_fixture(png::ColorType::Rgb, png::BitDepth::Eight, &[]);
+    let custom = CustomProfile {
+        quality: 60,
+        min_score: 50,
+        format_qualities: FormatQualities {
+            webp: Some(FormatQuality {
+                quality: 72,
+                min_quality: 40,
+            }),
+            ..FormatQualities::default()
+        },
+        ..CustomProfile::default()
+    };
+    let copy = |format, quality| {
+        exported(
+            &png,
+            &ExportOptions {
+                min_score: 50.0,
+                always_convert: true,
+                custom: Some(CustomProfile { quality, ..custom }),
+                ..ExportOptions::conversion(format)
+            },
+        )
+    };
+    assert_eq!(copy(ExportFormat::Jpeg, 60).quality, 60);
+    let webp = copy(ExportFormat::Webp, 100);
+    assert_eq!(webp.quality, 72);
+
+    let policy = OptimizationPolicy {
+        profile: Profile::Custom(custom),
+        ..OptimizationPolicy::default()
+    };
+    let result = optimize(&webp.bytes, &policy, &AtomicBool::new(false));
+    let evaluated = match result.outcome {
+        OptimizeOutcome::Optimized(o) => o.evaluated,
+        OptimizeOutcome::Skipped(s) => s.evaluated,
+    };
+    let candidates: Vec<_> = evaluated.iter().map(|c| c.candidate).collect();
+    assert!(
+        matches!(
+            candidates[..],
+            [svelpix_core::optimize::Candidate::WebpReencode { quality: 72 }]
+        ),
+        "{candidates:?}"
+    );
 }
 
 #[test]
