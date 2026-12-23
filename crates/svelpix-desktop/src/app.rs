@@ -13,6 +13,7 @@ mod copies;
 mod hardware;
 mod help_menu;
 mod history;
+mod paste;
 mod preferences;
 mod profiles;
 mod queue_tools;
@@ -165,6 +166,8 @@ struct RunningBatch {
     list: Worklist,
     /// Roots of this batch, kept in the saved queue until it finishes.
     roots: Vec<PathBuf>,
+    /// Roots without any discovered file yet, so without a row.
+    undiscovered: HashSet<PathBuf>,
     control: Arc<BatchControl>,
     paused: bool,
     _task: Task<()>,
@@ -347,6 +350,7 @@ gpui_kit::actions!(
     [
         AddFiles,
         AddFolder,
+        PasteFiles,
         Optimize,
         ToggleSettings,
         GoBack,
@@ -400,6 +404,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
     vec![
         KeyBinding::new(primary!("o"), AddFiles, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("shift-o"), AddFolder, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("v"), PasteFiles, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("enter"), Optimize, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!(","), ToggleSettings, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", GoBack, Some(KEY_CONTEXT)),
@@ -861,6 +866,7 @@ impl SvelpixApp {
             Open::Queue => {
                 self.navigate(Page::Queue, cx);
                 self.hold_queue = true;
+                let paths = self.without_waiting(Worklist::Queue, paths);
                 self.pending.extend(paths);
                 self.persist_queue();
             }
@@ -882,6 +888,7 @@ impl SvelpixApp {
         if self.pending.is_empty() {
             self.hold_queue = false;
         }
+        let paths = self.without_waiting(Worklist::Queue, paths);
         self.pending.extend(paths);
         self.persist_queue();
         if self.settings.needs_output_dir() {
@@ -907,10 +914,32 @@ impl SvelpixApp {
         }
     }
 
+    /// `paths` without repeats and without what already waits in the list,
+    /// to start or in the running batch. Finished files can be added again.
+    fn without_waiting(&self, list: Worklist, paths: Vec<PathBuf>) -> Vec<PathBuf> {
+        let (files, pending) = self.files(list);
+        let mut waiting: HashSet<&Path> = pending.iter().map(PathBuf::as_path).collect();
+        // A cancelled batch no longer gets to its waiting files.
+        if let Some(run) = self
+            .running
+            .as_ref()
+            .filter(|run| run.list == list && !run.control.cancel.load(Ordering::Relaxed))
+        {
+            waiting.extend(run.undiscovered.iter().map(PathBuf::as_path));
+            waiting.extend(files.waiting(&run.roots));
+        }
+        let mut added = HashSet::new();
+        paths
+            .into_iter()
+            .filter(|path| !waiting.contains(path.as_path()) && added.insert(path.clone()))
+            .collect()
+    }
+
     fn add_to_list(&mut self, list: Worklist, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         match list {
             Worklist::Queue => self.add_paths(paths, cx),
             Worklist::Convert => {
+                let paths = self.without_waiting(list, paths);
                 self.pending_conversions.extend(paths);
                 cx.notify();
             }
@@ -1095,6 +1124,14 @@ impl SvelpixApp {
                             Worklist::Convert => &mut this.conversions,
                         };
                         for e in events {
+                            if let BatchEvent::Discovered { path, .. } = &e
+                                && let Some(run) = &mut this.running
+                                && !run.undiscovered.is_empty()
+                            {
+                                for root in path.ancestors() {
+                                    run.undiscovered.remove(root);
+                                }
+                            }
                             model.apply(batch, e);
                         }
                         if let Some((outcome, paths)) = outcome.take() {
@@ -1120,6 +1157,7 @@ impl SvelpixApp {
         });
         self.running = Some(RunningBatch {
             list,
+            undiscovered: roots.iter().cloned().collect(),
             roots,
             control,
             paused: false,
@@ -1365,15 +1403,7 @@ impl SvelpixApp {
                 style.border_color(cx.theme().primary).bg(cx.theme().accent)
             })
             .on_drop(cx.listener(move |this, paths: &ExternalPaths, _, cx| {
-                let paths = paths
-                    .paths()
-                    .iter()
-                    .filter(|path| {
-                        svelpix_runtime::discover::has_image_extension(path) || path.is_dir()
-                    })
-                    .cloned()
-                    .collect();
-                this.add_to_list(list, paths, cx);
+                this.add_to_list(list, paste::importable(paths.paths()), cx);
             }))
     }
 
@@ -2695,6 +2725,7 @@ impl Render for SvelpixApp {
                     this.prompt_add(true, cx)
                 }
             }))
+            .on_action(cx.listener(|this, _: &PasteFiles, _, cx| this.paste_files(cx)))
             .on_action(cx.listener(|this, _: &Optimize, window, cx| {
                 if this.editor.is_some() {
                     this.save_editor(window, cx)
@@ -2849,6 +2880,6 @@ mod tests {
     /// list here catches that before the app starts.
     #[test]
     fn key_bindings_parse() {
-        assert_eq!(key_bindings().len(), 33);
+        assert_eq!(key_bindings().len(), 34);
     }
 }

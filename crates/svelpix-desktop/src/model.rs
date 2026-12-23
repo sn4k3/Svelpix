@@ -133,6 +133,17 @@ impl QueueModel {
             .count()
     }
 
+    /// Files still waiting for their turn, and the `roots` that hold any.
+    pub fn waiting<'a>(&'a self, roots: &'a [PathBuf]) -> HashSet<&'a Path> {
+        let roots: HashSet<&Path> = roots.iter().map(PathBuf::as_path).collect();
+        let mut waiting = HashSet::new();
+        for row in self.rows.iter().filter(|r| r.state == RowState::Waiting) {
+            waiting.insert(row.path.as_path());
+            waiting.extend(row.path.ancestors().filter(|dir| roots.contains(dir)));
+        }
+        waiting
+    }
+
     /// Apply one batch event. Events from the runtime are monotonic per job.
     pub fn apply(&mut self, batch: u64, event: BatchEvent) {
         match event {
@@ -506,6 +517,31 @@ mod tests {
             not_resized: None,
             duration_ms: 0,
         }
+    }
+
+    #[test]
+    fn waiting_lists_unstarted_files_and_their_roots() {
+        let mut model = QueueModel::default();
+        for (job_id, path) in [(1, "/p/1.jpg"), (2, "/p/2.jpg"), (3, "/q/sub/3.jpg")] {
+            model.apply(
+                1,
+                BatchEvent::Discovered {
+                    job_id,
+                    path: path.into(),
+                },
+            );
+        }
+        let roots = ["/p", "/q"].map(PathBuf::from);
+        model.apply(1, BatchEvent::Started { job_id: 1 });
+        model.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(2, FileStatus::Optimized, 100, Some(60)))),
+        );
+        // Everything in /p has started, so /p can be added again.
+        assert_eq!(
+            model.waiting(&roots),
+            ["/q/sub/3.jpg", "/q"].map(Path::new).into()
+        );
     }
 
     #[test]

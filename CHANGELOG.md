@@ -30,6 +30,11 @@ First stable release.
   opened in Google Maps, Apple Maps, Bing Maps, OpenStreetMap, HERE WeGo or
   Yandex Maps. Double-click the preview to open the image with the default
   app, or right-click it to open it or show it in its folder.
+- **Paste files.** Ctrl+V (Cmd+V) adds copied images and folders, or copied
+  paths, to the Optimize or the Convert list.
+- **No repeated files.** Files and folders that are still waiting in a list
+  are not added to it again, and a file reached through several of the given
+  files and folders is processed once, also in the CLI and the MCP server.
 - **History actions and filter.** Right-click an entry to inspect or open the
   file, show it in its folder or copy its path, and list only optimized,
   converted, resized, skipped or failed files. Conversions and resized copies

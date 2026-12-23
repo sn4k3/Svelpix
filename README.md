@@ -267,7 +267,8 @@ To build from source instead, see [Building from source](#building-from-source).
    suffix (`IMG_0001-svelpix.jpg`). You can change the suffix or choose an
    output folder instead. All choices are remembered.
 3. Drop photos or folders onto the window, or use **Add files** / **Add folder**
-   (Ctrl+O / Ctrl+Shift+O; Cmd on macOS).
+   (Ctrl+O / Ctrl+Shift+O; Cmd on macOS). You can also paste copied files and
+   folders (Ctrl+V).
 4. With auto-optimize on (the default), processing starts right away. Each row
    shows the result or the reason it was skipped. Click an optimized row to
    compare it with the original.

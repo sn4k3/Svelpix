@@ -140,7 +140,7 @@ impl SvelpixApp {
 
     /// The list the list keys act on: the Queue or Convert page with its
     /// list showing and nothing on top of it.
-    fn keyboard_list(&self) -> Option<Worklist> {
+    pub(super) fn keyboard_list(&self) -> Option<Worklist> {
         let blocked = self.editor.is_some()
             || self.active_preview().is_some()
             || self.close_dialog

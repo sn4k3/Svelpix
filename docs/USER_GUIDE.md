@@ -28,6 +28,11 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
 - **Drop** photos or folders onto the window, or use **Add files** /
   **Add folder**. The file picker offers **Images** and individual format
   filters. A disabled format can still be added and appears as skipped.
+- **Paste** (Ctrl+V) adds the images and folders you copied in the file
+  manager to the Optimize or the Convert list, whichever is open. Copied
+  paths, one per line, work too.
+- A file or folder that is still **Waiting** in a list is not added to it
+  again. Once it is finished, you can add it again.
 - With **Auto-optimize** on (default), processing starts immediately.
   Otherwise, press **Optimize**.
 - Folders are scanned recursively unless you turn this off in Settings.
@@ -97,6 +102,7 @@ focused one (on a row, it selects it).
 | --- | --- |
 | Ctrl+O | Add files |
 | Ctrl+Shift+O | Add folder |
+| Ctrl+V | Add the copied images and folders to the queue or the Convert list |
 | Ctrl+Enter | Optimize, or save and use the profile being edited |
 | Ctrl+I | Inspect the selected files, or choose files to inspect |
 | Ctrl+, | Open or close Settings |

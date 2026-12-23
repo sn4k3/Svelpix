@@ -1,5 +1,6 @@
 //! Source discovery. Never follows symbolic links or junctions.
 
+use std::collections::HashSet;
 use std::path::{Component, Path, PathBuf};
 
 use walkdir::WalkDir;
@@ -165,6 +166,7 @@ pub fn is_safe_relative(rel: &Path) -> bool {
 
 /// Enumerate sources under `roots`, calling `emit` for each event.
 /// Paths under any `exclude` directory (e.g. the output folder) are skipped.
+/// A file reached through several roots is reported once, for the first one.
 /// Returns early when `emit` returns `false` (cancellation/backpressure).
 pub fn discover(
     roots: &[PathBuf],
@@ -172,6 +174,13 @@ pub fn discover(
     exclude: &[PathBuf],
     mut emit: impl FnMut(Discovery) -> bool,
 ) {
+    // One root cannot reach a file twice: links are not followed.
+    let several = roots.len() > 1;
+    let mut seen = HashSet::new();
+    let mut emit = |event: Discovery| match &event {
+        Discovery::File(file) if several && !seen.insert(file.path.clone()) => true,
+        _ => emit(event),
+    };
     for root in roots {
         let meta = match std::fs::symlink_metadata(root) {
             Ok(m) => m,
@@ -305,6 +314,29 @@ mod tests {
             true
         });
         assert_eq!(shallow, 1);
+    }
+
+    #[test]
+    fn overlapping_roots_report_a_file_once() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path().join("Trip");
+        std::fs::create_dir(&root).expect("mkdir");
+        let (a, b) = (root.join("a.jpg"), root.join("b.jpg"));
+        std::fs::write(&a, b"x").expect("w");
+        std::fs::write(&b, b"x").expect("w");
+        let mut found = Vec::new();
+        discover(
+            &[b.clone(), root.clone(), root, b.clone()],
+            true,
+            &[],
+            |d| {
+                if let Discovery::File(f) = d {
+                    found.push(f.path);
+                }
+                true
+            },
+        );
+        assert_eq!(found, [b, a]);
     }
 
     #[test]
