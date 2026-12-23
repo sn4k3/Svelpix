@@ -286,6 +286,7 @@ pub struct SvelpixApp {
     history_search: Entity<InputState>,
     history_page: Option<Result<HistoryPage, String>>,
     history_page_task: Option<Task<()>>,
+    history_rows: crate::rows::Rows,
     clearing_history: bool,
     /// First click on "Clear history" arms it; the second one deletes.
     confirm_clear_history: bool,
@@ -365,6 +366,7 @@ gpui_kit::actions!(
         SelectFirst,
         SelectLast,
         RemoveSelected,
+        InspectSelected,
         Confirm
     ]
 );
@@ -421,6 +423,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("shift-home", SelectFirst, Some(KEY_CONTEXT)),
         KeyBinding::new("end", SelectLast, Some(KEY_CONTEXT)),
         KeyBinding::new("shift-end", SelectLast, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("i"), InspectSelected, Some(KEY_CONTEXT)),
         KeyBinding::new("delete", RemoveSelected, Some(KEY_CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(KEY_CONTEXT)),
         KeyBinding::new("1", PreviewNative, Some(PREVIEW_CONTEXT)),
@@ -533,10 +536,7 @@ impl SvelpixApp {
         let mut app = Self {
             editor: None,
             _launches: launches,
-            logo: Arc::new(Image::from_bytes(
-                ImageFormat::Svg,
-                include_bytes!("../assets/symbol.svg").to_vec(),
-            )),
+            logo: crate::assets::logo(),
             artwork: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
                 include_bytes!("../assets/photos.svg").to_vec(),
@@ -571,6 +571,7 @@ impl SvelpixApp {
             history_search,
             history_page: None,
             history_page_task: None,
+            history_rows: crate::rows::Rows::default(),
             clearing_history: false,
             confirm_clear_history: false,
             _history_task: None,
@@ -748,6 +749,8 @@ impl SvelpixApp {
         };
         if offset == 0 {
             self.history_page = None;
+            let top = gpui_kit::ScrollStrategy::Top;
+            self.history_rows.scroll.scroll_to_item(0, top);
         }
         let search = self.history_search.read(cx).value().trim().to_owned();
         self.history_page_task = Some(cx.spawn(async move |this, cx| {
@@ -904,20 +907,27 @@ impl SvelpixApp {
         }
     }
 
+    /// File dialog that offers the supported image types.
+    fn image_dialog(&self) -> rfd::AsyncFileDialog {
+        use svelpix_runtime::discover::IMAGE_EXTENSION_GROUPS;
+        let extensions = IMAGE_EXTENSION_GROUPS
+            .iter()
+            .flat_map(|(_, extensions)| extensions.iter().copied())
+            .collect::<Vec<_>>();
+        let dialog =
+            rfd::AsyncFileDialog::new().add_filter(self.l10n.t("image-filter"), &extensions);
+        IMAGE_EXTENSION_GROUPS
+            .iter()
+            .fold(dialog, |dialog, (format, extensions)| {
+                dialog.add_filter(format.name(), extensions)
+            })
+    }
+
     fn prompt_add(&mut self, directories: bool, cx: &mut Context<Self>) {
         let list = self.worklist();
         if !directories {
-            use svelpix_runtime::discover::{IMAGE_EXTENSION_GROUPS, has_image_extension};
-            let extensions = IMAGE_EXTENSION_GROUPS
-                .iter()
-                .flat_map(|(_, extensions)| extensions.iter().copied())
-                .collect::<Vec<_>>();
-            let mut dialog =
-                rfd::AsyncFileDialog::new().add_filter(self.l10n.t("image-filter"), &extensions);
-            for (format, extensions) in IMAGE_EXTENSION_GROUPS {
-                dialog = dialog.add_filter(format.name(), extensions);
-            }
-            let picker = dialog.pick_files();
+            use svelpix_runtime::discover::has_image_extension;
+            let picker = self.image_dialog().pick_files();
             cx.spawn(async move |this, cx| {
                 if let Some(files) = picker.await {
                     let paths = files
@@ -2492,7 +2502,7 @@ impl SvelpixApp {
             })
     }
 
-    fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_history(&self, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let history_line: SharedString = match &self.history_stats {
             None => self.t("settings-history-loading"),
@@ -2531,10 +2541,27 @@ impl SvelpixApp {
             .as_ref()
             .and_then(|r| r.as_ref().ok())
             .map(|page| {
-                let zone = jiff::tz::TimeZone::system();
                 let offset = page.entries.len();
+                let row = crate::rows::row_height(rems(1.375), window);
+                let zone = jiff::tz::TimeZone::system();
+                let list = uniform_list(
+                    "history-entries",
+                    offset,
+                    cx.processor(move |this, range: Range<usize>, _, cx| {
+                        let muted = cx.theme().muted_foreground;
+                        let Some(Ok(page)) = &this.history_page else {
+                            return Vec::new();
+                        };
+                        range
+                            .filter_map(|i| page.entries.get(i))
+                            .map(|e| this.render_history_entry(e, &zone, muted).h(row))
+                            .collect()
+                    }),
+                );
                 v_flex()
-                    .gap_1()
+                    .flex_1()
+                    .min_h_0()
+                    .gap_2()
                     .when(offset > 0, |list| {
                         list.child(
                             div()
@@ -2543,27 +2570,26 @@ impl SvelpixApp {
                                 .child(self.t("settings-history-recent")),
                         )
                     })
-                    .children(
-                        page.entries
-                            .iter()
-                            .map(|e| self.render_history_entry(e, &zone, theme.muted_foreground)),
-                    )
+                    .child(self.history_rows.render(list, row, cx.entity_id()))
                     .when((offset as u64) < page.total, |list| {
                         list.child(
-                            Button::new("history-load-more")
-                                .small()
-                                .label(self.t("action-history-load-more"))
-                                .disabled(self.history_page_task.is_some())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.history_page_task.is_none() {
-                                        this.load_history_page(offset, Duration::ZERO, cx);
-                                    }
-                                })),
+                            h_flex().child(
+                                Button::new("history-load-more")
+                                    .small()
+                                    .label(self.t("action-history-load-more"))
+                                    .disabled(self.history_page_task.is_some())
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        if this.history_page_task.is_none() {
+                                            this.load_history_page(offset, Duration::ZERO, cx);
+                                        }
+                                    })),
+                            ),
                         )
                     })
             });
         v_flex()
-            .flex_shrink_0()
+            .flex_1()
+            .min_h_0()
             .p_4()
             .gap_3()
             .rounded_lg()
@@ -2637,7 +2663,7 @@ impl SvelpixApp {
         e: &HistoryEntry,
         zone: &jiff::tz::TimeZone,
         muted: Hsla,
-    ) -> impl IntoElement {
+    ) -> gpui_kit::Div {
         let status = match e.status.as_str() {
             "optimized" => self.t("history-status-optimized"),
             "skipped" => self.t("history-status-skipped"),
@@ -2673,6 +2699,10 @@ impl SvelpixApp {
             },
         );
         h_flex()
+            .w_full()
+            .flex_shrink_0()
+            // Keep the text clear of the scrollbar.
+            .pr_4()
             .gap_3()
             .text_xs()
             .child(div().w(px(130.)).text_color(muted).child(stamp))
@@ -2765,6 +2795,7 @@ impl Render for SvelpixApp {
             .on_action(cx.listener(|this, _: &SelectLast, window, cx| {
                 this.list_key(queue_tools::ListMove::End, window, cx)
             }))
+            .on_action(cx.listener(|this, _: &InspectSelected, _, cx| this.inspect(cx)))
             .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.ask_remove(cx)))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| {
                 if !this.confirm_remove(cx) {
@@ -2806,7 +2837,7 @@ impl Render for SvelpixApp {
             );
         }
         if self.page == Page::History {
-            return root.child(panel.child(self.render_history(cx)).overflow_y_scrollbar());
+            return root.child(panel.child(self.render_history(window, cx)));
         }
         let compact = window.viewport_size().height < window.rem_size() * 43.;
         if self.page == Page::Settings {
@@ -2869,6 +2900,6 @@ mod tests {
     /// list here catches that before the app starts.
     #[test]
     fn key_bindings_parse() {
-        assert_eq!(key_bindings().len(), 32);
+        assert_eq!(key_bindings().len(), 33);
     }
 }

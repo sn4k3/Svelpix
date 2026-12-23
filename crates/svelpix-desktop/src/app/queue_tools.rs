@@ -375,6 +375,53 @@ impl SvelpixApp {
             .collect()
     }
 
+    /// Inspect the selected files, each original followed by its copy.
+    fn inspect_selected(&mut self, list: Worklist, cx: &mut Context<Self>) {
+        let paths = self
+            .selected_rows(list)
+            .flat_map(|row| {
+                let copy = row.output_path.clone().filter(|copy| *copy != row.path);
+                std::iter::once(row.path.clone()).chain(copy)
+            })
+            .chain(self.selected_pending(list).cloned())
+            .collect();
+        self.open_inspector(paths, cx);
+    }
+
+    fn open_inspector(&self, roots: Vec<PathBuf>, cx: &mut Context<Self>) {
+        if roots.is_empty() {
+            return;
+        }
+        crate::inspector::open(
+            crate::inspector::Options {
+                roots,
+                locale: self.l10n.locale(),
+                ui_scale: self.settings.ui_scale,
+                settings: None,
+            },
+            Some(cx.entity()),
+            cx,
+        );
+    }
+
+    /// Inspect the selection, or files the user picks when there is none.
+    pub(super) fn inspect(&mut self, cx: &mut Context<Self>) {
+        let list = self.worklist();
+        let on_list = matches!(self.page, Page::Queue | Page::Convert) && self.editor.is_none();
+        if on_list && !self.selection(list).is_empty() {
+            self.inspect_selected(list, cx);
+            return;
+        }
+        let picker = self.image_dialog().pick_files();
+        cx.spawn(async move |this, cx| {
+            if let Some(files) = picker.await {
+                let paths = files.iter().map(|f| f.path().to_path_buf()).collect();
+                let _ = this.update(cx, |this, cx| this.open_inspector(paths, cx));
+            }
+        })
+        .detach();
+    }
+
     /// Show the selected files in the system file manager, one window per
     /// folder.
     fn reveal_selected(&mut self, list: Worklist, cx: &mut Context<Self>) {
@@ -423,6 +470,7 @@ impl SvelpixApp {
     {
         let app = cx.entity().downgrade();
         let open = self.t("action-open-default");
+        let inspect = self.t("action-inspect");
         let reveal = self.t("action-show-in-folder");
         let remove = self.t("action-remove");
         item.on_mouse_down(
@@ -440,6 +488,11 @@ impl SvelpixApp {
                 }
             };
             menu.item(
+                PopupMenuItem::new(inspect.clone())
+                    .icon(Icon::new(Symbol::ScanSearch))
+                    .on_click(act(Self::inspect_selected)),
+            )
+            .item(
                 PopupMenuItem::new(open.clone())
                     .icon(Icon::new(IconName::ExternalLink))
                     .on_click(act(Self::open_selected)),
@@ -636,6 +689,15 @@ impl SvelpixApp {
                         .disabled(!removable)
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.remove_selected(list, cx)),
+                        ),
+                )
+                .child(
+                    Button::new("selection-inspect")
+                        .xsmall()
+                        .icon(Symbol::ScanSearch)
+                        .label(self.t("action-inspect"))
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.inspect_selected(list, cx)),
                         ),
                 )
                 .child(

@@ -32,9 +32,10 @@ use windows::Win32::UI::Shell::{
     ShellExecuteW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreatePopupMenu, DI_NORMAL, DestroyIcon, DestroyMenu, DrawIconEx, GetSystemMetrics, HICON,
-    HMENU, IMAGE_ICON, InsertMenuItemW, LR_DEFAULTCOLOR, LoadImageW, MENUITEMINFOW, MIIM_BITMAP,
-    MIIM_ID, MIIM_STRING, MIIM_SUBMENU, SM_CXSMICON, SW_SHOWNORMAL,
+    AppendMenuW, CreatePopupMenu, DI_NORMAL, DestroyIcon, DestroyMenu, DrawIconEx,
+    GetMenuItemCount, GetSystemMetrics, HICON, HMENU, IMAGE_ICON, InsertMenuItemW, LR_DEFAULTCOLOR,
+    LoadImageW, MENUITEMINFOW, MF_SEPARATOR, MIIM_BITMAP, MIIM_ID, MIIM_STRING, MIIM_SUBMENU,
+    SM_CXSMICON, SW_SHOWNORMAL,
 };
 use windows::core::{
     BOOL, Error, GUID, HRESULT, HSTRING, IUnknown, Interface as _, PCWSTR, PSTR, PWSTR, Ref,
@@ -179,8 +180,13 @@ fn insert(
         let filled = entry
             .children
             .iter()
-            .enumerate()
-            .try_for_each(|(i, child)| insert(submenu, i as u32, child, ids, commands, bitmaps))
+            .try_for_each(|child| {
+                if child.separator {
+                    AppendMenuW(submenu, MF_SEPARATOR, 0, None)?;
+                }
+                let end = GetMenuItemCount(Some(submenu)) as u32;
+                insert(submenu, end, child, ids, commands, bitmaps)
+            })
             .and_then(|()| {
                 item.fMask = (item.fMask & !MIIM_ID) | MIIM_SUBMENU;
                 item.hSubMenu = submenu;
@@ -400,7 +406,7 @@ extern "system" fn DllCanUnloadNow() -> HRESULT {
 #[cfg(test)]
 mod tests {
     use windows::Win32::UI::WindowsAndMessaging::{
-        GetMenuItemCount, GetMenuItemID, GetMenuStringW, GetSubMenu, MF_BYPOSITION,
+        GetMenuItemID, GetMenuStringW, GetSubMenu, MF_BYPOSITION,
     };
 
     use super::*;
@@ -409,6 +415,7 @@ mod tests {
         Entry {
             title: title.into(),
             icon: Some(Icon::Compress),
+            separator: false,
             command: title.into(),
             children,
         }
@@ -454,6 +461,44 @@ mod tests {
             assert!(insert(menu, 0, &root, (1, 10), &mut commands, &mut bitmaps).is_err());
             assert_eq!(GetMenuItemCount(Some(menu)), 0);
             DestroyMenu(menu)
+        }
+    }
+
+    #[test]
+    fn separators_use_no_command_id() -> Result<()> {
+        let mut second = entry("b", vec![]);
+        second.separator = true;
+        let root = entry("root", vec![entry("a", vec![]), second]);
+        let mut commands = Vec::new();
+        let mut bitmaps = Bitmaps::default();
+        // SAFETY: the menu handle is created and destroyed in this test.
+        unsafe {
+            let menu = CreatePopupMenu()?;
+            insert(menu, 0, &root, (100, 200), &mut commands, &mut bitmaps)?;
+            let items = GetSubMenu(menu, 0);
+            assert_eq!(GetMenuItemCount(Some(items)), 3);
+            assert_eq!(GetMenuItemID(items, 0), 100);
+            assert_eq!(GetMenuItemID(items, 2), 101);
+            assert_eq!(commands, ["a", "b"]);
+            DestroyMenu(menu)
+        }
+    }
+
+    #[test]
+    fn every_icon_is_embedded() {
+        let mut bitmaps = Bitmaps::default();
+        for icon in [
+            Icon::App,
+            Icon::Compress,
+            Icon::Convert,
+            Icon::Lossless,
+            Icon::MaximumQuality,
+            Icon::Balanced,
+            Icon::HighCompression,
+            Icon::MaximumCompression,
+            Icon::Inspect,
+        ] {
+            assert!(bitmaps.get(icon).is_some(), "{icon:?}");
         }
     }
 

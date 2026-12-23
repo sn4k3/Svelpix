@@ -311,8 +311,8 @@ convert-drop-hint = Converti le immagini in un altro formato e conserva gli orig
 convert-status-running = Conversione in corso…
 convert-status-done = Convertita
 convert-output-required = Scegli una cartella di destinazione prima di convertire.
-convert-copy-queue-files = Copia i file dalla coda
-convert-use-queue-quality = Usa il profilo della coda
+convert-copy-queue-files = Copia i file da “{ nav-queue }”
+convert-use-queue-quality = Usa il profilo di “{ nav-queue }”
 convert-retry-skipped = Riprova i file saltati
 convert-retry-skipped-tooltip = Rimetti i file saltati nell’elenco di conversione ({ $count })
 convert-discard-hdr = Converti HDR in SDR
@@ -344,7 +344,7 @@ convert-target-format-hint =
     TIFF: stampa, modifica e archiviazione, senza perdita.
     WebP: pagine web, con trasparenza; mantiene le animazioni GIF.
 convert-profile = Profilo
-convert-profile-hint = Gli stessi profili della coda, inclusi quelli personalizzati. Ogni copia ottiene il file più piccolo che raggiunge ancora il punteggio SSIMULACRA2 minimo del profilo: da circa 90 in su la differenza è difficile da notare, 70 sta bene a dimensione normale. Un profilo personalizzato imposta anche la qualità, o l’intervallo che esplora, e le sue impostazioni JPEG valgono per le copie JPEG. Senza perdita mantiene ogni pixel, nei formati che lo consentono.
+convert-profile-hint = Gli stessi profili di “{ nav-queue }”, inclusi quelli personalizzati. Ogni copia ottiene il file più piccolo che raggiunge ancora il punteggio SSIMULACRA2 minimo del profilo: da circa 90 in su la differenza è difficile da notare, 70 sta bene a dimensione normale. Un profilo personalizzato imposta anche la qualità, o l’intervallo che esplora, e le sue impostazioni JPEG valgono per le copie JPEG. Senza perdita mantiene ogni pixel, nei formati che lo consentono.
 convert-quality-range = Qualità adattiva · { $low }–{ $high }
 convert-png-lossless = Il PNG è sempre senza perdita.
 convert-tiff-lossless = Il TIFF è sempre senza perdita.

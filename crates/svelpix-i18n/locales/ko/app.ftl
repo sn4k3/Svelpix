@@ -330,8 +330,8 @@ convert-drop-hint = 원본을 보존하면서 이미지를 다른 형식으로 �
 convert-status-running = 변환 중…
 convert-status-done = 변환 완료
 convert-output-required = 변환하기 전에 출력 폴더를 선택하세요.
-convert-copy-queue-files = 대기열에서 파일 복사
-convert-use-queue-quality = 대기열 프로필 사용
+convert-copy-queue-files = ‘{ nav-queue }’에서 파일 복사
+convert-use-queue-quality = ‘{ nav-queue }’ 프로필 사용
 convert-retry-skipped = 건너뛴 파일 다시 시도
 convert-retry-skipped-tooltip = 건너뛴 파일을 변환 목록으로 되돌립니다({ $count }개)
 convert-discard-hdr = HDR을 SDR로 변환
@@ -363,7 +363,7 @@ convert-target-format-hint =
     TIFF: 인쇄, 편집, 보관용. 손실 없음.
     WebP: 웹 페이지용. 투명도와 GIF 애니메이션 지원.
 convert-profile = 프로필
-convert-profile-hint = 대기열과 같은 프로필이며 사용자 지정 프로필도 포함됩니다. 각 사본은 프로필의 최소 SSIMULACRA2 점수를 넘는 가장 작은 파일로 저장됩니다. 약 90점 이상은 차이를 알아보기 어렵고, 70점은 보통 크기에서 보기 좋습니다. 사용자 지정 프로필은 품질(또는 탐색 범위)도 정하며, JPEG 설정은 JPEG 사본에 적용됩니다. 무손실은 지원하는 형식에서 모든 픽셀을 유지합니다.
+convert-profile-hint = ‘{ nav-queue }’에서와 같은 프로필이며 사용자 지정 프로필도 포함됩니다. 각 사본은 프로필의 최소 SSIMULACRA2 점수를 넘는 가장 작은 파일로 저장됩니다. 약 90점 이상은 차이를 알아보기 어렵고, 70점은 보통 크기에서 보기 좋습니다. 사용자 지정 프로필은 품질(또는 탐색 범위)도 정하며, JPEG 설정은 JPEG 사본에 적용됩니다. 무손실은 지원하는 형식에서 모든 픽셀을 유지합니다.
 convert-quality-range = 적응형 품질 · { $low }–{ $high }
 convert-png-lossless = PNG는 항상 무손실입니다.
 convert-tiff-lossless = TIFF는 항상 무손실입니다.

@@ -33,6 +33,8 @@ more options**.
   start and whenever settings or language change. Entries come from the same
   profile and format lists as the app's own controls. Each entry carries a
   command that only the desktop app interprets.
+- **Inspect also runs in a second desktop process**, as one window that only
+  reads the files. It does not wait for running jobs.
 - **A profile runs in a second desktop process, not in the CLI.** The CLI
   has its own defaults, no saved destination and a console window. The
   desktop process uses the saved settings and the same batch code as the main
@@ -40,7 +42,7 @@ more options**.
   lock file; the replacement journal's lock keeps them apart from the app.
 - **Nothing is guessed.** If a run needs a decision (output folder, deleted
   custom profile, unreadable settings), the app opens with the files and the
-  reason, and nothing starts. "Open in queue" never starts work either.
+  reason, and nothing starts. "Open in Svelpix" never starts work either.
 - **Explorer loads a private copy.** It keeps a DLL open until it exits, so
   the app registers a copy named after the file's contents. The installed
   file is never locked and updates and uninstalls are not blocked. Old copies

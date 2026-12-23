@@ -1,4 +1,6 @@
 //! Shared surface, action and chart colors, applied after each GPUI mode change.
+#[cfg(windows)]
+use gpui_kit::Window;
 use gpui_kit::{App, Hsla, component::Theme, rgb};
 
 /// The same surface tokens drive the window and the small appearance previews.
@@ -16,6 +18,22 @@ pub fn surfaces(dark: bool) -> Surfaces {
         panel: color(0xffffff, 0x1a2027),
         muted: color(0xe6edf4, 0x2b3541),
         primary: color(0x0866bf, 0x79bdff),
+    }
+}
+
+/// Theme and contrast from the settings, for a window outside the main app.
+#[cfg(windows)]
+pub fn apply_settings(settings: &svelpix_runtime::Settings, window: &mut Window, cx: &mut App) {
+    use gpui_kit::component::ThemeMode;
+    use svelpix_runtime::ThemePref;
+    match settings.theme {
+        ThemePref::System => Theme::sync_system_appearance(Some(window), cx),
+        ThemePref::Light => Theme::change(ThemeMode::Light, Some(window), cx),
+        ThemePref::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
+    }
+    apply(cx);
+    if settings.high_contrast.resolve(system_high_contrast()) {
+        apply_high_contrast(cx);
     }
 }
 

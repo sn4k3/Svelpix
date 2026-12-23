@@ -87,6 +87,11 @@ fn inflate_metadata(data: &[u8], budget: u64) -> Result<Vec<u8>, Error> {
     Ok(decoded)
 }
 
+/// Decompress a zlib-wrapped metadata block of at most `limit` bytes.
+pub fn inflate(data: &[u8], limit: u64) -> Option<Vec<u8>> {
+    inflate_metadata(data, limit).ok()
+}
+
 fn after_nul(data: &[u8]) -> Result<&[u8], Error> {
     let end = data.iter().position(|&byte| byte == 0).ok_or(INVALID)?;
     Ok(&data[end + 1..])

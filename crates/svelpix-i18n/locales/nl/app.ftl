@@ -339,8 +339,8 @@ convert-drop-hint = Converteer afbeeldingen naar een ander formaat en behoud de 
 convert-status-running = Bezig met converteren…
 convert-status-done = Geconverteerd
 convert-output-required = Kies een doelmap voordat je converteert.
-convert-copy-queue-files = Bestanden uit de wachtrij kopiëren
-convert-use-queue-quality = Profiel van wachtrij gebruiken
+convert-copy-queue-files = Bestanden uit ‘{ nav-queue }’ kopiëren
+convert-use-queue-quality = Profiel van ‘{ nav-queue }’ gebruiken
 convert-retry-skipped = Overgeslagen bestanden opnieuw proberen
 convert-retry-skipped-tooltip = Overgeslagen bestanden terugzetten op de conversielijst ({ $count })
 convert-discard-hdr = HDR naar SDR converteren
@@ -372,7 +372,7 @@ convert-target-format-hint =
     TIFF: afdrukken, bewerken en archiveren, zonder verlies.
     WebP: webpagina’s, met transparantie; behoudt GIF-animaties.
 convert-profile = Profiel
-convert-profile-hint = Dezelfde profielen als de wachtrij, ook je eigen profielen. Elke kopie krijgt het kleinste bestand dat de minimale SSIMULACRA2-score van het profiel nog haalt: vanaf ongeveer 90 is het verschil moeilijk te zien, 70 ziet er op normale grootte goed uit. Een eigen profiel bepaalt ook de kwaliteit, of het bereik dat het doorzoekt, en de JPEG-instellingen gelden voor JPEG-kopieën. Verliesvrij behoudt elke pixel, bij indelingen die dat kunnen.
+convert-profile-hint = Dezelfde profielen als bij ‘{ nav-queue }’, ook je eigen profielen. Elke kopie krijgt het kleinste bestand dat de minimale SSIMULACRA2-score van het profiel nog haalt: vanaf ongeveer 90 is het verschil moeilijk te zien, 70 ziet er op normale grootte goed uit. Een eigen profiel bepaalt ook de kwaliteit, of het bereik dat het doorzoekt, en de JPEG-instellingen gelden voor JPEG-kopieën. Verliesvrij behoudt elke pixel, bij indelingen die dat kunnen.
 convert-quality-range = Adaptieve kwaliteit · { $low }–{ $high }
 convert-png-lossless = PNG is altijd verliesvrij.
 convert-tiff-lossless = TIFF is altijd verliesvrij.

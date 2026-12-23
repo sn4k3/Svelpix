@@ -311,8 +311,8 @@ convert-drop-hint = Convertissez des images dans un autre format et conservez le
 convert-status-running = Conversion en cours…
 convert-status-done = Convertie
 convert-output-required = Choisissez un dossier de destination avant de convertir.
-convert-copy-queue-files = Copier les fichiers de la file d’attente
-convert-use-queue-quality = Utiliser le profil de la file d’attente
+convert-copy-queue-files = Copier les fichiers de « { nav-queue } »
+convert-use-queue-quality = Utiliser le profil de « { nav-queue } »
 convert-retry-skipped = Réessayer les fichiers ignorés
 convert-retry-skipped-tooltip = Remettre les fichiers ignorés dans la liste de conversion ({ $count })
 convert-discard-hdr = Convertir le HDR en SDR
@@ -344,7 +344,7 @@ convert-target-format-hint =
     TIFF : impression, retouche et archivage, sans perte.
     WebP : pages web, avec transparence ; conserve les animations GIF.
 convert-profile = Profil
-convert-profile-hint = Les mêmes profils que la file d’attente, y compris les vôtres. Chaque copie reçoit le fichier le plus léger qui atteint encore le score SSIMULACRA2 minimal du profil : à partir d’environ 90 la différence est difficile à voir, 70 est correct à taille normale. Un profil personnalisé fixe aussi la qualité, ou la plage qu’il explore, et ses réglages JPEG s’appliquent aux copies JPEG. Sans perte conserve chaque pixel, pour les formats qui le permettent.
+convert-profile-hint = Les mêmes profils que dans « { nav-queue } », y compris les vôtres. Chaque copie reçoit le fichier le plus léger qui atteint encore le score SSIMULACRA2 minimal du profil : à partir d’environ 90 la différence est difficile à voir, 70 est correct à taille normale. Un profil personnalisé fixe aussi la qualité, ou la plage qu’il explore, et ses réglages JPEG s’appliquent aux copies JPEG. Sans perte conserve chaque pixel, pour les formats qui le permettent.
 convert-quality-range = Qualité adaptative · { $low }–{ $high }
 convert-png-lossless = Le PNG est toujours sans perte.
 convert-tiff-lossless = Le TIFF est toujours sans perte.

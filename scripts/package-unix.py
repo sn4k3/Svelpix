@@ -133,7 +133,7 @@ def metainfo(path):
     </screenshot>
     <screenshot>
       <caption>Queue after optimizing a batch of photos</caption>
-      <image>{e(raw)}svelpix-desktop-queue.png</image>
+      <image>{e(raw)}svelpix-desktop-optimize.png</image>
     </screenshot>
     <screenshot>
       <caption>Converting images to another format</caption>

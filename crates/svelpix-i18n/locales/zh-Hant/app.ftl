@@ -319,8 +319,8 @@ convert-drop-hint = 將影像轉換為其他格式並保留原始檔案。
 convert-status-running = 正在轉換…
 convert-status-done = 已轉換
 convert-output-required = 請先選擇輸出資料夾，再開始轉換。
-convert-copy-queue-files = 從佇列複製檔案
-convert-use-queue-quality = 使用佇列的設定檔
+convert-copy-queue-files = 從「{ nav-queue }」複製檔案
+convert-use-queue-quality = 使用「{ nav-queue }」的設定檔
 convert-retry-skipped = 重試已略過的檔案
 convert-retry-skipped-tooltip = 將已略過的檔案移回轉換清單（{ $count } 個）
 convert-discard-hdr = 將 HDR 轉換為 SDR
@@ -352,7 +352,7 @@ convert-target-format-hint =
     TIFF：列印、編輯與封存，無損。
     WebP：網頁，支援透明和 GIF 動畫。
 convert-profile = 設定檔
-convert-profile-hint = 與佇列相同的設定檔，包括自訂設定檔。每個副本都會採用仍達到該設定檔最低 SSIMULACRA2 分數的最小檔案：約 90 以上很難看出差異，70 在一般大小下效果良好。自訂設定檔也會設定品質（或搜尋範圍），其 JPEG 設定適用於 JPEG 副本。無損會在支援的格式中保留每個像素。
+convert-profile-hint = 與「{ nav-queue }」相同的設定檔，包括自訂設定檔。每個副本都會採用仍達到該設定檔最低 SSIMULACRA2 分數的最小檔案：約 90 以上很難看出差異，70 在一般大小下效果良好。自訂設定檔也會設定品質（或搜尋範圍），其 JPEG 設定適用於 JPEG 副本。無損會在支援的格式中保留每個像素。
 convert-quality-range = 自適應品質 · { $low }–{ $high }
 convert-png-lossless = PNG 一律使用無失真壓縮。
 convert-tiff-lossless = TIFF 一律使用無失真壓縮。

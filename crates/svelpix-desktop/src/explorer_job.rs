@@ -1,8 +1,8 @@
 //! Clicks in the Explorer menu.
 //!
-//! "Open in queue" goes to the app. A profile runs right away in this
+//! "Open in" goes to the app. A profile runs right away in this
 //! process, with the saved settings and a small progress window that closes
-//! by itself when every file succeeded.
+//! by itself when every file succeeded. Inspect opens its own window.
 
 use std::fs::{File, TryLockError};
 use std::io;
@@ -16,7 +16,7 @@ use std::time::Duration;
 use gpui_kit::component::button::Button;
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Theme, ThemeMode, TitleBar};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Bounds, Context, FontWeight, InteractiveElement as _, IntoElement,
@@ -27,10 +27,9 @@ use gpui_kit::{
 use svelpix_core::{Profile, identity};
 use svelpix_i18n::{Arg, Localizer};
 use svelpix_runtime::request::ProfileChoice;
-use svelpix_runtime::settings::AccessibilityPref;
 use svelpix_runtime::{
     BatchControl, BatchEvent, BatchRequest, FileStatus, JournalError, RequestError, Settings,
-    SettingsStore, ThemePref,
+    SettingsStore,
 };
 use svelpix_shell::Request;
 
@@ -73,6 +72,10 @@ pub fn handle(request: &Path) -> io::Result<Option<Launch>> {
     let (open, choice) = match &command {
         Command::OpenQueue => return in_app(Open::Queue, None),
         Command::OpenConvert => return in_app(Open::Convert, None),
+        Command::Inspect => {
+            inspect(settings, l10n, &request.paths);
+            return Ok(None);
+        }
         Command::Compress { profile } => (Open::Queue, profile),
         Command::Convert { profile, .. } => (Open::Convert, profile),
     };
@@ -136,7 +139,7 @@ fn title(
         parts.push(l10n.t(if settings.replace_originals {
             "action-replace"
         } else {
-            "explorer-compress"
+            "nav-queue"
         }));
     }
     parts.push(profile_label(l10n, profile));
@@ -216,6 +219,27 @@ fn work(mut job: Job, shared: &Shared) -> Outcome {
     }
 }
 
+/// Show the Inspect window for the selection, folders included.
+fn inspect(settings: Settings, l10n: Localizer, paths: &[std::ffi::OsString]) {
+    let roots: Vec<_> = paths.iter().map(Into::into).collect();
+    let application = gpui_kit::application()
+        .with_assets(crate::assets::AppAssets)
+        .with_quit_mode(gpui_kit::QuitMode::LastWindowClosed);
+    application.run(move |cx| {
+        gpui_kit::init(cx);
+        crate::inspector::open(
+            crate::inspector::Options {
+                roots,
+                locale: l10n.locale(),
+                ui_scale: settings.ui_scale,
+                settings: Some(settings),
+            },
+            None,
+            cx,
+        );
+    });
+}
+
 fn run(settings: Settings, l10n: Localizer, title: String, converting: bool, job: Job) {
     let application = gpui_kit::application()
         .with_assets(crate::assets::AppAssets)
@@ -269,16 +293,7 @@ impl JobWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        match settings.theme {
-            ThemePref::System => Theme::sync_system_appearance(Some(window), cx),
-            ThemePref::Light => Theme::change(ThemeMode::Light, Some(window), cx),
-            ThemePref::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
-        }
-        crate::theme::apply(cx);
-        let contrast: AccessibilityPref = settings.high_contrast;
-        if contrast.resolve(crate::theme::system_high_contrast()) {
-            crate::theme::apply_high_contrast(cx);
-        }
+        crate::theme::apply_settings(&settings, window, cx);
         let view = cx.weak_entity();
         window.on_window_should_close(cx, move |_, cx| {
             view.update(cx, |this, cx| {

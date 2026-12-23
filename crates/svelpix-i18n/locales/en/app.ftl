@@ -339,8 +339,8 @@ convert-drop-hint = Convert images to another format and keep the originals.
 convert-status-running = Converting…
 convert-status-done = Converted
 convert-output-required = Choose an output folder before converting.
-convert-copy-queue-files = Copy files from queue
-convert-use-queue-quality = Use the Queue profile
+convert-copy-queue-files = Copy files from “{ nav-queue }”
+convert-use-queue-quality = Use the “{ nav-queue }” profile
 convert-retry-skipped = Retry skipped
 convert-retry-skipped-tooltip = Return skipped files to the Convert list ({ $count })
 convert-discard-hdr = Convert HDR to SDR
@@ -372,7 +372,7 @@ convert-target-format-hint =
     TIFF: printing, editing and archiving, without loss.
     WebP: web pages, with transparency; keeps GIF animations.
 convert-profile = Profile
-convert-profile-hint = The same profiles as the queue, including your custom ones. Each copy gets the smallest file that still reaches the profile’s minimum SSIMULACRA2 score: around 90 and above is hard to tell apart, 70 looks good at normal size. A custom profile also sets the quality, or the range it searches, and its JPEG settings apply to JPEG copies. Lossless keeps every pixel, for formats that can be lossless.
+convert-profile-hint = The same profiles as “{ nav-queue }”, including your custom ones. Each copy gets the smallest file that still reaches the profile’s minimum SSIMULACRA2 score: around 90 and above is hard to tell apart, 70 looks good at normal size. A custom profile also sets the quality, or the range it searches, and its JPEG settings apply to JPEG copies. Lossless keeps every pixel, for formats that can be lossless.
 convert-quality-range = Adaptive quality · { $low }–{ $high }
 convert-png-lossless = PNG is always lossless.
 convert-tiff-lossless = TIFF is always lossless.

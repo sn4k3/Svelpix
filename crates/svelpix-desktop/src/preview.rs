@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use gpui_kit::RenderImage;
-use image::{Frame, ImageBuffer, Rgba};
+use image::{Frame, ImageBuffer, ImageDecoder as _, Rgba};
 use svelpix_codecs::{ColorProfile, DecodedImage, PixelLayout, decode_jpeg};
 use svelpix_container::jpeg::JpegInventory;
 use svelpix_core::{ImageFormat, ResourceLimits, inspect};
@@ -292,6 +292,69 @@ fn color_manage(frame: &mut PreviewFrame, profile: &ColorProfile, gray: bool) {
     }
 }
 
+/// Longest side of a [`thumbnail`], which always fits one tile.
+const THUMBNAIL: u32 = TILE;
+
+/// One small picture of the file, never enlarged. Files the engine does not
+/// optimize are still shown when they can be decoded.
+pub fn thumbnail(
+    path: &Path,
+    heif_layout: &str,
+    codec_unavailable: &str,
+) -> Result<Arc<RenderImage>, String> {
+    let image = load_one(path, heif_layout, codec_unavailable)
+        .or_else(|error| any_picture(path).map(Arc::new).ok_or(error))?;
+    let longest = image.width.max(image.height);
+    if longest <= THUMBNAIL {
+        let tile = image.tiles.first().ok_or("empty image")?;
+        return Ok(tile.full.clone());
+    }
+    let scale = f64::from(THUMBNAIL) / f64::from(longest);
+    let edge = |n: u32| (f64::from(n) * scale).round() as u32;
+    let mut out = image::RgbaImage::new(edge(image.width).max(1), edge(image.height).max(1));
+    for tile in &image.tiles {
+        // Neighbours share rounded edges, so no gaps appear between them.
+        let (left, top) = (edge(tile.x), edge(tile.y));
+        let width = edge(tile.x + tile.width).saturating_sub(left).max(1);
+        let height = edge(tile.y + tile.height).saturating_sub(top).max(1);
+        let texture = match &tile.small {
+            Some(small) if scale <= 0.25 => small,
+            _ => &tile.full,
+        };
+        let size = texture.size(0);
+        let part = ImageBuffer::<Rgba<u8>, _>::from_raw(
+            u32::from(size.width),
+            u32::from(size.height),
+            texture.as_bytes(0).unwrap_or_default(),
+        )
+        .ok_or("invalid preview buffer")?;
+        let part = image::imageops::thumbnail(&part, width, height);
+        image::imageops::replace(&mut out, &part, left.into(), top.into());
+    }
+    Ok(Arc::new(RenderImage::new(vec![Frame::new(out)])))
+}
+
+/// The first picture the plain decoders find, without colour management.
+fn any_picture(path: &Path) -> Option<PreviewImage> {
+    let limits = ResourceLimits::default();
+    let mut reader = image::ImageReader::open(path)
+        .ok()?
+        .with_guessed_format()
+        .ok()?;
+    let mut bounds = image::Limits::default();
+    bounds.max_alloc = Some(limits.memory_budget_bytes);
+    reader.limits(bounds);
+    let mut decoder = reader.into_decoder().ok()?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > limits.max_pixels {
+        return None;
+    }
+    let orientation = decoder.orientation().ok()?;
+    let mut picture = image::DynamicImage::from_decoder(decoder).ok()?;
+    picture.apply_orientation(orientation);
+    Some(prepare_rgba(picture.into_rgba8()))
+}
+
 /// Decode sequentially to bound peak memory.
 pub fn load_pair(
     source: &Path,
@@ -516,5 +579,34 @@ mod tests {
         assert_eq!((f.width, f.height), (3, 3));
         assert!(f.bgra.chunks(4).all(|p| p == [90, 90, 90, 255]));
         assert!(prepare(&img, 1, None).is_ok());
+    }
+
+    #[test]
+    fn thumbnail_joins_the_tiles_of_a_large_picture() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("wide.png");
+        // Red on the left, blue on the right, across three tiles.
+        let picture = image::RgbImage::from_fn(2600, 1300, |x, _| {
+            image::Rgb(if x < 1300 { [255, 0, 0] } else { [0, 0, 255] })
+        });
+        picture.save(&path).expect("save");
+        let small = thumbnail(&path, "", "").expect("thumbnail");
+        let size = small.size(0);
+        assert_eq!((u32::from(size.width), u32::from(size.height)), (1024, 512));
+        let bgra = small.as_bytes(0).expect("pixels").as_chunks::<4>().0;
+        for (i, pixel) in bgra.iter().enumerate() {
+            match i % 1024 {
+                0..=510 => assert_eq!(*pixel, [0, 0, 255, 255], "{i}"),
+                514.. => assert_eq!(*pixel, [255, 0, 0, 255], "{i}"),
+                _ => assert_eq!(pixel[3], 255, "{i}"),
+            }
+        }
+
+        // Smaller pictures keep their size.
+        image::RgbImage::new(30, 20).save(&path).expect("save");
+        let size = thumbnail(&path, "", "").expect("thumbnail").size(0);
+        assert_eq!((u32::from(size.width), u32::from(size.height)), (30, 20));
+        std::fs::write(&path, b"not an image").expect("write");
+        assert!(thumbnail(&path, "", "").is_err());
     }
 }

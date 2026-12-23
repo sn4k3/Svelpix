@@ -50,7 +50,7 @@ are processed locally. HEIC uses the codecs installed on the system. See
   separate from the history (clearing history does not touch them) and are
   kept until you delete them.
 - **Metadata.** By default optimized copies keep the original metadata
-  exactly, including GPS location if present. Turn on **Settings → Compress queue
+  exactly, including GPS location if present. Turn on **Settings → Optimization
   settings → Remove metadata** to drop EXIF (including location), XMP, IPTC and
   comments from the output (see the
   [user guide](USER_GUIDE.md#settings)). The strip setting applies to the copy and also removes GIF comments.
@@ -59,6 +59,9 @@ are processed locally. HEIC uses the codecs installed on the system. See
   Responses contain paths inside those folders, sizes, reason codes and
   scores, never metadata values or pixels. Whatever the agent receives is then subject to
   that agent's own privacy terms.
+- **Map links.** In the Inspect window, choosing a map site opens it in your
+  browser with the photo's coordinates in the link, so that site receives
+  them. Nothing is sent until you choose one.
 - **Bug reports.** **Help → Report an issue** opens the GitHub form with the
   version, platform and system report (displays, language, data folder with
   the home folder shown as `~`, component versions) filled in. They are part

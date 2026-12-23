@@ -53,7 +53,8 @@ license and patent review.
 The project's own artwork (logo, symbol, wordmarks and the empty-queue
 illustration) is in `crates/svelpix-desktop/assets/` and `media/`.
 The desktop app uses the system font (no fonts are bundled) and the Lucide
-1.43.0 icons shipped in `gpui-kit-assets`: ISC, with the Feather-derived icons
+1.43.0 icons shipped in `gpui-kit-assets` (the File Explorer menu embeds
+recoloured copies of six of them): ISC, with the Feather-derived icons
 under MIT. Both texts are in
 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). Test images are generated
 in code.

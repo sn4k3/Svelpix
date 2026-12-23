@@ -454,8 +454,10 @@ fn classify(marker: u8, body: &[u8]) -> SegmentKind {
     }
 }
 
-pub(crate) const XMP_ID: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
-pub(crate) const EXTENDED_XMP_ID: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
+/// Identifier before a standard XMP packet.
+pub const XMP_ID: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+/// Identifier before one part of an extended XMP packet.
+pub const EXTENDED_XMP_ID: &[u8] = b"http://ns.adobe.com/xmp/extension/\0";
 pub(crate) const ISO_GAIN_MAP_ID: &[u8] = b"urn:iso:std:iso:ts:21496:-1\0";
 
 fn parse_frame(marker: u8, body: &[u8], offset: usize) -> Result<FrameInfo, ContainerError> {

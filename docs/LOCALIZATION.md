@@ -33,6 +33,7 @@ crates/svelpix-i18n/locales/<locale>/
   settings.ftl   settings panel
   errors.ftl     one message per reason code: reason-<code-in-kebab-case>
   cli.ftl        CLI human output
+  inspect.ftl    Inspect window
 ```
 
 Rules (enforced by tests in `crates/svelpix-i18n/src/tests.rs` and by
@@ -42,6 +43,8 @@ Rules (enforced by tests in `crates/svelpix-i18n/src/tests.rs` and by
 - The product name is always `{ $app }`. It never appears as literal text, and
   keys never contain it.
 - Use Fluent plural selectors for counts (`[one]` / `*[other]`).
+- Tag, marker and codec names in the Inspect window (`FNumber`, `SOF2`,
+  `4:2:0`) and the EXIF terms beside coded values are never translated.
 - Reason codes, JSON fields, CLI flags and MCP tool names are never
   translated.
 

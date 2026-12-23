@@ -57,21 +57,24 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
 ### Right-click menu in Windows File Explorer
 
 Select one or more images or folders in File Explorer, right-click the
-selection and open **Optimize with** followed by the app's name. On Windows 11
+selection and open the entry with the app's name. On Windows 11
 it is under **Show more options** (or hold Shift while right-clicking).
 
-- **Compress › Open in queue** and **Convert › Open in queue** add the files
-  to the Queue or the Convert list. Nothing starts on its own, even with
+- **Optimize › Open in Svelpix** and **Convert › Open in Svelpix** add the
+  files to the Optimize or the Convert list. Nothing starts on its own, even with
   Auto-optimize on.
-- **Compress ›** a profile optimizes the files right away with the settings
+- **Optimize ›** a profile optimizes the files right away with the settings
   saved in the app: destination, metadata, resizing and so on.
 - **Convert ›** a format **›** a profile converts them right away with the
   settings of the Convert page. PNG, TIFF and BMP copies are always lossless,
   so they offer only that profile.
 
+- **Inspect** opens a window with everything the files contain, without
+  opening the app ([Inspecting an image](#inspecting-an-image)).
+
 The menu lists the same profiles (also your custom ones), formats and
 language as the app, and follows them when they change. If **Replace
-originals** is on, Compress is called **Optimize and replace**, and it does
+originals** is on, Optimize is called **Optimize and replace**, and it does
 replace them, with the backup you chose. Convert always writes copies.
 
 A small window shows the progress. It closes by itself when every file
@@ -95,13 +98,14 @@ focused one (on a row, it selects it).
 | Ctrl+O | Add files |
 | Ctrl+Shift+O | Add folder |
 | Ctrl+Enter | Optimize, or save and use the profile being edited |
+| Ctrl+I | Inspect the selected files, or choose files to inspect |
 | Ctrl+, | Open or close Settings |
 | Ctrl+= / Ctrl+- | Make the interface larger or smaller |
 | Ctrl+0 | Reset the interface size to 100% |
 | Ctrl+A | Select every visible row in the queue or the Convert list |
 | Up / Down, Page Up / Page Down, Home / End | In the queue or the Convert list: select the previous or next row, move a page, or go to the first or last row; with Shift, extend the selection |
 | Delete | Ask, then remove the selected rows from the list (files on disk are not touched); Enter confirms |
-| Ctrl+1 / 2 / 3 / 4 | Go to Queue, Convert, Statistics or History |
+| Ctrl+1 / 2 / 3 / 4 | Go to Optimize, Convert, Statistics or History |
 | F1 | Open this user guide in the browser |
 | Ctrl, Ctrl | On the queue, open or close **Quick settings** (the queue settings switches) |
 | Esc | Close Quick settings, cancel profile editing, close the preview, clear the selection, or leave Settings |
@@ -118,10 +122,45 @@ of the kept copy (the tooltip adds its SSIMULACRA2 score), and **Lossless**
 marks a pixel-exact result. Quality numbers use each encoder’s own scale. An HDR photo written as SDR (with **Compress
 as SDR** on) shows **HDR → SDR** instead of **HDR**.
 
-Right-click a row (or press Shift+F10) for **Open with default app**,
-**Show in folder** and **Remove from list**. They act on every selected row;
+Right-click a row (or press Shift+F10) for **Inspect**, **Open with default
+app**, **Show in folder** and **Remove from list**. They act on every selected row;
 a right-click outside the selection selects just that row first. Rows with a
 copy open and show the copy.
+
+## Inspecting an image
+
+**Inspect** shows what a file contains. Select rows and press Ctrl+I, use the
+row's right-click menu or the button above the list, or choose **Inspect** in
+the File Explorer menu. With nothing selected, Ctrl+I asks for files. You can
+also drop files on the Inspect window.
+
+The badge before the file name is the real format, read from the contents and
+not from the extension. The window shows a preview of the image, and below it
+only the sections the file has:
+
+- **File and image**: size, dates, dimensions, colour model, bit depth,
+  transparency, frames, resolution and rotation.
+- **Compression and encoder**: method, estimated JPEG quality, chroma
+  subsampling, bits per pixel, the size compared with uncompressed pixels, and
+  the software named in the file.
+- **HDR and motion**: gain map or HDR curve, and the video of a motion photo.
+- **Optimization**: whether the file can be optimized, and the reason if not.
+- **Metadata**: comments, EXIF, camera, location, XMP, IPTC and the ICC profile.
+- **Tables**: JPEG quantization and Huffman tables.
+- **File structure**: each segment, chunk or box with its position and size.
+
+Click a row to copy its name and value, the copy icon beside a section title to
+copy that section, or **Copy report** for the whole report as text.
+
+When the file has a location, the map pin beside **Copy report** opens it in
+Google Maps, Apple Maps, Bing Maps, OpenStreetMap, HERE WeGo or Yandex Maps, in
+your browser. The coordinates are part of the link, so the site you choose
+receives them.
+
+Left and Right (or the arrows at the top) step through several files, and Esc
+closes the window. EXIF and codec names stay in English. Inspect only reads the
+file and sends nothing by itself, but the report can include the location and the camera's
+serial number: check it before you share it.
 
 ## Comparing before and after
 
@@ -246,7 +285,7 @@ and the tooltip gives the reason. Resized copies show their new size.
 
 ## Converting image formats
 
-In the desktop app, open **Convert** next to **Queue** and drop images or
+In the desktop app, open **Convert** next to **Optimize** and drop images or
 folders into its own file list. Pick a target format, then a **Profile**. Copies keep their
 original size by default. Choose a resize preset to change their dimensions
 and use the metadata and optimization comment switches as needed.
@@ -254,13 +293,13 @@ and use the metadata and optimization comment switches as needed.
 **Same folder** is the default and changes only the extension. **Same folder
 with suffix** lets you edit the suffix, which starts as `-converted`.
 **Another folder** keeps the source folder structure in a destination you
-choose. Existing names get a numbered copy. **Copy files from queue** adds the
-Queue's files and folders once to the Convert list.
+choose. Existing names get a numbered copy. **Copy files from “Optimize”** adds the
+Optimize list's files and folders once to the Convert list.
 
-**Profile** lists the same profiles as the queue, with their minimum
+**Profile** lists the same profiles as Optimize, with their minimum
 SSIMULACRA2 scores, including every custom profile you create, rename or
-delete there. Convert keeps its own choice; the **Use the Queue profile** icon
-selects the queue's. Each copy gets the smallest file that still reaches the
+delete there. Convert keeps its own choice; the **Use the “Optimize” profile** icon
+selects the one chosen there. Each copy gets the smallest file that still reaches the
 profile's score. A custom profile also sets the quality (one value, or the
 range adaptive compression searches, within what the format allows; a format
 with its own quality uses that one), and its
@@ -488,7 +527,7 @@ stored timestamps remain in UTC. `svelpix history stats` shows totals and
 
 ## Settings
 
-The title bar holds the **Queue**, **Statistics** and **History** tabs. On its
+The title bar holds the **Optimize**, **Convert**, **Statistics** and **History** tabs. On its
 right, the gear button opens **Settings** (or press Ctrl+, / Cmd+,); press it
 again or Esc to go back. On Windows, the pin button next to it keeps the
 window above other windows.
@@ -518,7 +557,7 @@ shown disabled.
   twelve available languages. **Theme**: *System* follows the system light/dark
   mode while the app runs; *Light* and *Dark* override it. Changes apply
   immediately.
-- **Compress queue settings**: the output folder, **Include subfolders when adding folders**,
+- **Optimization settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and two opt-in output
   options, both off by default and applied to copies and replaced originals
   alike:

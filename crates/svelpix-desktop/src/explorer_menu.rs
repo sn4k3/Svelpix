@@ -25,6 +25,7 @@ use crate::app::{format_choices, profile_label};
 pub enum Command {
     OpenQueue,
     OpenConvert,
+    Inspect,
     Compress {
         profile: ProfileChoice,
     },
@@ -38,6 +39,7 @@ fn entry(title: String, icon: Option<Icon>, command: &Command) -> Entry {
     Entry {
         title,
         icon,
+        separator: false,
         command: serde_json::to_value(command).unwrap_or_default(),
         children: Vec::new(),
     }
@@ -47,33 +49,69 @@ fn submenu(title: String, icon: Option<Icon>, children: Vec<Entry>) -> Entry {
     Entry {
         title,
         icon,
+        separator: false,
         command: serde_json::Value::Null,
         children,
     }
+}
+
+/// The icon a built-in profile has in the app's profile list
+/// (`render_controls`).
+fn profile_icon(profile: &ProfileChoice) -> Option<Icon> {
+    match profile {
+        ProfileChoice::Builtin(Profile::Lossless) => Some(Icon::Lossless),
+        ProfileChoice::Builtin(Profile::MaximumQuality) => Some(Icon::MaximumQuality),
+        ProfileChoice::Builtin(Profile::Balanced) => Some(Icon::Balanced),
+        ProfileChoice::Builtin(Profile::HighCompression) => Some(Icon::HighCompression),
+        ProfileChoice::Builtin(Profile::MaximumCompression) => Some(Icon::MaximumCompression),
+        ProfileChoice::Builtin(Profile::Custom(_)) | ProfileChoice::Custom(_) => None,
+    }
+}
+
+/// Draw a line above the first entry that matches, unless it opens the menu.
+fn separate(entries: &mut [Entry], matches: impl Fn(&Entry) -> bool) {
+    if let Some(entry) = entries.iter_mut().skip(1).find(|e| matches(e)) {
+        entry.separator = true;
+    }
+}
+
+/// Whether the entry runs a profile the user made.
+fn is_custom(entry: &Entry) -> bool {
+    matches!(
+        serde_json::from_value(entry.command.clone()),
+        Ok(Command::Compress {
+            profile: ProfileChoice::Custom(_)
+        } | Command::Convert {
+            profile: ProfileChoice::Custom(_),
+            ..
+        })
+    )
 }
 
 /// The menu for these settings: the same profiles, formats and names as in
 /// the app.
 fn build(settings: &Settings, l10n: &Localizer) -> Entry {
     let profiles = settings.profile_choices();
-    let open = |command| entry(l10n.t("explorer-open-queue"), Some(Icon::App), &command);
+    let open = |command| entry(l10n.t("explorer-open-app"), Some(Icon::App), &command);
     let mut compress = vec![open(Command::OpenQueue)];
     compress.extend(profiles.iter().map(|(profile, _)| {
         entry(
             profile_label(l10n, profile),
-            None,
+            profile_icon(profile),
             &Command::Compress {
                 profile: profile.clone(),
             },
         )
     }));
+    separate(&mut compress, |_| true);
+    separate(&mut compress, is_custom);
     let mut convert = vec![open(Command::OpenConvert)];
     convert.extend(
         format_choices(l10n)
             .into_iter()
             .filter(|(format, _)| format.supported())
             .map(|(format, name)| {
-                let profiles = profiles
+                let mut profiles: Vec<_> = profiles
                     .iter()
                     .filter(|(_, profile)| {
                         if *profile == Profile::Lossless {
@@ -85,7 +123,7 @@ fn build(settings: &Settings, l10n: &Localizer) -> Entry {
                     .map(|(profile, _)| {
                         entry(
                             profile_label(l10n, profile),
-                            None,
+                            profile_icon(profile),
                             &Command::Convert {
                                 format,
                                 profile: profile.clone(),
@@ -93,21 +131,28 @@ fn build(settings: &Settings, l10n: &Localizer) -> Entry {
                         )
                     })
                     .collect();
+                separate(&mut profiles, is_custom);
                 submenu(name, None, profiles)
             }),
     );
+    separate(&mut convert, |_| true);
     // Say so when a click replaces the originals.
     let compress_title = if settings.replace_originals {
         "action-replace"
     } else {
-        "explorer-compress"
+        "nav-queue"
     };
     submenu(
-        l10n.t("explorer-menu"),
+        identity().display_name.clone(),
         Some(Icon::App),
         vec![
             submenu(l10n.t(compress_title), Some(Icon::Compress), compress),
             submenu(l10n.t("nav-convert"), Some(Icon::Convert), convert),
+            entry(
+                l10n.t("action-inspect"),
+                Some(Icon::Inspect),
+                &Command::Inspect,
+            ),
         ],
     )
 }
@@ -270,15 +315,33 @@ mod tests {
             .insert("Holiday & more".into(), Default::default());
         let l10n = Localizer::new("en", "App");
         let root = build(&settings, &l10n);
-        let [compress, convert] = root.children.as_slice() else {
-            panic!("two submenus");
+        let [compress, convert, inspect] = root.children.as_slice() else {
+            panic!("two submenus and Inspect");
         };
-        // Open in queue, then every profile.
+        assert_eq!(inspect.command, "inspect");
+        // Open in the app, then every profile.
         assert_eq!(
             compress.children.len(),
             1 + settings.profile_choices().len()
         );
         assert_eq!(compress.children[6].title, "Holiday & more");
+        assert!(compress.children[1..6].iter().all(|e| e.icon.is_some()));
+        // Lines below "Open in" and above the custom profiles.
+        let lines = |menu: &Entry| -> Vec<usize> {
+            let entries = menu.children.iter().enumerate();
+            entries
+                .filter(|(_, e)| e.separator)
+                .map(|(i, _)| i)
+                .collect()
+        };
+        assert_eq!(lines(compress), [1, 6]);
+        assert_eq!(lines(convert), [1]);
+        for format in &convert.children[1..] {
+            let custom = format.children.iter().position(is_custom);
+            assert_eq!(lines(format), Vec::from_iter(custom));
+        }
+        let stock = build(&Settings::default(), &l10n);
+        assert_eq!(lines(&stock.children[0]), [1]);
         let formats = format_choices(&l10n);
         let supported = formats.iter().filter(|(f, _)| f.supported()).count();
         assert_eq!(convert.children.len(), 1 + supported);
@@ -291,7 +354,7 @@ mod tests {
             let command: Command =
                 serde_json::from_value(entry.command.clone()).expect("known command");
             match command {
-                Command::OpenQueue | Command::OpenConvert => {}
+                Command::OpenQueue | Command::OpenConvert | Command::Inspect => {}
                 Command::Compress { profile } => {
                     assert!(settings.resolve_profile(&profile).is_some());
                 }

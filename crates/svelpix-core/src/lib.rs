@@ -1,6 +1,7 @@
 //! Svelpix engine: identity, policies, capability model, optimizer and
 //! validation. Independent of any UI, CLI, MCP or OS integration.
 
+pub mod details;
 pub mod export;
 pub mod identity;
 pub mod inspect;

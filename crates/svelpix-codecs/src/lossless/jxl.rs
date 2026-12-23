@@ -50,6 +50,63 @@ pub fn encode(
     Ok(output)
 }
 
+/// What a codestream header says, whether or not the engine supports it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HeaderSummary {
+    pub dimensions: (u32, u32),
+    pub bits_per_sample: u32,
+    pub float_samples: bool,
+    /// XYB coding is lossy; without it the image is usually lossless.
+    pub xyb: bool,
+    pub gray: bool,
+    pub alpha: bool,
+    pub extra_channels: usize,
+    pub orientation: u32,
+    /// Plays, 0 being endless; `None` for a still image.
+    pub animation_plays: Option<u32>,
+    pub hdr: bool,
+}
+
+/// Read only the header of a bare codestream.
+pub fn read_header(codestream: &[u8]) -> Option<HeaderSummary> {
+    let header = ImageHeader::parse(&mut Bitstream::new(codestream), ()).ok()?;
+    let metadata = &header.metadata;
+    Some(HeaderSummary {
+        dimensions: (header.size.width, header.size.height),
+        bits_per_sample: metadata.bit_depth.bits_per_sample(),
+        float_samples: matches!(metadata.bit_depth, BitDepth::FloatSample { .. }),
+        xyb: metadata.xyb_encoded,
+        gray: metadata.grayscale(),
+        alpha: metadata
+            .ec_info
+            .iter()
+            .any(|channel| matches!(channel.ty, ExtraChannelType::Alpha { .. })),
+        extra_channels: metadata.ec_info.len(),
+        orientation: metadata.orientation,
+        animation_plays: metadata.animation.as_ref().map(|a| a.num_loops),
+        hdr: metadata.tone_mapping.intensity_target > 255.0
+            || matches!(&metadata.colour_encoding, ColourEncoding::Enum(c) if c.is_hdr()),
+    })
+}
+
+/// Decompress the body of a `brob` box: the original kind and content.
+pub fn unpack_box(body: &[u8]) -> Option<([u8; 4], Vec<u8>)> {
+    let (kind, packed) = body.split_first_chunk::<4>()?;
+    Some((*kind, unbrotli(packed).ok()?))
+}
+
+fn unbrotli(packed: &[u8]) -> Result<Vec<u8>, Error> {
+    let mut decoded = Vec::new();
+    brotli_decompressor::Decompressor::new(Cursor::new(packed), 4096)
+        .take(MAX_EXIF + 1)
+        .read_to_end(&mut decoded)
+        .map_err(|_| Error::Layout("invalid compressed JPEG XL metadata"))?;
+    if decoded.len() as u64 > MAX_EXIF {
+        return Err(Error::Layout("compressed JPEG XL metadata exceeds limit"));
+    }
+    Ok(decoded)
+}
+
 /// Box kinds [`Jxl::parse`] recognises, compressed (`brob`) or not.
 fn known_box(kind: &[u8; 4]) -> bool {
     matches!(
@@ -366,15 +423,7 @@ impl<'a> Jxl<'a> {
 impl BoxEntry<'_> {
     fn payload(&self) -> Result<Cow<'_, [u8]>, Error> {
         Ok(if self.frame.kind == *b"brob" {
-            let mut decoded = Vec::new();
-            brotli_decompressor::Decompressor::new(Cursor::new(&self.frame.body[4..]), 4096)
-                .take(MAX_EXIF + 1)
-                .read_to_end(&mut decoded)
-                .map_err(|_| Error::Layout("invalid compressed JPEG XL metadata"))?;
-            if decoded.len() as u64 > MAX_EXIF {
-                return Err(Error::Layout("compressed JPEG XL metadata exceeds limit"));
-            }
-            Cow::Owned(decoded)
+            Cow::Owned(unbrotli(&self.frame.body[4..])?)
         } else {
             Cow::Borrowed(self.frame.body)
         })

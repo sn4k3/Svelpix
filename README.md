@@ -64,7 +64,7 @@ The same engine runs in a desktop app, a command line tool and a local
 
 <p align="center">
   <img src="media/svelpix-desktop-main.png" width="49%" alt="The empty queue with the drop zone, profiles, resize and output options">
-  <img src="media/svelpix-desktop-queue.png" width="49%" alt="The queue after a batch of 290 photos: session summary, before and after sizes, savings and compression badges">
+  <img src="media/svelpix-desktop-optimize.png" width="49%" alt="The queue after a batch of 290 photos: session summary, before and after sizes, savings and compression badges">
 </p>
 <p align="center">
   <img src="media/svelpix-desktop-convert1.png" width="49%" alt="The Convert tool: target format, minimum SSIMULACRA2 score, metadata, resize and output options">
@@ -132,8 +132,8 @@ See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits
 
 | Interface | What it offers |
 | --- | --- |
-| Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, statistics, history, replacement with backups, About with copyable system details |
-| File Explorer menu (Windows) | Right-click images or folders to compress or convert them with any profile, or add them to the app's lists. On by default with the installer; under **Show more options** on Windows 11 ([guide](docs/USER_GUIDE.md#right-click-menu-in-windows-file-explorer)) |
+| Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, Inspect (properties, compression, tables and metadata of an image), statistics, history, replacement with backups, About with copyable system details |
+| File Explorer menu (Windows) | Right-click images or folders to compress or convert them with any profile, inspect an image, or add them to the app's lists. On by default with the installer; under **Show more options** on Windows 11 ([guide](docs/USER_GUIDE.md#right-click-menu-in-windows-file-explorer)) |
 | CLI | `inspect`, `optimize`, `export` (convert, resize, crop), `validate`, `benchmark`, `watch`, `history`, `journal`, `update`; text or JSON output |
 | Local history | SQLite, local only: recognizes earlier outputs, totals, retention, privacy mode, purge |
 | MCP server (stdio) | Inspect, validate, dry-run plan, optimize and export jobs (status, paged results, cancel); deny-by-default read, write and replace grants |

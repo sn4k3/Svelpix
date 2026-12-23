@@ -13,21 +13,27 @@ First stable release.
 
 ### Added
 
+- **Optimize tab.** The Queue tab is now called Optimize, next to Convert.
 - **File Explorer menu on Windows.** Right-click images or folders to
   compress them with any profile, or convert them to any format and profile,
   without opening the app: a small window shows the progress. **Open in
-  queue** adds them to the Queue or the Convert list instead, without
+  Svelpix** adds them to the Optimize or the Convert list instead, without
   starting. The menu has the same profiles, custom ones included, formats and
   language as the app. It is on by default with the installer, and **Settings →
   Explorer integration** turns it on or off, also for the portable ZIP. On
   Windows 11 it is under **Show more options**.
-
+- **Inspect.** Shows a preview and everything an image file contains: properties, encoder
+  and compression, EXIF, XMP, IPTC and ICC metadata, HDR and motion data, JPEG
+  quantization and Huffman tables, and the file structure. Open it with Ctrl+I,
+  from a row's right-click menu or from the File Explorer menu; rows,
+  sections and the whole report can be copied. A photo with a location can be
+  opened in Google Maps, Apple Maps, Bing Maps, OpenStreetMap, HERE WeGo or
+  Yandex Maps.
 - **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are
   optimized and converted instead of skipped as `UNKNOWN_AUXILIARY_DATA`.
   Optimizing keeps the XMP unless metadata is removed. Conversion carries it
   both ways: from GIF into the new format, animated WebP included, and from
   any source with XMP into GIF.
-
 - **Animated GIF to WebP.** Convert turns an animated GIF into an animated
   WebP with the same frames, timing and looping, lossless or with lossy
   frames that meet the profile's SSIMULACRA2 minimum; Auto picks WebP for
@@ -97,7 +103,7 @@ First stable release.
   closes once nothing is left half-written.
 - Convert writes next to the original by default (`photo.webp` beside
   `photo.jpg`), or with an editable suffix, or into another folder. It can
-  copy the Queue's files and settings, and re-queue skipped rows with
+  copy the Optimize list's files and settings, and re-queue skipped rows with
   **Retry skipped**.
 - Convert options in the app: **Convert HDR to SDR** (Ultra HDR and
   supported gain-map HEIF convert from their SDR base), **Replace
@@ -108,7 +114,7 @@ First stable release.
   image still skips) and **Only keep smaller files**.
 - Statistics gains a Conversions card, and the history records the output
   format of each copy.
-- Queue and Convert lists have a Format column and sort ("PNG → WebP" for
+- Optimize and Convert lists have a Format column and sort ("PNG → WebP" for
   conversions).
 - **More formats.** Besides JPEG, Svelpix now optimizes PNG (oxipng), GIF,
   WebP, TIFF, AVIF and JPEG XL. Lossless formats are recompressed without
@@ -210,6 +216,12 @@ First stable release.
 
 ### Fixed
 
+- Some images could not be converted to GIF, and some valid GIFs could not be
+  converted or resized: they were skipped as `DECODE_FAILED` with "End-Code
+  Not Found". Truncated GIFs are still refused.
+- A damaged GIF whose image data ends too early no longer hangs the app. GIFs
+  whose image data has no end code, or more pixels than the frame, are now
+  skipped as `DECODE_FAILED` when optimizing too.
 - Turning **Replace originals** on or off in the queue keeps the chosen
   backup (folder, trash or none) instead of resetting it to a folder.
 - HEIC on macOS: ImageIO output (light level and mastering display hints on

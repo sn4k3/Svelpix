@@ -307,8 +307,8 @@ convert-drop-hint = 元の画像を残したまま、別の形式に変換しま
 convert-status-running = 変換中…
 convert-status-done = 変換済み
 convert-output-required = 変換する前に出力フォルダーを選択してください。
-convert-copy-queue-files = キューからファイルをコピー
-convert-use-queue-quality = キューのプロファイルを使う
+convert-copy-queue-files = 「{ nav-queue }」からファイルをコピー
+convert-use-queue-quality = 「{ nav-queue }」のプロファイルを使う
 convert-retry-skipped = スキップしたファイルを再試行
 convert-retry-skipped-tooltip = スキップしたファイルを変換リストに戻します（{ $count } 件）
 convert-discard-hdr = HDR を SDR に変換
@@ -340,7 +340,7 @@ convert-target-format-hint =
     TIFF: 印刷、編集、保存用。劣化なし。
     WebP: Web ページ向け。透明部分と GIF アニメーションに対応。
 convert-profile = プロファイル
-convert-profile-hint = キューと同じプロファイル（カスタムを含む）です。各コピーは、プロファイルの SSIMULACRA2 下限を満たす最小のファイルになります。約 90 以上は見分けが難しく、70 は通常サイズで十分きれいです。カスタム プロファイルでは画質（または探索範囲）も決まり、JPEG 設定は JPEG のコピーに適用されます。可逆は対応形式ですべてのピクセルを保ちます。
+convert-profile-hint = 「{ nav-queue }」と同じプロファイル（カスタムを含む）です。各コピーは、プロファイルの SSIMULACRA2 下限を満たす最小のファイルになります。約 90 以上は見分けが難しく、70 は通常サイズで十分きれいです。カスタム プロファイルでは画質（または探索範囲）も決まり、JPEG 設定は JPEG のコピーに適用されます。可逆は対応形式ですべてのピクセルを保ちます。
 convert-quality-range = 適応画質 · { $low }–{ $high }
 convert-png-lossless = PNG は常に可逆圧縮です。
 convert-tiff-lossless = TIFF は常に可逆圧縮です。

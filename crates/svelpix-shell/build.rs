@@ -19,6 +19,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (1, "../svelpix-desktop/assets/symbol.svg"),
             (2, "assets/compress.svg"),
             (3, "assets/convert.svg"),
+            // Lucide icons of the app's profile list.
+            (4, "assets/frame.svg"),
+            (5, "assets/star.svg"),
+            (6, "assets/settings-2.svg"),
+            (7, "assets/fold-vertical.svg"),
+            (8, "assets/minimize.svg"),
+            (9, "assets/scan-search.svg"),
         ] {
             println!("cargo:rerun-if-changed={file}");
             let tree = usvg::Tree::from_data(

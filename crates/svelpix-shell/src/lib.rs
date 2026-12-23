@@ -36,19 +36,39 @@ pub enum Icon {
     App = 1,
     Compress = 2,
     Convert = 3,
+    Lossless = 4,
+    MaximumQuality = 5,
+    Balanced = 6,
+    HighCompression = 7,
+    MaximumCompression = 8,
+    Inspect = 9,
 }
 
 /// One line of the menu: a submenu when it has children, else a command.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub title: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "known_icon"
+    )]
     pub icon: Option<Icon>,
+    /// Draw a line above this entry of a submenu.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub separator: bool,
     /// Returned unchanged in the [`Request`]; only the desktop app reads it.
     #[serde(default, skip_serializing_if = "serde_json::Value::is_null")]
     pub command: serde_json::Value,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub children: Vec<Entry>,
+}
+
+/// An icon this build does not have is left out. Explorer can still hold an
+/// older DLL than the app that saved the menu, and must not lose the menu.
+fn known_icon<'de, D: serde::Deserializer<'de>>(source: D) -> Result<Option<Icon>, D::Error> {
+    let icon = serde_json::Value::deserialize(source)?;
+    Ok(serde_json::from_value(icon).ok())
 }
 
 /// The menu the desktop app saves whenever something in it changes.
@@ -145,10 +165,12 @@ mod tests {
             root: Entry {
                 title: "Férias & más".into(),
                 icon: Some(Icon::App),
+                separator: false,
                 command: serde_json::Value::Null,
                 children: vec![Entry {
                     title: "Balanced".into(),
                     icon: None,
+                    separator: true,
                     command: serde_json::json!({ "x": [1, "é"] }),
                     children: Vec::new(),
                 }],
@@ -159,6 +181,15 @@ mod tests {
         menu.version += 1;
         menu.save(dir.path())?;
         assert!(Menu::load(dir.path()).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn unknown_icons_do_not_hide_the_menu() -> io::Result<()> {
+        let entry: Entry = serde_json::from_str(r#"{ "title": "x", "icon": "from_the_future" }"#)?;
+        assert_eq!((entry.title.as_str(), entry.icon), ("x", None));
+        let entry: Entry = serde_json::from_str(r#"{ "title": "x", "icon": "balanced" }"#)?;
+        assert_eq!(entry.icon, Some(Icon::Balanced));
         Ok(())
     }
 

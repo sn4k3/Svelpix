@@ -97,7 +97,7 @@ pub const SHIPPED_LOCALES: &[LocaleInfo] = &[
     },
 ];
 
-const DOMAINS: &[&str] = &["app", "queue", "settings", "errors", "cli"];
+const DOMAINS: &[&str] = &["app", "queue", "settings", "errors", "cli", "inspect"];
 
 macro_rules! catalog {
     ($loc:literal) => {
@@ -107,6 +107,7 @@ macro_rules! catalog {
             include_str!(concat!("../locales/", $loc, "/settings.ftl")),
             include_str!(concat!("../locales/", $loc, "/errors.ftl")),
             include_str!(concat!("../locales/", $loc, "/cli.ftl")),
+            include_str!(concat!("../locales/", $loc, "/inspect.ftl")),
         ]
     };
 }

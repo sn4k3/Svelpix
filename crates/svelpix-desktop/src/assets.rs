@@ -1,9 +1,10 @@
 //! Icon assets: gpui-kit's default component icons plus the few Lucide icons
 //! the app uses beyond them, instead of embedding the whole catalog.
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use gpui_kit::assets::{Assets, icon_assets};
-use gpui_kit::{AssetSource, Result, SharedString};
+use gpui_kit::{AssetSource, Image, ImageFormat, Result, SharedString};
 
 // `Symbol` icons the UI uses that the default component bundle lacks. Add a
 // name here when the UI starts using a new one; `every_used_icon_loads` fails
@@ -24,10 +25,12 @@ icon_assets!(
         ImagePlus,
         Images,
         Lightbulb,
+        MapPin,
         MessageCircleQuestionMark,
         Pin,
         RefreshCw,
         Scaling,
+        ScanSearch,
         PinOff,
         ShieldAlert,
         ShieldCheck,
@@ -35,6 +38,14 @@ icon_assets!(
         SquareSplitHorizontal
     ]
 );
+
+/// The app symbol shown in the title bars.
+pub fn logo() -> Arc<Image> {
+    Arc::new(Image::from_bytes(
+        ImageFormat::Svg,
+        include_bytes!("../assets/symbol.svg").to_vec(),
+    ))
+}
 
 /// The application's asset source: the selected extras, then the defaults.
 #[derive(Debug, Clone, Copy)]

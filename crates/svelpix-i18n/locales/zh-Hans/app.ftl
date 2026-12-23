@@ -307,8 +307,8 @@ convert-drop-hint = 将图像转换为其他格式并保留原始文件。
 convert-status-running = 正在转换…
 convert-status-done = 已转换
 convert-output-required = 请先选择输出文件夹，再开始转换。
-convert-copy-queue-files = 从队列复制文件
-convert-use-queue-quality = 使用队列的配置文件
+convert-copy-queue-files = 从“{ nav-queue }”复制文件
+convert-use-queue-quality = 使用“{ nav-queue }”的配置文件
 convert-retry-skipped = 重试已跳过的文件
 convert-retry-skipped-tooltip = 将已跳过的文件移回转换列表（{ $count } 个）
 convert-discard-hdr = 将 HDR 转换为 SDR
@@ -340,7 +340,7 @@ convert-target-format-hint =
     TIFF：打印、编辑和存档，无损。
     WebP：网页，支持透明和 GIF 动画。
 convert-profile = 配置文件
-convert-profile-hint = 与队列相同的配置文件，包括自定义配置文件。每个副本都会取仍能达到该配置文件最低 SSIMULACRA2 分数的最小文件：约 90 及以上很难看出差别，70 在正常尺寸下效果良好。自定义配置文件还会设定质量（或搜索范围），其 JPEG 设置用于 JPEG 副本。无损会在支持的格式中保留每个像素。
+convert-profile-hint = 与“{ nav-queue }”相同的配置文件，包括自定义配置文件。每个副本都会取仍能达到该配置文件最低 SSIMULACRA2 分数的最小文件：约 90 及以上很难看出差别，70 在正常尺寸下效果良好。自定义配置文件还会设定质量（或搜索范围），其 JPEG 设置用于 JPEG 副本。无损会在支持的格式中保留每个像素。
 convert-quality-range = 自适应质量 · { $low }–{ $high }
 convert-png-lossless = PNG 始终使用无损压缩。
 convert-tiff-lossless = TIFF 始终使用无损压缩。

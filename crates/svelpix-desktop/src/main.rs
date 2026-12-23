@@ -9,11 +9,13 @@ mod explorer_job;
 mod explorer_menu;
 #[cfg(target_os = "linux")]
 mod gpu_fallback;
+mod inspector;
 mod instance;
 mod job;
 mod logging;
 mod model;
 mod preview;
+mod rows;
 mod theme;
 
 use std::ffi::OsString;
