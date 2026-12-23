@@ -45,7 +45,8 @@ required checks are owner-side settings and are not configured yet.
 ## Coding standards
 
 - Idiomatic Rust, small modules, documented invariants. `unsafe` is denied
-  workspace-wide; FFI lives in third-party crates.
+  workspace-wide except in the modules [ADR 0017](docs/adr/0017-system-codecs-unsafe-exception.md)
+  and [ADR 0019](docs/adr/0019-explorer-context-menu.md) list.
 - No panics on untrusted input: parsers and codecs return errors.
 - One engine for every interface. The core crates must not depend on the GUI,
   CLI or MCP crates.

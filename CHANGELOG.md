@@ -45,6 +45,12 @@ First stable release.
   back as BigTIFF, with the same checks as classic TIFF, and can be
   converted to other formats. They were skipped before. TIFF copies that
   would pass 4 GiB are written as BigTIFF automatically.
+- **Faster scoring and encoding.** Quality scoring uses AVX2 and FMA on
+  Intel and AMD CPUs that have them, about 3 times faster with identical
+  scores. Lossless WebP encodes photos about 20 times faster, for files up to
+  1% larger. AVIF encodes in parallel tiles, for files up to 2% larger on the
+  photos tested. Conversions and scored WebP, AVIF, JPEG XL and HEIC need
+  fewer trial encodes to find the lowest quality that meets the profile.
 - **List keys.** In the queue and the Convert list, the arrow keys, Home,
   End, Page Up and Page Down move the selection and scroll (Shift extends
   it), and Delete removes the selected rows after a confirmation.

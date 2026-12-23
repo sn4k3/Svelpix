@@ -29,6 +29,7 @@ use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, Skipped, ValidationCheck, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
+use crate::search::QualitySearch;
 
 mod conversion;
 mod raster;
@@ -895,8 +896,9 @@ fn run(
             .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?;
         Ok((full, score))
     };
-    // Binary search for the lowest passing quality.
-    let (mut lo, mut hi) = QUALITY_RANGE;
+    // Search for the lowest passing quality.
+    let (lo, hi) = QUALITY_RANGE;
+    let mut search = QualitySearch::new(lo, hi);
     let mut best = match encode(hi) {
         Ok((bytes, score)) if score >= options.min_score => (hi, bytes, score),
         Ok((_, score)) => {
@@ -910,14 +912,16 @@ fn run(
         }
         Err((r, d)) => return skip(r, d),
     };
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        match encode(mid) {
-            Ok((bytes, score)) if score >= options.min_score => {
-                hi = mid;
-                best = (mid, bytes, score);
+    search.record(hi, best.2 - options.min_score, true);
+    while let Some(quality) = search.next() {
+        match encode(quality) {
+            Ok((bytes, score)) => {
+                let passed = score >= options.min_score;
+                search.record(quality, score - options.min_score, passed);
+                if passed {
+                    best = (quality, bytes, score);
+                }
             }
-            Ok(_) => lo = mid,
             Err((r, d)) => return skip(r, d),
         }
     }

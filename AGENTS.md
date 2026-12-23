@@ -40,7 +40,7 @@ Core crates never depend on GUI, CLI or MCP crates. All interfaces call the same
 - Never modify, move or delete an original. Every write goes through `svelpix_runtime::writer::write_output` (temporary file in the destination, verify, no-clobber commit).
 - Unsupported or unsafe input (HDR gain map, motion photo, unknown trailing data, unusual metadata layout, unsupported JPEG variant) is skipped with a `ReasonCode`. Never add a silent fallback that weakens this.
 - Changes to container parsing, metadata or skip rules need regression tests.
-- No panics on untrusted input; `unsafe` is denied outside the system codec modules in `svelpix-syscodec` (WIC on Windows, ImageIO on macOS, libheif on Linux), the libwebp animation encoder module in `svelpix-codecs` (`lossless::animation::libwebp`) and the COM modules of `svelpix-shell` (`extension`, `registration`). Every unsafe block there needs a safety comment ([ADR 0017](docs/adr/0017-system-codecs-unsafe-exception.md), [ADR 0019](docs/adr/0019-explorer-context-menu.md)).
+- No panics on untrusted input; `unsafe` is denied outside the system codec modules in `svelpix-syscodec` (WIC on Windows, ImageIO on macOS, libheif on Linux), the libwebp animation encoder module in `svelpix-codecs` (`lossless::animation::libwebp`), the CPU dispatch of its metric (`metric::kernels`) and the COM modules of `svelpix-shell` (`extension`, `registration`). Every unsafe block there needs a safety comment ([ADR 0017](docs/adr/0017-system-codecs-unsafe-exception.md), [ADR 0019](docs/adr/0019-explorer-context-menu.md)).
 
 ## Contracts (stable, independent of branding and language)
 

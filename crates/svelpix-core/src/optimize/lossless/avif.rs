@@ -11,6 +11,7 @@ use super::{
     Optimized, Profile, ReasonCode, ValidationOutcome, check, exif_rewrite, reason, skip, validate,
 };
 use crate::regions::{REGION_MARGIN, select_regions};
+use crate::search::{QualitySearch, margin};
 
 type Failure = (ReasonCode, String);
 
@@ -118,7 +119,7 @@ pub(super) fn optimize(
     let mut search = || {
         let raster = source.decode().map_err(failure)?;
         let reference = Reference::new(source, &raster, policy.profile)?;
-        let (mut low, mut high) = match policy.profile {
+        let (low, high) = match policy.profile {
             Profile::Custom(p) if !p.is_valid() => {
                 return Err((
                     ReasonCode::UnsupportedOperation,
@@ -130,17 +131,13 @@ pub(super) fn optimize(
             _ => (1, 100),
         };
         let mut best: Option<(Vec<u8>, CandidateSummary)> = None;
-        for trial in 0..policy.profile.candidate_budget() {
+        let mut search = QualitySearch::new(low, high);
+        for _ in 0..policy.profile.candidate_budget() {
             if cancel.load(Ordering::Relaxed) {
                 return Err((ReasonCode::Cancelled, "cancelled".into()));
             }
-            if low > high {
+            let Some(quality) = search.next() else {
                 break;
-            }
-            let quality = if trial == 0 {
-                high
-            } else {
-                low + (high - low) / 2
             };
             let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
             let bytes = source
@@ -170,19 +167,14 @@ pub(super) fn optimize(
                 passed,
             };
             evaluated.push(summary.clone());
-            if passed {
-                if best
+            if passed
+                && best
                     .as_ref()
                     .is_none_or(|(current, _)| bytes.len() < current.len())
-                {
-                    best = Some((bytes, summary));
-                }
-                high = quality - 1;
-            } else if trial == 0 {
-                break;
-            } else {
-                low = quality + 1;
+            {
+                best = Some((bytes, summary));
             }
+            search.record(quality, margin(score, worst, reference.threshold), passed);
         }
         best.ok_or_else(|| {
             (

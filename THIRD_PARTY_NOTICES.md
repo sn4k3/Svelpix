@@ -374,6 +374,15 @@ SOFTWARE.
   Binary distributions must include the BSD-2-Clause license text and this
   copyright line.
 
+### yuvxyb 0.4.2 and yuvxyb-math 0.1.1
+
+- Used for: colour conversion, through ssimulacra2.
+- License: MIT, Copyright (c) 2022 Josh Holmer.
+- Derived code: the XYB conversion and cube root in
+  `crates/svelpix-codecs/src/metric/kernels.rs`. The cube root is a port of
+  FreeBSD's `cbrtf`, Copyright (C) 1993 by Sun Microsystems, Inc.; its
+  permission notice is kept in that file.
+
 ### butteraugli 0.10.0
 
 - Used for: the informational secondary metric in validation reports

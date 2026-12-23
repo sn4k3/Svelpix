@@ -4,6 +4,7 @@ use super::{
     Optimized, Profile, ReasonCode, ValidationOutcome, Webp, check, exif_rewrite, reason, skip,
 };
 use crate::regions::{REGION_MARGIN, select_regions};
+use crate::search::{QualitySearch, margin};
 use std::sync::atomic::{AtomicBool, Ordering};
 use svelpix_codecs::{ColorProfile, MetricReference, Rect};
 
@@ -58,6 +59,11 @@ impl Reference {
             regions,
             threshold,
         })
+    }
+
+    /// How far a measurement is above (or below) the gates.
+    fn margin(&self, result: &Measurement) -> f64 {
+        margin(result.score, result.worst, self.threshold)
     }
 
     fn measure(&self, encoded: &Webp<'_>) -> Result<Measurement, Failure> {
@@ -115,7 +121,7 @@ pub(super) fn optimize(
         return skip(ReasonCode::Cancelled, "cancelled", evaluated);
     }
     let mut search = || -> Result<Vec<u8>, Failure> {
-        let (mut low, mut high) = match policy.profile {
+        let (low, high) = match policy.profile {
             Profile::Custom(p) if !p.is_valid() => {
                 return Err((
                     ReasonCode::UnsupportedOperation,
@@ -134,19 +140,14 @@ pub(super) fn optimize(
         };
         let reference = Reference::new(source, policy.profile)?;
         let mut best: Option<Vec<u8>> = None;
-        // Test the ceiling first. Bisect toward the lowest passing quality,
-        // keeping the smallest complete RIFF across all successful trials.
-        for trial in 0..policy.profile.candidate_budget() {
+        // Search for the lowest passing quality, keeping the smallest complete RIFF across all successful trials.
+        let mut search = QualitySearch::new(low, high);
+        for _ in 0..policy.profile.candidate_budget() {
             if cancel.load(Ordering::Relaxed) {
                 return Err((ReasonCode::Cancelled, "cancelled".into()));
             }
-            if low > high {
+            let Some(quality) = search.next() else {
                 break;
-            }
-            let quality = if trial == 0 {
-                high
-            } else {
-                low + (high - low) / 2
             };
             let bytes = source
                 .encode(
@@ -170,15 +171,7 @@ pub(super) fn optimize(
             if passed && best.as_ref().is_none_or(|b| bytes.len() < b.len()) {
                 best = Some(bytes)
             }
-            // Quality is monotone: if the ceiling fails, nothing lower passes.
-            if !passed && trial == 0 {
-                break;
-            }
-            if passed {
-                high = quality - 1;
-            } else {
-                low = quality + 1;
-            }
+            search.record(quality, reference.margin(&result), passed);
         }
         best.ok_or_else(|| {
             (

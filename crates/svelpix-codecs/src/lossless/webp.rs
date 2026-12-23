@@ -6,6 +6,9 @@ use webp::{Decoder, Encoder, WebPConfig};
 
 const INVALID: Error = Error::Invalid("WebP");
 const ANIMATION: Error = Error::Unsupported("animated WebP");
+/// Lossless coding effort. 100 also tries every coding mode exhaustively,
+/// which took about 20 times longer on photos for files 0.3-0.9% smaller.
+const LOSSLESS_EFFORT: f32 = 75.0;
 
 fn encode_pixels(
     image: &Samples,
@@ -41,7 +44,11 @@ fn encode_pixels(
     config.exact = 1;
     config.alpha_quality = 100;
     config.use_sharp_yuv = i32::from(sharp_yuv && !lossless);
-    config.quality = if lossless { 100.0 } else { f32::from(quality) };
+    config.quality = if lossless {
+        LOSSLESS_EFFORT
+    } else {
+        f32::from(quality)
+    };
     Encoder::from_rgba(&rgba, width, height)
         .encode_advanced(&config)
         .map(|bytes| bytes.to_vec())
@@ -478,7 +485,7 @@ impl<'a> Webp<'a> {
         config.exact = 1;
         config.alpha_quality = 100;
         config.quality = if self.lossless {
-            100.0
+            LOSSLESS_EFFORT
         } else {
             f32::from(quality)
         };

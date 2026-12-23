@@ -8,6 +8,8 @@
 //! Callers must check image dimensions against their resource budget
 //! *before* calling [`decode_jpeg`]; see [`decoded_size_bytes`].
 
+use std::sync::OnceLock;
+
 use serde::Serialize;
 use thiserror::Error;
 
@@ -342,52 +344,58 @@ impl std::fmt::Debug for MetricReference {
     }
 }
 
+/// Linear value of every 8-bit sRGB code, computed by the metric's own
+/// conversion so that looking it up changes no score.
+fn srgb_to_linear() -> Result<&'static [f32; 256], CodecError> {
+    use ssimulacra2::{ColorPrimaries, LinearRgb, Rgb, TransferCharacteristic};
+    static TABLE: OnceLock<[f32; 256]> = OnceLock::new();
+
+    if let Some(table) = TABLE.get() {
+        return Ok(table);
+    }
+    let codes = (0..=255u8)
+        .map(|v| [f32::from(v) * (1.0 / 255.0); 3])
+        .collect();
+    // The sRGB transfer function and primaries.
+    let rgb = Rgb::new(
+        codes,
+        256,
+        1,
+        TransferCharacteristic::SRGB,
+        ColorPrimaries::BT709,
+    )
+    .map_err(|e| CodecError::Metric(format!("{e:?}")))?;
+    let linear = LinearRgb::try_from(rgb).map_err(|e| CodecError::Metric(format!("{e:?}")))?;
+    let mut table = [0.0; 256];
+    for (value, rgb) in table.iter_mut().zip(linear.data()) {
+        *value = rgb[0];
+    }
+    Ok(TABLE.get_or_init(|| table))
+}
+
 fn to_linear(
     img: &DecodedImage,
     profile: Option<&ColorProfile>,
-) -> Result<ssimulacra2::LinearRgb, CodecError> {
-    use ssimulacra2::{ColorPrimaries, Rgb, TransferCharacteristic};
-
+) -> Result<Vec<[f32; 3]>, CodecError> {
     if let Some(p) = profile {
-        let data = p.linearize(img)?;
-        return ssimulacra2::LinearRgb::new(data, usize::from(img.width), usize::from(img.height))
-            .map_err(|e| CodecError::Metric(format!("{e:?}")));
+        return p.linearize(img);
     }
-
-    let scale = 1.0 / 255.0;
-    let data: Vec<[f32; 3]> = match img.layout {
+    // Untagged or sRGB-equivalent.
+    let table = srgb_to_linear()?;
+    Ok(match img.layout {
         PixelLayout::Gray => img
             .pixels
             .iter()
-            .map(|&g| {
-                let v = f32::from(g) * scale;
-                [v, v, v]
-            })
+            .map(|&v| [table[usize::from(v)]; 3])
             .collect(),
         PixelLayout::Rgb => img
             .pixels
             .as_chunks::<3>()
             .0
             .iter()
-            .map(|p| {
-                [
-                    f32::from(p[0]) * scale,
-                    f32::from(p[1]) * scale,
-                    f32::from(p[2]) * scale,
-                ]
-            })
+            .map(|p| p.map(|v| table[usize::from(v)]))
             .collect(),
-    };
-    // Untagged or sRGB-equivalent: the sRGB transfer function and primaries.
-    let rgb = Rgb::new(
-        data,
-        usize::from(img.width),
-        usize::from(img.height),
-        TransferCharacteristic::SRGB,
-        ColorPrimaries::BT709,
-    )
-    .map_err(|e| CodecError::Metric(format!("{e:?}")))?;
-    ssimulacra2::LinearRgb::try_from(rgb).map_err(|e| CodecError::Metric(format!("{e:?}")))
+    })
 }
 
 /// Linear RGB of rows `[y, y + n)` of `img`, for the banded metric. The
@@ -407,7 +415,7 @@ fn linear_rows<'a>(
         let band = img
             .crop(rect)
             .ok_or_else(|| CodecError::Metric("row out of range".into()))?;
-        let mut rows = to_linear(&band, profile)?.into_data();
+        let mut rows = to_linear(&band, profile)?;
         if let Some(g) = gain {
             g.apply_rows(
                 &mut rows,
@@ -652,8 +660,8 @@ mod tests {
                     .ssimulacra2(&b)
                     .expect("ours");
                 let theirs = ssimulacra2::compute_frame_ssimulacra2(
-                    to_linear(&a, profile).expect("a"),
-                    to_linear(&b, profile).expect("b"),
+                    crate_linear(&a, profile),
+                    crate_linear(&b, profile),
                 )
                 .expect("crate");
                 assert_eq!(
@@ -663,6 +671,31 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// Linear RGB of a whole image, converted by the reference crate unless
+    /// a profile applies.
+    fn crate_linear(img: &DecodedImage, profile: Option<&ColorProfile>) -> ssimulacra2::LinearRgb {
+        use ssimulacra2::{ColorPrimaries, LinearRgb, Rgb, TransferCharacteristic};
+        let (w, h) = (usize::from(img.width), usize::from(img.height));
+        if let Some(p) = profile {
+            return LinearRgb::new(p.linearize(img).expect("linear"), w, h).expect("size");
+        }
+        let ch = img.layout.channels();
+        let data = img
+            .pixels
+            .chunks_exact(ch)
+            .map(|p| [0, 1, 2].map(|c| f32::from(p[c % ch]) * (1.0 / 255.0)))
+            .collect();
+        let rgb = Rgb::new(
+            data,
+            w,
+            h,
+            TransferCharacteristic::SRGB,
+            ColorPrimaries::BT709,
+        )
+        .expect("rgb");
+        LinearRgb::try_from(rgb).expect("linear")
     }
 
     #[test]

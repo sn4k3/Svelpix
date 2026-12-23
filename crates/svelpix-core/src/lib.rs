@@ -9,6 +9,7 @@ pub mod policy;
 mod prepare;
 pub mod reason;
 pub mod regions;
+mod search;
 pub mod validate;
 
 pub use export::{

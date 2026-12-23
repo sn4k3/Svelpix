@@ -27,6 +27,7 @@ use crate::optimize::lossless::{exif_rewrite, reason};
 use crate::optimize::{CheckStatus, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
+use crate::search::QualitySearch;
 
 pub(super) type Failure = (ReasonCode, String);
 
@@ -126,8 +127,8 @@ pub(super) struct Encoded {
     note: &'static str,
 }
 
-/// Binary search for the lowest quality in `QUALITY_RANGE` whose output
-/// scores at least `target`.
+/// Search for the lowest quality in `QUALITY_RANGE` whose output scores at
+/// least `target`.
 fn search(
     target: f64,
     cancel: &AtomicBool,
@@ -153,7 +154,8 @@ pub(super) fn search_range(
         candidates += 1;
         encode(quality)
     };
-    let (mut lo, mut hi) = quality_range;
+    let (lo, hi) = quality_range;
+    let mut search = QualitySearch::new(lo, hi);
     let mut best = match trial(hi)? {
         (bytes, score) if score >= target => (hi, bytes, score),
         // The highest quality is the closest this format comes to the target.
@@ -174,21 +176,13 @@ pub(super) fn search_range(
             ));
         }
     };
-    while hi - lo > 1 {
-        let mid = lo + (hi - lo) / 2;
-        match trial(mid)? {
-            (bytes, score) if score >= target => {
-                hi = mid;
-                best = (mid, bytes, score);
-            }
-            _ => lo = mid,
-        }
-    }
-    // A single quality (a fixed custom profile) was already tried.
-    if lo == quality_range.0 && lo < quality_range.1 {
-        let (bytes, score) = trial(lo)?;
-        if score >= target {
-            best = (lo, bytes, score);
+    search.record(hi, best.2 - target, true);
+    while let Some(quality) = search.next() {
+        let (bytes, score) = trial(quality)?;
+        let passed = score >= target;
+        search.record(quality, score - target, passed);
+        if passed {
+            best = (quality, bytes, score);
         }
     }
     let (quality, bytes, score) = best;

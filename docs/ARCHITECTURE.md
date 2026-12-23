@@ -66,7 +66,10 @@ for the available paths.
    highest skipped quality is tried once and, if it passes, the bisection runs
    between the two. The estimate only orders the search; it never accepts a
    candidate. After that, then a progressive variant is tried at the chosen
-   quality. The number of candidates is capped per profile.
+   quality. The number of candidates is capped per profile. Conversions,
+   resized exports and scored WebP, AVIF, JPEG XL and HEIC try the highest
+   quality first and then interpolate the scores to pick the next one
+   (`svelpix_core::search`), which takes fewer trials than a bisection.
    Every candidate is spliced after the original metadata prefix, parsed
    again, decoded again and scored at full resolution. If the global score
    passes, the candidate is also scored on up to six fixed 256×256 regions

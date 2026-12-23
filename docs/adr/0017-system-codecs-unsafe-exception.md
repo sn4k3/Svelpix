@@ -50,6 +50,12 @@ owner that frees them, libwebp's output is copied before it is freed, and its
 errors reach the caller as text. Its output is checked by a separate
 pure-Rust decoder (`image-webp`), never by libwebp itself.
 
+`svelpix-codecs`'s `metric::kernels` also has one unsafe call. The metric's
+loops are safe Rust compiled twice on x86-64, the second time with AVX2 and
+FMA enabled; calling that copy is unsafe only because the CPU must support
+both, which is checked at run time immediately before
+([ADR 0013](0013-streamed-metric.md)).
+
 Linux specifics: `heif_init` is called once when present (libheif 1.13 and
 later) and never paired with `heif_deinit`, so plugins stay loaded. Callback
 code that libheif calls never panics.

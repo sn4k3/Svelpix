@@ -215,6 +215,21 @@ fn subsampling(sampling: ChromaSampling) -> (usize, usize) {
     }
 }
 
+/// Tiles to encode in parallel. It depends only on the image, never on the
+/// machine, so the same input always gives the same file.
+fn tiles(width: usize, height: usize, sampling: ChromaSampling) -> usize {
+    // Smaller tiles are faster but compress less: on 1920x1200 photos this
+    // size cost 0.5-1.7%, and 512x512 cost 2.5-4.2%.
+    const TILE_PIXELS: usize = 1024 * 1024;
+    const MAX_TILES: usize = 16;
+    // rav1e 0.8.1 rounds 4:2:2 tiles to an even width, and at some sizes the
+    // stream then does not decode. Leave the split to the encoder (0).
+    if sampling == ChromaSampling::Cs422 {
+        return 0;
+    }
+    (width * height / TILE_PIXELS).clamp(1, MAX_TILES)
+}
+
 impl Raster {
     pub(super) fn from_rgb(image: &DecodedImage, use_icc: bool) -> Result<Self, Error> {
         let dimensions = (image.width, image.height);
@@ -439,6 +454,7 @@ impl Raster {
                 transfer_characteristics: signal.transfer,
                 matrix_coefficients: signal.matrix,
             }),
+            tiles: tiles(width, height, signal.sampling),
             still_picture: true,
             low_latency: true,
             min_key_frame_interval: 0,
@@ -446,8 +462,10 @@ impl Raster {
             quantizer: usize::from(quantizer.max(1)),
             ..EncoderConfig::with_speed_preset(speed.min(10))
         };
+        // 0 threads: tiles run on the shared rayon pool, so a batch never uses
+        // more threads than the machine has.
         let mut encoder = Config::new()
-            .with_threads(1)
+            .with_threads(0)
             .with_encoder_config(settings)
             .new_context::<T>()
             .map_err(|e| Error::Encode(e.to_string()))?;
@@ -493,5 +511,74 @@ impl Raster {
             }
         }
         Err(Error::Encode("AVIF encoder produced no packet".into()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn raster(width: u16, height: u16, sampling: ChromaSampling) -> Raster {
+        let image = crate::synthetic::photo_like(width, height);
+        let mut raster = Raster::from_rgb(&image, false).expect("raster");
+        let (dx, dy) = subsampling(sampling);
+        if sampling != ChromaSampling::Cs444 {
+            raster.signal.sampling = sampling;
+            raster.signal.matrix = MatrixCoefficients::BT709;
+            let (w, h) = (usize::from(width), usize::from(height));
+            for plane in &mut raster.planes[1..] {
+                let full = std::mem::take(plane);
+                *plane = (0..h.div_ceil(dy))
+                    .flat_map(|y| (0..w.div_ceil(dx)).map(move |x| y * dy * w + x * dx))
+                    .map(|i| full[i])
+                    .collect();
+            }
+        }
+        raster
+    }
+
+    /// Sizes around the tile and superblock edges, for both tiled layouts,
+    /// give a stream an independent decoder reads at the right size.
+    #[test]
+    fn tiled_encodes_decode() {
+        use ChromaSampling::{Cs420, Cs444};
+        let sizes = [(2049, 1025), (8190, 258), (258, 8190)];
+        for (width, height) in sizes {
+            for sampling in [Cs420, Cs444] {
+                assert!(tiles(width.into(), height.into(), sampling) > 1);
+                let (payload, _) = raster(width, height, sampling)
+                    .encode(120, 10)
+                    .expect("encode");
+                check_obus(&payload).expect("obus");
+                let mut decoder = Decoder::new(DecodeConfig {
+                    n_threads: 1,
+                    max_frame_delay: 1,
+                    ..DecodeConfig::default()
+                })
+                .expect("decoder");
+                decoder.send_packet(&Packet::new(&payload)).expect("send");
+                let frame = decoder.receive_frame().expect("decode").expect("frame");
+                assert_eq!(
+                    (frame.width(), frame.height()),
+                    (width.into(), height.into()),
+                    "{sampling:?}"
+                );
+            }
+        }
+    }
+
+    /// The number of threads changes the time, never the file.
+    #[test]
+    fn output_does_not_depend_on_the_thread_count() {
+        let raster = raster(2050, 1030, ChromaSampling::Cs420);
+        assert!(tiles(2050, 1030, ChromaSampling::Cs420) > 1);
+        let encode = |threads| {
+            rayon::ThreadPoolBuilder::new()
+                .num_threads(threads)
+                .build()
+                .expect("pool")
+                .install(|| raster.encode(100, 10).expect("encode").0)
+        };
+        assert_eq!(encode(1), encode(6));
     }
 }

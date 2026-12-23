@@ -20,12 +20,14 @@
 //!
 //! The arithmetic (operation order, `mul_add`, f64 accumulation) is copied
 //! from ssimulacra2-rs 0.5.1, Copyright (c) 2022-2022, the rav1e contributors,
-//! BSD-2-Clause (see `THIRD_PARTY_NOTICES.md`).
+//! BSD-2-Clause (see `THIRD_PARTY_NOTICES.md`). The inner loops are in
+//! [`kernels`], which also runs them with AVX2 and FMA where the CPU has them.
 
 use rayon::prelude::*;
-use ssimulacra2::{LinearRgb, Xyb};
 
 use crate::CodecError;
+
+mod kernels;
 
 const NUM_SCALES: usize = 6;
 /// Rows converted per parallel task (even, so 2×2 downscale blocks never
@@ -66,10 +68,6 @@ mod gauss {
 
 const _: () = assert!(BAND.is_multiple_of(2) && BATCH.is_multiple_of(BAND));
 const _: () = assert!(RING.is_multiple_of(BATCH) && RING > 2 * BATCH + gauss::RADIUS);
-
-fn metric_error<E: std::fmt::Debug>(e: E) -> CodecError {
-    CodecError::Metric(format!("{e:?}"))
-}
 
 /// Planar XYB (made positive, as in the reference) of one scale.
 #[derive(Debug, Clone)]
@@ -125,37 +123,10 @@ fn convert(
         .try_for_each(|(k, (((xs, ys), bs), down))| {
             let n = xs.len() / width;
             let lin = level.rows(width, y0 + k * BAND, n)?;
-            downscale_band(&lin, width, n, down);
-            let xyb = Xyb::from(LinearRgb::new(lin, width, n).map_err(metric_error)?);
-            for (j, p) in xyb.data().iter().enumerate() {
-                // make_positive_xyb
-                bs[j] = (p[2] - p[1]) + 0.55;
-                xs[j] = p[0].mul_add(14.0, 0.42);
-                ys[j] = p[1] + 0.01;
-            }
+            kernels::downscale(&lin, width, n, down);
+            kernels::xyb(&lin, xs, ys, bs);
             Ok::<(), CodecError>(())
         })
-}
-
-/// 2×2 box downscale of one band (edge pixels repeated), as in the reference.
-fn downscale_band(lin: &[[f32; 3]], width: usize, rows: usize, out: &mut [[f32; 3]]) {
-    let out_w = width.div_ceil(2);
-    let normalize = 1f32 / 4.0;
-    for (oy, out_row) in out.chunks_exact_mut(out_w).enumerate() {
-        let r = [2 * oy, (2 * oy + 1).min(rows - 1)];
-        for (ox, o) in out_row.iter_mut().enumerate() {
-            let cols = [2 * ox, (2 * ox + 1).min(width - 1)];
-            for c in 0..3 {
-                let mut sum = 0f32;
-                for &yy in &r {
-                    for &xx in &cols {
-                        sum += lin[yy * width + xx][c];
-                    }
-                }
-                o[c] = sum * normalize;
-            }
-        }
-    }
 }
 
 /// A whole level as planar XYB, plus the next level's linear RGB.
@@ -202,52 +173,6 @@ fn pyramid_from(
     Ok(scales)
 }
 
-fn horizontal_row(input: &[f32], output: &mut [f32]) {
-    use gauss::{
-        MUL_IN_1, MUL_IN_3, MUL_IN_5, MUL_PREV_1, MUL_PREV_3, MUL_PREV_5, MUL_PREV2_1, MUL_PREV2_3,
-        MUL_PREV2_5, RADIUS,
-    };
-    let w = input.len() as isize;
-    let r = RADIUS as isize;
-    let (mut prev_1, mut prev_3, mut prev_5) = (0f32, 0f32, 0f32);
-    let (mut prev2_1, mut prev2_3, mut prev2_5) = (0f32, 0f32, 0f32);
-    let mut n = -r + 1;
-    while n < w {
-        let left = n - r - 1;
-        let right = n + r - 1;
-        let left_val = if left >= 0 { input[left as usize] } else { 0.0 };
-        let right_val = if right < w {
-            input[right as usize]
-        } else {
-            0.0
-        };
-        let sum = left_val + right_val;
-
-        let mut out_1 = sum * MUL_IN_1;
-        let mut out_3 = sum * MUL_IN_3;
-        let mut out_5 = sum * MUL_IN_5;
-
-        out_1 = MUL_PREV2_1.mul_add(prev2_1, out_1);
-        out_3 = MUL_PREV2_3.mul_add(prev2_3, out_3);
-        out_5 = MUL_PREV2_5.mul_add(prev2_5, out_5);
-        prev2_1 = prev_1;
-        prev2_3 = prev_3;
-        prev2_5 = prev_5;
-
-        out_1 = MUL_PREV_1.mul_add(prev_1, out_1);
-        out_3 = MUL_PREV_3.mul_add(prev_3, out_3);
-        out_5 = MUL_PREV_5.mul_add(prev_5, out_5);
-        prev_1 = out_1;
-        prev_3 = out_3;
-        prev_5 = out_5;
-
-        if n >= 0 {
-            output[n as usize] = out_1 + out_3 + out_5;
-        }
-        n += 1;
-    }
-}
-
 /// Row `y` of a ring of rows.
 fn ring_row(ring: &[f32], width: usize, y: usize) -> &[f32] {
     let slot = y % RING;
@@ -261,6 +186,8 @@ struct Pipe {
     prev: Vec<f32>,
     prev2: Vec<f32>,
     out: Vec<f32>,
+    /// Stands in for the rows above and below the image.
+    zero: Vec<f32>,
 }
 
 /// Inputs of the five blurs, as in the reference: s11, s22, s12, mu1, mu2.
@@ -288,6 +215,7 @@ impl Pipe {
             prev: vec![0.0; 3 * width],
             prev2: vec![0.0; 3 * width],
             out: vec![0.0; width],
+            zero: vec![0.0; width],
         }
     }
 
@@ -305,8 +233,8 @@ impl Pipe {
                     let y = y0 + i;
                     let (ar, br) = (&a[y * width..(y + 1) * width], ring_row(b, width, y));
                     match input {
-                        Input::Ref => horizontal_row(ar, out),
-                        Input::Dist => horizontal_row(br, out),
+                        Input::Ref => kernels::horizontal(ar, out),
+                        Input::Dist => kernels::horizontal(br, out),
                         Input::RefSquared | Input::DistSquared | Input::Product => {
                             let (p, q) = match input {
                                 Input::RefSquared => (ar, ar),
@@ -316,7 +244,7 @@ impl Pipe {
                             for ((t, &p1), &p2) in tmp.iter_mut().zip(p).zip(q) {
                                 *t = p1 * p2;
                             }
-                            horizontal_row(tmp, out);
+                            kernels::horizontal(tmp, out);
                         }
                     }
                 },
@@ -324,38 +252,28 @@ impl Pipe {
     }
 
     /// One step `n` of the vertical recurrence (`n` from `-RADIUS + 1`); the
-    /// output row is written when `n >= 0`.
+    /// output row holds row `n` when `n >= 0`, and nothing useful before.
     fn vertical(&mut self, n: isize, width: usize, height: usize) {
-        use gauss::{
-            RADIUS, VERT_MUL_IN_1, VERT_MUL_IN_3, VERT_MUL_IN_5, VERT_MUL_PREV_1, VERT_MUL_PREV_3,
-            VERT_MUL_PREV_5,
-        };
-        let r = RADIUS as isize;
+        let r = gauss::RADIUS as isize;
         let top = n - r - 1;
         let bottom = n + r - 1;
-        let top_row = (top >= 0).then(|| ring_row(&self.ring, width, top as usize));
-        let bottom_row =
-            (bottom < height as isize).then(|| ring_row(&self.ring, width, bottom as usize));
-        let (prev, prev2) = (&mut self.prev, &mut self.prev2);
-        for x in 0..width {
-            let sum = top_row.map_or(0.0, |r| r[x]) + bottom_row.map_or(0.0, |r| r[x]);
-            let (i1, i3, i5) = (x, x + width, x + 2 * width);
-            let out1 = prev[i1].mul_add(VERT_MUL_PREV_1, prev2[i1]);
-            let out3 = prev[i3].mul_add(VERT_MUL_PREV_3, prev2[i3]);
-            let out5 = prev[i5].mul_add(VERT_MUL_PREV_5, prev2[i5]);
-            let out1 = sum.mul_add(VERT_MUL_IN_1, -out1);
-            let out3 = sum.mul_add(VERT_MUL_IN_3, -out3);
-            let out5 = sum.mul_add(VERT_MUL_IN_5, -out5);
-            prev2[i1] = prev[i1];
-            prev2[i3] = prev[i3];
-            prev2[i5] = prev[i5];
-            prev[i1] = out1;
-            prev[i3] = out3;
-            prev[i5] = out5;
-            if n >= 0 {
-                self.out[x] = out1 + out3 + out5;
-            }
-        }
+        let top_row = if top >= 0 {
+            ring_row(&self.ring, width, top as usize)
+        } else {
+            &self.zero
+        };
+        let bottom_row = if bottom < height as isize {
+            ring_row(&self.ring, width, bottom as usize)
+        } else {
+            &self.zero
+        };
+        kernels::vertical(
+            top_row,
+            bottom_row,
+            &mut self.prev,
+            &mut self.prev2,
+            &mut self.out,
+        );
     }
 }
 
@@ -417,7 +335,6 @@ impl<'a> ChannelStream<'a> {
     }
 
     fn advance(&mut self) {
-        const C2: f32 = 0.0009f32;
         let (w, h) = (self.width, self.height);
         let r = gauss::RADIUS as isize;
         while self.n < h as isize {
@@ -444,35 +361,8 @@ impl<'a> ChannelStream<'a> {
             }
             let y = n as usize;
             let (ar, br) = (&self.a[y * w..(y + 1) * w], ring_row(&self.b, w, y));
-            let [s11, s22, s12, m1, m2] = [0, 1, 2, 3, 4].map(|i| &self.pipes[i].out);
-            let (ssim, edge) = (&mut self.ssim, &mut self.edge);
-            for x in 0..w {
-                // ssim_map
-                let mu1 = m1[x];
-                let mu2 = m2[x];
-                let mu11 = mu1 * mu1;
-                let mu22 = mu2 * mu2;
-                let mu12 = mu1 * mu2;
-                let mu_diff = mu1 - mu2;
-                let num_m = mu_diff.mul_add(-mu_diff, 1.0f32);
-                let num_s = 2f32.mul_add(s12[x] - mu12, C2);
-                let denom_s = (s11[x] - mu11) + (s22[x] - mu22) + C2;
-                let mut d = 1.0f64 - f64::from((num_m * num_s) / denom_s);
-                d = d.max(0.0);
-                ssim[0] += d;
-                ssim[1] += d.powi(4);
-
-                // edge_diff_map
-                let d1: f64 = (1.0 + f64::from((br[x] - mu2).abs()))
-                    / (1.0 + f64::from((ar[x] - mu1).abs()))
-                    - 1.0;
-                let artifact = d1.max(0.0);
-                edge[0] += artifact;
-                edge[1] += artifact.powi(4);
-                let detail_lost = (-d1).max(0.0);
-                edge[2] += detail_lost;
-                edge[3] += detail_lost.powi(4);
-            }
+            let blurred = [0, 1, 2, 3, 4].map(|i| self.pipes[i].out.as_slice());
+            kernels::accumulate(blurred, ar, br, &mut self.ssim, &mut self.edge);
         }
     }
 
@@ -775,6 +665,7 @@ fn final_score(scales: &[Scale]) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ssimulacra2::LinearRgb;
 
     /// Deterministic pseudo-random linear RGB in [0, 1].
     fn noise(seed: u64, n: usize) -> Vec<[f32; 3]> {

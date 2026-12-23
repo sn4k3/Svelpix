@@ -101,9 +101,10 @@ Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
 The file content determines the format. BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. Static PNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
-uses the same threshold and budget with rav1e speed 8 by default. AVIF uses one codec
-thread per job for decoding and encoding, with the selected resource mode
-controlling concurrent jobs. JPEG XL uses exact modular encoding or scored
+uses the same threshold and budget with rav1e speed 8 by default. AVIF decodes
+on one thread per job and encodes images from about 0.5 megapixels in up to 16
+tiles in parallel, on threads all jobs share (4:2:2 sources are not tiled). The
+file does not depend on the number of threads. JPEG XL uses exact modular encoding or scored
 VarDCT distance search with exact alpha. Lossless skips VP8, AVIF and lossy
 JPEG XL or HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
 HEIC uses the system codecs: WIC with Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, and libheif with its libde265 and x265 plugins on Linux.

@@ -51,6 +51,22 @@ same. The crate remains a dependency for colour conversion (`LinearRgb`,
 The job memory estimate drops from 208 to 40 B/px when scoring (base 16 to
 24 MiB).
 
+### CPU features (added for 1.0.0)
+
+Release builds target baseline x86-64, which has no fused multiply-add, so
+every `mul_add` was a library call and the loops could not be vectorized. The
+inner loops now live in `metric::kernels`, written once and compiled a second
+time with AVX2 and FMA; that copy runs when the CPU has both. `mul_add` is
+correctly rounded either way, and nothing else is fused or reordered, so the
+scores keep their exact bits. The cube root and XYB arithmetic of `yuvxyb` are
+copied there because a function in another crate cannot be compiled for other
+CPU features. 8-bit sRGB samples are converted through a 256-entry table filled
+by the crate's own conversion.
+
+On an i9-13900K one 12 MP score took 1.86 s before and 0.62 s after with one
+thread, and 0.57 s and 0.19 s with all threads of the performance cores.
+ARM64 always has fused multiply-add, so it gains only the table.
+
 ## Consequences
 
 - Scored photos peak at 31–33 B/px from 12 to 100 MP. At the default budget a
@@ -67,6 +83,9 @@ The job memory estimate drops from 208 to 40 B/px when scoring (base 16 to
 - `metric::tests::matches_the_reference_crate_exactly`: same f64 bits as the
   crate for 9 sizes (8×8 to 640×360, odd sizes, heights around the band and
   batch sizes, fewer scales for small images) × 4 distortion strengths.
+- `metric::kernels::tests::accelerated_and_portable_copies_are_identical`:
+  both copies of every loop give the same bits, at lengths around the vector
+  and block sizes (x86-64 CPUs with AVX2 and FMA).
 - `tests::metric_matches_the_reference_crate_on_decoded_images`: same bits
   as the crate run on whole-image conversion for decoded JPEGs, untagged
   sRGB, a Display P3 profile and grayscale, at 3 sizes.
