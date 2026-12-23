@@ -28,7 +28,8 @@ First stable release.
   from a row's right-click menu or from the File Explorer menu; rows,
   sections and the whole report can be copied. A photo with a location can be
   opened in Google Maps, Apple Maps, Bing Maps, OpenStreetMap, HERE WeGo or
-  Yandex Maps.
+  Yandex Maps. Double-click the preview to open the image with the default
+  app, or right-click it to open it or show it in its folder.
 - **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are
   optimized and converted instead of skipped as `UNKNOWN_AUXILIARY_DATA`.
   Optimizing keeps the XMP unless metadata is removed. Conversion carries it

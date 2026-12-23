@@ -10,12 +10,14 @@ use std::time::SystemTime;
 
 use gpui_kit::assets::IconName as Symbol;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, Sizable as _, TitleBar};
+use gpui_kit::component::{
+    ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, TitleBar,
+};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    Anchor, AnyElement, App, AppContext as _, Bounds, ClipboardItem, Context, Entity,
+    Anchor, AnyElement, App, AppContext as _, Bounds, ClickEvent, ClipboardItem, Context, Entity,
     ExternalPaths, FocusHandle, FontWeight, Image, InteractiveElement as _, IntoElement,
     KeyDownEvent, ObjectFit, ParentElement as _, Pixels, Render, RenderImage, ScrollStrategy,
     SharedString, StatefulInteractiveElement as _, Styled as _, StyledImage as _, Subscription,
@@ -489,6 +491,20 @@ impl Inspector {
         }
     }
 
+    /// Open the file with the system's default app.
+    fn open_file(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.files.get(self.current).filter(|path| path.is_file()) {
+            cx.open_with_system(path);
+        }
+    }
+
+    /// Show the file, selected, in the system file manager.
+    fn reveal_file(&mut self, cx: &mut Context<Self>) {
+        if let Some(path) = self.files.get(self.current).filter(|path| path.exists()) {
+            cx.reveal_path(path);
+        }
+    }
+
     /// What the window shows, then the product name, as other windows do.
     fn window_title(&self) -> SharedString {
         match self.files.get(self.current) {
@@ -591,7 +607,11 @@ impl Inspector {
     fn render_preview(&self, window: &Window, cx: &Context<Self>) -> impl IntoElement + use<> {
         let theme = cx.theme();
         let height = (window.viewport_size().height * 0.3).min(window.rem_size() * 16.);
+        let inspector = cx.entity().downgrade();
+        let open = self.t("action-open-default");
+        let reveal = self.t("action-show-in-folder");
         div()
+            .id("preview")
             .flex_shrink_0()
             .w_full()
             .h(height)
@@ -610,6 +630,29 @@ impl Inspector {
                     .size_full()
                     .object_fit(ObjectFit::ScaleDown)
                     .into_any_element(),
+            })
+            .on_click(cx.listener(|this, event: &ClickEvent, _, cx| {
+                if event.click_count() == 2 {
+                    this.open_file(cx);
+                }
+            }))
+            .context_menu(move |menu, _, _| {
+                let act = |f: fn(&mut Self, &mut Context<Self>)| {
+                    let inspector = inspector.clone();
+                    move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+                        _ = inspector.update(cx, f);
+                    }
+                };
+                menu.item(
+                    PopupMenuItem::new(open.clone())
+                        .icon(Icon::new(IconName::ExternalLink))
+                        .on_click(act(Self::open_file)),
+                )
+                .item(
+                    PopupMenuItem::new(reveal.clone())
+                        .icon(Icon::new(IconName::FolderOpen))
+                        .on_click(act(Self::reveal_file)),
+                )
             })
     }
 

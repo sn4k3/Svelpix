@@ -149,6 +149,9 @@ only the sections the file has:
 - **Tables**: JPEG quantization and Huffman tables.
 - **File structure**: each segment, chunk or box with its position and size.
 
+Double-click the preview to open the image with your default app, or right-click
+it to open it or show it in its folder.
+
 Click a row to copy its name and value, the copy icon beside a section title to
 copy that section, or **Copy report** for the whole report as text.
 
