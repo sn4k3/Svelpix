@@ -38,8 +38,8 @@ permissions except the optional draft job):
    runner, so its tests and `--version` smoke test cannot run there), installs
    WiX 7.0.1, accepts its EULA (`wix eula accept wix7`) and runs
    `scripts/package-msi.ps1 -Arch <arch> -OutDir dist`. That calls
-   `scripts/package-portable.ps1`, which builds `svelpix.exe` and
-   `svelpix-desktop.exe` in release mode and stages an unsigned portable ZIP
+   `scripts/package-portable.ps1`, which builds `svelpix.exe`,
+   `svelpix-desktop.exe` and `svelpix_shell.dll` in release mode and stages an unsigned portable ZIP
    with LICENSE, NOTICE, THIRD_PARTY_NOTICES.md, the README and a
    CycloneDX 1.5 SBOM (`sbom.cdx.json`), runs `svelpix --version` from the
    staged folder when the host can, then builds the MSI. Every file gets a

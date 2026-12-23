@@ -97,7 +97,7 @@ A crash is saved under `fuzz/artifacts/<target>/`. Reproduce it with
 with `cargo +nightly fuzz tmin <target> <file>`, and add it as a regression test
 in the crate that owns the parser.
 
-The `bmp` target exercises the shared BMP parser and budgeted decoder. It was added after the 2026-12-21 campaign and has not yet been run.
+The `bmp` target exercises the shared BMP parser and budgeted decoder. It was added after the 2026-12-21 campaign. A one-minute run without seeds on 2026-12-23 (13.2 million inputs) found no crashes.
 
 The `drop_unknown` target exercises what **Drop unrecognised metadata**
 removes from GIF, WebP and JPEG XL files, and the GIF XMP reader and writer.
@@ -105,4 +105,5 @@ Beyond not crashing, it checks that each stripper only shrinks the file,
 reports what it removed, leaves nothing more to remove, and hands its result
 to the usual parser. Good seeds are small GIF, WebP and JPEG XL container
 files with extra application extensions, chunks or boxes. It was added after
-the 2026-12-21 campaign and has not yet been run.
+the 2026-12-21 campaign. A one-minute run without seeds on 2026-12-23 (16.4
+million inputs) found no crashes.

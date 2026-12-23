@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
+First stable release.
+
 ### Added
 
 - **File Explorer menu on Windows.** Right-click images or folders to
@@ -17,17 +21,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   language as the app. It is on by default with the installer, and **Settings →
   Explorer integration** turns it on or off, also for the portable ZIP. On
   Windows 11 it is under **Show more options**.
-
-### Removed
-
-- The Windows **Send to** shortcut and its setting; the File Explorer menu
-  replaces them. A shortcut that the app created is deleted at the next start.
-
-## [1.0.0] - 2026-12-22
-
-First stable release.
-
-### Added
 
 - **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are
   optimized and converted instead of skipped as `UNKNOWN_AUXILIARY_DATA`.
@@ -156,10 +149,6 @@ First stable release.
   chosen number of days (0 to 3650; 0, the default, keeps them forever).
   Only completed entries whose backup still matches are eligible. Importing
   a settings file always resets it to 0.
-- The Windows MSI adds a **Send to** shortcut for the current user (an
-  optional feature, on by default), and Windows Settings has **Show in the
-  Send to menu** to add or remove it, also for the portable ZIP. Send to
-  queues every selected file in one window.
 - A first libFuzzer campaign, recorded in [FUZZING](docs/FUZZING.md), and a
   `bmp` fuzz target.
 

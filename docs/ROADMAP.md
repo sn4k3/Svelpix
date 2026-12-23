@@ -3,10 +3,10 @@
 Gates follow the private master specification (v1.7, section 18; not in the
 repository). An item is done only with evidence: a command that was run and
 its result, or a recorded manual check. Version 0.1.0 shipped on 2026-12-18
-with Gates A to C. Version 1.0.0, released on 2026-12-22, adds multi-format
+with Gates A to C. Version 1.0.0, dated 2026-12-23, adds multi-format
 optimization, HEIC through the system codecs and format conversion. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-22.
+Last updated: 2026-12-23.
 
 ## 1.0.0 release evidence (local, Windows 11 x64, Rust 1.100.1, 2026-12-21)
 
@@ -80,7 +80,7 @@ Last updated: 2026-12-22.
   back, still and animated); **Drop unrecognised metadata** extended from
   JPEG to GIF application extensions, WebP chunks and JPEG XL boxes (AVIF
   and HEIF stay out, see [0018](adr/0018-format-conversion.md)); a
-  `drop_unknown` fuzz target, not yet run. Local evidence on 2026-12-22:
+  `drop_unknown` fuzz target (first run on 2026-12-23). Local evidence on 2026-12-22:
   `cargo fmt --check`, `cargo clippy -D warnings`, `cargo test --workspace`,
   `cargo deny check` and `check-branding.ps1` pass, and a real Photoshop GIF
   with XMP (155 frames) converts losslessly to WebP in a CLI dry run.
@@ -115,7 +115,7 @@ Last updated: 2026-12-22.
 - MCP: MCP Inspector or real-client verification, cross-process
   reservations.
 - Longer fuzzing with instrumented C codecs and real AVIF, HEIC and JPEG XL
-  seeds, a first run of the new `bmp` and `drop_unknown` targets, and a `tiff` target for the
+  seeds, longer runs of the new `bmp` and `drop_unknown` targets, and a `tiff` target for the
   classic TIFF and BigTIFF parser, which no target reaches yet
   ([FUZZING](FUZZING.md) lists the limits of the first campaign).
 - Benchmark numbers from the new runner.

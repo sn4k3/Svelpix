@@ -121,7 +121,7 @@ first rule is to do no harm:
 | Animated PNG (APNG) | Detected and skipped |
 | GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays, looping and comments preserved. Unrecognized or unsupported extensions are skipped. |
 | Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are not optimized; they convert to animated GIF, and animated GIFs convert to animated WebP. |
-| Classic TIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
+| TIFF and BigTIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
 | BMP | Inspect and convert still BMP files. The optimization queue skips them. |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
@@ -129,10 +129,14 @@ first rule is to do no harm:
 
 Settings, CLI and MCP can disable individual formats, including JPEG. Every same-format copy uses the source extension and the same minimum-savings policy.
 See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits and encoder defaults.
+
+| Interface | What it offers |
+| --- | --- |
 | Desktop app | Drag and drop, add files or folders, queue, profiles, pause and cancel, before/after preview, statistics, history, replacement with backups, About with copyable system details |
-| CLI | `inspect`, `optimize` (text, JSON, JSON Lines), `history`, `journal` |
+| File Explorer menu (Windows) | Right-click images or folders to compress or convert them with any profile, or add them to the app's lists. On by default with the installer; under **Show more options** on Windows 11 ([guide](docs/USER_GUIDE.md#right-click-menu-in-windows-file-explorer)) |
+| CLI | `inspect`, `optimize`, `export` (convert, resize, crop), `validate`, `benchmark`, `watch`, `history`, `journal`, `update`; text or JSON output |
 | Local history | SQLite, local only: recognizes earlier outputs, totals, retention, privacy mode, purge |
-| MCP server (stdio) | Inspect, dry-run plan and optimize jobs (`optimize_images`, status, paged results, cancel); deny-by-default read, write and replace grants |
+| MCP server (stdio) | Inspect, validate, dry-run plan, optimize and export jobs (status, paged results, cancel); deny-by-default read, write and replace grants |
 | Languages | English, Português (Portugal, Brasil), Español, Français, Deutsch, Italiano, Nederlands, 简体中文, 繁體中文, 日本語, 한국어 |
 | Themes | System, Light, Dark |
 
