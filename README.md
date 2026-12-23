@@ -79,6 +79,9 @@ The same engine runs in a desktop app, a command line tool and a local
 <p align="center">
   <img src="media/svelpix-desktop-compare2.jpg" alt="Side-by-side comparison with linked zoom and pan">
 </p>
+<p align="center">
+  <img src="media/svelpix-desktop-inspect.png" width="60%" alt="The Inspect window for a JPEG photo: preview, file and image properties, compression, encoder and whether it can be optimized">
+</p>
 
 ## Why Svelpix
 
