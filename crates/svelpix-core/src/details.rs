@@ -11,6 +11,8 @@ mod formats;
 mod jpeg;
 mod text;
 
+use svelpix_codecs::lossless::png;
+
 use crate::inspect::{ImageFormat, inspect, sniff_format};
 use crate::optimize::optimization_comment_prefix;
 use crate::policy::ResourceLimits;
@@ -20,8 +22,12 @@ use crate::reason::ReasonCode;
 const MAX_ROWS: usize = 2000;
 /// Longest text value, in characters.
 const MAX_TEXT: usize = 4000;
-/// Largest decompressed metadata block.
+/// Most bytes [`clean`] looks at: enough for `MAX_TEXT` of any character.
+const MAX_TEXT_BYTES: usize = 64 << 10;
+/// Most decompressed or collected metadata of a file.
 const MAX_METADATA: u64 = 4 << 20;
+/// Metadata items read of a container that can point at the same bytes twice.
+const MAX_METADATA_ITEMS: usize = 16;
 
 /// A label or word: a catalog key, or a technical name that is the same in
 /// every language (tag, marker and codec names).
@@ -145,6 +151,8 @@ struct Found {
     /// TIFF structures, without a container-specific prefix.
     exif: Option<Vec<u8>>,
     xmp: Vec<Vec<u8>>,
+    /// Bytes decompressed so far.
+    inflated: u64,
     icc: Option<Vec<u8>>,
     iptc: Option<Vec<u8>>,
     quant: Vec<Table>,
@@ -166,15 +174,32 @@ impl Found {
     }
 
     fn text(&mut self, name: impl Into<String>, bytes: &[u8]) {
+        if self.texts.len() >= MAX_ROWS {
+            return;
+        }
         let text = clean(bytes);
         if !text.is_empty() {
             self.texts.push(named(name, raw(text)));
         }
     }
+
+    /// Decompress a zlib block within what is left of the file's budget, so
+    /// that many small blocks cannot add up either.
+    fn inflate(&mut self, packed: &[u8]) -> Option<Vec<u8>> {
+        let left = MAX_METADATA.saturating_sub(self.inflated);
+        if left == 0 {
+            return None;
+        }
+        let block = png::inflate(packed, left);
+        // A refused block has cost time too.
+        self.inflated += block.as_ref().map_or(MAX_METADATA / 16, |b| b.len() as u64);
+        block
+    }
 }
 
 /// Bytes as one line of text: control characters become spaces.
 fn clean(bytes: &[u8]) -> String {
+    let bytes = &bytes[..bytes.len().min(MAX_TEXT_BYTES)];
     clean_str(&String::from_utf8_lossy(bytes))
 }
 

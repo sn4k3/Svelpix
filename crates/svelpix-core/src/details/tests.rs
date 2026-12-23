@@ -296,3 +296,44 @@ fn unknown_and_empty_data_still_give_a_report() {
         text::xmp(packet.as_bytes());
     }
 }
+
+/// An ISO base media box.
+fn boxed(kind: &[u8; 4], body: &[u8]) -> Vec<u8> {
+    let length = u32::try_from(body.len() + 8).expect("short box");
+    [&length.to_be_bytes()[..], kind, body].concat()
+}
+
+/// Small files must not ask for endless work or memory. Each of these did.
+#[test]
+fn hostile_metadata_stays_cheap() {
+    let count = 4000u16;
+    let mut infos = vec![0; 4];
+    infos.extend(count.to_be_bytes());
+    // Every item has 65535 extents that take no bytes in the file.
+    let mut places = vec![0; 6];
+    places.extend(count.to_be_bytes());
+    for id in 1..=count {
+        let [high, low] = id.to_be_bytes();
+        infos.extend(boxed(
+            b"infe",
+            &[&[2, 0, 0, 0, high, low, 0, 0], &b"Exif\0"[..]].concat(),
+        ));
+        places.extend([high, low, 0, 0, 0xFF, 0xFF]);
+    }
+    let meta = [vec![0; 4], boxed(b"iinf", &infos), boxed(b"iloc", &places)].concat();
+    let avif = [boxed(b"ftyp", b"avif\0\0\0\0avif"), boxed(b"meta", &meta)].concat();
+    let mut found = Found::default();
+    formats::bmff(&avif, &mut found);
+    assert!(!found.compression.is_empty());
+
+    // Elements that are opened and never closed.
+    let deep = "<rdf:li>x".repeat(300_000);
+    assert!(text::xmp(deep.as_bytes()).is_empty());
+
+    // Many compressed blocks share one budget.
+    let mut found = Found::default();
+    for _ in 0..100 {
+        assert!(found.inflate(b"not zlib").is_none());
+    }
+    assert_eq!(found.inflated, MAX_METADATA);
+}

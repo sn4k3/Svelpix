@@ -1,11 +1,11 @@
 //! Lenient header readers for every format but JPEG. Each one returns `None`
 //! where the file stops making sense; what it found before that stays.
 
-use svelpix_codecs::lossless::{gif, jxl, png};
+use svelpix_codecs::lossless::{gif, jxl};
 
 use super::{
-    Found, MAX_METADATA, Text, Value, array, be16, be32, clean, density, exif, key, le16, le32,
-    named, number, raw, row, yes_no,
+    Found, MAX_METADATA, MAX_METADATA_ITEMS, Text, Value, array, be16, be32, clean, density, exif,
+    key, le16, le32, named, number, raw, row, yes_no,
 };
 
 /// Entries read of any list whose length the file states.
@@ -110,7 +110,7 @@ pub fn png(data: &[u8], found: &mut Found) -> Option<()> {
             b"eXIf" => found.exif = Some(body.to_vec()),
             b"iCCP" => {
                 let (_, packed) = split_nul(body)?;
-                found.icc = png::inflate(packed.get(1..)?, MAX_METADATA);
+                found.icc = found.inflate(packed.get(1..)?);
             }
             b"tEXt" => {
                 if let Some((name, value)) = split_nul(body) {
@@ -119,13 +119,13 @@ pub fn png(data: &[u8], found: &mut Found) -> Option<()> {
             }
             b"zTXt" => {
                 if let Some((name, packed)) = split_nul(body)
-                    && let Some(value) = packed.get(1..).and_then(|p| png::inflate(p, MAX_METADATA))
+                    && let Some(value) = packed.get(1..).and_then(|p| found.inflate(p))
                 {
                     found.text(clean(name), &value);
                 }
             }
             b"iTXt" => {
-                if let Some((name, value)) = international_text(body) {
+                if let Some((name, value)) = international_text(body, found) {
                     if name == b"XML:com.adobe.xmp" {
                         found.xmp.push(value);
                     } else {
@@ -147,12 +147,12 @@ pub fn png(data: &[u8], found: &mut Found) -> Option<()> {
     Some(())
 }
 
-fn international_text(body: &[u8]) -> Option<(&[u8], Vec<u8>)> {
+fn international_text<'a>(body: &'a [u8], found: &mut Found) -> Option<(&'a [u8], Vec<u8>)> {
     let (name, rest) = split_nul(body)?;
     let (_language, translated) = split_nul(rest.get(2..)?)?;
     let (_, value) = split_nul(translated)?;
     let value = if rest[0] == 1 {
-        png::inflate(value, MAX_METADATA)?
+        found.inflate(value)?
     } else {
         value.to_vec()
     };
@@ -504,7 +504,7 @@ pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
             },
             number(parts.len() as u32),
         ));
-        found.coded = Some(parts.iter().sum::<f64>() as u64);
+        found.coded = Some(parts.sum::<f64>() as u64);
     }
     if let (Some(x), Some(y)) = (find(282), find(283)) {
         let unit = match get(296) {
@@ -512,7 +512,7 @@ pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
             Some(1) => None,
             _ => Some("dpi"),
         };
-        if let (Some(x), Some(y)) = (x.numbers().first(), y.numbers().first()) {
+        if let (Some(x), Some(y)) = (x.numbers().next(), y.numbers().next()) {
             found
                 .image
                 .extend(density(x.round() as u32, y.round() as u32, unit));
@@ -649,7 +649,14 @@ fn item_bytes(data: &[u8], iloc: &[u8], idat: &[u8], wanted: u64) -> Option<Vec<
         fields.uint(2)?;
         let start = fields.uint(base)?;
         let mut bytes = Vec::new();
-        for _ in 0..fields.uint(2)? {
+        // Extents without any fields take no bytes; one says it all.
+        let extents = fields.uint(2)?;
+        let extents = if index + offset + length == 0 {
+            extents.min(1)
+        } else {
+            extents
+        };
+        for _ in 0..extents {
             fields.uint(index)?;
             let at = usize::try_from(start.checked_add(fields.uint(offset)?)?).ok()?;
             let size = usize::try_from(fields.uint(length)?).ok()?;
@@ -744,11 +751,16 @@ pub fn bmff(data: &[u8], found: &mut Found) -> Option<()> {
 
     if let Some(iloc) = find(b"iloc") {
         let idat = find(b"idat").unwrap_or_default();
-        for item in &items {
+        // Items may share their bytes, so their number needs a limit too.
+        for item in items
+            .iter()
+            .filter(|item| item.xmp || item.kind == *b"Exif")
+            .take(MAX_METADATA_ITEMS)
+        {
             if item.kind == *b"Exif" {
                 let bytes = item_bytes(data, iloc, idat, item.id);
                 found.exif = bytes.as_deref().and_then(exif_payload);
-            } else if item.xmp {
+            } else {
                 found.xmp.extend(item_bytes(data, iloc, idat, item.id));
             }
         }
@@ -791,7 +803,10 @@ pub fn bmff(data: &[u8], found: &mut Found) -> Option<()> {
                     cicp(found, [p, t, m], full);
                 }
             }
-            b"colr" if body.starts_with(b"prof") || body.starts_with(b"rICC") => {
+            b"colr"
+                if found.icc.is_none()
+                    && (body.starts_with(b"prof") || body.starts_with(b"rICC")) =>
+            {
                 found.icc = Some(body[4..].to_vec());
             }
             b"irot" => {
@@ -899,8 +914,10 @@ pub fn jxl(data: &[u8], found: &mut Found) -> Option<()> {
         stream = data.to_vec();
         found.part("Codestream", 0, data.len());
     } else {
+        let mut packed = 0;
         for part in boxes(data, 0) {
-            let unpacked = (part.kind == *b"brob")
+            packed += usize::from(part.kind == *b"brob");
+            let unpacked = (part.kind == *b"brob" && packed <= MAX_METADATA_ITEMS)
                 .then(|| jxl::unpack_box(part.body))
                 .flatten();
             let (kind, body) = match &unpacked {

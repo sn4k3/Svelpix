@@ -11,6 +11,7 @@ needs a nightly toolchain.
 | `gain_map` | UltraHDR / ISO 21496-1 gain maps and MPF |
 | `motion_photo` | Motion Photo XMP and trailing video |
 | `inspect` | The full inspection every interface runs |
+| `describe` | The Inspect report: properties, tables and metadata of every format |
 | `bmp` | BMP parser and budgeted decoder |
 | `drop_unknown` | Drop unrecognised metadata for GIF, WebP and JPEG XL, and GIF XMP reading and writing |
 

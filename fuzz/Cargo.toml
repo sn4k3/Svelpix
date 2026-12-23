@@ -64,3 +64,10 @@ path = "fuzz_targets/drop_unknown.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "describe"
+path = "fuzz_targets/describe.rs"
+test = false
+doc = false
+bench = false

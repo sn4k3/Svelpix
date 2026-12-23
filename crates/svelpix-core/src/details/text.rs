@@ -2,6 +2,9 @@
 
 use super::{MAX_ROWS, Row, be16, be32, clean, clean_str, named, raw, row};
 
+/// Elements inside each other before a packet counts as damaged.
+const MAX_DEPTH: usize = 64;
+
 /// The properties of an XMP packet. This only scans for names and values; it
 /// is not an XML parser, so nothing is expanded or resolved.
 pub fn xmp(packet: &[u8]) -> Vec<Row> {
@@ -12,7 +15,7 @@ pub fn xmp(packet: &[u8]) -> Vec<Row> {
     // RDF elements only group; the property is the nearest other element.
     let structural = |name: &str| name.starts_with("rdf:") || name.starts_with("x:");
     while let Some(start) = rest.find('<') {
-        if rows.len() >= MAX_ROWS {
+        if rows.len() >= MAX_ROWS || open.len() > MAX_DEPTH {
             break;
         }
         let value = clean_str(&unescape(rest[..start].trim()));

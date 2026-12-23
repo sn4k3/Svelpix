@@ -1,7 +1,7 @@
 //! EXIF and TIFF tags as readable rows. Unlike `svelpix_container::exif`,
 //! this reader is lenient: a damaged entry is left out.
 
-use super::{MAX_ROWS, Row, Value, clean, clean_str, named, raw};
+use super::{MAX_ROWS, MAX_TEXT_BYTES, Row, Value, clean, clean_str, named, raw};
 
 const MAX_ENTRIES: usize = 512;
 const MAX_IFDS: usize = 16;
@@ -106,52 +106,49 @@ impl<'a> Tiff<'a> {
 
 impl Entry<'_> {
     /// Every number of the value; rationals as fractions.
-    pub fn numbers(&self) -> Vec<f64> {
+    pub fn numbers(&self) -> impl ExactSizeIterator<Item = f64> {
         let size = type_size(self.kind).unwrap_or(1);
-        self.bytes
-            .chunks_exact(size)
-            .map(|b| {
-                let u16 = |at| {
-                    let read = if self.little {
-                        super::le16
-                    } else {
-                        super::be16
-                    };
-                    read(b, at).unwrap_or(0)
+        self.bytes.chunks_exact(size).map(move |b| {
+            let u16 = |at| {
+                let read = if self.little {
+                    super::le16
+                } else {
+                    super::be16
                 };
-                let u32 = |at| {
-                    let read = if self.little {
-                        super::le32
-                    } else {
-                        super::be32
-                    };
-                    read(b, at).unwrap_or(0)
+                read(b, at).unwrap_or(0)
+            };
+            let u32 = |at| {
+                let read = if self.little {
+                    super::le32
+                } else {
+                    super::be32
                 };
-                match self.kind {
-                    3 => f64::from(u16(0)),
-                    8 => f64::from(u16(0).cast_signed()),
-                    4 | 13 => f64::from(u32(0)),
-                    9 => f64::from(u32(0).cast_signed()),
-                    5 => f64::from(u32(0)) / f64::from(u32(4)),
-                    10 => f64::from(u32(0).cast_signed()) / f64::from(u32(4).cast_signed()),
-                    11 => f64::from(f32::from_bits(u32(0))),
-                    12 => {
-                        let (a, b) = (u64::from(u32(0)), u64::from(u32(4)));
-                        f64::from_bits(if self.little {
-                            b << 32 | a
-                        } else {
-                            a << 32 | b
-                        })
-                    }
-                    6 => f64::from(b[0].cast_signed()),
-                    _ => f64::from(b[0]),
+                read(b, at).unwrap_or(0)
+            };
+            match self.kind {
+                3 => f64::from(u16(0)),
+                8 => f64::from(u16(0).cast_signed()),
+                4 | 13 => f64::from(u32(0)),
+                9 => f64::from(u32(0).cast_signed()),
+                5 => f64::from(u32(0)) / f64::from(u32(4)),
+                10 => f64::from(u32(0).cast_signed()) / f64::from(u32(4).cast_signed()),
+                11 => f64::from(f32::from_bits(u32(0))),
+                12 => {
+                    let (a, b) = (u64::from(u32(0)), u64::from(u32(4)));
+                    f64::from_bits(if self.little {
+                        b << 32 | a
+                    } else {
+                        a << 32 | b
+                    })
                 }
-            })
-            .collect()
+                6 => f64::from(b[0].cast_signed()),
+                _ => f64::from(b[0]),
+            }
+        })
     }
 
     pub fn number(&self) -> Option<u32> {
-        let n = *self.numbers().first()?;
+        let n = self.numbers().next()?;
         (n >= 0. && n <= f64::from(u32::MAX)).then_some(n as u32)
     }
 }
@@ -167,7 +164,7 @@ fn plain(value: f64) -> String {
 }
 
 fn utf16(bytes: &[u8]) -> String {
-    let units: Vec<u16> = bytes
+    let units: Vec<u16> = bytes[..bytes.len().min(MAX_TEXT_BYTES)]
         .as_chunks::<2>()
         .0
         .iter()
@@ -269,8 +266,8 @@ fn value(entry: &Entry<'_>) -> Value {
         }
         _ => {}
     }
-    let numbers = entry.numbers();
-    let first = numbers.first().copied().unwrap_or(0.);
+    let count = entry.numbers().len();
+    let first = entry.numbers().next().unwrap_or(0.);
     let single = match entry.tag {
         0x829A if first > 0. && first < 0.3 => Some(format!("1/{} s", plain((1. / first).round()))),
         0x829A => Some(format!("{} s", plain(first))),
@@ -288,20 +285,20 @@ fn value(entry: &Entry<'_>) -> Value {
         )),
         _ => entry
             .number()
-            .filter(|_| numbers.len() == 1)
+            .filter(|_| count == 1)
             .and_then(|n| Some(format!("{n} ({})", term(entry.tag, n)?))),
     };
     if let Some(single) = single {
         return raw(single);
     }
-    let mut list = numbers
-        .iter()
+    let mut list = entry
+        .numbers()
         .take(MAX_VALUES)
-        .map(|n| plain(*n))
+        .map(plain)
         .collect::<Vec<_>>()
         .join(", ");
-    if numbers.len() > MAX_VALUES {
-        list.push_str(&format!(", … ({})", numbers.len()));
+    if count > MAX_VALUES {
+        list.push_str(&format!(", … ({count})"));
     }
     raw(list)
 }
@@ -485,7 +482,7 @@ fn rows(entries: &[Entry<'_>]) -> Vec<Row> {
 fn gps(entries: &[Entry<'_>]) -> Vec<Row> {
     let find = |tag| entries.iter().find(|e| e.tag == tag);
     let degrees = |tag, negative: u8| {
-        let parts = find(tag)?.numbers();
+        let parts: Vec<_> = find(tag)?.numbers().take(4).collect();
         let [d, m, s] = parts[..] else { return None };
         let value = d + m / 60. + s / 3600.;
         let south = find(tag - 1).is_some_and(|r| r.bytes.first() == Some(&negative));
@@ -507,7 +504,8 @@ fn gps(entries: &[Entry<'_>]) -> Vec<Row> {
         ));
     }
     out.extend(entries.iter().map(|e| {
-        let shown = match (e.tag, &e.numbers()[..]) {
+        let numbers: Vec<_> = e.numbers().take(4).collect();
+        let shown = match (e.tag, &numbers[..]) {
             (2 | 4 | 20 | 22, [d, m, s]) => {
                 raw(format!("{}° {}′ {}″", plain(*d), plain(*m), plain(*s)))
             }
