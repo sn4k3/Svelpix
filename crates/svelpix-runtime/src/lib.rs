@@ -20,8 +20,8 @@ pub use batch::{
 };
 pub use discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
 pub use history::{
-    History, HistoryError, HistoryInsights, HistorySettings, HistoryStats, MonthSavings,
-    ReasonCount, RunContext,
+    History, HistoryError, HistoryFilter, HistoryInsights, HistorySettings, HistoryStats,
+    MonthSavings, ReasonCount, RunContext,
 };
 pub use replace::{InPlace, Journal, JournalEntry, JournalError, OpState, PruneReport, Replaced};
 pub use request::RequestError;

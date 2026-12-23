@@ -508,7 +508,11 @@ entries are kept (30, 90 or 365 days, or forever). The **History** tab shows
 the totals and the newest entries (local time, result, file name, and the
 size change or the reason a file was skipped). Search for part of a source
 or output file name or path, ignoring case. Entries without stored paths
-appear when the search is empty. The page shows 100 entries at a time and
+appear when the search is empty. The buttons beside the search show only
+optimized, converted, resized, skipped or failed files (cancelled ones
+included). Right-click an entry to inspect or open the file, show it in its
+folder or copy its path; the menu uses the written copy, or the original when
+the copy is gone. The page shows 100 entries at a time and
 the total number of matches. Select **Load more** to see the next 100.
 **Clear history** deletes all entries (click twice to confirm).
 The **Statistics** tab compares

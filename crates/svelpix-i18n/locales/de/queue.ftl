@@ -28,6 +28,8 @@ queue-filter-active = In Arbeit
 queue-filter-optimized = Optimiert
 queue-filter-skipped = Übersprungen
 queue-filter-failed = Fehlgeschlagen
+history-filter-converted = Konvertiert
+history-filter-resized = Skaliert
 queue-sort-added = Hinzugefügt
 queue-sort-name = Name
 queue-sort-format = Format
@@ -53,6 +55,7 @@ remove-confirm-convert =
     }
 remove-confirm-note = Dateien auf dem Datenträger bleiben unverändert.
 action-show-in-folder = Im Ordner anzeigen
+action-copy-path = Pfad kopieren
 action-clear-selection = Auswahl aufheben
 notice-queue-restored =
     { $count ->

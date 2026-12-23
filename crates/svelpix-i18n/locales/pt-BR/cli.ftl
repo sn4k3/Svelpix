@@ -59,6 +59,8 @@ cli-history-cleared = { $count ->
        *[other] { $count } registros do histórico excluídos.
     }
 history-status-optimized = otimizado
+history-status-converted = convertido
+history-status-resized = redimensionado
 history-status-skipped = ignorado
 history-status-failed = falhado
 history-status-cancelled = cancelado

@@ -29,8 +29,48 @@ pub const HISTORY_FILE_NAME: &str = "history.sqlite3";
 pub const HISTORY_SCHEMA_VERSION: i64 = 1;
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 const SECONDS_PER_DAY: i64 = 86_400;
-const PATH_MATCH: &str = "WHERE ?1 IS NULL OR instr(history_lower(source_path), ?1) > 0
-                      OR instr(history_lower(output_path), ?1) > 0";
+const PATH_MATCH: &str = "(?1 IS NULL OR instr(history_lower(source_path), ?1) > 0
+                      OR instr(history_lower(output_path), ?1) > 0)";
+/// A written export in another format. The other exports are resized copies.
+const CONVERTED: &str =
+    "status = 'exported' AND output_format IS NOT NULL AND output_format <> format";
+
+/// Which results a search of the history returns.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum HistoryFilter {
+    #[default]
+    All,
+    Optimized,
+    /// Copies in another format.
+    Converted,
+    /// Copies in the same format, from a resize or export.
+    Resized,
+    Skipped,
+    /// Failed or cancelled.
+    Failed,
+}
+
+impl HistoryFilter {
+    pub const ALL: [Self; 6] = [
+        Self::All,
+        Self::Optimized,
+        Self::Converted,
+        Self::Resized,
+        Self::Skipped,
+        Self::Failed,
+    ];
+
+    fn condition(self) -> String {
+        match self {
+            Self::All => "1".into(),
+            Self::Optimized => "status = 'optimized'".into(),
+            Self::Converted => CONVERTED.into(),
+            Self::Resized => format!("status = 'exported' AND COALESCE({CONVERTED}, 0) = 0"),
+            Self::Skipped => "status = 'skipped'".into(),
+            Self::Failed => "status IN ('failed', 'cancelled')".into(),
+        }
+    }
+}
 
 /// History preferences (part of the settings file).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -81,6 +121,11 @@ pub struct HistoryStats {
     pub skipped: u64,
     pub failed: u64,
     pub cancelled: u64,
+    /// Written exports by kind; not part of the `history stats` JSON contract.
+    #[serde(skip)]
+    pub converted: u64,
+    #[serde(skip)]
+    pub resized: u64,
     /// Bytes of the originals of optimized files.
     pub original_bytes: u64,
     /// Bytes of the written outputs.
@@ -191,6 +236,29 @@ pub struct HistoryEntry {
     pub original_bytes: u64,
     pub output_bytes: Option<u64>,
     pub saved_bytes: u64,
+    /// The output has another format; not part of the JSON contract.
+    #[serde(skip)]
+    pub converted: bool,
+}
+
+impl HistoryEntry {
+    /// Catalog key of the result.
+    pub fn status_key(&self) -> &'static str {
+        match self.status.as_str() {
+            "optimized" => "history-status-optimized",
+            "exported" if self.converted => "history-status-converted",
+            "exported" => "history-status-resized",
+            "skipped" => "history-status-skipped",
+            "failed" => "history-status-failed",
+            _ => "history-status-cancelled",
+        }
+    }
+
+    /// Size of the file that was written, if any.
+    pub fn written_bytes(&self) -> Option<u64> {
+        matches!(self.status.as_str(), "optimized" | "exported")
+            .then(|| self.output_bytes.unwrap_or(self.original_bytes))
+    }
 }
 
 /// One page and the number of entries matching its search across all pages.
@@ -501,7 +569,8 @@ impl History {
     /// Aggregate statistics.
     pub fn stats(&self) -> Result<HistoryStats, HistoryError> {
         let stats = self.conn.query_row(
-            "SELECT COUNT(*),
+            &format!(
+                "SELECT COUNT(*),
                     COALESCE(SUM(status = 'optimized'), 0),
                     COALESCE(SUM(status = 'skipped'), 0),
                     COALESCE(SUM(status = 'failed'), 0),
@@ -510,11 +579,17 @@ impl History {
                     COALESCE(SUM(CASE WHEN status = 'optimized' THEN output_bytes END), 0),
                     COALESCE(SUM(CASE WHEN status = 'optimized' THEN saved_bytes END), 0),
                     MIN(recorded_at),
-                    MAX(recorded_at)
-             FROM files",
+                    MAX(recorded_at),
+                    COALESCE(SUM({CONVERTED}), 0),
+                    COALESCE(SUM(status = 'exported'), 0)
+             FROM files"
+            ),
             [],
             |r| {
+                let converted = to_u64(r.get(10)?);
                 Ok(HistoryStats {
+                    converted,
+                    resized: to_u64(r.get(11)?).saturating_sub(converted),
                     entries: to_u64(r.get(0)?),
                     optimized: to_u64(r.get(1)?),
                     skipped: to_u64(r.get(2)?),
@@ -658,7 +733,7 @@ impl History {
 
     /// The most recent entries, newest first.
     pub fn recent(&self, limit: usize) -> Result<Vec<HistoryEntry>, HistoryError> {
-        Self::query_entries(&self.conn, None, 0, limit)
+        Self::query_entries(&self.conn, None, HistoryFilter::All, 0, limit)
     }
 
     /// Find a literal substring in either stored path, ignoring case.
@@ -666,6 +741,7 @@ impl History {
     pub fn search_page(
         &self,
         search: Option<&str>,
+        filter: HistoryFilter,
         offset: usize,
         limit: usize,
     ) -> Result<HistoryPage, HistoryError> {
@@ -673,11 +749,14 @@ impl History {
         // Both reads use the same snapshot if another process records or clears history.
         let tx = self.conn.unchecked_transaction()?;
         let total = tx.query_row(
-            &format!("SELECT COUNT(*) FROM files {PATH_MATCH}"),
+            &format!(
+                "SELECT COUNT(*) FROM files WHERE {PATH_MATCH} AND ({})",
+                filter.condition()
+            ),
             [search.as_deref()],
             |row| row.get::<_, i64>(0).map(to_u64),
         )?;
-        let entries = Self::query_entries(&tx, search.as_deref(), offset, limit)?;
+        let entries = Self::query_entries(&tx, search.as_deref(), filter, offset, limit)?;
         tx.commit()?;
         Ok(HistoryPage { entries, total })
     }
@@ -685,14 +764,17 @@ impl History {
     fn query_entries(
         conn: &Connection,
         search: Option<&str>,
+        filter: HistoryFilter,
         offset: usize,
         limit: usize,
     ) -> Result<Vec<HistoryEntry>, HistoryError> {
         let mut stmt = conn.prepare(&format!(
             "SELECT recorded_at, interface, profile, engine, source_path, output_path,
                     source_hash, output_hash, status, reason, method, quality, score,
-                    original_bytes, output_bytes, saved_bytes
-             FROM files {PATH_MATCH} ORDER BY recorded_at DESC, id DESC LIMIT ?2 OFFSET ?3",
+                    original_bytes, output_bytes, saved_bytes, COALESCE({CONVERTED}, 0)
+             FROM files WHERE {PATH_MATCH} AND ({})
+             ORDER BY recorded_at DESC, id DESC LIMIT ?2 OFFSET ?3",
+            filter.condition()
         ))?;
         let bounds = params![search, to_i64(limit as u64), to_i64(offset as u64)];
         let rows = stmt.query_map(bounds, |r| {
@@ -713,6 +795,7 @@ impl History {
                 original_bytes: to_u64(r.get(13)?),
                 output_bytes: r.get::<_, Option<i64>>(14)?.map(to_u64),
                 saved_bytes: to_u64(r.get(15)?),
+                converted: r.get(16)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -808,7 +891,7 @@ mod tests {
             .expect("record privately");
 
         let page = h
-            .search_page(Some("ÁlBuM"), 0, 100)
+            .search_page(Some("ÁlBuM"), HistoryFilter::All, 0, 100)
             .expect("search either path");
         assert_eq!(page.total, 2);
         assert_eq!(
@@ -820,11 +903,15 @@ mod tests {
             Some("C:/Fotos/ÁLBUM/100%_A.jpg")
         );
 
-        let page = h.search_page(Some("%_a"), 0, 100).expect("search literal");
+        let page = h
+            .search_page(Some("%_a"), HistoryFilter::All, 0, 100)
+            .expect("search literal");
         assert_eq!(page.total, 1);
         assert_eq!(page.entries[0].status, "skipped");
         assert_eq!(
-            h.search_page(Some(""), 0, 100).expect("unfiltered").total,
+            h.search_page(Some(""), HistoryFilter::All, 0, 100)
+                .expect("unfiltered")
+                .total,
             3
         );
     }
@@ -843,7 +930,7 @@ mod tests {
             h.record(&ctx(false), &[row], time).expect("record");
         }
 
-        let page = h.search_page(None, 1, 2).expect("page");
+        let page = h.search_page(None, HistoryFilter::All, 1, 2).expect("page");
         assert_eq!(page.total, 4);
         assert_eq!(page.entries.len(), 2);
         assert_eq!(
@@ -855,7 +942,9 @@ mod tests {
             Some("match-first.jpg")
         );
 
-        let page = h.search_page(Some("MATCH"), 1, 1).expect("filtered page");
+        let page = h
+            .search_page(Some("MATCH"), HistoryFilter::All, 1, 1)
+            .expect("filtered page");
         assert_eq!(page.total, 3);
         assert_eq!(page.entries.len(), 1);
         assert_eq!(
@@ -863,15 +952,62 @@ mod tests {
             Some("match-first.jpg")
         );
 
-        let end = h.search_page(Some("match"), 3, 1).expect("past the end");
+        let end = h
+            .search_page(Some("match"), HistoryFilter::All, 3, 1)
+            .expect("past the end");
         assert_eq!(end.total, 3);
         assert!(end.entries.is_empty());
         assert!(
-            h.search_page(None, 0, 0)
+            h.search_page(None, HistoryFilter::All, 0, 0)
                 .expect("zero limit")
                 .entries
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn conversions_and_resizes_have_their_own_kind_and_filter() {
+        let mut h = History::open_in_memory().expect("open");
+        let export = |target| {
+            let mut row = result(FileStatus::Exported, Some("out"));
+            row.output_format = Some(target);
+            row
+        };
+        let rows = [
+            result(FileStatus::Optimized, Some("a")),
+            export(ImageFormat::Avif),
+            export(ImageFormat::Avif),
+            export(ImageFormat::Jpeg),
+            // Written before the format was recorded.
+            result(FileStatus::Exported, Some("b")),
+            result(FileStatus::Skipped, None),
+            result(FileStatus::Failed, None),
+            result(FileStatus::Cancelled, None),
+        ];
+        h.record(&ctx(false), &rows, 1).expect("record");
+
+        let s = h.stats().expect("stats");
+        assert_eq!((s.converted, s.resized), (2, 2));
+        let shown = s.optimized + s.converted + s.resized + s.skipped + s.failed + s.cancelled;
+        assert_eq!(shown, s.entries);
+
+        for (filter, total, key) in [
+            (HistoryFilter::Optimized, 1, "history-status-optimized"),
+            (HistoryFilter::Converted, 2, "history-status-converted"),
+            (HistoryFilter::Resized, 2, "history-status-resized"),
+            (HistoryFilter::Skipped, 1, "history-status-skipped"),
+        ] {
+            let page = h.search_page(Some("a.jpg"), filter, 0, 100).expect("page");
+            assert_eq!(page.total, total, "{filter:?}");
+            assert!(page.entries.iter().all(|e| e.status_key() == key));
+        }
+        let failed = h.search_page(None, HistoryFilter::Failed, 0, 100);
+        assert_eq!(failed.expect("page").total, 2);
+        let all = h.search_page(None, HistoryFilter::All, 0, 100);
+        assert_eq!(all.expect("page").total, 8);
+        // The filter also applies together with a search that finds nothing.
+        let none = h.search_page(Some("nope"), HistoryFilter::Converted, 0, 100);
+        assert_eq!(none.expect("page").total, 0);
     }
 
     #[test]

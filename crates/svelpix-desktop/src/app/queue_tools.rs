@@ -388,7 +388,7 @@ impl SvelpixApp {
         self.open_inspector(paths, cx);
     }
 
-    fn open_inspector(&self, roots: Vec<PathBuf>, cx: &mut Context<Self>) {
+    pub(super) fn open_inspector(&self, roots: Vec<PathBuf>, cx: &mut Context<Self>) {
         if roots.is_empty() {
             return;
         }

@@ -30,6 +30,12 @@ First stable release.
   opened in Google Maps, Apple Maps, Bing Maps, OpenStreetMap, HERE WeGo or
   Yandex Maps. Double-click the preview to open the image with the default
   app, or right-click it to open it or show it in its folder.
+- **History actions and filter.** Right-click an entry to inspect or open the
+  file, show it in its folder or copy its path, and list only optimized,
+  converted, resized, skipped or failed files. Conversions and resized copies
+  have their own result and sizes in the History tab, in Statistics and in
+  `svelpix history list`; they were listed as cancelled. In Statistics every
+  format now has a distinct color.
 - **GIF XMP.** GIFs with an XMP packet (as Photoshop writes them) are
   optimized and converted instead of skipped as `UNKNOWN_AUXILIARY_DATA`.
   Optimizing keeps the XMP unless metadata is removed. Conversion carries it

@@ -12,6 +12,7 @@ mod convert;
 mod copies;
 mod hardware;
 mod help_menu;
+mod history;
 mod preferences;
 mod profiles;
 mod queue_tools;
@@ -55,7 +56,8 @@ use svelpix_runtime::history::{HistoryEntry, HistoryPage, iso_utc};
 use svelpix_runtime::settings::{ConvertDestination, UI_SCALE_RANGE, is_valid_copy_suffix};
 use svelpix_runtime::{
     BackupMode, BatchControl, BatchEvent, BatchRequest, CopyDestination, FileStatus, History,
-    HistoryInsights, HistoryStats, LanguagePref, RequestError, Settings, SettingsStore, ThemePref,
+    HistoryFilter, HistoryInsights, HistoryStats, LanguagePref, RequestError, Settings,
+    SettingsStore, ThemePref,
 };
 
 const HISTORY_PAGE_SIZE: usize = 100;
@@ -284,6 +286,7 @@ pub struct SvelpixApp {
     /// History totals and breakdowns loaded off the UI thread.
     history_stats: Option<Result<HistoryView, String>>,
     history_search: Entity<InputState>,
+    history_filter: HistoryFilter,
     history_page: Option<Result<HistoryPage, String>>,
     history_page_task: Option<Task<()>>,
     history_rows: crate::rows::Rows,
@@ -569,6 +572,7 @@ impl SvelpixApp {
             preview: None,
             history_stats: None,
             history_search,
+            history_filter: HistoryFilter::All,
             history_page: None,
             history_page_task: None,
             history_rows: crate::rows::Rows::default(),
@@ -753,6 +757,7 @@ impl SvelpixApp {
             self.history_rows.scroll.scroll_to_item(0, top);
         }
         let search = self.history_search.read(cx).value().trim().to_owned();
+        let filter = self.history_filter;
         self.history_page_task = Some(cx.spawn(async move |this, cx| {
             if !delay.is_zero() {
                 cx.background_executor().timer(delay).await;
@@ -760,7 +765,12 @@ impl SvelpixApp {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    History::open(&path)?.search_page(Some(&search), offset, HISTORY_PAGE_SIZE)
+                    History::open(&path)?.search_page(
+                        Some(&search),
+                        filter,
+                        offset,
+                        HISTORY_PAGE_SIZE,
+                    )
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -2548,13 +2558,12 @@ impl SvelpixApp {
                     "history-entries",
                     offset,
                     cx.processor(move |this, range: Range<usize>, _, cx| {
-                        let muted = cx.theme().muted_foreground;
                         let Some(Ok(page)) = &this.history_page else {
                             return Vec::new();
                         };
                         range
-                            .filter_map(|i| page.entries.get(i))
-                            .map(|e| this.render_history_entry(e, &zone, muted).h(row))
+                            .filter_map(|i| Some((i, page.entries.get(i)?)))
+                            .map(|(i, e)| this.render_history_entry(i, e, &zone, row, cx))
                             .collect()
                     }),
                 );
@@ -2646,6 +2655,7 @@ impl SvelpixApp {
                                 .aria_label(self.t("settings-history-search")),
                         ),
                     )
+                    .child(self.render_history_filters(cx))
                     .child(
                         div()
                             .text_sm()
@@ -2654,67 +2664,6 @@ impl SvelpixApp {
                     )
             }))
             .children(recent_list)
-    }
-
-    /// One line of the recent-history list: local time, status, file and
-    /// either the size change or the localized skip/failure reason.
-    fn render_history_entry(
-        &self,
-        e: &HistoryEntry,
-        zone: &jiff::tz::TimeZone,
-        muted: Hsla,
-    ) -> gpui_kit::Div {
-        let status = match e.status.as_str() {
-            "optimized" => self.t("history-status-optimized"),
-            "skipped" => self.t("history-status-skipped"),
-            "failed" => self.t("history-status-failed"),
-            _ => self.t("history-status-cancelled"),
-        };
-        // Privacy mode stores no paths; show a short fingerprint instead.
-        let what: SharedString = match (&e.source_path, &e.source_hash) {
-            (Some(p), _) => display_name(Path::new(p)).into(),
-            (None, Some(h)) => format!("#{}", h.get(..12).unwrap_or(h)).into(),
-            (None, None) => "-".into(),
-        };
-        let detail: SharedString = match &e.reason {
-            Some(code) => ReasonCode::ALL
-                .iter()
-                .find(|r| r.code() == code)
-                .map_or_else(|| code.clone().into(), |r| self.t(&r.l10n_key())),
-            None if e.status == "optimized" => format!(
-                "{} → {}",
-                self.l10n.bytes(e.original_bytes),
-                self.l10n.bytes(e.output_bytes.unwrap_or(e.original_bytes))
-            )
-            .into(),
-            None => SharedString::default(),
-        };
-        let stamp = jiff::Timestamp::from_second(e.recorded_at).map_or_else(
-            |_| iso_utc(e.recorded_at),
-            |stamp| {
-                stamp
-                    .to_zoned(zone.clone())
-                    .strftime("%Y-%m-%d %H:%M")
-                    .to_string()
-            },
-        );
-        h_flex()
-            .w_full()
-            .flex_shrink_0()
-            // Keep the text clear of the scrollbar.
-            .pr_4()
-            .gap_3()
-            .text_xs()
-            .child(div().w(px(130.)).text_color(muted).child(stamp))
-            .child(div().w(px(90.)).child(status))
-            .child(div().flex_1().min_w_0().truncate().child(what))
-            .child(
-                div()
-                    .max_w(px(320.))
-                    .truncate()
-                    .text_color(muted)
-                    .child(detail),
-            )
     }
 }
 

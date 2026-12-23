@@ -14,6 +14,8 @@ impl SvelpixApp {
             skipped: session.skipped,
             failed: session.failed,
             cancelled: session.cancelled,
+            // This worklist keeps the format; its exports are resized copies.
+            resized: session.exported,
             original_bytes: session.original_bytes,
             output_bytes: session.output_bytes,
             saved_bytes: session.saved_bytes,
@@ -120,7 +122,7 @@ impl SvelpixApp {
             .child(method_row(
                 "statistics-lossless",
                 insights.lossless,
-                theme.chart_3,
+                theme.chart_1,
             ))
             .child(method_row(
                 "statistics-reencoded",
@@ -166,22 +168,22 @@ impl SvelpixApp {
             .child(fact("statistics-since", since.unwrap_or_else(dash)));
 
         // Optimized files by source format: which formats are used most.
-        let palette = [
-            theme.chart_1,
-            theme.chart_2,
-            theme.chart_3,
-            theme.chart_4,
-            theme.chart_5,
-            theme.primary,
-            theme.warning,
-            theme.info,
-        ];
+        let palette = crate::theme::categories(cx);
+        let format_color = |id: &str| {
+            svelpix_core::ImageFormat::SWITCHABLE
+                .iter()
+                .position(|format| format.id() == id)
+                .and_then(|at| palette.get(at).copied())
+                .unwrap_or(muted)
+        };
         let total = insights.formats.iter().map(|f| f.optimized).sum::<u64>();
         let formats: Vec<(SharedString, u64, Hsla)> = insights
             .formats
             .iter()
-            .zip(palette.into_iter().cycle())
-            .map(|(f, color)| (format_name(&f.format).into(), f.optimized, color))
+            .map(|f| {
+                let name = format_name(&f.format).into();
+                (name, f.optimized, format_color(&f.format))
+            })
             .collect();
         let slices = if formats.is_empty() {
             vec![(1., theme.muted)]
@@ -393,8 +395,18 @@ impl SvelpixApp {
                 );
             }
         };
-        let outcomes = [
-            ("history-status-optimized", stats.optimized, theme.chart_2),
+        let palette = crate::theme::categories(cx);
+        let mut outcomes = vec![("history-status-optimized", stats.optimized, theme.chart_2)];
+        // Most people do only one of these, so the others stay out.
+        outcomes.extend(
+            [
+                ("history-status-converted", stats.converted, palette[6]),
+                ("history-status-resized", stats.resized, palette[3]),
+            ]
+            .into_iter()
+            .filter(|(_, n, _)| *n > 0),
+        );
+        outcomes.extend([
             ("history-status-skipped", stats.skipped, theme.chart_1),
             (
                 "history-status-cancelled",
@@ -402,7 +414,7 @@ impl SvelpixApp {
                 theme.muted_foreground,
             ),
             ("history-status-failed", stats.failed, theme.danger),
-        ];
+        ]);
         let slices = if outcomes.iter().all(|(_, n, _)| *n == 0) {
             vec![(1., theme.muted)]
         } else {

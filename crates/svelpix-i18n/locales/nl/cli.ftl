@@ -44,6 +44,8 @@ cli-history-cleared = { $count ->
        *[other] { $count } geschiedenisitems verwijderd.
     }
 history-status-optimized = geoptimaliseerd
+history-status-converted = geconverteerd
+history-status-resized = formaat gewijzigd
 history-status-skipped = overgeslagen
 history-status-failed = mislukt
 history-status-cancelled = geannuleerd

@@ -1536,12 +1536,7 @@ fn cmd_history(cmd: &HistoryCommand, l10n: &Localizer) -> ExitCode {
 }
 
 fn history_line(e: &HistoryEntry, l10n: &Localizer) -> String {
-    let status = match e.status.as_str() {
-        "optimized" => l10n.t("history-status-optimized"),
-        "skipped" => l10n.t("history-status-skipped"),
-        "failed" => l10n.t("history-status-failed"),
-        _ => l10n.t("history-status-cancelled"),
-    };
+    let status = l10n.t(e.status_key());
     // Privacy mode stores no paths; show a short fingerprint instead.
     let what = match (&e.source_path, &e.source_hash) {
         (Some(p), _) => display_path(Path::new(p)),
@@ -1560,8 +1555,7 @@ fn history_line(e: &HistoryEntry, l10n: &Localizer) -> String {
     let mut line = format!("{stamp}  {status}  {what}");
     if let Some(r) = &e.reason {
         line.push_str(&format!("  [{r}]"));
-    } else if e.status == "optimized" {
-        let after = e.output_bytes.unwrap_or(e.original_bytes);
+    } else if let Some(after) = e.written_bytes() {
         line.push_str(&format!(
             "  {} → {}",
             l10n.bytes(e.original_bytes),

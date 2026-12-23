@@ -30,6 +30,8 @@ queue-filter-active = 진행 중
 queue-filter-optimized = 최적화됨
 queue-filter-skipped = 건너뜀
 queue-filter-failed = 실패
+history-filter-converted = 변환됨
+history-filter-resized = 크기 조정됨
 queue-sort-added = 추가순
 queue-sort-name = 이름
 queue-sort-format = 형식
@@ -46,6 +48,7 @@ remove-confirm-queue = 선택한 이미지 { $count }개를 대기열에서 제�
 remove-confirm-convert = 선택한 이미지 { $count }개를 변환 목록에서 제거하시겠습니까?
 remove-confirm-note = 디스크의 파일은 변경되지 않습니다.
 action-show-in-folder = 폴더에서 보기
+action-copy-path = 경로 복사
 action-clear-selection = 선택 해제
 notice-queue-restored =
     { $count ->

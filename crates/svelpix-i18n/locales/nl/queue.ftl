@@ -30,6 +30,8 @@ queue-filter-active = Bezig
 queue-filter-optimized = Geoptimaliseerd
 queue-filter-skipped = Overgeslagen
 queue-filter-failed = Mislukt
+history-filter-converted = Geconverteerd
+history-filter-resized = Formaat gewijzigd
 queue-sort-added = Toegevoegd
 queue-sort-name = Naam
 queue-sort-format = Formaat
@@ -55,6 +57,7 @@ remove-confirm-convert =
     }
 remove-confirm-note = Bestanden op de schijf veranderen niet.
 action-show-in-folder = In map tonen
+action-copy-path = Pad kopiëren
 action-clear-selection = Selectie wissen
 notice-queue-restored =
     { $count ->

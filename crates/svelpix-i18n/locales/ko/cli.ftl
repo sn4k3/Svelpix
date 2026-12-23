@@ -40,6 +40,8 @@ cli-history-cleared = { $count ->
        *[other] 기록 항목 { $count }개를 삭제했습니다.
     }
 history-status-optimized = 최적화됨
+history-status-converted = 변환됨
+history-status-resized = 크기 조정됨
 history-status-skipped = 건너뜀
 history-status-failed = 실패
 history-status-cancelled = 취소됨
