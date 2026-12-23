@@ -348,7 +348,6 @@ convert-profile-hint = Dieselben Profile wie in der Warteschlange, auch Ihre eig
 convert-quality-range = Adaptive Qualität · { $low }–{ $high }
 convert-png-lossless = PNG ist immer verlustfrei.
 convert-tiff-lossless = TIFF ist immer verlustfrei.
-convert-format-bmp = BMP
 convert-bmp-lossless = BMP verwendet unkomprimiertes 8-Bit-RGB und kann Transparenz erhalten.
 convert-alpha-hint = Bilder mit Transparenz werden übersprungen.
 convert-discard-hdr-hint = Verwendet die SDR-Basis unterstützter Ultra-HDR-JPEG- und Apple-HEIF-Fotos mit Gain Map und verwirft die Gain Map. Ist die Option aus, werden diese Fotos übersprungen.

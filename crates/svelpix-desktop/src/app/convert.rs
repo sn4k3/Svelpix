@@ -28,11 +28,7 @@ pub(crate) fn format_choices(l10n: &Localizer) -> Vec<(ExportFormat, String)> {
         .into_iter()
         .chain([ExportFormat::Auto])
         .map(|format| {
-            let name = if format == ExportFormat::Bmp {
-                l10n.t("convert-format-bmp")
-            } else {
-                l10n.t(&format!("settings-format-{}", format.id()))
-            };
+            let name = l10n.t(&format!("settings-format-{}", format.id()));
             (format, name)
         })
         .collect();

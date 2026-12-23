@@ -344,7 +344,6 @@ convert-profile-hint = キューと同じプロファイル（カスタムを含
 convert-quality-range = 適応画質 · { $low }–{ $high }
 convert-png-lossless = PNG は常に可逆圧縮です。
 convert-tiff-lossless = TIFF は常に可逆圧縮です。
-convert-format-bmp = BMP
 convert-bmp-lossless = BMP は非圧縮の 8 ビット RGB を使用し、透明度を保持できます。
 convert-alpha-hint = 透過部分のある画像はスキップされます。
 convert-discard-hdr-hint = 対応する Ultra HDR JPEG と Apple HEIF のゲインマップ写真の SDR ベースを使用し、ゲインマップを破棄します。オフの場合、これらの写真はスキップされます。

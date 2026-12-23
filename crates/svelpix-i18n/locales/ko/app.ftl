@@ -367,7 +367,6 @@ convert-profile-hint = 대기열과 같은 프로필이며 사용자 지정 프�
 convert-quality-range = 적응형 품질 · { $low }–{ $high }
 convert-png-lossless = PNG는 항상 무손실입니다.
 convert-tiff-lossless = TIFF는 항상 무손실입니다.
-convert-format-bmp = BMP
 convert-bmp-lossless = BMP는 압축하지 않은 8비트 RGB를 사용하며 투명도를 유지할 수 있습니다.
 convert-alpha-hint = 투명 영역이 있는 이미지는 건너뜁니다.
 convert-discard-hdr-hint = 지원되는 Ultra HDR JPEG 및 Apple HEIF 게인 맵 사진의 SDR 기본 이미지를 사용하고 게인 맵을 버립니다. 끄면 이러한 사진은 건너뜁니다.

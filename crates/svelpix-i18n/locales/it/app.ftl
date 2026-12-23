@@ -348,7 +348,6 @@ convert-profile-hint = Gli stessi profili della coda, inclusi quelli personalizz
 convert-quality-range = Qualità adattiva · { $low }–{ $high }
 convert-png-lossless = Il PNG è sempre senza perdita.
 convert-tiff-lossless = Il TIFF è sempre senza perdita.
-convert-format-bmp = BMP
 convert-bmp-lossless = BMP usa RGB a 8 bit non compresso e può mantenere la trasparenza.
 convert-alpha-hint = Le immagini con trasparenza verranno saltate.
 convert-discard-hdr-hint = Usa la base SDR delle foto Ultra HDR JPEG e Apple HEIF con gain map supportate e scarta la gain map. Se disattivato, queste foto vengono saltate.

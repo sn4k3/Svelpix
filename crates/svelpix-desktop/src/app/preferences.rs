@@ -594,6 +594,22 @@ impl SvelpixApp {
 mod tests {
     use super::*;
 
+    /// These keys are built from format ids, so nothing else notices a missing
+    /// one. Parity tests cover the other locales.
+    #[test]
+    fn every_format_has_a_label_and_hint() {
+        let l10n = Localizer::new("en", "App");
+        for format in alphabetical_formats() {
+            let key = format!("settings-format-{}", format.id());
+            assert!(l10n.has_message(&key), "{key}");
+            assert!(l10n.has_message(&format!("{key}-hint")), "{key}-hint");
+        }
+        for format in svelpix_core::ExportFormat::ALL {
+            let key = format!("settings-format-{}", format.id());
+            assert!(l10n.has_message(&key), "{key}");
+        }
+    }
+
     #[test]
     fn scale_steps_and_pattern_parsing() {
         assert_eq!(next_scale(100, 1), 110);

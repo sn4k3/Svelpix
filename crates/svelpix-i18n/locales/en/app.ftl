@@ -376,7 +376,6 @@ convert-profile-hint = The same profiles as the queue, including your custom one
 convert-quality-range = Adaptive quality · { $low }–{ $high }
 convert-png-lossless = PNG is always lossless.
 convert-tiff-lossless = TIFF is always lossless.
-convert-format-bmp = BMP
 convert-bmp-lossless = BMP uses uncompressed 8-bit RGB and can keep transparency.
 convert-alpha-hint = Images with transparency will be skipped.
 convert-discard-hdr-hint = Uses the SDR base of supported Ultra HDR JPEG and Apple HEIF gain-map photos and drops the gain map. When off, these photos are skipped.

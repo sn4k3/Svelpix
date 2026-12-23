@@ -356,7 +356,6 @@ convert-profile-hint = 與佇列相同的設定檔，包括自訂設定檔。每
 convert-quality-range = 自適應品質 · { $low }–{ $high }
 convert-png-lossless = PNG 一律使用無失真壓縮。
 convert-tiff-lossless = TIFF 一律使用無失真壓縮。
-convert-format-bmp = BMP
 convert-bmp-lossless = BMP 使用未壓縮的 8 位元 RGB，可保留透明度。
 convert-alpha-hint = 含透明區域的影像將略過。
 convert-discard-hdr-hint = 使用受支援的 Ultra HDR JPEG 與 Apple HEIF 增益圖相片的 SDR 基礎影像，並捨棄增益圖。關閉時將略過這些相片。
