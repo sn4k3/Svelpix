@@ -1,10 +1,9 @@
 //! GIF re-encodes each index stream with the GIF codec and copies its
 //! surrounding blocks verbatim, including the screen and image descriptors.
 
-use std::borrow::Cow;
+use std::io::Read as _;
 use std::num::NonZeroU64;
 
-use gif::streaming_decoder::FrameDecoder;
 use gif::{DecodeOptions, DisposalMethod, Frame, MemoryLimit};
 
 use super::Error;
@@ -325,6 +324,12 @@ impl<'a> Gif<'a> {
             return Err(Error::Unsupported("GIF frame smaller than its screen"));
         }
         let data = frame.buffer.iter().map(|&v| from8(v)).collect();
+        // The reader stops at the last pixel, and moving on would skip an end
+        // code still unread there and report it missing. Ask for one more
+        // pixel instead: that reads the end code, or fails without one.
+        if decoder.fill_buffer(&mut [0; 4]).map_err(error)? {
+            return Err(Error::Decode("GIF frame has too many pixels".into()));
+        }
         if decoder.read_next_frame().map_err(error)?.is_some() {
             return Err(Error::Unsupported("animated GIF cannot be resized"));
         }
@@ -385,8 +390,8 @@ impl<'a> Gif<'a> {
         if pixels as u64 * 16 > budget {
             return Err(Error::Resource("GIF animation canvas"));
         }
-        // Check every index stream, end code included, with the frame
-        // decoder the optimizer uses. The reader below can stop before a
+        // Check every index stream, end code included, the way the optimizer
+        // does. The reader below can stop before a
         // small frame's end code and then report it missing.
         if !self.frames_equal(self, budget)? {
             return Err(INVALID);
@@ -619,7 +624,6 @@ impl<'a> Gif<'a> {
         cancelled: impl Fn() -> bool,
     ) -> Result<Vec<u8>, Error> {
         let mut rest = self.body;
-        let mut decoder = decoder(budget);
         let mut output = self.header.to_vec();
         loop {
             if cancelled() {
@@ -638,7 +642,7 @@ impl<'a> Gif<'a> {
                     height,
                     entries,
                 } => {
-                    let mut frame = decode(&mut decoder, code, width, height, entries)?;
+                    let mut frame = decode(code, width, height, entries, budget)?;
                     frame.make_lzw_pre_encoded();
                     let (&minimum, compressed) = frame.buffer.split_first().ok_or(INVALID)?;
                     let new_size = compressed.len() + compressed.len().div_ceil(255) + 2;
@@ -677,7 +681,6 @@ impl<'a> Gif<'a> {
         }
         let mut source = self.body;
         let mut output = candidate.body;
-        let mut decoder = decoder(budget);
         let next = |gif: Self, rest: &mut &'a [u8]| loop {
             match gif.block(rest) {
                 Ok(Block::Comment(_) | Block::Xmp { .. }) => {}
@@ -701,8 +704,8 @@ impl<'a> Gif<'a> {
                         ..
                     },
                 ) if prefix == other => {
-                    let a = decode(&mut decoder, a, width, height, entries)?;
-                    let b = decode(&mut decoder, b, width, height, entries)?;
+                    let a = decode(a, width, height, entries, budget)?;
+                    let b = decode(b, width, height, entries, budget)?;
                     if a.buffer != b.buffer {
                         return Ok(false);
                     }
@@ -799,36 +802,46 @@ impl Iterator for GifCanvases<'_> {
     }
 }
 
-fn decoder(budget: u64) -> FrameDecoder {
-    let mut options = DecodeOptions::new();
-    options.check_lzw_end_code(true);
-    options.set_memory_limit(MemoryLimit::Bytes(
-        NonZeroU64::new(budget).unwrap_or(NonZeroU64::MIN),
-    ));
-    FrameDecoder::new(options)
-}
-
+/// The palette indexes of one image. Its stream must hold exactly the pixels
+/// of the frame, then the end code.
 fn decode(
-    decoder: &mut FrameDecoder,
     code: &[u8],
     width: u16,
     height: u16,
     entries: usize,
+    budget: u64,
 ) -> Result<Frame<'static>, Error> {
-    let (&minimum, mut rest) = code.split_first().ok_or(INVALID)?;
-    let mut compressed = vec![minimum];
-    subblocks(&mut rest, |block| compressed.extend_from_slice(block))?;
-    // Keep interlaced rows in their physical order, just as the unchanged
-    // descriptor instructs the renderer to read them.
-    let mut frame = Frame {
-        width,
-        height,
-        buffer: Cow::Owned(compressed),
-        ..Frame::default()
-    };
-    decoder
-        .decode_lzw_encoded_frame(&mut frame)
-        .map_err(|error| Error::Decode(error.to_string()))?;
+    // The stream is read as a GIF of its own: the crate's `FrameDecoder` never
+    // returns when the end code comes before the last pixel, and does not
+    // notice when it is missing after it. The descriptor is never interlaced,
+    // which keeps interlaced rows in their physical order, just as the
+    // unchanged original descriptor instructs the renderer to read them.
+    let [w0, w1] = width.to_le_bytes();
+    let [h0, h1] = height.to_le_bytes();
+    let mut start = b"GIF89a".to_vec();
+    // The screen, and a palette of two colours that the reader insists on.
+    start.extend_from_slice(&[w0, w1, h0, h1, 0x80, 0, 0]);
+    start.extend_from_slice(&[0; 6]);
+    start.extend_from_slice(&[0x2c, 0, 0, 0, 0, w0, w1, h0, h1, 0]);
+
+    let mut options = DecodeOptions::new();
+    options.check_lzw_end_code(true);
+    options.set_color_output(gif::ColorOutput::Indexed);
+    options.set_memory_limit(MemoryLimit::Bytes(
+        NonZeroU64::new(budget).unwrap_or(NonZeroU64::MIN),
+    ));
+    let mut decoder = options
+        .read_info(start.as_slice().chain(code))
+        .map_err(gif_error)?;
+    let frame = decoder
+        .read_next_frame()
+        .map_err(gif_error)?
+        .ok_or(INVALID)?
+        .clone();
+    // One more pixel, to read the end code (see `Gif::single_frame`).
+    if decoder.fill_buffer(&mut [0]).map_err(gif_error)? {
+        return Err(Error::Decode("GIF frame has too many pixels".into()));
+    }
     if frame
         .buffer
         .iter()
@@ -1148,5 +1161,148 @@ mod tests {
         assert_eq!(source[control..control + 2], [0x21, 0xf9]);
         let bytes = [&source[..control + 8], &xmp[..], &source[control + 8..]].concat();
         assert!(refused(&bytes));
+    }
+
+    /// An opaque photo-like RGBA image.
+    fn photo(width: u16, height: u16) -> Samples {
+        let image = crate::synthetic::photo_like(width, height);
+        Samples {
+            width: u32::from(width),
+            height: u32::from(height),
+            channels: 4,
+            alpha: true,
+            data: image
+                .pixels
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .flat_map(|p| [from8(p[0]), from8(p[1]), from8(p[2]), from8(255)])
+                .collect(),
+        }
+    }
+
+    /// The single-image `bytes` with the last `cut` bytes of its LZW stream
+    /// removed and the blocks around it intact.
+    fn with_short_stream(bytes: &[u8], cut: usize) -> Vec<u8> {
+        let mut rest = Gif::parse(bytes).expect("parse").body;
+        loop {
+            let gif = Gif::parse(bytes).expect("parse");
+            let Block::Image { code, .. } = gif.block(&mut rest).expect("block") else {
+                continue;
+            };
+            let end = bytes.len() - rest.len();
+            let mut out = bytes[..end - code.len() + 1].to_vec();
+            let mut stream = Vec::new();
+            subblocks(&mut &code[1..], |b| stream.extend_from_slice(b)).expect("stream");
+            stream.truncate(stream.len() - cut);
+            for block in stream.chunks(255) {
+                out.push(block.len() as u8);
+                out.extend_from_slice(block);
+            }
+            out.push(0);
+            out.extend_from_slice(rest);
+            return out;
+        }
+    }
+
+    #[test]
+    fn single_frame_finds_the_end_code_after_the_last_pixel() {
+        // At 100x75, 256x192 and 500x375 the reader has every pixel before it
+        // reaches the end code.
+        for (width, height) in [
+            (64, 48),
+            (100, 75),
+            (256, 192),
+            (500, 375),
+            (37, 29),
+            (320, 240),
+        ] {
+            let bytes = Gif::encode_rgba(&photo(width, height)).expect("encode");
+            let image = Gif::parse(&bytes)
+                .and_then(|gif| gif.single_frame(64 << 20))
+                .unwrap_or_else(|e| panic!("{width}x{height}: {e}"));
+            assert_eq!(
+                image.data.len(),
+                usize::from(width) * usize::from(height) * 4
+            );
+            // Cutting one byte breaks the end code; more can cut pixels too.
+            for cut in [1, 2, 3, 40] {
+                let short = with_short_stream(&bytes, cut);
+                let gif = Gif::parse(&short).expect("blocks are intact");
+                assert!(
+                    matches!(gif.single_frame(64 << 20), Err(Error::Decode(_))),
+                    "{width}x{height} without the last {cut} bytes"
+                );
+            }
+            // A file cut short anywhere is refused too.
+            for len in [bytes.len() / 2, bytes.len() - 2, bytes.len() - 1] {
+                assert!(Gif::parse(&bytes[..len]).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn single_frame_refuses_more_pixels_than_the_frame_holds() {
+        let mut bytes = Gif::encode_rgba(&photo(64, 48)).expect("encode");
+        // Declare one row less in the screen and in the image descriptor.
+        let start = Gif::parse(&bytes).expect("parse").header.len();
+        let image = start + if bytes[start] == 0x21 { 8 } else { 0 };
+        assert_eq!(bytes[image], 0x2c);
+        for at in [8, image + 7] {
+            assert_eq!(bytes[at], 48);
+            bytes[at] = 47;
+        }
+        let gif = Gif::parse(&bytes).expect("parse");
+        assert!(matches!(gif.single_frame(64 << 20), Err(Error::Decode(_))));
+    }
+
+    /// Every reader of an index stream refuses one that ends early, also
+    /// when only its end code is missing, and one with too many pixels.
+    #[test]
+    fn damaged_index_streams_are_refused_and_never_hang() {
+        let refused = |bytes: &[u8], what: &str| {
+            let gif = Gif::parse(bytes).expect("blocks are intact");
+            let decode = |r: Result<(), Error>| matches!(r, Err(Error::Decode(_)));
+            assert!(
+                decode(gif.optimize(64 << 20, false, None, || false).map(drop)),
+                "optimize {what}"
+            );
+            assert!(
+                decode(gif.frames_equal(gif, 64 << 20).map(drop)),
+                "equal {what}"
+            );
+            assert!(decode(gif.canvases(64 << 20).map(drop)), "canvases {what}");
+        };
+        for (width, height) in [(64, 48), (100, 75), (256, 192), (37, 29)] {
+            let bytes = Gif::encode_rgba(&photo(width, height)).expect("encode");
+            let gif = Gif::parse(&bytes).expect("parse");
+            assert!(gif.frames_equal(gif, 64 << 20).expect("intact"));
+            for cut in [1, 2, 40] {
+                refused(
+                    &with_short_stream(&bytes, cut),
+                    &format!("{width}x{height} without {cut} bytes"),
+                );
+            }
+        }
+
+        // 2-bit codes, 3 bits wide: clear (4), pixel 0, end (5).
+        let tiny = |width: u8, stream: &[u8]| {
+            let mut bytes = b"GIF89a".to_vec();
+            bytes.extend_from_slice(&[width, 0, 1, 0, 0x81, 0, 0]);
+            bytes.extend_from_slice(&PALETTE);
+            bytes.extend_from_slice(&[0x2c, 0, 0, 0, 0, width, 0, 1, 0, 0, 2]);
+            bytes.push(stream.len() as u8);
+            bytes.extend_from_slice(stream);
+            bytes.extend_from_slice(&[0, 0x3b]);
+            bytes
+        };
+        let end_after_one = [0b0100_0100, 0b1];
+        let whole = tiny(1, &end_after_one);
+        let gif = Gif::parse(&whole).expect("parse");
+        assert!(gif.frames_equal(gif, 64 << 20).expect("one pixel"));
+        refused(&tiny(4, &end_after_one), "with an early end code");
+        refused(&tiny(4, &[0b0010_1100]), "with only an end code");
+        // Clear, pixel 0, pixel 0, end.
+        refused(&tiny(1, &[0b0000_0100, 0b1010]), "with an extra pixel");
     }
 }
