@@ -70,6 +70,7 @@ struct HistoryView {
 /// Calendar months shown in the Statistics savings chart.
 const STATISTICS_MONTHS: usize = 12;
 
+#[cfg(windows)]
 pub(crate) use convert::{format_choices, profile_label};
 
 /// How a batch ended, with its sources to queue again if it never started.
