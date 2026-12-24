@@ -113,7 +113,9 @@ The desktop needs a graphical session, Vulkan drivers and a desktop portal
 for file dialogs. The AppImage bundles the XKB libraries and uses host
 graphics, font and display services. Use `--appimage-extract-and-run` if
 FUSE is unavailable. The AppImage build fetches a pinned Type 2 runtime
-and its license and verifies their SHA-256 digests before assembly.
+and its license and verifies their SHA-256 digests before assembly. It then
+embeds the update information (`gh-releases-zsync`, latest release) and
+writes a `.zsync` file next to the AppImage for AppImageUpdate.
 Native packages install both executables in `/usr/bin` and register the
 desktop as an image viewer option.
 

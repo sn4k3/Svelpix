@@ -8,6 +8,7 @@ import platform
 import plistlib
 import re
 import shutil
+import struct
 import subprocess
 import tempfile
 import time
@@ -85,6 +86,27 @@ def check_elf(path, machine):
         header = stream.read(20)
     if header[:6] != b"\x7fELF\x02\x01" or int.from_bytes(header[18:20], "little") != MACHINES[machine][1]:
         raise ValueError(f"Expected a 64-bit {machine} ELF file at {path}")
+
+
+def embed_update_information(runtime, information):
+    """Fill the runtime's reserved .upd_info section, as appimagetool -u does."""
+    data = bytearray(runtime.read_bytes())
+    # ELF64 little-endian, already checked by check_elf.
+    table, = struct.unpack_from("<Q", data, 0x28)
+    entry_size, count, names_index = struct.unpack_from("<HHH", data, 0x3A)
+    # Per section: name offset, file offset, size.
+    sections = [struct.unpack_from("<I20xQQ", data, table + i * entry_size) for i in range(count)]
+    names = sections[names_index][1]
+    found = [(offset, size) for name, offset, size in sections
+             if data[names + name:].startswith(b".upd_info\0")]
+    if len(found) != 1:
+        raise ValueError("Expected one .upd_info section in the AppImage runtime")
+    offset, size = found[0]
+    value = information.encode("ascii")
+    if len(value) >= size or any(data[offset:offset + size]):
+        raise ValueError("The .upd_info section is too small or already filled")
+    data[offset:offset + len(value)] = value
+    runtime.write_bytes(data)
 
 
 def release_date():
@@ -294,6 +316,10 @@ def appimage(root, out, machine):
     fetch(f"https://github.com/AppImage/type2-runtime/releases/download/{RUNTIME_VERSION}/runtime-{machine}",
           runtime, RUNTIME_SHA256[machine])
     check_elf(runtime, machine)
+    # AppImageUpdate and similar tools look up this .zsync in the latest release.
+    repository = HOMEPAGE.removeprefix("https://github.com/").replace("/", "|")
+    embed_update_information(
+        runtime, f"gh-releases-zsync|{repository}|latest|{SLUG}-*-{machine}.AppImage.zsync")
     share = root / "usr/share"
     docs = share / "doc" / SLUG
     fetch(f"https://raw.githubusercontent.com/AppImage/type2-runtime/{RUNTIME_VERSION}/LICENSE",
@@ -324,6 +350,13 @@ exec "$APPDIR/usr/bin/{DESKTOP}" "$@"
                 shutil.copyfileobj(source, stream)
     target.chmod(0o755)
     run("unsquashfs", "-s", "-o", str(runtime.stat().st_size), target)
+    return target
+
+
+def zsync(image):
+    """Block checksums for delta updates; the AppImage must be next to it."""
+    target = image.with_name(image.name + ".zsync")
+    run("zsyncmake", "-u", image.name, "-o", target, image)
     return target
 
 
@@ -394,6 +427,7 @@ def main():
                 stage = work / package.__name__ / "root"
                 shutil.copytree(root, stage)
                 packages.append(package(stage, work, args.arch))
+            packages.append(zsync(packages[-1]))  # the AppImage
         for package in packages:
             destination = out / package.name
             copy(package, destination, package.stat().st_mode & 0o777)

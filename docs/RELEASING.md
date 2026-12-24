@@ -51,7 +51,8 @@ permissions except the optional draft job):
 5. Calls `.github/workflows/unix.yml` to test and package Linux (native x64
    and ARM64 runners) and macOS (both on Apple Silicon: ARM64 is tested
    there, x64 is cross-compiled and smoke-tested through Rosetta 2). The [build instructions](BUILDING.md#linux-x64-and-arm64)
-   cover the four Linux formats and the ad hoc signed macOS app in a DMG.
+   cover the four Linux formats, the AppImage's `.zsync` file (publish it with
+   the AppImage: AppImageUpdate looks for it in the latest release) and the ad hoc signed macOS app in a DMG.
    The workflow keeps the packages and SHA-256 checksums as internal
    artifacts for seven days.
 6. A separate job runs the public-release identity gate
@@ -70,7 +71,7 @@ permissions except the optional draft job):
    fails if a release with that tag already exists, and never publishes.
 
 To release: run the workflow with the version and `create_draft`, check the
-draft at the repository's Releases page (notes, 28 files), then **Publish
+draft at the repository's Releases page (notes, 32 files), then **Publish
 release** (not a prerelease, set as latest). Publishing creates the tag and
 starts the WinGet workflow. Without `create_draft`, the same draft can be made
 by hand from the run's artifacts:

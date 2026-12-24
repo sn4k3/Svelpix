@@ -10,7 +10,7 @@ apt-get install -y --no-install-recommends \
     libxrandr-dev libxext-dev libxrender-dev libxfixes-dev libxcb-shape0-dev \
     libxcb-xfixes0-dev libxcb-randr0-dev libxcb-xkb-dev libasound2-dev \
     libdbus-1-dev libsqlite3-dev libglib2.0-dev libgtk-3-dev \
-    ca-certificates curl python3 rpm desktop-file-utils zstd squashfs-tools \
+    ca-certificates curl python3 rpm desktop-file-utils zstd squashfs-tools zsync \
     libarchive-tools librsvg2-bin pacman-package-manager \
     xvfb xauth xdotool imagemagick appstream mesa-vulkan-drivers fonts-dejavu-core dbus-x11 \
     libheif1

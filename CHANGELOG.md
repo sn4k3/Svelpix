@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The AppImage contains update information and is published with a `.zsync`
+  file, so AppImageUpdate and similar tools can update it by downloading only
+  the changed parts.
+
 ### Changed
 
 - The update dialog is larger and its release notes have a visible scrollbar.

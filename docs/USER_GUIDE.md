@@ -661,7 +661,7 @@ How it installs depends on how you installed the app:
 | --- | --- |
 | Windows installer (MSI) | The app closes, the new MSI runs with a progress window and the app starts again. |
 | Windows portable ZIP | The app closes, the files are replaced (the old ones are restored if copying fails) and the app starts again. Your settings are not in the app folder and are kept. |
-| Linux AppImage | The file is replaced; the new version starts after the app closes. |
+| Linux AppImage | The file is replaced; the new version starts after the app closes. After 1.0.0, AppImageUpdate and similar tools can update it too. |
 | Linux `.deb`, `.rpm`, Arch package | Installed with the system package manager; you are asked for your password. |
 | macOS app | The app bundle is replaced after the app closes; you are asked for your password only if the Applications folder is not writable for you. |
 | Anything else (built from source, `cargo install`) | Only the release page is offered. |

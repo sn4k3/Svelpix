@@ -9,6 +9,12 @@ dpkg-deb --info ./*.deb
 images=( "$PWD"/*.AppImage )
 test "${#images[@]}" = 1
 image="${images[0]}"
+# Update information for AppImageUpdate: its pattern must find our .zsync.
+IFS='|' read -r transport _ _ release pattern <<< "$("$image" --appimage-updateinformation)"
+test "$transport|$release" = 'gh-releases-zsync|latest'
+# shellcheck disable=SC2053 # the pattern is a glob on purpose.
+[[ "$(basename "$image").zsync" == $pattern ]]
+grep -aqxF "URL: $(basename "$image")" "$image.zsync"
 tmp=$(mktemp -d)
 cleanup() {
     if [[ -n "${pid:-}" ]]; then
