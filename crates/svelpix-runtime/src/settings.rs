@@ -118,7 +118,7 @@ pub const UI_SCALE_RANGE: (u16, u16) = (75, 200);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyDestination {
-    /// Next to each source, named `<stem><copy_suffix>.<ext>`.
+    /// Next to each source, with a suffix unless `name_pattern` says otherwise.
     #[default]
     SameFolder,
     /// Under the chosen `output_dir`, keeping the folder structure.
@@ -138,22 +138,42 @@ pub enum BackupMode {
     None,
 }
 
-/// Default suffix for same-folder copies: `-<slug>`.
+/// Suffix for same-folder copies without a name of their own: `-<slug>`.
 pub fn default_copy_suffix() -> String {
     format!("-{}", svelpix_core::identity::identity().slug)
 }
 
-/// Longest accepted copy suffix, in characters.
-pub const MAX_COPY_SUFFIX_CHARS: usize = 64;
+/// Characters some supported platform refuses in a file name.
+pub(crate) fn is_unsafe_in_name(c: char) -> bool {
+    c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
+}
 
-/// A suffix is usable when it is non-empty, short, and valid inside a file
-/// name on every supported platform.
-pub fn is_valid_copy_suffix(suffix: &str) -> bool {
-    !suffix.trim().is_empty()
-        && suffix.chars().count() <= MAX_COPY_SUFFIX_CHARS
-        && !suffix.chars().any(|c| {
-            c.is_control() || matches!(c, '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*')
-        })
+/// Size limits offered for copies, in bytes. Decimal units, so a copy also
+/// fits where a megabyte means 1,048,576 bytes.
+pub const COPY_LIMITS: [u64; 8] = [
+    100_000, 250_000, 500_000, 1_000_000, 2_000_000, 5_000_000, 10_000_000, 25_000_000,
+];
+
+/// Smallest and largest size limit for copies, in bytes.
+pub const COPY_LIMIT_RANGE: (u64, u64) = (1_000, 1_000_000_000);
+
+/// Name or suffix to use for copies, or `None` for the usual names. A suffix
+/// may start with a space, such as ` (web)`.
+fn pattern(text: &str) -> Option<String> {
+    let text = if text.contains("{name}") {
+        text.trim()
+    } else {
+        text.trim_end()
+    };
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// Keep a size limit in range and drop a pattern that cannot name a file.
+fn sanitize_copies(limit: &mut Option<u64>, name: &mut String) {
+    *limit = limit.map(|n| n.clamp(COPY_LIMIT_RANGE.0, COPY_LIMIT_RANGE.1));
+    if pattern(name).is_some_and(|p| !crate::naming::is_valid_pattern(&p)) {
+        name.clear();
+    }
 }
 
 /// Update check preferences (`[updates]`).
@@ -188,6 +208,8 @@ impl Default for UpdateSettings {
 pub enum ConvertDestination {
     #[default]
     SameFolder,
+    /// Older settings only: the same folder with `copy_suffix`. `sanitize`
+    /// turns it into `SameFolder` with a `name_pattern`.
     SameFolderSuffix,
     Folder,
 }
@@ -207,7 +229,15 @@ pub struct ConvertSettings {
     #[serde(skip_serializing)]
     pub lossless: bool,
     pub active_resize: Option<ResizeChoice>,
+    /// Largest converted copy, in bytes.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_copy_bytes: Option<u64>,
+    /// Suffix or whole name of converted copies (see `naming`); empty keeps
+    /// the original name.
+    pub name_pattern: String,
     pub strip_metadata: bool,
+    /// Remove only the location. Off by default.
+    pub strip_location: bool,
     pub optimization_comment: bool,
     pub discard_hdr: bool,
     /// Remove unrecognized JPEG, GIF, WebP and JPEG XL metadata instead of
@@ -220,7 +250,10 @@ pub struct ConvertSettings {
     pub replace_transparency: bool,
     pub background: [u8; 3],
     pub copy_destination: ConvertDestination,
-    pub copy_suffix: String,
+    /// Older settings only: the suffix, now part of `name_pattern`. Read,
+    /// moved by `sanitize`, never written.
+    #[serde(skip_serializing)]
+    pub copy_suffix: Option<String>,
     pub output_dir: Option<PathBuf>,
 }
 
@@ -232,7 +265,10 @@ impl Default for ConvertSettings {
             active_custom: None,
             lossless: false,
             active_resize: None,
+            max_copy_bytes: None,
+            name_pattern: String::new(),
             strip_metadata: false,
+            strip_location: false,
             optimization_comment: true,
             discard_hdr: false,
             drop_unknown_metadata: false,
@@ -240,9 +276,16 @@ impl Default for ConvertSettings {
             replace_transparency: false,
             background: [255; 3],
             copy_destination: ConvertDestination::SameFolder,
-            copy_suffix: "-converted".into(),
+            copy_suffix: None,
             output_dir: None,
         }
+    }
+}
+
+impl ConvertSettings {
+    /// Pattern that names converted copies, if one is set.
+    pub fn copy_name_pattern(&self) -> Option<String> {
+        pattern(&self.name_pattern)
     }
 }
 
@@ -269,12 +312,20 @@ pub struct Settings {
     /// Resize applied to optimized copies (never to replaced originals);
     /// `None` keeps every photo's size.
     pub active_resize: Option<ResizeChoice>,
+    /// Largest optimized copy, in bytes (never for replaced originals).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_copy_bytes: Option<u64>,
+    /// Suffix or whole name of optimized copies (see `naming`); empty adds
+    /// the default suffix in the same folder and keeps the name elsewhere.
+    pub name_pattern: String,
     /// Output folder; `None` until confirmed by the user.
     pub output_dir: Option<PathBuf>,
     /// Where copies go when originals are not replaced.
     pub copy_destination: CopyDestination,
-    /// Name suffix for [`CopyDestination::SameFolder`] copies.
-    pub copy_suffix: String,
+    /// Older settings only: the suffix, now part of `name_pattern`. Read,
+    /// moved by `sanitize`, never written.
+    #[serde(skip_serializing)]
+    pub copy_suffix: Option<String>,
     /// Parent of the desktop's managed backup folder.
     pub backup_folder: Option<PathBuf>,
     /// Desktop replacement mode, restored on the next start.
@@ -295,6 +346,9 @@ pub struct Settings {
     /// Remove metadata from outputs (ICC, orientation and HDR/Motion Photo
     /// structure are kept). Off by default.
     pub strip_metadata: bool,
+    /// Remove only where photos were taken; other metadata is kept. Off by
+    /// default.
+    pub strip_location: bool,
     /// Remove only camera debug data (other metadata is kept). On by
     /// default.
     pub strip_debug_data: bool,
@@ -351,9 +405,11 @@ impl Default for Settings {
             active_custom: None,
             resize_profiles: BTreeMap::new(),
             active_resize: None,
+            max_copy_bytes: None,
+            name_pattern: String::new(),
             output_dir: None,
             copy_destination: CopyDestination::SameFolder,
-            copy_suffix: default_copy_suffix(),
+            copy_suffix: None,
             backup_folder: None,
             replace_originals: false,
             backup_mode: BackupMode::Folder,
@@ -364,6 +420,7 @@ impl Default for Settings {
             unsigned_copies: false,
             unsigned_in_place: false,
             strip_metadata: false,
+            strip_location: false,
             strip_debug_data: true,
             skip_externally_optimized: true,
             optimization_comment: true,
@@ -402,9 +459,27 @@ impl Settings {
             !p.trim().is_empty() && p.chars().count() <= crate::discover::MAX_PATTERN_CHARS
         });
         self.exclude.truncate(64);
-        if !is_valid_copy_suffix(&self.copy_suffix) {
-            self.copy_suffix = default_copy_suffix();
+        // Older settings kept the suffix apart, and used it in the same
+        // folder only.
+        if let Some(suffix) = self.copy_suffix.take()
+            && self.copy_destination == CopyDestination::SameFolder
+            && self.name_pattern.trim().is_empty()
+            && suffix != default_copy_suffix()
+        {
+            self.name_pattern = suffix;
         }
+        let suffix = self.convert.copy_suffix.take();
+        if self.convert.copy_destination == ConvertDestination::SameFolderSuffix {
+            self.convert.copy_destination = ConvertDestination::SameFolder;
+            if self.convert.name_pattern.trim().is_empty() {
+                self.convert.name_pattern = suffix.unwrap_or_else(|| "-converted".into());
+            }
+        }
+        sanitize_copies(&mut self.max_copy_bytes, &mut self.name_pattern);
+        sanitize_copies(
+            &mut self.convert.max_copy_bytes,
+            &mut self.convert.name_pattern,
+        );
         self.resize_profiles
             .retain(|name, rules| is_valid_profile_name(name) && rules.is_valid());
         while self.resize_profiles.len() > MAX_RESIZE_PROFILES {
@@ -429,6 +504,11 @@ impl Settings {
         {
             self.updates.skipped_version = None;
         }
+    }
+
+    /// Suffix or whole name of optimized copies, if one is set.
+    pub fn copy_name_pattern(&self) -> Option<String> {
+        pattern(&self.name_pattern).filter(|_| !self.replace_originals)
     }
 
     /// Resize rules of the saved selection, if it still exists.
@@ -763,7 +843,10 @@ mod tests {
                 active_custom: None,
                 lossless: false,
                 active_resize: Some(ResizeChoice::Preset("web".into())),
+                max_copy_bytes: Some(2_000_000),
+                name_pattern: "{date}_{name}".into(),
                 strip_metadata: true,
+                strip_location: true,
                 optimization_comment: false,
                 discard_hdr: true,
                 drop_unknown_metadata: true,
@@ -771,7 +854,7 @@ mod tests {
                 replace_transparency: true,
                 background: [12, 34, 56],
                 copy_destination: ConvertDestination::Folder,
-                copy_suffix: "-web".into(),
+                copy_suffix: None,
                 output_dir: Some(PathBuf::from("converted")),
             },
             ..Settings::default()
@@ -914,7 +997,7 @@ mod tests {
     fn copy_and_replacement_choices_persist_with_safe_defaults() {
         let s = Settings::default();
         assert_eq!(s.copy_destination, CopyDestination::SameFolder);
-        assert_eq!(s.copy_suffix, default_copy_suffix());
+        assert_eq!(s.copy_name_pattern(), None);
         assert!(!s.replace_originals && !s.auto_replace);
         assert_eq!(s.backup_mode, BackupMode::Folder);
         assert_eq!(s.backup_retention_days, 0);
@@ -922,7 +1005,7 @@ mod tests {
         let store = SettingsStore::at(dir.path().join("settings.toml"));
         let s = Settings {
             copy_destination: CopyDestination::Folder,
-            copy_suffix: "_small".into(),
+            name_pattern: "_small".into(),
             replace_originals: true,
             backup_mode: BackupMode::Trash,
             backup_retention_days: 30,
@@ -942,15 +1025,65 @@ mod tests {
     }
 
     #[test]
-    fn copy_suffix_validation() {
-        assert!(is_valid_copy_suffix(&default_copy_suffix()));
-        assert!(is_valid_copy_suffix(" (web)"));
-        for bad in ["", "   ", "a/b", "a\\b", "x:y", "x*", "?", "a\tb"] {
-            assert!(!is_valid_copy_suffix(bad), "{bad:?}");
-        }
-        assert!(!is_valid_copy_suffix(
-            &"x".repeat(MAX_COPY_SUFFIX_CHARS + 1)
-        ));
+    fn older_suffixes_become_the_name_pattern() {
+        let names = |text: &str| {
+            let (s, warning) = parse(text);
+            assert!(warning.is_none());
+            assert_eq!((&s.copy_suffix, &s.convert.copy_suffix), (&None, &None));
+            assert_ne!(
+                s.convert.copy_destination,
+                ConvertDestination::SameFolderSuffix
+            );
+            let written = toml::to_string_pretty(&s).expect("write");
+            assert!(!written.contains("copy_suffix"));
+            assert_eq!(parse(&written).0, s);
+            (s.copy_name_pattern(), s.convert.copy_name_pattern())
+        };
+        let some = |text: &str| Some(text.to_owned());
+        // The files 1.0 wrote, with untouched and with edited suffixes.
+        assert_eq!(
+            names(&format!(
+                "copy_suffix = '{}'\n[convert]\ncopy_destination = 'same_folder'\n\
+                 copy_suffix = '-converted'",
+                default_copy_suffix()
+            )),
+            (None, None)
+        );
+        assert_eq!(
+            names(
+                "copy_suffix = ' (web)'\n[convert]\n\
+                 copy_destination = 'same_folder_suffix'\ncopy_suffix = '_c'"
+            ),
+            (some(" (web)"), some("_c"))
+        );
+        assert_eq!(
+            names("[convert]\ncopy_destination = 'same_folder_suffix'"),
+            (None, some("-converted"))
+        );
+        // Copies in another folder never had the suffix.
+        assert_eq!(
+            names("copy_destination = 'folder'\ncopy_suffix = '-x'"),
+            (None, None)
+        );
+        assert_eq!(names("copy_suffix = 'a/b'"), (None, None));
+    }
+
+    #[test]
+    fn size_limits_and_name_patterns_are_kept_in_range() {
+        let (s, warning) = parse(
+            "max_copy_bytes = 5\nname_pattern = 'a/{name}'\n\
+             [convert]\nmax_copy_bytes = 3000000\nname_pattern = ' {name}-{width}w '",
+        );
+        assert!(warning.is_none());
+        assert_eq!(s.max_copy_bytes, Some(COPY_LIMIT_RANGE.0));
+        assert_eq!(s.copy_name_pattern(), None);
+        assert_eq!(s.convert.max_copy_bytes, Some(3_000_000));
+        assert_eq!(
+            s.convert.copy_name_pattern().as_deref(),
+            Some("{name}-{width}w")
+        );
+        let old = parse("profile = 'balanced'").0;
+        assert_eq!((old.max_copy_bytes, old.strip_location), (None, false));
     }
 
     #[test]

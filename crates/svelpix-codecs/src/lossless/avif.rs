@@ -443,6 +443,16 @@ impl<'a> Avif<'a> {
         })
     }
 
+    /// Edit every EXIF and XMP item in place; `None` when nothing changed.
+    pub fn edit_metadata(&self, edit: super::MetadataEdit<'_>) -> Result<Option<Vec<u8>>, Error> {
+        let blocks = self.items.iter().filter_map(|item| match item.kind {
+            Kind::Exif => Some((super::Block::Exif, super::bare_exif(exif_tiff(item.bytes)?))),
+            Kind::Xmp => Some((super::Block::Xmp, item.bytes)),
+            Kind::Image => None,
+        });
+        super::edit_slices(self.data, blocks, edit)
+    }
+
     pub fn exif_tiff(&self) -> Option<&'a [u8]> {
         self.items
             .iter()

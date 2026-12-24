@@ -23,11 +23,12 @@ use svelpix_container::{
 };
 
 use super::raster::{
-    Failure, codec, failure, lossless, metric, profile, reference, search_range, single, visible,
+    Failure, codec, failure, fit, lossless, metric, profile, reference, search_range, single,
+    visible,
 };
 use super::{
-    ExportFormat, ExportOptions, ExportOutcome, ExportResult, Exported, check, plan_geometry, skip,
-    turns_axes,
+    ExportFormat, ExportOptions, ExportOutcome, ExportResult, Exported, check, check_limit,
+    fidelity, plan_geometry, skip, turns_axes,
 };
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationReport};
@@ -139,7 +140,9 @@ fn convert_any(
     }
 }
 
-/// Tries the Auto candidates and keeps the smallest accepted copy.
+/// Tries the Auto candidates and keeps the smallest accepted copy. With a
+/// size limit, one that reaches the target wins over one that does not, and
+/// among those that do not the best score wins.
 /// Each format applies its own rules, so one that cannot keep the image's
 /// transparency, metadata or quality target is skipped as it would be on its
 /// own. The source format is left out unless transparency is replaced.
@@ -188,14 +191,25 @@ fn auto(
             format: target,
             ..*options
         };
-        match convert(data, inspection, &single, policy, cancel) {
+        let converted = convert(data, inspection, &single, policy, cancel).and_then(|mut image| {
+            // The caller records the check on the chosen copy.
+            let checks = image.validation.checks.len();
+            check_limit(&mut image, options)?;
+            image.validation.checks.truncate(checks);
+            Ok(image)
+        });
+        match converted {
             Ok(image) => {
                 evaluated += image.candidates_evaluated;
                 tried.push(format!("{} {} bytes", target.id(), image.output_bytes));
-                if best
-                    .as_ref()
-                    .is_none_or(|b| image.output_bytes < b.output_bytes)
-                {
+                let reaches = |image: &Exported| image.score >= options.min_score;
+                if best.as_ref().is_none_or(|b| {
+                    if options.max_bytes.is_none() || (reaches(&image) && reaches(b)) {
+                        image.output_bytes < b.output_bytes
+                    } else {
+                        image.score > b.score
+                    }
+                }) {
                     best = Some(image);
                 }
             }
@@ -220,10 +234,15 @@ fn auto(
         Some(mut image) => {
             let chosen = image.format.map_or("", ExportFormat::id);
             image.candidates_evaluated = evaluated;
+            let choice = if image.score < options.min_score && options.max_bytes.is_some() {
+                "best within the size limit"
+            } else {
+                "smallest"
+            };
             image.validation.checks.push(check(
                 "auto_format",
                 CheckStatus::Passed,
-                Some(format!("smallest is {chosen}: {tried}")),
+                Some(format!("{choice} is {chosen}: {tried}")),
             ));
             Ok(image)
         }
@@ -735,7 +754,7 @@ fn convert(
         } else {
             let reference = reference(&visible(&resized)?, color.as_ref())?;
             let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
-            single(bytes, score, options.min_score, options.always_convert)?
+            single(bytes, score, options.min_score, options.best_effort())?
         }
     } else {
         let reference = reference(&visible(&resized)?, color.as_ref())?;
@@ -765,7 +784,7 @@ fn convert(
         };
         let mut encoded = search_range(
             options.min_score,
-            options.always_convert,
+            options.best_effort(),
             cancel,
             search,
             |quality| trial(quality, false),
@@ -798,7 +817,16 @@ fn convert(
                 Err(error) => return Err(error),
             }
         }
-        encoded
+        // Halved colour resolution saves more than it costs once quality has
+        // to drop. A custom profile keeps its own, and its adaptive floor.
+        let half = target == ExportFormat::Jpeg && custom.is_none() && resized.channels > 2;
+        let lowest = custom.filter(|p| p.adaptive).map_or(1, |_| low);
+        fit(options.max_bytes, lowest, cancel, encoded, |quality| {
+            if half {
+                chroma = "; 4:2:0 chroma";
+            }
+            trial(quality, half)
+        })?
     };
     if cancelled() {
         return Err((R::Cancelled, "cancelled".into()));
@@ -822,24 +850,12 @@ fn convert(
             check("full_resolution_decode", CheckStatus::Passed, None),
             if encoded.exact.is_some() {
                 check("decoded_pixels_exact", CheckStatus::Passed, None)
-            } else if encoded.score < options.min_score {
-                // Only `always_convert` keeps an encode below the target.
-                check(
-                    "perceptual_fidelity",
-                    CheckStatus::NotApplicable,
-                    Some(format!(
-                        "always convert: ssimulacra2 {:.2} at the highest quality {} is below the target {:.1}",
-                        encoded.score, encoded.quality, options.min_score
-                    )),
-                )
             } else {
-                check(
-                    "perceptual_fidelity",
-                    CheckStatus::Passed,
-                    Some(format!(
-                        "ssimulacra2 {:.2} >= {:.1} against the conversion reference{chroma}",
-                        encoded.score, options.min_score
-                    )),
+                fidelity(
+                    options,
+                    encoded.quality,
+                    encoded.score,
+                    &format!("the conversion reference{chroma}"),
                 )
             },
         ],

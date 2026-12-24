@@ -16,6 +16,7 @@ reason-conversion-alpha-unsupported = The target encoder cannot preserve image t
 reason-hdr-validation-unavailable = HDR quality could not be validated.
 reason-quality-threshold-not-met = No smaller version met the quality target.
 reason-insufficient-savings = Savings would be too small to be worth it.
+reason-size-limit-not-met = No acceptable copy fits the size limit.
 reason-metadata-integrity-failed = Metadata could not be preserved exactly.
 reason-decode-failed = The image could not be decoded.
 reason-encode-failed = The image could not be encoded.

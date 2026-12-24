@@ -261,6 +261,23 @@ pub struct OptimizeRequest {
     /// optimized. On by default.
     #[serde(default = "default_true")]
     pub optimization_comment: bool,
+    /// Largest copy to write, in bytes. Copies that are still larger after
+    /// optimizing are encoded at a lower quality until they fit; one that
+    /// cannot fit is skipped with `SIZE_LIMIT_NOT_MET`. Copies only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(range(min = 1))]
+    pub max_bytes: Option<u64>,
+    /// Remove where the photo was taken (GPS and place fields) and keep all
+    /// other metadata. A file whose location cannot be removed is skipped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_location: bool,
+    /// Suffix for the copies, such as `-web`, or their whole name when it has
+    /// `{name}`, such as `{date}_{name}`. Placeholders: `{name}`, `{date}`,
+    /// `{time}`, `{width}`, `{height}`, `{size}` (width x height), `{quality}`
+    /// and `{format}`. No folders or extension. Copies only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(length(min = 1, max = 128))]
+    pub name_pattern: Option<String>,
     /// Seconds to wait for completion before returning a running job (0 to 120).
     #[serde(default = "default_wait")]
     pub wait_seconds: u32,
@@ -529,6 +546,23 @@ pub struct ExportRequest {
     /// photo's orientation.
     #[serde(default)]
     pub fixed_orientation: bool,
+    /// Largest copy to write, in bytes. `min_score` is then a goal: the
+    /// quality is lowered until the copy fits, never the pixel size. A copy
+    /// that cannot fit is skipped with `SIZE_LIMIT_NOT_MET`.
+    #[serde(default)]
+    #[schemars(range(min = 1))]
+    pub max_bytes: Option<u64>,
+    /// Remove where the photo was taken (GPS and place fields) and keep all
+    /// other metadata. A file whose location cannot be removed is skipped.
+    #[serde(default)]
+    pub strip_location: bool,
+    /// Suffix for the copies, such as `-web`, or their whole name when it has
+    /// `{name}`, such as `{name}-{size}`. Placeholders: `{name}`, `{date}`,
+    /// `{time}`, `{width}`, `{height}`, `{size}` (width x height), `{quality}`
+    /// and `{format}`. No folders or extension.
+    #[serde(default)]
+    #[schemars(length(min = 1, max = 128))]
+    pub name_pattern: Option<String>,
     #[serde(default = "default_true")]
     pub recursive: bool,
     /// Evaluate in memory and write nothing.
@@ -550,6 +584,29 @@ pub struct ExportCapability {
     pub hdr: bool,
     pub motion: bool,
     pub presets: Vec<String>,
+}
+
+fn check_max_bytes(max_bytes: Option<u64>) -> Result<(), ErrorData> {
+    if max_bytes == Some(0) {
+        return Err(ErrorData::invalid_params(
+            "max_bytes must be at least 1",
+            None,
+        ));
+    }
+    Ok(())
+}
+
+fn check_name_pattern(pattern: Option<&str>) -> Result<(), ErrorData> {
+    if pattern.is_some_and(|p| !svelpix_runtime::naming::is_valid_pattern(p)) {
+        return Err(ErrorData::invalid_params(
+            format!(
+                "name_pattern must be a suffix or a name with {{name}}, without folders, and with only these placeholders: {}",
+                svelpix_runtime::naming::PLACEHOLDERS.join(" ")
+            ),
+            None,
+        ));
+    }
+    Ok(())
 }
 
 fn progress(context: &RequestContext<RoleServer>) -> Option<(Peer<RoleServer>, ProgressToken)> {
@@ -980,6 +1037,8 @@ impl SvelpixServer {
             codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
             omit_comment: false,
+            strip_location: false,
+            name_pattern: None,
             output_dir: None,
             profile: req.profile.into(),
             dry_run: true,
@@ -1026,6 +1085,14 @@ impl SvelpixServer {
                     .map_err(|e| ErrorData::internal_error(e.to_string(), None))?,
             )),
         };
+        check_max_bytes(req.max_bytes)?;
+        check_name_pattern(req.name_pattern.as_deref())?;
+        if req.replace_originals && (req.max_bytes.is_some() || req.name_pattern.is_some()) {
+            return Err(ErrorData::invalid_params(
+                "max_bytes and name_pattern apply to copies, not to replaced originals",
+                None,
+            ));
+        }
         let (output_dir, replacement_store) = if req.replace_originals {
             let store = self.grants.replacement_store.clone().ok_or_else(|| {
                 tool_error(
@@ -1050,6 +1117,11 @@ impl SvelpixServer {
             (Some(self.authorize_output(&req.output_dir)?), None)
         };
         let roots = self.authorize_inputs(&req.paths, req.replace_originals)?;
+        let profile = Profile::from(req.profile);
+        let operation = req.max_bytes.map_or(Operation::Optimize, |limit| {
+            let target = profile.min_ssimulacra2().unwrap_or(95.0);
+            Operation::Export(ExportOptions::optimize_to_fit(target, limit))
+        });
         let spec = JobSpec {
             replacement_store,
             roots,
@@ -1057,10 +1129,12 @@ impl SvelpixServer {
             codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
             omit_comment: !req.optimization_comment,
+            strip_location: req.strip_location,
+            name_pattern: req.name_pattern,
             output_dir,
-            profile: req.profile.into(),
+            profile,
             dry_run: false,
-            operation: Operation::Optimize,
+            operation,
         };
         self.submit(spec, req.wait_seconds, idempotency, progress)
             .await
@@ -1227,8 +1301,11 @@ impl SvelpixServer {
             drop_unknown_metadata: false,
             always_convert: false,
             require_smaller: false,
+            max_bytes: req.max_bytes,
             custom: None,
         };
+        check_max_bytes(req.max_bytes)?;
+        check_name_pattern(req.name_pattern.as_deref())?;
         if !options.is_valid() {
             return Err(ErrorData::invalid_params(
                 "min_score must be 50 to 100 and max_megapixels 0 or more",
@@ -1247,6 +1324,8 @@ impl SvelpixServer {
             codecs: Default::default(),
             recursive: req.recursive,
             omit_comment: false,
+            strip_location: req.strip_location,
+            name_pattern: req.name_pattern,
             output_dir: Some(output_dir),
             profile: Profile::Balanced,
             dry_run: req.dry_run,
@@ -1500,9 +1579,54 @@ mod tests {
             recursive: true,
             profile: ProfileId::Balanced,
             optimization_comment: true,
+            max_bytes: None,
+            strip_location: false,
+            name_pattern: None,
             wait_seconds: MAX_WAIT_SECONDS,
             idempotency_key: None,
         }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn copies_take_a_size_limit_and_a_name_pattern() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("a.jpg"), 98);
+        let size = std::fs::metadata(input.join("a.jpg")).expect("meta").len();
+        let s = rw_server(&input, &out);
+        let limit = size / 5;
+        let fit = |name: &str| OptimizeRequest {
+            max_bytes: Some(limit),
+            name_pattern: Some(name.into()),
+            strip_location: true,
+            ..optimize_req(&["a.jpg"], "fit")
+        };
+        for bad in ["", "../{name}", "{name}{camera}"] {
+            assert!(s.optimize_t(Parameters(fit(bad))).await.is_err(), "{bad}");
+        }
+        let mut zero = fit("{name}");
+        zero.max_bytes = Some(0);
+        assert!(s.optimize_t(Parameters(zero)).await.is_err());
+        let Json(status) = s
+            .optimize_t(Parameters(fit("-small")))
+            .await
+            .expect("optimize");
+        assert_eq!(status.summary.optimized, 1, "{status:?}");
+        let copy = std::fs::metadata(out.join("fit/a-small.jpg")).expect("copy");
+        assert!(copy.len() <= limit);
+
+        let mut export = export_req(&["a.jpg"], "web");
+        export.name_pattern = Some("{name}-{size}".into());
+        export.max_bytes = Some(limit);
+        let Json(status) = s.export_t(Parameters(export)).await.expect("export");
+        assert_eq!(status.summary.exported, 1, "{status:?}");
+        assert!(out.join("web/a-128x96.jpg").is_file());
+        let mut tiny = export_req(&["a.jpg"], "web");
+        tiny.max_bytes = Some(50);
+        let Json(status) = s.export_t(Parameters(tiny)).await.expect("export");
+        assert_eq!(status.summary.skipped, 1, "{status:?}");
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -1845,6 +1969,9 @@ mod tests {
             max_megapixels: None,
             aspect: None,
             fixed_orientation: false,
+            max_bytes: None,
+            strip_location: false,
+            name_pattern: None,
             recursive: true,
             dry_run: false,
             wait_seconds: MAX_WAIT_SECONDS,

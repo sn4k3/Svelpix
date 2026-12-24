@@ -83,6 +83,10 @@ impl Job {
         });
         let results = Mutex::new(Vec::new());
         let recycle_failed = Mutex::new(None);
+        // A dry run changes nothing, so there is nothing to record.
+        if req.dry_run {
+            opened = None;
+        }
         let record = opened.is_some();
         run_batch(req, control, &|mut event| {
             if self.backup_mode == BackupMode::Trash

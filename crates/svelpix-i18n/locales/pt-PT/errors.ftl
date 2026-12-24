@@ -16,6 +16,7 @@ reason-conversion-alpha-unsupported = O codificador de destino não consegue pre
 reason-hdr-validation-unavailable = Não foi possível validar a qualidade HDR.
 reason-quality-threshold-not-met = Nenhuma versão mais pequena atingiu o objetivo de qualidade.
 reason-insufficient-savings = A poupança seria demasiado pequena para compensar.
+reason-size-limit-not-met = Nenhuma cópia aceitável cabe no limite de tamanho.
 reason-metadata-integrity-failed = Não foi possível preservar exatamente os metadados.
 reason-decode-failed = Não foi possível descodificar a imagem.
 reason-encode-failed = Não foi possível codificar a imagem.

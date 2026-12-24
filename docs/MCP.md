@@ -172,6 +172,21 @@ The default is to create copies.
 - `optimization_comment` (default `true`): add the "Optimized by" comment
   (application, version and profile) to JPEG, PNG and GIF89a copies, so they
   can be recognized as already optimized. Set `false` to leave it out.
+- `max_bytes` (optional): largest copy to write. A copy that is still larger
+  is encoded at a lower quality until it fits, below the profile's score if
+  necessary but never under 50, and never with fewer pixels. A file that
+  cannot fit is skipped with `SIZE_LIMIT_NOT_MET`. A `lossless` job can
+  therefore write a lossy copy.
+- `strip_location` (default `false`): remove where the photo was taken (EXIF
+  GPS and the place fields of XMP and IPTC) and keep the other metadata. A
+  file whose location cannot be removed is skipped.
+- `name_pattern` (optional, 1–128 characters): a suffix for the copies, such
+  as `-web`, or their whole name when it has `{name}`. Both can use `{date}`,
+  `{time}`, `{width}`, `{height}`, `{size}`, `{quality}` and `{format}`
+  ([meanings](USER_GUIDE.md#naming-copies)). A folder or an unknown
+  placeholder is an invalid-params error.
+- `max_bytes` and `name_pattern` apply to copies and are refused with
+  `replace_originals`.
 - `idempotency_key` (optional, 1–128 characters): retrying with the same key
   and the same arguments returns the existing job instead of starting another;
   the same key with different arguments is rejected.
@@ -230,6 +245,10 @@ check that could not run is never reported as passed). Nothing is written.
 `fixed_orientation` (apply the ratio and box as given instead of turning
 them with each photo). An unknown `resize` id or a malformed `aspect` is an
 invalid-params error. Images are never upscaled.
+
+`max_bytes`, `strip_location` and `name_pattern` work as in
+[`optimize_images`](#optimize_images). A lossless copy over `max_bytes` is
+skipped with `SIZE_LIMIT_NOT_MET`.
 
 `format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp` and
 `auto`. Check `get_capabilities` for HEIC availability. `auto` converts each

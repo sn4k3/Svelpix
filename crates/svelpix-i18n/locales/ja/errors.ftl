@@ -14,6 +14,7 @@ reason-conversion-alpha-unsupported = 変換先のエンコーダーは画像の
 reason-hdr-validation-unavailable = HDR 画質を検証できません。
 reason-quality-threshold-not-met = 画質基準を満たす小さいファイルを作成できませんでした。
 reason-insufficient-savings = 削減量が不足しています。
+reason-size-limit-not-met = サイズの上限に収まる適切なコピーを作成できません。
 reason-metadata-integrity-failed = メタデータを正確に保持できません。
 reason-decode-failed = 画像のデコードに失敗しました。
 reason-encode-failed = 画像のエンコードに失敗しました。

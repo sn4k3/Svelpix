@@ -16,6 +16,7 @@ reason-conversion-alpha-unsupported = 대상 인코더가 이미지의 투명도
 reason-hdr-validation-unavailable = HDR 품질을 검증할 수 없습니다.
 reason-quality-threshold-not-met = 품질 목표를 충족하는 더 작은 버전이 없습니다.
 reason-insufficient-savings = 절감량이 너무 적어 의미가 없습니다.
+reason-size-limit-not-met = 크기 제한에 맞는 적절한 사본을 만들 수 없습니다.
 reason-metadata-integrity-failed = 메타데이터를 정확하게 보존할 수 없습니다.
 reason-decode-failed = 이미지를 디코딩할 수 없습니다.
 reason-encode-failed = 이미지를 인코딩할 수 없습니다.

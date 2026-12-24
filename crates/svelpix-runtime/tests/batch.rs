@@ -695,3 +695,150 @@ fn resize_rules_crop_into_same_folder_copies_and_skip_unchanged_photos() {
     assert_eq!(results[0].reason, Some(ReasonCode::UnsupportedOperation));
     assert_eq!(std::fs::read(other.join("b.jpg")).expect("r"), photo);
 }
+
+fn run(req: &BatchRequest) -> Vec<svelpix_runtime::FileResult> {
+    let results = Mutex::new(Vec::new());
+    run_batch(req, &BatchControl::default(), &|e| {
+        if let BatchEvent::Finished(r) = e {
+            results.lock().expect("lock").push(*r);
+        }
+    });
+    let mut results = results.into_inner().expect("lock");
+    results.sort_by(|a, b| a.source_path.cmp(&b.source_path));
+    results
+}
+
+#[test]
+fn a_size_limit_lowers_quality_only_where_optimizing_is_not_enough() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(&src).expect("mkdir");
+    let big = jpeg(98);
+    let small = jpeg(50);
+    std::fs::write(src.join("big.jpg"), &big).expect("w");
+    std::fs::write(src.join("small.jpg"), &small).expect("w");
+    let with_limit = |limit: u64| {
+        let mut req = request(vec![src.clone()], &out, false);
+        req.operation = Operation::Export(ExportOptions {
+            optimize_fallback: true,
+            max_bytes: Some(limit),
+            ..ExportOptions::with_rules(Default::default(), 90.0)
+        });
+        req
+    };
+
+    // Far more than optimizing gives: nothing is encoded for the limit.
+    let results = run(&with_limit(10 << 20));
+    assert_eq!(results[0].status, FileStatus::Optimized, "{results:#?}");
+    let optimized = results[0].output_bytes.expect("size");
+
+    // Less than optimizing gives: the same file is encoded to fit.
+    std::fs::remove_dir_all(&out).expect("rm");
+    let limit = optimized * 3 / 4;
+    assert!((small.len() as u64) < limit, "fixture");
+    let results = run(&with_limit(limit));
+    assert_eq!(results[0].status, FileStatus::Optimized, "{results:#?}");
+    assert_eq!(results[0].method, Some("reencode"));
+    let limited = |r: &svelpix_runtime::FileResult| {
+        r.validation
+            .as_ref()
+            .is_some_and(|v| v.checks.iter().any(|c| c.id == "size_limit"))
+    };
+    assert!(limited(&results[0]), "{results:#?}");
+    assert_eq!(
+        results[0].saved_bytes,
+        results[0].original_bytes - results[0].output_bytes.expect("size")
+    );
+    let copy = std::fs::read(out.join("in/big.jpg"))
+        .or_else(|_| std::fs::read(out.join("big.jpg")))
+        .expect("copy");
+    assert!(copy.len() as u64 <= limit, "{} > {limit}", copy.len());
+    let decoded = svelpix_codecs::decode_jpeg(&copy).expect("decode");
+    assert_eq!((decoded.width, decoded.height), (320, 240));
+    // The file that was small enough keeps its usual result.
+    assert!(!limited(&results[1]), "{results:#?}");
+    assert_ne!(results[1].reason, Some(ReasonCode::SizeLimitNotMet));
+
+    // Impossible: no copy, and a reason.
+    std::fs::remove_dir_all(&out).expect("rm");
+    let results = run(&with_limit(300));
+    for r in &results {
+        assert_eq!(r.status, FileStatus::Skipped, "{results:#?}");
+        assert_eq!(r.reason, Some(ReasonCode::SizeLimitNotMet));
+        assert!(r.output_path.is_none());
+    }
+    assert_eq!(std::fs::read(src.join("big.jpg")).expect("r"), big);
+
+    // An HDR photo cannot be encoded again: the limit is never ignored.
+    use svelpix_container::gainmap::fixture;
+    let hdr = dir.path().join("hdr.jpg");
+    let ultra = fixture::ultra_hdr(&big, &fixture::gain_map(&jpeg(85), fixture::PARAMS), 0);
+    std::fs::write(&hdr, &ultra).expect("w");
+    let mut req = with_limit(limit);
+    req.roots = vec![hdr.clone()];
+    let results = run(&req);
+    assert_eq!(results[0].status, FileStatus::Skipped, "{results:#?}");
+    assert!(!out.join("hdr.jpg").exists());
+    assert_eq!(std::fs::read(&hdr).expect("r"), ultra);
+}
+
+#[test]
+fn a_known_output_over_the_limit_is_not_skipped_as_done() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let photo = jpeg(98);
+    let path = dir.path().join("a.jpg");
+    std::fs::write(&path, &photo).expect("w");
+    let mut req = request(vec![path], &dir.path().join("out"), false);
+    req.known_outputs = Arc::new([blake3::hash(&photo).to_hex().to_string()].into());
+    req.operation = Operation::Export(ExportOptions {
+        optimize_fallback: true,
+        max_bytes: Some(photo.len() as u64),
+        ..ExportOptions::with_rules(Default::default(), 90.0)
+    });
+    let results = run(&req);
+    assert_eq!(results[0].reason, Some(ReasonCode::AlreadyOptimized));
+    if let Operation::Export(options) = &mut req.operation {
+        options.max_bytes = Some(photo.len() as u64 / 3);
+    }
+    let results = run(&req);
+    assert_eq!(results[0].status, FileStatus::Optimized, "{results:#?}");
+}
+
+#[test]
+fn name_patterns_name_copies_and_keep_folders_and_existing_files() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    let out = dir.path().join("out");
+    std::fs::create_dir_all(src.join("nested")).expect("mkdir");
+    let photo = jpeg(98);
+    std::fs::write(src.join("a.JPG"), &photo).expect("w");
+    std::fs::write(src.join("nested/b.jpg"), &photo).expect("w");
+    let mut req = request(vec![src.clone()], &out, false);
+    req.name_pattern = Some("{name}-{width}x{height}".into());
+    let results = run(&req);
+    let paths: Vec<_> = results
+        .iter()
+        .map(|r| r.output_path.clone().expect("written"))
+        .collect();
+    assert!(paths[0].ends_with("a-320x240.JPG"), "{paths:?}");
+    assert!(paths[1].ends_with("nested/b-320x240.jpg"), "{paths:?}");
+
+    // Next to the source, the pattern replaces the suffix. The bare name is
+    // taken by the original, which stays as it is.
+    req.roots = vec![src.join("nested")];
+    req.output_dir = None;
+    req.copy_suffix = Some("-x".into());
+    req.name_pattern = Some("{name}".into());
+    let results = run(&req);
+    let written = results[0].output_path.clone().expect("written");
+    assert!(written.ends_with("nested/b (1).jpg"), "{written:?}");
+    assert_eq!(std::fs::read(src.join("nested/b.jpg")).expect("r"), photo);
+
+    // An unusable pattern writes nothing.
+    std::fs::remove_file(&written).expect("rm");
+    req.name_pattern = Some("../{name}".into());
+    let results = run(&req);
+    assert_eq!(results[0].status, FileStatus::Failed);
+    assert_eq!(results[0].reason, Some(ReasonCode::PathNotAllowed));
+}

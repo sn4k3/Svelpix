@@ -1,6 +1,7 @@
 //! Bounded batch runner shared by the CLI, desktop app and (later) MCP.
 
 use std::collections::HashSet;
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, sync_channel};
@@ -10,12 +11,13 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::Deserialize;
 use serde::Serialize;
 use svelpix_core::{
-    ExportOptions, ExportOutcome, ImageFormat, OptimizationPolicy, OptimizeOutcome, ReasonCode,
-    ValidationReport, estimate_job_memory, export, inspect::inspect_for_optimization, optimize,
-    sniff_format,
+    ExportFormat, ExportOptions, ExportOutcome, ImageFormat, OptimizationPolicy, OptimizeOutcome,
+    ReasonCode, ValidationReport, estimate_job_memory, export, inspect::inspect_for_optimization,
+    optimize, sniff_format,
 };
 
 use crate::discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
+use crate::naming::{self, NameValues};
 use crate::paths::resolve;
 use crate::replace::{InPlace, replace_in_place};
 use crate::writer::{CollisionPolicy, WriteFailure, Written, write_output};
@@ -204,6 +206,18 @@ impl BatchSummary {
         }
     }
 
+    /// Finished copies of any kind: how many, their original bytes and the
+    /// bytes they save. A batch that made files larger saves nothing.
+    pub fn copies(&self) -> (u64, u64, u64) {
+        let original = self.original_bytes + self.exported_original_bytes;
+        let output = self.output_bytes + self.exported_output_bytes;
+        (
+            self.optimized + self.exported,
+            original,
+            original.saturating_sub(output),
+        )
+    }
+
     /// Weighted savings ratio over optimized files (0.0–1.0).
     pub fn savings_ratio(&self) -> f64 {
         if self.original_bytes == 0 {
@@ -218,8 +232,15 @@ impl BatchSummary {
 /// one `Started` and one `Finished` per file.
 #[derive(Debug, Clone)]
 pub enum BatchEvent {
-    Discovered { job_id: u64, path: PathBuf },
-    Started { job_id: u64 },
+    Discovered {
+        job_id: u64,
+        path: PathBuf,
+        /// File size when found; `None` when it cannot be read.
+        bytes: Option<u64>,
+    },
+    Started {
+        job_id: u64,
+    },
     Finished(Box<FileResult>),
 }
 
@@ -290,6 +311,10 @@ pub struct BatchRequest {
     /// are earlier copies and are not discovered. Ignored for in-place runs.
     /// An empty suffix is accepted only for conversions that change the extension.
     pub copy_suffix: Option<String>,
+    /// Suffix or whole name of copies (see [`crate::naming`]), used instead
+    /// of `copy_suffix`. Folders are kept. Ignored for
+    /// in-place runs. Earlier copies are not recognized by such a name.
+    pub name_pattern: Option<String>,
     pub policy: OptimizationPolicy,
     pub dry_run: bool,
     pub collision: CollisionPolicy,
@@ -532,6 +557,7 @@ pub fn run_batch(
                     on_event(BatchEvent::Discovered {
                         job_id,
                         path: f.path.clone(),
+                        bytes: std::fs::metadata(&f.path).ok().map(|meta| meta.len()),
                     });
                     tx.send((job_id, f)).is_ok()
                 }
@@ -539,6 +565,7 @@ pub fn run_batch(
                     on_event(BatchEvent::Discovered {
                         job_id,
                         path: p.clone(),
+                        bytes: None,
                     });
                     finish(FileResult::bare(
                         job_id,
@@ -553,6 +580,7 @@ pub fn run_batch(
                     on_event(BatchEvent::Discovered {
                         job_id,
                         path: p.clone(),
+                        bytes: None,
                     });
                     finish(FileResult::bare(
                         job_id,
@@ -704,8 +732,17 @@ fn process_inner(
         return r;
     }
     let source_hash = before.hash.to_hex().to_string();
+    // A size limit on optimized copies; every other export applies its own.
+    let limit = match req.operation {
+        Operation::Export(options) if options.optimize_fallback && !options.is_conversion() => {
+            options.max_bytes
+        }
+        _ => None,
+    };
+    let over = |bytes: u64| limit.is_some_and(|limit| bytes > limit);
     if req.known_outputs.contains(&source_hash)
         && !matches!(req.operation, Operation::Export(options) if options.is_conversion())
+        && !over(data.len() as u64)
     {
         let mut r = fail(
             FileStatus::Skipped,
@@ -788,24 +825,31 @@ fn process_inner(
     // With `optimize_fallback`, a photo the rules leave as it is, or one that
     // cannot be resized safely (HDR gain map, motion photo, camera
     // credentials, data after the image), is optimized as usual instead.
-    let mut not_resized = None;
-    if let Operation::Export(options) = req.operation
-        && !(options.optimize_fallback
-            && !options.is_conversion()
-            && svelpix_core::planned_geometry(&data, &options, &policy)
-                .is_some_and(|(g, w, h)| g.is_unchanged(w, h)))
-    {
-        let r = export_inner(ExportJob {
+    let export_with = |options: &ExportOptions| {
+        export_inner(ExportJob {
             job_id,
             file,
             req,
             data: &data,
             before: &before,
             source_hash: source_hash.clone(),
-            options: &options,
+            options,
             cancel,
-        });
-        if options.is_conversion() || !options.optimize_fallback || r.status != FileStatus::Skipped
+        })
+    };
+    let mut not_resized = None;
+    if let Operation::Export(options) = req.operation
+        && !(options.optimize_fallback
+            && !options.is_conversion()
+            && (options.keeps_geometry()
+                || svelpix_core::planned_geometry(&data, &options, &policy)
+                    .is_some_and(|(g, w, h)| g.is_unchanged(w, h))))
+    {
+        let r = export_with(&options);
+        if options.is_conversion()
+            || !options.optimize_fallback
+            || r.status != FileStatus::Skipped
+            || r.reason == Some(ReasonCode::SizeLimitNotMet)
         {
             return r;
         }
@@ -815,12 +859,48 @@ fn process_inner(
         ));
     }
     let res = optimize(&data, &policy, cancel);
+    // Still over the size limit: encode again at a lower quality, or leave
+    // the file alone when the export already refused it.
+    let too_big = match &res.outcome {
+        OptimizeOutcome::Optimized(o) => over(o.output_bytes),
+        OptimizeOutcome::Skipped(s) => {
+            s.reason != ReasonCode::Cancelled
+                && s.reason.is_expected_skip()
+                && over(data.len() as u64)
+        }
+    };
+    if too_big
+        && not_resized.is_none()
+        && let Operation::Export(options) = req.operation
+    {
+        // Same format, same size and always smaller than the source, so it
+        // counts as optimized.
+        let mut r = export_with(&options);
+        r.status = match r.status {
+            FileStatus::Exported => FileStatus::Optimized,
+            FileStatus::WouldExport => FileStatus::WouldOptimize,
+            status => status,
+        };
+        if r.method.is_some() {
+            r.method = Some(match r.format {
+                ImageFormat::Jpeg => "reencode",
+                ImageFormat::Webp => "webp_reencode",
+                ImageFormat::Avif => "avif_reencode",
+                ImageFormat::Heif => "heif_reencode",
+                ImageFormat::Jxl => "jxl_reencode",
+                _ => "lossless_reencode",
+            });
+        }
+        r.export_size = None;
+        r.output_format = None;
+        return r;
+    }
     let mut r = FileResult {
         format: res.inspection.format,
         original_bytes: data.len() as u64,
         hdr_detected: res.inspection.hdr_detected,
         motion_detected: res.inspection.motion_detected,
-        source_hash: Some(source_hash),
+        source_hash: Some(source_hash.clone()),
         ..fail(
             FileStatus::Skipped,
             ReasonCode::UnsupportedFormat,
@@ -837,6 +917,16 @@ fn process_inner(
             r.reason = Some(s.reason);
             r.detail = Some(s.detail);
             r.candidates_evaluated = s.evaluated.len();
+            r
+        }
+        OptimizeOutcome::Optimized(o) if too_big => {
+            r.reason = Some(ReasonCode::SizeLimitNotMet);
+            r.detail = Some(format!(
+                "the copy is {} bytes, over the limit; {}",
+                o.output_bytes,
+                not_resized.map(|(_, detail)| detail).unwrap_or_default()
+            ));
+            r.candidates_evaluated = o.evaluated.len();
             r
         }
         OptimizeOutcome::Optimized(o) => {
@@ -872,26 +962,16 @@ fn process_inner(
                 }
                 return r;
             }
-            if let Some(suffix) = &req.copy_suffix {
-                let (Some(dir), Some(name)) = (path.parent(), suffixed_name(path, suffix)) else {
-                    r.status = FileStatus::Failed;
-                    r.reason = Some(ReasonCode::PathNotAllowed);
-                    r.detail = Some("invalid copy name".into());
-                    return r;
-                };
-                match write_output(dir, Path::new(&name), &o.bytes, req.collision, precommit) {
-                    Ok(w) => r.set_written(w, FileStatus::Optimized),
-                    Err(e) => r.set_write_failure(e),
-                }
-                return r;
-            }
-            let Some(out_dir) = req.output_dir.as_deref() else {
-                r.status = FileStatus::Failed;
-                r.reason = Some(ReasonCode::WriteFailed);
-                r.detail = Some("no output folder configured".into());
-                return r;
+            let copy = Copy {
+                file,
+                req,
+                source: &data,
+                modified: before.modified,
+                bytes: &o.bytes,
+                quality: r.quality,
+                converted: None,
             };
-            match write_output(out_dir, &file.relative, &o.bytes, req.collision, precommit) {
+            match copy.write(precommit) {
                 Ok(w) => r.set_written(w, FileStatus::Optimized),
                 Err(e) => r.set_write_failure(e),
             }
@@ -926,6 +1006,98 @@ fn source_unchanged(
             reason: ReasonCode::SourceChanged,
             detail: "source modified during processing".into(),
         })
+    }
+}
+
+/// A finished copy and where its name comes from.
+struct Copy<'a> {
+    file: &'a DiscoveredFile,
+    req: &'a BatchRequest,
+    source: &'a [u8],
+    modified: Option<SystemTime>,
+    bytes: &'a [u8],
+    /// `None` for lossless copies.
+    quality: Option<u8>,
+    /// The format of a conversion, which decides the extension.
+    converted: Option<ExportFormat>,
+}
+
+impl Copy<'_> {
+    /// Write the copy next to its source or under the output folder.
+    fn write(
+        &self,
+        precommit: impl FnOnce() -> Result<(), WriteFailure>,
+    ) -> Result<Written, WriteFailure> {
+        let path = &self.file.path;
+        let failure = |reason, detail: &str| WriteFailure {
+            reason,
+            detail: detail.into(),
+        };
+        let (dir, relative) = if self.req.copy_suffix.is_some() {
+            (path.parent(), path.file_name().map(Path::new))
+        } else {
+            let Some(out) = self.req.output_dir.as_deref() else {
+                return Err(failure(
+                    ReasonCode::WriteFailed,
+                    "no output folder configured",
+                ));
+            };
+            (Some(out), Some(self.file.relative.as_path()))
+        };
+        let (Some(dir), Some(relative), Some(name)) = (dir, relative, self.name()) else {
+            return Err(failure(ReasonCode::PathNotAllowed, "invalid copy name"));
+        };
+        write_output(
+            dir,
+            &relative.with_file_name(name),
+            self.bytes,
+            self.req.collision,
+            precommit,
+        )
+    }
+
+    fn name(&self) -> Option<OsString> {
+        let path = &self.file.path;
+        let stem = path.file_stem()?;
+        let extension = match self.converted {
+            Some(format) => Some(OsStr::new(format.extension())),
+            None => path.extension(),
+        };
+        let mut name = if let Some(pattern) = &self.req.name_pattern {
+            let format = extension
+                .map(|e| e.to_string_lossy().to_lowercase())
+                .unwrap_or_default();
+            let values = NameValues::new(
+                stem,
+                self.source,
+                self.modified,
+                self.bytes,
+                self.quality,
+                &format,
+            );
+            naming::render(pattern, &values)?
+        } else {
+            let mut name = stem.to_os_string();
+            if let Some(suffix) = &self.req.copy_suffix {
+                // Without a suffix only a new extension tells the copy apart.
+                let renamed = self.converted.is_some_and(|format| {
+                    path.extension()
+                        .is_none_or(|ext| !ext.eq_ignore_ascii_case(format.extension()))
+                });
+                if !(suffix.is_empty() && renamed) {
+                    if !naming::is_valid_pattern(suffix) {
+                        return None;
+                    }
+                    name.push(suffix);
+                }
+            }
+            name
+        };
+        if let Some(extension) = extension {
+            name.push(".");
+            name.push(extension);
+        }
+        Some(name)
     }
 }
 
@@ -996,63 +1168,27 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         r.output_format = Some(output_format);
         return r;
     }
-    let precommit = || source_unchanged(path, j.before, j.cancel);
-    let output_name = |relative: &Path| {
-        if conversion {
-            relative.with_extension(target.extension())
-        } else {
-            relative.to_owned()
-        }
-    };
     // Exports are never written over an original: a same-folder copy or the
     // output folder.
-    let written = match (
-        &j.req.in_place,
-        &j.req.copy_suffix,
-        j.req.output_dir.as_deref(),
-    ) {
-        (None, Some(suffix), _) => {
-            let name = if suffix.is_empty()
-                && conversion
-                && path
-                    .extension()
-                    .is_none_or(|ext| !ext.eq_ignore_ascii_case(target.extension()))
-            {
-                path.file_name().map(std::ffi::OsStr::to_os_string)
-            } else {
-                suffixed_name(path, suffix)
-            };
-            let (Some(dir), Some(name)) = (path.parent(), name) else {
-                r.status = FileStatus::Failed;
-                r.reason = Some(ReasonCode::PathNotAllowed);
-                r.detail = Some("invalid copy name".into());
-                return r;
-            };
-            write_output(
-                dir,
-                &output_name(Path::new(&name)),
-                &e.bytes,
-                j.req.collision,
-                precommit,
-            )
-        }
-        (None, None, Some(out_dir)) => write_output(
-            out_dir,
-            &output_name(&j.file.relative),
-            &e.bytes,
-            j.req.collision,
-            precommit,
-        ),
-        _ => {
-            r.status = FileStatus::Failed;
-            r.reason = Some(ReasonCode::UnsupportedOperation);
-            r.detail = Some("exports need a separate output folder or same-folder copies".into());
-            r.output_bytes = None;
-            r.saved_bytes = 0;
-            return r;
-        }
+    if j.req.in_place.is_some() || (j.req.copy_suffix.is_none() && j.req.output_dir.is_none()) {
+        r.status = FileStatus::Failed;
+        r.reason = Some(ReasonCode::UnsupportedOperation);
+        r.detail = Some("exports need a separate output folder or same-folder copies".into());
+        r.output_bytes = None;
+        r.saved_bytes = 0;
+        return r;
+    }
+    let copy = Copy {
+        file: j.file,
+        req: j.req,
+        source: j.data,
+        modified: j.before.modified,
+        bytes: &e.bytes,
+        // Lossless copies report the top quality and a perfect score.
+        quality: (e.quality < 100 || e.score < 100.0).then_some(e.quality),
+        converted: conversion.then_some(target),
     };
-    match written {
+    match copy.write(|| source_unchanged(path, j.before, j.cancel)) {
         Ok(w) => r.set_written(w, FileStatus::Exported),
         Err(e) => r.set_write_failure(e),
     }
@@ -1060,21 +1196,6 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         r.output_format = Some(output_format);
     }
     r
-}
-
-/// `<stem><suffix>.<ext>` for a same-folder copy; `None` for an invalid suffix
-/// or a path without a file name.
-fn suffixed_name(path: &Path, suffix: &str) -> Option<std::ffi::OsString> {
-    if !crate::settings::is_valid_copy_suffix(suffix) {
-        return None;
-    }
-    let mut name = path.file_stem()?.to_os_string();
-    name.push(suffix);
-    if let Some(ext) = path.extension() {
-        name.push(".");
-        name.push(ext);
-    }
-    Some(name)
 }
 
 /// Whether `path` looks like a same-folder copy made with `suffix`
@@ -1098,10 +1219,53 @@ mod copy_name_tests {
 
     #[test]
     fn names_and_recognizes_same_folder_copies() {
-        let name = |p: &str| suffixed_name(Path::new(p), "-svelpix");
-        assert_eq!(name("C:/a/IMG 1.JPG"), Some("IMG 1-svelpix.JPG".into()));
-        assert_eq!(name("noext"), Some("noext-svelpix".into()));
-        assert_eq!(suffixed_name(Path::new("a.jpg"), "a/b"), None);
+        let name = |path: &str, suffix: &str, pattern: Option<&str>, converted| {
+            Copy {
+                file: &DiscoveredFile {
+                    path: path.into(),
+                    relative: "x".into(),
+                },
+                req: &BatchRequest {
+                    copy_suffix: Some(suffix.into()),
+                    name_pattern: pattern.map(Into::into),
+                    ..Default::default()
+                },
+                source: &[],
+                modified: None,
+                bytes: &[],
+                quality: Some(80),
+                converted,
+            }
+            .name()
+            .map(|n| n.into_string().expect("text"))
+        };
+        let same = |path, suffix| name(path, suffix, None, None);
+        let webp = Some(ExportFormat::Webp);
+        assert_eq!(
+            same("C:/a/IMG 1.JPG", "-svelpix").as_deref(),
+            Some("IMG 1-svelpix.JPG")
+        );
+        assert_eq!(same("noext", "-svelpix").as_deref(), Some("noext-svelpix"));
+        assert_eq!(same("a.jpg", "a/b"), None);
+        // Without a suffix only a new extension keeps the names apart.
+        assert_eq!(same("a.jpg", ""), None);
+        assert_eq!(name("a.webp", "", None, webp), None);
+        assert_eq!(name("a.b.jpg", "", None, webp).as_deref(), Some("a.b.webp"));
+        // A pattern replaces the suffix and keeps or changes the extension.
+        let pattern = Some("{format}-{name}.v2-q{quality}");
+        assert_eq!(
+            name("C:/a/x.y.JPG", "-svelpix", pattern, None).as_deref(),
+            Some("jpg-x.y.v2-q80.JPG")
+        );
+        assert_eq!(
+            name("C:/a/x.JPG", "", pattern, webp).as_deref(),
+            Some("webp-x.v2-q80.webp")
+        );
+        assert_eq!(name("a.jpg", "-x", Some("{name}/b"), None), None);
+        assert_eq!(
+            name("a.jpg", "-svelpix", Some("-q{quality}"), None).as_deref(),
+            Some("a-q80.jpg")
+        );
         assert!(is_suffixed_copy(Path::new("x/IMG-Svelpix.jpg"), "-svelpix"));
         assert!(is_suffixed_copy(
             Path::new("x/IMG-svelpix (2).jpg"),

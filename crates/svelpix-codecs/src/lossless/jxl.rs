@@ -153,6 +153,49 @@ pub fn without_unknown_boxes(data: &[u8]) -> Option<(Vec<u8>, usize)> {
     (dropped > 0).then_some((out, dropped))
 }
 
+/// Edit the EXIF and XMP boxes; `None` when nothing changed. A compressed
+/// box that changes is written uncompressed. Nothing refers to a box by
+/// offset, so its size may change.
+pub fn edit_metadata(data: &[u8], edit: super::MetadataEdit<'_>) -> Result<Option<Vec<u8>>, Error> {
+    let Some(mut rest) = data.strip_prefix(SIGNATURE) else {
+        return Ok(None); // a bare codestream has no metadata
+    };
+    let mut out = SIGNATURE.to_vec();
+    let mut changed = false;
+    while !rest.is_empty() {
+        let frame = bmff::take(&mut rest).ok_or(INVALID)?;
+        let kind = if frame.kind == *b"brob" {
+            *frame.body.first_chunk::<4>().ok_or(INVALID)?
+        } else {
+            frame.kind
+        };
+        if !matches!(&kind, b"Exif" | b"xml ") {
+            out.extend_from_slice(frame.raw);
+            continue;
+        }
+        let entry = BoxEntry { frame, kind };
+        let mut body = entry.payload()?.into_owned();
+        let edited = if kind == *b"xml " {
+            edit(super::Block::Xmp, &mut body)
+        } else {
+            let offset = body
+                .first_chunk::<4>()
+                .and_then(|b| 4usize.checked_add(u32::from_be_bytes(*b) as usize))
+                .filter(|&offset| offset <= body.len())
+                .ok_or(INVALID)?;
+            let prefix = body.len() - offset - super::bare_exif(&body[offset..]).len();
+            edit(super::Block::Exif, &mut body[offset + prefix..])
+        };
+        if edited.map_err(Error::Layout)? {
+            changed = true;
+            bmff::push(&mut out, &kind, &body).ok_or(INVALID)?;
+        } else {
+            out.extend_from_slice(frame.raw);
+        }
+    }
+    Ok(changed.then_some(out))
+}
+
 #[derive(Debug)]
 struct BoxEntry<'a> {
     frame: BoxRef<'a>,

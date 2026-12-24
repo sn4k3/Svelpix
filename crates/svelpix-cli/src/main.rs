@@ -25,7 +25,7 @@ use svelpix_runtime::history::{HistoryEntry, iso_utc, unix_now};
 use svelpix_runtime::{
     BatchControl, BatchEvent, BatchRequest, BatchSummary, CollisionPolicy, DiscoveryFilter,
     FileResult, FileStatus, History, HistorySettings, HistoryStats, InPlace, Journal, JournalEntry,
-    OpState, Operation, ResourceMode, RunContext, SettingsStore, replace, run_batch,
+    OpState, Operation, ResourceMode, RunContext, SettingsStore, naming, replace, run_batch,
 };
 
 mod extra;
@@ -177,6 +177,15 @@ struct OptimizeArgs {
     batch: BatchOpts,
     #[command(flatten)]
     codecs: CodecOpts,
+    /// Largest copy to write, such as 500KB or 2MB. Copies that are still
+    /// larger are encoded at a lower quality until they fit.
+    #[arg(long, value_name = "SIZE", value_parser = parse_size, conflicts_with = "replace")]
+    max_size: Option<u64>,
+    /// Suffix for the copies, such as -web, or their whole name when it has
+    /// {name}. Also {date}, {time}, {width}, {height}, {size}, {quality} and
+    /// {format}. The extension is added.
+    #[arg(long, value_name = "PATTERN", value_parser = parse_name, allow_hyphen_values = true, conflicts_with = "replace")]
+    name: Option<String>,
     /// Do not read or write the local history for this run.
     #[arg(long)]
     no_history: bool,
@@ -920,6 +929,10 @@ pub(crate) struct BatchOpts {
     /// HDR gain-map or Motion Photo structure are kept.
     #[arg(long)]
     strip_metadata: bool,
+    /// Remove only where the photo was taken (GPS and place fields); other
+    /// metadata is kept. Files whose location cannot be removed are skipped.
+    #[arg(long)]
+    strip_location: bool,
     /// Keep camera debug data (such as Qualcomm QTI Debug Metadata), which
     /// is removed by default; ignored with --strip-metadata.
     #[arg(long)]
@@ -991,6 +1004,7 @@ impl BatchOpts {
             formats: self.formats.enabled(),
             unsigned_copies,
             strip_metadata: self.strip_metadata,
+            strip_location: self.strip_location,
             keep_debug_data: self.keep_debug_data,
             include_externally_optimized: self.include_externally_optimized,
             omit_comment: self.no_comment,
@@ -1065,6 +1079,11 @@ fn cmd_optimize(args: &OptimizeArgs, l10n: &Localizer) -> ExitCode {
         in_place,
         filter: args.batch.filter(),
         unsigned_in_place: args.unsigned_in_place,
+        name_pattern: args.name.clone(),
+        operation: args.max_size.map_or(Operation::Optimize, |limit| {
+            let target = profile.min_ssimulacra2().unwrap_or(95.0);
+            Operation::Export(ExportOptions::optimize_to_fit(target, limit))
+        }),
         ..Default::default()
     };
     run_reported(
@@ -1152,6 +1171,15 @@ struct ExportArgs {
     /// each photo's orientation.
     #[arg(long)]
     fixed_orientation: bool,
+    /// Largest copy to write, such as 500KB or 2MB. The quality is lowered
+    /// until the copy fits; the pixel size is not.
+    #[arg(long, value_name = "SIZE", value_parser = parse_size)]
+    max_size: Option<u64>,
+    /// Suffix for the copies, such as -web, or their whole name when it has
+    /// {name}. Also {date}, {time}, {width}, {height}, {size}, {quality} and
+    /// {format}. The extension is added.
+    #[arg(long, value_name = "PATTERN", value_parser = parse_name, allow_hyphen_values = true)]
+    name: Option<String>,
     /// Do not recurse into subfolders.
     #[arg(long)]
     no_recursive: bool,
@@ -1172,6 +1200,41 @@ fn parse_score(s: &str) -> Result<f64, String> {
     match s.parse::<f64>() {
         Ok(v) if (50.0..=100.0).contains(&v) => Ok(v),
         _ => Err("expected a number from 50 to 100".into()),
+    }
+}
+
+/// `500KB`, `2 MB`, `1.5MiB` or a number of bytes.
+fn parse_size(s: &str) -> Result<u64, String> {
+    let s = s.trim();
+    let split = s
+        .find(|c: char| !(c.is_ascii_digit() || c == '.'))
+        .unwrap_or(s.len());
+    let (number, unit) = s.split_at(split);
+    let unit = match unit.trim().to_ascii_lowercase().as_str() {
+        "" | "b" => 1.0,
+        "k" | "kb" => 1e3,
+        "m" | "mb" => 1e6,
+        "kib" => 1024.0,
+        "mib" => 1024.0 * 1024.0,
+        _ => f64::NAN,
+    };
+    let bytes = number.parse::<f64>().unwrap_or(f64::NAN) * unit;
+    // Files are limited to far less than this.
+    if (1.0..=1e12).contains(&bytes) {
+        Ok(bytes as u64)
+    } else {
+        Err("expected a size such as 500KB, 2MB or 1.5MiB".into())
+    }
+}
+
+fn parse_name(s: &str) -> Result<String, String> {
+    if naming::is_valid_pattern(s) {
+        Ok(s.to_owned())
+    } else {
+        Err(format!(
+            "expected a suffix or a file name with {{name}}, and no folder; placeholders: {}",
+            naming::PLACEHOLDERS.join(" ")
+        ))
     }
 }
 
@@ -1260,9 +1323,11 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         drop_unknown_metadata: false,
         always_convert: false,
         require_smaller: false,
+        max_bytes: args.max_size,
         custom: None,
     };
     let req = BatchRequest {
+        name_pattern: args.name.clone(),
         roots: args.paths.clone(),
         recursive: !args.no_recursive,
         output_dir: Some(args.output.clone()),

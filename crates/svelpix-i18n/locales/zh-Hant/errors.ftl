@@ -16,6 +16,7 @@ reason-conversion-alpha-unsupported = 目標編碼器無法保留影像的透明
 reason-hdr-validation-unavailable = 無法驗證 HDR 品質。
 reason-quality-threshold-not-met = 沒有任何較小的版本達到品質目標。
 reason-insufficient-savings = 節省的空間太少，不值得保留。
+reason-size-limit-not-met = 沒有符合大小上限的可接受副本。
 reason-metadata-integrity-failed = 無法完整保留中繼資料。
 reason-decode-failed = 無法解碼此圖片。
 reason-encode-failed = 無法編碼此圖片。

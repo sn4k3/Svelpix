@@ -600,3 +600,94 @@ fn export_validate_and_benchmark_commands() {
     assert!(bench.join("benchmark.csv").is_file());
     assert_eq!(std::fs::read(input.join("a.jpg")).expect("read"), original);
 }
+
+#[test]
+fn copies_take_a_size_limit_a_name_pattern_and_lose_their_location() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let photo = dir.path().join("a.jpg");
+    let original = write_jpeg(&photo, 95);
+    // A comment-free XMP packet with a place, right after SOI.
+    let mut xmp = b"http://ns.adobe.com/xap/1.0/\0".to_vec();
+    xmp.extend_from_slice(
+        b"<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+          xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description \
+          xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\" \
+          photoshop:City=\"Lisboa\" photoshop:Credit=\"Someone\"/></rdf:RDF></x:xmpmeta>",
+    );
+    let mut placed = original[..2].to_vec();
+    placed.extend_from_slice(&[0xFF, 0xE1]);
+    placed.extend_from_slice(&(xmp.len() as u16 + 2).to_be_bytes());
+    placed.extend_from_slice(&xmp);
+    placed.extend_from_slice(&original[2..]);
+    std::fs::write(&photo, &placed).expect("write");
+    let out = dir.path().join("out");
+    let s = |p: &Path| p.to_str().expect("utf8").to_owned();
+    let limit = original.len() / 3;
+
+    for (command, format) in [("optimize", None), ("export", Some("webp"))] {
+        let mut args = vec![command.to_owned()];
+        args.extend(["--json", "--no-history", "--strip-location", "--max-size"].map(String::from));
+        args.extend([limit.to_string(), "--name".into(), "-{size}".into()]);
+        if let Some(format) = format {
+            args.retain(|a| a != "--no-history");
+            args.extend(["--format".into(), format.into()]);
+        }
+        args.extend(["-o".into(), s(&out), s(&photo)]);
+        let args: Vec<&str> = args.iter().map(String::as_str).collect();
+        let o = run(&cfg, &args);
+        assert_eq!(
+            o.status.code(),
+            Some(0),
+            "{}",
+            String::from_utf8_lossy(&o.stderr)
+        );
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+        let copy = out.join(format!("a-320x240.{}", format.unwrap_or("jpg")));
+        let bytes = std::fs::read(&copy).unwrap_or_else(|e| panic!("{command}: {e}: {v}"));
+        assert!(bytes.len() <= limit, "{command}: {} > {limit}", bytes.len());
+        let has = |text: &[u8]| bytes.windows(text.len()).any(|w| w == text);
+        assert!(!has(b"Lisboa") && has(b"Someone"), "{command}");
+    }
+    assert_eq!(std::fs::read(&photo).expect("read"), placed);
+
+    // Nothing acceptable fits in 200 bytes.
+    let o = run(
+        &cfg,
+        &[
+            "optimize",
+            "--json",
+            "--dry-run",
+            "--max-size",
+            "0.2kb",
+            &s(&photo),
+        ],
+    );
+    let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+    assert_eq!(v["results"][0]["reason"], "SIZE_LIMIT_NOT_MET", "{v}");
+
+    for (flag, value) in [
+        ("--max-size", "0"),
+        ("--max-size", "big"),
+        ("--max-size", "5 parsecs"),
+        ("--max-size", "1.2.3MB"),
+        ("--name", ""),
+        ("--name", "{name}-{camera}"),
+        ("--name", "../{name}"),
+    ] {
+        let o = run(&cfg, &["optimize", "--dry-run", flag, value, &s(&photo)]);
+        assert_eq!(o.status.code(), Some(2), "{flag} {value}");
+    }
+    let o = run(
+        &cfg,
+        &[
+            "optimize",
+            "--replace",
+            "--yes",
+            "--max-size",
+            "1MB",
+            &s(&photo),
+        ],
+    );
+    assert_eq!(o.status.code(), Some(2));
+}

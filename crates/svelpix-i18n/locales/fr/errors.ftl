@@ -14,6 +14,7 @@ reason-conversion-alpha-unsupported = L’encodeur du format de destination ne p
 reason-hdr-validation-unavailable = Impossible de vérifier la qualité HDR.
 reason-quality-threshold-not-met = Aucune version plus petite n’atteint la qualité requise.
 reason-insufficient-savings = Gain insuffisant.
+reason-size-limit-not-met = Aucune copie acceptable ne respecte la limite de taille.
 reason-metadata-integrity-failed = Impossible de conserver les métadonnées à l’identique.
 reason-decode-failed = Échec du décodage de l’image.
 reason-encode-failed = Échec de l’encodage de l’image.

@@ -53,7 +53,7 @@ impl SvelpixApp {
     /// button beside the label instead of taking space below it.
     /// The on/off options of the queue settings section; also shown by the quick
     /// toggles popup (Ctrl twice on the queue).
-    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 7] {
+    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 8] {
         let listen = |set: fn(&mut Settings, bool)| {
             cx.listener(move |this: &mut Self, checked: &bool, _, cx| {
                 set(&mut this.settings, *checked);
@@ -108,6 +108,14 @@ impl SvelpixApp {
                 Switch::new("optimization-comment")
                     .checked(s.optimization_comment)
                     .on_change(listen(|s, v| s.optimization_comment = v)),
+            ),
+            self.info_switch_row(
+                "settings-strip-location",
+                Switch::new("strip-location")
+                    // Removing all metadata includes the location.
+                    .checked(s.strip_location || s.strip_metadata)
+                    .disabled(s.strip_metadata)
+                    .on_change(listen(|s, v| s.strip_location = v)),
             ),
             self.info_switch_row(
                 "settings-strip-metadata",

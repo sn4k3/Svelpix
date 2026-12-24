@@ -13,9 +13,11 @@
 //! Quality is chosen adaptively: the lowest JPEG quality whose decoded
 //! output scores at least the preset's SSIMULACRA2 target against the
 //! resized image. The output may be larger than the source; exports do not
-//! apply the minimum-savings rule.
+//! apply the minimum-savings rule. A size limit (`ExportOptions::max_bytes`)
+//! turns the target into a goal: a copy that is too big is encoded again at
+//! the highest quality that fits.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 use svelpix_codecs::{
@@ -26,10 +28,10 @@ use svelpix_container::jpeg::JpegInventory;
 use svelpix_container::splice_with_comment;
 
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
+use crate::location;
 use crate::optimize::{CheckStatus, Skipped, ValidationCheck, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
-use crate::search::QualitySearch;
 
 mod conversion;
 mod raster;
@@ -204,6 +206,7 @@ impl ExportPreset {
             drop_unknown_metadata: false,
             always_convert: false,
             require_smaller: false,
+            max_bytes: None,
             custom: None,
         }
     }
@@ -420,6 +423,13 @@ pub struct ExportOptions {
     /// output is not smaller than the original.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub require_smaller: bool,
+    /// Largest file to write, in bytes. `min_score` is then a goal: a copy
+    /// that reaches it but is too big is encoded again at the highest quality
+    /// that fits, down to a score of [`MIN_FITTED_SCORE`]. A copy that cannot
+    /// fit (or a lossless one that does not) is skipped with
+    /// `SIZE_LIMIT_NOT_MET`. The pixel size never changes for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_bytes: Option<u64>,
     /// Conversion only, desktop: a custom profile bounds the quality search
     /// (its one quality, or its adaptive range) and sets the encoder options
     /// of JPEG copies. `min_score` stays the target. Not part of the MCP or
@@ -463,8 +473,30 @@ impl ExportOptions {
         }
     }
 
+    /// Optimize as usual, and encode again at a lower quality only the copies
+    /// that are still larger than `max_bytes`.
+    pub fn optimize_to_fit(target: f64, max_bytes: u64) -> Self {
+        Self {
+            optimize_fallback: true,
+            max_bytes: Some(max_bytes),
+            ..Self::with_rules(ResizeRules::default(), target)
+        }
+    }
+
     pub fn is_valid(&self) -> bool {
-        (50.0..=100.0).contains(&self.min_score) && self.rules.is_valid()
+        (50.0..=100.0).contains(&self.min_score)
+            && self.rules.is_valid()
+            && self.max_bytes != Some(0)
+    }
+
+    /// Whether the options can only change the file, never its pixel size.
+    pub fn keeps_geometry(&self) -> bool {
+        self.effective_rules().is_empty()
+    }
+
+    /// Keep an encode that misses `min_score`.
+    fn best_effort(&self) -> bool {
+        self.always_convert || self.max_bytes.is_some()
     }
 
     /// Effective rules: the box is the smaller of both boxes per side.
@@ -641,6 +673,10 @@ pub struct ExportResult {
 
 const QUALITY_RANGE: (u8, u8) = (40, 95);
 
+/// Lowest SSIMULACRA2 score a copy may drop to in order to fit
+/// `ExportOptions::max_bytes`. Below it, damage is obvious.
+pub const MIN_FITTED_SCORE: f64 = 50.0;
+
 fn skip(reason: ReasonCode, detail: impl Into<String>) -> ExportOutcome {
     ExportOutcome::Skipped(Skipped {
         reason,
@@ -653,8 +689,82 @@ fn check(id: &'static str, status: CheckStatus, detail: Option<String>) -> Valid
     ValidationCheck { id, status, detail }
 }
 
+/// The score of a lossy copy against its target. Only a size limit or
+/// `always_convert` lets a copy below the target through, and the check then
+/// says so instead of passing.
+fn fidelity(options: &ExportOptions, quality: u8, score: f64, against: &str) -> ValidationCheck {
+    let target = options.min_score;
+    let (status, detail) = if score >= target {
+        (
+            CheckStatus::Passed,
+            format!("ssimulacra2 {score:.2} >= {target:.1} against {against}"),
+        )
+    } else {
+        let why = match options.max_bytes {
+            Some(limit) => format!("size limit of {limit} bytes: ssimulacra2 {score:.2} at"),
+            None => format!("always convert: ssimulacra2 {score:.2} at the highest"),
+        };
+        (
+            CheckStatus::NotApplicable,
+            format!("{why} quality {quality} is below the target {target:.1}"),
+        )
+    };
+    check("perceptual_fidelity", status, Some(detail))
+}
+
+/// Refuse a copy over the size limit; record one that fits.
+fn check_limit(image: &mut Exported, options: &ExportOptions) -> Result<(), raster::Failure> {
+    let Some(limit) = options.max_bytes else {
+        return Ok(());
+    };
+    let size = image.output_bytes;
+    if size > limit {
+        return Err((
+            ReasonCode::SizeLimitNotMet,
+            format!("the copy is {size} bytes, over the limit of {limit} bytes"),
+        ));
+    }
+    image.validation.checks.push(check(
+        "size_limit",
+        CheckStatus::Passed,
+        Some(format!("{size} of {limit} bytes")),
+    ));
+    Ok(())
+}
+
 /// Export one in-memory image. `policy` supplies the resource limits.
 pub fn export(
+    data: &[u8],
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> ExportResult {
+    let cleaned = match location::clean(data, policy) {
+        Ok(cleaned) => cleaned,
+        Err(refused) => {
+            let (inspection, (reason, detail)) = *refused;
+            return ExportResult {
+                inspection,
+                outcome: skip(reason, detail),
+            };
+        }
+    };
+    let source = cleaned.as_deref().unwrap_or(data);
+    let mut result = export_source(source, options, policy, cancel);
+    if let ExportOutcome::Exported(image) = &mut result.outcome {
+        image.original_bytes = data.len() as u64;
+        let mut checked = check_limit(image, options);
+        if policy.strip_location && checked.is_ok() {
+            checked = location::verify(&image.bytes, cleaned.is_some(), &mut image.validation);
+        }
+        if let Err((reason, detail)) = checked {
+            result.outcome = skip(reason, detail);
+        }
+    }
+    result
+}
+
+fn export_source(
     data: &[u8],
     options: &ExportOptions,
     policy: &OptimizationPolicy,
@@ -859,12 +969,7 @@ fn run(
         height,
         options.min_score
     );
-    let mut evaluated = 0usize;
-    let mut encode = |quality: u8| -> Result<(Vec<u8>, f64), (ReasonCode, String)> {
-        if cancel.load(Ordering::Relaxed) {
-            return Err((ReasonCode::Cancelled, "cancelled".into()));
-        }
-        evaluated += 1;
+    let encode = |quality: u8| -> Result<(Vec<u8>, f64), (ReasonCode, String)> {
         let params = JpegEncodeParams {
             quality,
             sampling,
@@ -896,36 +1001,16 @@ fn run(
             .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?;
         Ok((full, score))
     };
-    // Search for the lowest passing quality.
-    let (lo, hi) = QUALITY_RANGE;
-    let mut search = QualitySearch::new(lo, hi);
-    let mut best = match encode(hi) {
-        Ok((bytes, score)) if score >= options.min_score => (hi, bytes, score),
-        Ok((_, score)) => {
-            return skip(
-                ReasonCode::QualityThresholdNotMet,
-                format!(
-                    "quality {hi} scores {score:.2}, below the target {:.1}",
-                    options.min_score
-                ),
-            );
-        }
-        Err((r, d)) => return skip(r, d),
+    let raster::Encoded {
+        bytes,
+        quality,
+        score,
+        candidates,
+        ..
+    } = match raster::search(options, cancel, encode) {
+        Ok(encoded) => encoded,
+        Err((reason, detail)) => return skip(reason, detail),
     };
-    search.record(hi, best.2 - options.min_score, true);
-    while let Some(quality) = search.next() {
-        match encode(quality) {
-            Ok((bytes, score)) => {
-                let passed = score >= options.min_score;
-                search.record(quality, score - options.min_score, passed);
-                if passed {
-                    best = (quality, bytes, score);
-                }
-            }
-            Err((r, d)) => return skip(r, d),
-        }
-    }
-    let (quality, bytes, score) = best;
     let s = &desc.signals;
     let validation = ValidationReport {
         checks: vec![
@@ -952,14 +1037,7 @@ fn run(
                 )),
             ),
             check("full_resolution_decode", CheckStatus::Passed, None),
-            check(
-                "perceptual_fidelity",
-                CheckStatus::Passed,
-                Some(format!(
-                    "ssimulacra2 {score:.2} >= {:.1} against the resized image",
-                    options.min_score
-                )),
-            ),
+            fidelity(options, quality, score, "the resized image"),
             check(
                 "hdr_gain_map",
                 CheckStatus::NotApplicable,
@@ -982,7 +1060,7 @@ fn run(
         height,
         quality,
         score,
-        candidates_evaluated: evaluated,
+        candidates_evaluated: candidates,
         validation,
         format: None,
     })

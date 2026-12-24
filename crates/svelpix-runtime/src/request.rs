@@ -9,7 +9,7 @@ use svelpix_core::{ExportFormat, ExportOptions, OptimizationPolicy, Profile};
 
 use crate::settings::{
     BackupMode, ConvertDestination, ConvertSettings, CopyDestination, Settings, SettingsStore,
-    backup_folder_name, is_valid_copy_suffix,
+    backup_folder_name, default_copy_suffix,
 };
 use crate::{BatchRequest, CollisionPolicy, DiscoveryFilter, Operation};
 
@@ -35,8 +35,8 @@ pub enum ProfileChoice {
 pub enum RequestError {
     #[error("no output folder chosen")]
     OutputRequired,
-    #[error("the copy suffix is not usable in a file name")]
-    InvalidSuffix,
+    #[error("the name or suffix is not usable in a file name")]
+    InvalidName,
     #[error("this build or system cannot write the target format")]
     UnsupportedFormat,
 }
@@ -58,9 +58,26 @@ pub fn scored_profile(profile: Profile) -> Profile {
 }
 
 impl ConvertSettings {
-    pub fn has_invalid_suffix(&self) -> bool {
-        self.copy_destination == ConvertDestination::SameFolderSuffix
-            && !is_valid_copy_suffix(&self.copy_suffix)
+    pub fn has_invalid_name(&self) -> bool {
+        checked(self.copy_name_pattern()).is_err()
+    }
+}
+
+/// A usable pattern, or the reason the batch cannot start.
+fn checked(pattern: Option<String>) -> Result<Option<String>, RequestError> {
+    match pattern {
+        Some(p) if !crate::naming::is_valid_pattern(&p) => Err(RequestError::InvalidName),
+        pattern => Ok(pattern),
+    }
+}
+
+/// `copy_suffix` and `name_pattern` of a request that writes next to the
+/// sources. Plain text is a suffix, which later runs recognize; `usual` is the
+/// suffix without a choice.
+fn beside_source(name: Option<String>, usual: String) -> (Option<String>, Option<String>) {
+    match name {
+        Some(suffix) if !suffix.contains('{') => (Some(suffix), None),
+        name => (Some(usual), name),
     }
 }
 
@@ -147,12 +164,16 @@ impl Settings {
         if self.needs_output_dir() {
             return Err(RequestError::OutputRequired);
         }
-        if self.same_folder_copies() && !is_valid_copy_suffix(&self.copy_suffix) {
-            return Err(RequestError::InvalidSuffix);
-        }
+        let name_pattern = checked(self.copy_name_pattern())?;
+        let (copy_suffix, name_pattern) = if self.same_folder_copies() {
+            beside_source(name_pattern, default_copy_suffix())
+        } else {
+            (None, name_pattern)
+        };
         let mut req = BatchRequest {
+            name_pattern,
             output_dir: self.copy_output_dir().cloned(),
-            copy_suffix: self.same_folder_copies().then(|| self.copy_suffix.clone()),
+            copy_suffix,
             policy: OptimizationPolicy {
                 formats: self.formats,
                 codecs: self.codecs,
@@ -164,6 +185,7 @@ impl Settings {
                 profile,
                 min_savings: self.min_savings,
                 strip_metadata: self.strip_metadata,
+                strip_location: self.strip_location,
                 keep_debug_data: !self.strip_debug_data,
                 include_externally_optimized: !self.skip_externally_optimized,
                 omit_comment: !self.optimization_comment,
@@ -173,16 +195,22 @@ impl Settings {
             unsigned_in_place: self.replace_originals && self.unsigned_in_place,
             ..self.base_request(roots)
         };
-        // Resize rules apply to copies only; photos they leave untouched are
-        // optimized as usual.
-        if !self.replace_originals
-            && let Some(rules) = self.selected_resize()
-        {
+        // Resize rules and the size limit apply to copies only; photos they
+        // leave untouched are optimized as usual.
+        if !self.replace_originals {
             let target = profile.min_ssimulacra2().unwrap_or(95.0);
-            req.operation = Operation::Export(ExportOptions {
-                optimize_fallback: true,
-                ..ExportOptions::with_rules(rules, target)
-            });
+            let options = match (self.selected_resize(), self.max_copy_bytes) {
+                (Some(rules), max_bytes) => Some(ExportOptions {
+                    optimize_fallback: true,
+                    max_bytes,
+                    ..ExportOptions::with_rules(rules, target)
+                }),
+                (None, Some(limit)) => Some(ExportOptions::optimize_to_fit(target, limit)),
+                (None, None) => None,
+            };
+            if let Some(options) = options {
+                req.operation = Operation::Export(options);
+            }
         }
         Ok(req)
     }
@@ -195,26 +223,24 @@ impl Settings {
         profile: Profile,
     ) -> Result<BatchRequest, RequestError> {
         let settings = &self.convert;
-        if settings.has_invalid_suffix() {
-            return Err(RequestError::InvalidSuffix);
-        }
+        let name_pattern = checked(settings.copy_name_pattern())?;
         if !format.supported() {
             return Err(RequestError::UnsupportedFormat);
         }
-        let (copy_suffix, output_dir) = match settings.copy_destination {
-            ConvertDestination::SameFolder => (Some(String::new()), None),
-            ConvertDestination::SameFolderSuffix => (Some(settings.copy_suffix.clone()), None),
-            ConvertDestination::Folder => (
-                None,
-                Some(
-                    settings
-                        .output_dir
-                        .clone()
-                        .ok_or(RequestError::OutputRequired)?,
-                ),
-            ),
+        let (output_dir, (copy_suffix, name_pattern)) = match settings.copy_destination {
+            ConvertDestination::SameFolder | ConvertDestination::SameFolderSuffix => {
+                (None, beside_source(name_pattern, String::new()))
+            }
+            ConvertDestination::Folder => {
+                let folder = settings.output_dir.clone();
+                (
+                    Some(folder.ok_or(RequestError::OutputRequired)?),
+                    (None, name_pattern),
+                )
+            }
         };
         let mut options = ExportOptions::conversion(format);
+        options.max_bytes = settings.max_copy_bytes;
         options.lossless = is_lossless_conversion(format, profile);
         options.background = settings.replace_transparency.then_some(settings.background);
         options.drop_unknown_metadata = settings.drop_unknown_metadata;
@@ -234,6 +260,7 @@ impl Settings {
         Ok(BatchRequest {
             output_dir,
             copy_suffix,
+            name_pattern,
             policy: OptimizationPolicy {
                 codecs: self.codecs,
                 profile: if options.lossless {
@@ -242,6 +269,7 @@ impl Settings {
                     scored
                 },
                 strip_metadata: settings.strip_metadata,
+                strip_location: settings.strip_location,
                 discard_hdr: settings.discard_hdr,
                 omit_comment: !settings.optimization_comment,
                 ..Default::default()
@@ -274,11 +302,44 @@ mod tests {
         assert_eq!(convert(&s).err(), Some(RequestError::OutputRequired));
 
         s.copy_destination = CopyDestination::SameFolder;
-        s.copy_suffix = "a/b".into();
-        s.convert.copy_destination = ConvertDestination::SameFolderSuffix;
-        s.convert.copy_suffix = String::new();
-        assert_eq!(optimize(&s).err(), Some(RequestError::InvalidSuffix));
-        assert_eq!(convert(&s).err(), Some(RequestError::InvalidSuffix));
+        s.name_pattern = "a/b".into();
+        s.convert.copy_destination = ConvertDestination::SameFolder;
+        s.convert.name_pattern = "{name}?".into();
+        assert_eq!(optimize(&s).err(), Some(RequestError::InvalidName));
+        assert_eq!(convert(&s).err(), Some(RequestError::InvalidName));
+    }
+
+    #[test]
+    fn a_name_without_the_original_one_is_a_suffix() {
+        let mut s = Settings::default();
+        let names = |s: &Settings| {
+            let optimize = s.optimize_request(roots(), Profile::Balanced);
+            let convert = s.convert_request(roots(), ExportFormat::Webp, Profile::Balanced);
+            [optimize, convert].map(|req| {
+                let req = req.expect("request");
+                (req.copy_suffix, req.name_pattern)
+            })
+        };
+        let some = |text: &str| Some(text.to_owned());
+        let usual = Some(default_copy_suffix());
+        assert_eq!(names(&s), [(usual.clone(), None), (some(""), None)]);
+        // Plain text stays a suffix that later runs recognize.
+        s.name_pattern = " (web) ".into();
+        s.convert.name_pattern = "-c".into();
+        assert_eq!(names(&s), [(some(" (web)"), None), (some("-c"), None)]);
+        s.name_pattern = "-{size}".into();
+        s.convert.name_pattern = " {date}_{name}".into();
+        assert_eq!(
+            names(&s),
+            [(usual, some("-{size}")), (some(""), some("{date}_{name}"))]
+        );
+        // The same field names copies in another folder.
+        s.copy_destination = CopyDestination::Folder;
+        s.output_dir = Some("out".into());
+        s.name_pattern = "-web".into();
+        assert_eq!(names(&s)[0], (None, some("-web")));
+        s.name_pattern.clear();
+        assert_eq!(names(&s)[0], (None, None));
     }
 
     #[test]
@@ -291,7 +352,7 @@ mod tests {
             .optimize_request(roots(), Profile::MaximumCompression)
             .expect("request");
         assert_eq!(req.policy.profile, Profile::MaximumCompression);
-        assert_eq!(req.copy_suffix.as_deref(), Some(s.copy_suffix.as_str()));
+        assert_eq!(req.copy_suffix, Some(default_copy_suffix()));
         assert!(req.output_dir.is_none());
     }
 
@@ -301,6 +362,8 @@ mod tests {
             replace_originals: true,
             active_resize: Some(crate::ResizeChoice::Preset("web".into())),
             output_dir: Some("out".into()),
+            max_copy_bytes: Some(500_000),
+            name_pattern: "{date}_{name}".into(),
             ..Settings::default()
         };
         assert!(s.selected_resize().is_some());
@@ -309,6 +372,41 @@ mod tests {
             .expect("request");
         assert!(req.output_dir.is_none() && req.copy_suffix.is_none());
         assert_eq!(req.operation, Operation::Optimize);
+        assert_eq!(req.name_pattern, None);
+    }
+
+    #[test]
+    fn copies_carry_the_size_limit_name_and_location_choices() {
+        let mut s = Settings {
+            max_copy_bytes: Some(500_000),
+            name_pattern: "{date}_{name}".into(),
+            strip_location: true,
+            ..Settings::default()
+        };
+        s.convert.max_copy_bytes = Some(2_000_000);
+        s.convert.name_pattern = "{name}-{width}w".into();
+        let limit = |req: &BatchRequest| match req.operation {
+            Operation::Export(options) => options.max_bytes,
+            Operation::Optimize => None,
+        };
+        let optimize = |s: &Settings| s.optimize_request(roots(), Profile::Balanced);
+        let req = optimize(&s).expect("request");
+        assert_eq!(limit(&req), Some(500_000));
+        assert_eq!(req.name_pattern.as_deref(), Some("{date}_{name}"));
+        assert!(req.policy.strip_location);
+        // The limit also holds for resized copies.
+        s.active_resize = Some(crate::ResizeChoice::Preset("web".into()));
+        assert_eq!(limit(&optimize(&s).expect("request")), Some(500_000));
+
+        let req = s
+            .convert_request(roots(), ExportFormat::Webp, Profile::Balanced)
+            .expect("request");
+        assert_eq!(limit(&req), Some(2_000_000));
+        assert_eq!(req.name_pattern.as_deref(), Some("{name}-{width}w"));
+        assert!(!req.policy.strip_location, "Convert has its own choice");
+
+        s.name_pattern = "{camera}".into();
+        assert_eq!(optimize(&s).err(), Some(RequestError::InvalidName));
     }
 
     #[test]

@@ -61,6 +61,8 @@ cli-help-optimize-arg-jsonl = JSON Lines で各ファイルの結果と最後に
 cli-help-optimize-arg-workers = ワーカースレッド数（0 = 自動）。
 cli-help-optimize-arg-quiet = 概要のみ表示。
 cli-help-optimize-arg-no_history = 今回はローカル履歴を読み書きしない。
+cli-help-optimize-arg-max_size = コピーの最大サイズ（500KB、2MB など）。超えるコピーは、収まるまで画質を下げてエンコードします。--replace とは併用できません。
+cli-help-optimize-arg-name = -web のようなコピーの接尾辞、または {"{name}"} を含む名前全体。{"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"} も使えます。拡張子は自動で付きます。
 cli-help-optimize-arg-unsigned_copies = 対応するカメラの C2PA 資格情報を除いて署名なしコピーを作成。--replace と併用不可。
 cli-help-optimize-arg-unsigned_in_place = --replace と併用: 置き換えるオリジナルから対応するカメラの C2PA 資格情報を除きます。署名付きの写真はバックアップにのみ残ります。 ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 合計作業メモリ（MiB、既定 8192）。大きな写真では並列数を減らし、単体で上限を超える場合は RESOURCE_LIMIT でスキップ。
@@ -135,6 +137,8 @@ cli-help-export-arg-max_width = 最大幅（ピクセル、0 = 無制限）。�
 cli-help-export-arg-max_height = 最大高さ（ピクセル、0 = 無制限）。拡大はしません。
 cli-help-export-arg-min_score = 縮小後の画像に対するエンコードの最小 SSIMULACRA2 スコア（50–100）。
 cli-help-export-arg-no_recursive = サブフォルダーを検索しません。
+cli-help-export-arg-max_size = コピーの最大サイズ（500KB、2MB など）。収まるまで画質を下げます。画像の寸法は変わりません。
+cli-help-export-arg-name = -web のようなコピーの接尾辞、または {"{name}"} を含む名前全体。{"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"} も使えます。拡張子は自動で付きます。
 cli-help-export-arg-dry_run = メモリ上で評価し、何も書き込みません。
 cli-help-export-arg-json = 最後にバージョン付き JSON ドキュメントを 1 つ出力します。
 cli-help-export-arg-jsonl = JSON Lines を逐次出力します（ファイルごとに 1 件、最後に概要の行）。
@@ -180,6 +184,7 @@ cli-help-export-arg-max_megapixels = 最大画素数（メガピクセル、例:
 cli-help-export-arg-aspect = 1:1、4:5、16:9 などの比率で中央を切り抜きます。
 cli-help-export-arg-fixed_orientation = --aspect とサイズ枠を写真に合わせて回転させず、指定どおりに適用します。
 cli-help-common-arg-strip_metadata = 出力からメタデータ（EXIF、XMP、IPTC、コメント）を削除します。ICC プロファイル、向き、HDR ゲインマップや Motion Photo の構造は保持されます。
+cli-help-common-arg-strip_location = 撮影場所（GPS と場所の項目）のみを削除します。位置情報を削除できないファイルはスキップします。
 cli-help-common-arg-keep_debug_data = カメラのデバッグデータ（Qualcomm のデバッグ記録など）を保持します。既定では削除されます。--strip-metadata と併用した場合は無視されます。 ({ settings-jpeg-only })
 cli-help-common-arg-include_externally_optimized = 他の最適化ツール（JPEGmini、jpeg-recompress）で圧縮済みの写真も処理します。既定ではスキップされます。 ({ settings-jpeg-only })
 cli-help-common-arg-no_comment = JPEG、PNG、GIF のコピーに最適化コメント（{ $app }、バージョン、プロファイル）を追加しません。

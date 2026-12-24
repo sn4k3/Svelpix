@@ -56,6 +56,9 @@ pub struct JobSpec {
     pub recursive: bool,
     /// Leave out the "Optimized by" comment in JPEG, PNG and GIF copies.
     pub omit_comment: bool,
+    pub strip_location: bool,
+    /// Validated by the caller.
+    pub name_pattern: Option<String>,
     pub output_dir: Option<PathBuf>,
     pub profile: Profile,
     pub formats: FormatSet,
@@ -307,8 +310,10 @@ impl JobManager {
                 formats: spec.formats,
                 codecs: spec.codecs,
                 omit_comment: spec.omit_comment,
+                strip_location: spec.strip_location,
                 ..Default::default()
             },
+            name_pattern: spec.name_pattern,
             dry_run: spec.dry_run,
             // Never overwrite: an existing output name gets " (n)".
             collision: CollisionPolicy::Rename,

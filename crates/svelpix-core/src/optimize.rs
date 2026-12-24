@@ -31,6 +31,7 @@ use svelpix_container::{splice_with_comment, verify_with_comment};
 #[cfg(test)]
 use crate::inspect::inspect;
 use crate::inspect::{Inspection, inspect_for_optimization};
+use crate::location;
 use crate::policy::{OptimizationPolicy, Profile, Sampling};
 use crate::prepare;
 use crate::reason::ReasonCode;
@@ -590,6 +591,43 @@ fn guided_search(
 /// `cancel` is checked between candidate evaluations; a cancelled search
 /// never returns an output.
 pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -> OptimizeResult {
+    let cleaned = match location::clean(data, policy) {
+        Ok(cleaned) => cleaned,
+        Err(refused) => {
+            let (inspection, (reason, detail)) = *refused;
+            return OptimizeResult {
+                inspection,
+                outcome: skip(reason, detail, Vec::new()),
+            };
+        }
+    };
+    let source = cleaned.as_deref().unwrap_or(data);
+    let mut result = optimize_source(source, policy, cancel);
+    if policy.strip_location
+        && let OptimizeOutcome::Optimized(o) = &mut result.outcome
+    {
+        o.original_bytes = data.len() as u64;
+        if let Err((reason, detail)) =
+            location::verify(&o.bytes, cleaned.is_some(), &mut o.validation)
+        {
+            result.outcome = skip(reason, detail, Vec::new());
+        } else if o.output_bytes >= o.original_bytes {
+            // Only possible when cleaning had to unpack compressed metadata.
+            result.outcome = skip(
+                ReasonCode::InsufficientSavings,
+                "no smaller than the original",
+                Vec::new(),
+            );
+        }
+    }
+    result
+}
+
+fn optimize_source(
+    data: &[u8],
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> OptimizeResult {
     let inspection = inspect_for_optimization(data, policy);
     let policy = &policy.for_format(inspection.format);
     let outcome = match inspection.format {

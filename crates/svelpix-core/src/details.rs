@@ -128,6 +128,8 @@ fn named(label: impl Into<String>, value: Value) -> Row {
 #[derive(Debug, Default)]
 struct Found {
     size: Option<(u32, u32)>,
+    /// The container shows the image turned by 90°.
+    turned: bool,
     color: Option<Text>,
     channels: Option<u32>,
     /// Bits per channel.
@@ -264,8 +266,39 @@ fn density(x: u32, y: u32, unit: Option<&str>) -> Option<Row> {
     Some(row("inspect-density", raw(value)))
 }
 
-/// Describe `data`. Never fails: what cannot be read is left out.
-pub fn describe(data: &[u8]) -> Report {
+/// What a file name can say about an image.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Facts {
+    /// Size as shown, with its rotation applied.
+    pub size: Option<(u32, u32)>,
+    /// When the photo was taken by the camera's clock: year, month, day,
+    /// hour, minute and second.
+    pub taken: Option<[u16; 6]>,
+}
+
+/// Read the [`Facts`] of `data`; what cannot be read is `None`.
+pub fn facts(data: &[u8]) -> Facts {
+    let (format, found) = read(data);
+    let exif = found.exif.as_deref();
+    let turned = match format {
+        // Other containers store their rotation themselves.
+        ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Webp | ImageFormat::Tiff => {
+            matches!(
+                exif.and_then(svelpix_container::exif::orientation),
+                Some(5..=8)
+            )
+        }
+        _ => found.turned,
+    };
+    Facts {
+        size: found
+            .size
+            .map(|(w, h)| if turned { (h, w) } else { (w, h) }),
+        taken: exif.and_then(exif::taken),
+    }
+}
+
+fn read(data: &[u8]) -> (ImageFormat, Found) {
     let format = sniff_format(data);
     let mut found = Found::default();
     // A reader stops where the file stops making sense and keeps the rest.
@@ -280,6 +313,12 @@ pub fn describe(data: &[u8]) -> Report {
         ImageFormat::Jxl => formats::jxl(data, &mut found),
         ImageFormat::Unknown => None,
     };
+    (format, found)
+}
+
+/// Describe `data`. Never fails: what cannot be read is left out.
+pub fn describe(data: &[u8]) -> Report {
+    let (format, mut found) = read(data);
     let tags = found.exif.as_deref().map(exif::read).unwrap_or_default();
     let xmp: Vec<Row> = found.xmp.iter().flat_map(|x| text::xmp(x)).collect();
     let icc = found.icc.as_deref().map(text::icc).unwrap_or_default();

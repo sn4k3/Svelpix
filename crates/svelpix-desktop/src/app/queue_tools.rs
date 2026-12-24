@@ -23,6 +23,43 @@ impl SvelpixApp {
         (state, events)
     }
 
+    /// Read the sizes of files that were just added, off the UI thread.
+    pub(super) fn measure_pending(&mut self, cx: &mut Context<Self>) {
+        let waiting = || self.pending.iter().chain(&self.pending_conversions);
+        // Forget files that left the lists; they may change before they return.
+        if self.sizes.len() > self.pending.len() + self.pending_conversions.len() {
+            let keep: HashSet<&PathBuf> = waiting().collect();
+            self.sizes.retain(|path, _| keep.contains(path));
+        }
+        let new: HashSet<PathBuf> = waiting()
+            .filter(|path| !self.sizes.contains_key(*path))
+            .cloned()
+            .collect();
+        if new.is_empty() {
+            return;
+        }
+        self.sizes
+            .extend(new.iter().map(|path| (path.clone(), None)));
+        cx.spawn(async move |this, cx| {
+            let sizes = cx
+                .background_executor()
+                .spawn(async move {
+                    new.into_iter()
+                        .map(|path| {
+                            let meta = std::fs::metadata(&path).ok();
+                            (path, meta.filter(|m| m.is_file()).map(|m| m.len()))
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .await;
+            _ = this.update(cx, |this, cx| {
+                this.sizes.extend(sizes);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Recompute the visible rows; cheap enough to run every render.
     pub(super) fn refresh_view(&mut self) {
         self.visible = self.queue.view(self.filter, self.sort, &self.query);
@@ -43,10 +80,13 @@ impl SvelpixApp {
             Vec::new()
         };
         self.sort
-            .sort_pending(&self.pending, &mut self.visible_pending);
+            .sort_pending(&self.pending, &self.sizes, &mut self.visible_pending);
         self.convert_visible_pending = (0..self.pending_conversions.len()).collect();
-        self.convert_sort
-            .sort_pending(&self.pending_conversions, &mut self.convert_visible_pending);
+        self.convert_sort.sort_pending(
+            &self.pending_conversions,
+            &self.sizes,
+            &mut self.convert_visible_pending,
+        );
         // Selection never outlives its rows.
         self.selection.retain(&self.queue, &self.pending);
         self.convert_selection
@@ -582,7 +622,7 @@ impl SvelpixApp {
             )
             .child(
                 div()
-                    .w(rems(11.))
+                    .w(rems(STATUS_COLUMN_REMS))
                     .child(column(QueueSort::Savings, "queue-col-status")),
             )
     }
@@ -736,7 +776,8 @@ impl SvelpixApp {
         let mut entries: Vec<PathBuf> = self
             .running
             .as_ref()
-            .filter(|run| run.list == Worklist::Queue)
+            // The files of a dry run are still pending.
+            .filter(|run| run.list == Worklist::Queue && !run.estimate)
             .map(|r| r.roots.clone())
             .unwrap_or_default();
         entries.extend(self.pending.iter().cloned());

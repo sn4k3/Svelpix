@@ -5,6 +5,7 @@
 pub mod batch;
 pub mod discover;
 pub mod history;
+pub mod naming;
 pub mod paths;
 pub mod queue;
 pub mod replace;

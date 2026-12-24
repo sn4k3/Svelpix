@@ -11,8 +11,8 @@ queue-progress = { $total }개 중 { $done }개 완료
 
 status-discovered = 대기 중
 status-optimizing = 최적화하는 중…
-status-optimized = { $percent } 절약
-status-would-optimize = { $percent } 절약 예상
+status-optimized = { $percent } 절약({ $saved })
+status-would-optimize = { $percent } 절약 예상({ $saved })
 status-larger = { $percent } 증가
 convert-status-larger = 변환 완료 · { $percent } 증가
 status-skipped = 건너뜀

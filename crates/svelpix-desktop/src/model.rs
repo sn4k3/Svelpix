@@ -15,6 +15,10 @@ pub enum RowState {
     Done(FileStatus),
 }
 
+/// Sizes of the files that wait to start; `None` for folders, unreadable files
+/// and files not measured yet.
+pub type FileSizes = std::collections::HashMap<PathBuf, Option<u64>>;
+
 /// One queue row. Keyed by `(batch, job_id)`, which is stable for the row's
 /// lifetime and used as its element identity.
 #[derive(Debug, Clone, PartialEq)]
@@ -147,7 +151,11 @@ impl QueueModel {
     /// Apply one batch event. Events from the runtime are monotonic per job.
     pub fn apply(&mut self, batch: u64, event: BatchEvent) {
         match event {
-            BatchEvent::Discovered { job_id, path } => {
+            BatchEvent::Discovered {
+                job_id,
+                path,
+                bytes,
+            } => {
                 let key = (batch, job_id);
                 if self.index.contains_key(&key) {
                     return;
@@ -161,7 +169,7 @@ impl QueueModel {
                     output_format: None,
                     path,
                     state: RowState::Waiting,
-                    original_bytes: 0,
+                    original_bytes: bytes.unwrap_or_default(),
                     output_bytes: None,
                     saved_bytes: 0,
                     reason: None,
@@ -198,6 +206,7 @@ impl QueueModel {
                 BatchEvent::Discovered {
                     job_id: r.job_id,
                     path: r.source_path.clone(),
+                    bytes: None,
                 },
             );
         }
@@ -210,7 +219,10 @@ impl QueueModel {
                         .iter()
                         .any(|c| c.id == "hdr_discarded" && c.status == CheckStatus::Passed)
                 });
-            row.original_bytes = r.original_bytes;
+            // A file that was not read keeps the size it was found with.
+            if r.original_bytes > 0 {
+                row.original_bytes = r.original_bytes;
+            }
             row.output_bytes = r.output_bytes;
             row.saved_bytes = r.saved_bytes;
             row.reason = r.reason;
@@ -394,9 +406,10 @@ impl SortOrder {
         }
     }
 
-    /// Indices of pending paths in this order. Pending files have no sizes
-    /// or results yet, so only name and format orders move them.
-    pub fn sort_pending(self, paths: &[PathBuf], indices: &mut [usize]) {
+    /// Indices of pending paths in this order, folders and files of unknown
+    /// size last. Pending files have no results yet, so savings do not move
+    /// them.
+    pub fn sort_pending(self, paths: &[PathBuf], sizes: &FileSizes, indices: &mut [usize]) {
         match self.sort {
             QueueSort::Name => {
                 indices.sort_by_cached_key(|&i| display_name(&paths[i]).to_lowercase())
@@ -409,7 +422,11 @@ impl SortOrder {
                     display_name(&paths[i]).to_lowercase(),
                 )
             }),
-            QueueSort::Added | QueueSort::Size | QueueSort::Savings => return,
+            QueueSort::Size => indices.sort_by_key(|&i| {
+                let size = sizes.get(&paths[i]).copied().flatten();
+                std::cmp::Reverse(size.unwrap_or_default())
+            }),
+            QueueSort::Added | QueueSort::Savings => return,
         }
         if self.reversed {
             indices.reverse();
@@ -528,6 +545,7 @@ mod tests {
                 BatchEvent::Discovered {
                     job_id,
                     path: path.into(),
+                    bytes: None,
                 },
             );
         }
@@ -632,9 +650,14 @@ mod tests {
         let paths: Vec<PathBuf> = ["/p/b.png", "/p/folder", "/p/C.jpg", "/p/a.png"]
             .map(PathBuf::from)
             .into();
+        let sizes: FileSizes = paths
+            .iter()
+            .cloned()
+            .zip([Some(5), None, Some(9), Some(7)])
+            .collect();
         let sorted = |order: SortOrder| {
             let mut indices: Vec<usize> = (0..paths.len()).collect();
-            order.sort_pending(&paths, &mut indices);
+            order.sort_pending(&paths, &sizes, &mut indices);
             indices
         };
         assert_eq!(sorted(SortOrder::new(QueueSort::Name)), [3, 0, 2, 1]);
@@ -643,8 +666,9 @@ mod tests {
             sorted(SortOrder::new(QueueSort::Name).click(QueueSort::Name)),
             [1, 2, 0, 3]
         );
-        // Pending files have no sizes yet; they keep the order they were added in.
-        assert_eq!(sorted(size), [0, 1, 2, 3]);
+        assert_eq!(sorted(size), [2, 3, 0, 1]);
+        // Without results they keep the order they were added in.
+        assert_eq!(sorted(SortOrder::new(QueueSort::Savings)), [0, 1, 2, 3]);
     }
 
     #[test]
@@ -655,6 +679,7 @@ mod tests {
             BatchEvent::Discovered {
                 job_id: 1,
                 path: "/p/1.jpg".into(),
+                bytes: None,
             },
         );
         m.apply(
@@ -662,6 +687,7 @@ mod tests {
             BatchEvent::Discovered {
                 job_id: 2,
                 path: "/p/2.jpg".into(),
+                bytes: None,
             },
         );
         m.apply(1, BatchEvent::Started { job_id: 1 });
@@ -691,6 +717,7 @@ mod tests {
             BatchEvent::Discovered {
                 job_id: 1,
                 path: "/a.jpg".into(),
+                bytes: None,
             },
         );
         m.apply(
@@ -698,6 +725,7 @@ mod tests {
             BatchEvent::Discovered {
                 job_id: 1,
                 path: "/b.jpg".into(),
+                bytes: None,
             },
         );
         assert_eq!(m.len(), 2);
@@ -775,6 +803,7 @@ mod tests {
                 BatchEvent::Discovered {
                     job_id: id,
                     path: format!("/p/{name}").into(),
+                    bytes: None,
                 },
             );
         }
@@ -801,6 +830,7 @@ mod tests {
                 BatchEvent::Discovered {
                     job_id: id,
                     path: format!("/p/{name}").into(),
+                    bytes: None,
                 },
             );
         }

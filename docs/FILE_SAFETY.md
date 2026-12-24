@@ -10,7 +10,9 @@ The design is recorded in [ADR 0007](adr/0007-output-safety.md).
   layout, or next to each source with a name suffix (desktop default,
   `photo-svelpix.jpg`). Paths are validated so nothing can be written outside
   the destination. Files whose name already ends with the suffix are not
-  discovered, so copies are never optimized again.
+  discovered, so copies are never optimized again. A name of your own cannot
+  contain folders; copies named with placeholders are recognized only by the
+  history or their optimization comment.
 - **No overwrites.** If `photo.jpg` already exists in the output folder, the
   new file is `photo (1).jpg`. The CLI's `--no-clobber-fail` makes this a
   failure instead.

@@ -15,6 +15,46 @@ pub mod webp;
 /// Callers supply the metadata policy independently of the codec.
 pub type ExifRewrite = fn(&[u8]) -> Option<Vec<u8>>;
 
+/// A kind of metadata block a [`MetadataEdit`] can be given.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Block {
+    /// A TIFF structure without an `Exif\0\0` prefix.
+    Exif,
+    Xmp,
+    /// Photoshop image resources, which hold IPTC.
+    Photoshop,
+}
+
+/// Edits one metadata block in place and tells whether it changed. An error
+/// means the block cannot be edited reliably.
+pub type MetadataEdit<'a> = &'a mut dyn FnMut(Block, &mut [u8]) -> Result<bool, &'static str>;
+
+/// Apply `edit` to blocks that are slices of `data`. `None` when none
+/// changed. Every length and offset stays the same.
+fn edit_slices<'a>(
+    data: &'a [u8],
+    blocks: impl IntoIterator<Item = (Block, &'a [u8])>,
+    edit: MetadataEdit<'_>,
+) -> Result<Option<Vec<u8>>, Error> {
+    const OUTSIDE: Error = Error::Layout("metadata outside the file");
+    let mut out = data.to_vec();
+    let mut changed = false;
+    for (block, bytes) in blocks {
+        let start = (bytes.as_ptr() as usize)
+            .checked_sub(data.as_ptr() as usize)
+            .ok_or(OUTSIDE)?;
+        let end = start.checked_add(bytes.len()).ok_or(OUTSIDE)?;
+        let bytes = out.get_mut(start..end).ok_or(OUTSIDE)?;
+        changed |= edit(block, bytes).map_err(Error::Layout)?;
+    }
+    Ok(changed.then_some(out))
+}
+
+/// A block without the `Exif\0\0` prefix some writers add.
+fn bare_exif(bytes: &[u8]) -> &[u8] {
+    bytes.strip_prefix(b"Exif\0\0").unwrap_or(bytes)
+}
+
 /// Portable metadata for a newly encoded still image. EXIF uses a TIFF
 /// payload without a container-specific prefix.
 #[derive(Debug, Default, PartialEq, Eq)]

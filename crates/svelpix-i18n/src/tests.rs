@@ -138,8 +138,22 @@ fn every_message_formats_without_raw_keys() {
             ];
             let s = loc.t_args(k, &args);
             assert_ne!(&s, k, "{}: {k} not formatted", l.tag);
+            // These explain name patterns, whose placeholders are shown as
+            // typed. Each must list all of them, untranslated.
+            let mut rest = s.clone();
+            if k.starts_with("copy-name-hint")
+                || (k.starts_with("cli-help-") && k.ends_with("-arg-name"))
+            {
+                for p in [
+                    "name", "date", "time", "width", "height", "size", "quality", "format",
+                ] {
+                    let p = format!("{{{p}}}");
+                    assert!(rest.contains(&p), "{}: {k} lacks {p}", l.tag);
+                    rest = rest.replace(&p, "");
+                }
+            }
             assert!(
-                !s.contains('{'),
+                !rest.contains('{'),
                 "{}: {k} has unresolved placeable: {s}",
                 l.tag
             );

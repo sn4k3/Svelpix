@@ -3,7 +3,6 @@
 use super::*;
 use gpui_kit::base::{ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::color_picker::ColorPicker;
-use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::{AppContext as _, Rgba};
@@ -38,27 +37,6 @@ pub(crate) fn format_choices(l10n: &Localizer) -> Vec<(ExportFormat, String)> {
 }
 
 impl SvelpixApp {
-    pub(super) fn convert_suffix_input(
-        settings: &ConvertSettings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (Entity<InputState>, Subscription) {
-        let suffix = settings.copy_suffix.clone();
-        let state = cx.new(|cx| InputState::new(window, cx).default_value(suffix));
-        let events = cx.subscribe(&state, |this, state, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                let value = state.read(cx).value().to_string();
-                if value != this.settings.convert.copy_suffix {
-                    this.settings.convert.copy_suffix = value;
-                    this.notice = None;
-                    this.save();
-                    cx.notify();
-                }
-            }
-        });
-        (state, events)
-    }
-
     pub(super) fn start_conversion(&mut self, cx: &mut Context<Self>) {
         if self.closing || self.running.is_some() || self.pending_conversions.is_empty() {
             return;
@@ -317,19 +295,12 @@ impl SvelpixApp {
     fn conversion_destination(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let options = [
             (ConvertDestination::SameFolder, "convert-same-folder"),
-            (
-                ConvertDestination::SameFolderSuffix,
-                "convert-same-folder-suffix",
-            ),
             (ConvertDestination::Folder, "convert-another-folder"),
         ];
-        RadioGroup::vertical("convert-destination")
+        let selected = self.settings.convert.copy_destination;
+        let group = RadioGroup::vertical("convert-destination")
             .disabled(self.running.is_some())
-            .selected_index(
-                options
-                    .iter()
-                    .position(|(dest, _)| *dest == self.settings.convert.copy_destination),
-            )
+            .selected_index(options.iter().position(|(dest, _)| *dest == selected))
             .children(
                 options
                     .iter()
@@ -342,7 +313,9 @@ impl SvelpixApp {
                     this.save();
                     cx.notify();
                 }
-            }))
+            }));
+        // On its own the group would stretch and push the rest down.
+        div().flex_shrink_0().child(group)
     }
 
     pub(super) fn render_convert_controls(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
@@ -363,8 +336,7 @@ impl SvelpixApp {
         let divider = || div().h(px(1.)).bg(theme.border).flex_shrink_0();
         let needs_folder = settings.copy_destination == ConvertDestination::Folder
             && settings.output_dir.is_none();
-        let use_suffix = settings.copy_destination == ConvertDestination::SameFolderSuffix;
-        let invalid = settings.has_invalid_suffix();
+        let invalid = settings.has_invalid_name();
         let heic_available = ExportFormat::Heic.supported();
         let formats = format_choices(&self.l10n)
             .into_iter()
@@ -373,12 +345,6 @@ impl SvelpixApp {
                 (format, name.into(), enabled)
             })
             .collect();
-        let suffix = if use_suffix {
-            &settings.copy_suffix
-        } else {
-            ""
-        };
-        let output_example = format!("IMG_0001{suffix}.{}", settings.format.extension());
 
         v_flex()
             .w(rems(20.))
@@ -512,6 +478,20 @@ impl SvelpixApp {
                     )
                     .child(
                         self.info_switch_row(
+                            "convert-strip-location",
+                            Switch::new("convert-strip-location")
+                                // Removing all metadata includes the location.
+                                .checked(settings.strip_location || settings.strip_metadata)
+                                .disabled(settings.strip_metadata)
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.convert.strip_location = *checked;
+                                    this.save();
+                                    cx.notify();
+                                })),
+                        ),
+                    )
+                    .child(
+                        self.info_switch_row(
                             "convert-strip-metadata",
                             Switch::new("convert-strip-metadata")
                                 .checked(settings.strip_metadata)
@@ -525,36 +505,15 @@ impl SvelpixApp {
                     .child(divider())
                     .child(section("label-resize"))
                     .child(self.render_resize_picker(Worklist::Convert, cx))
+                    .child(self.render_copy_limit(Worklist::Convert, cx))
                     .child(divider())
                     .child(section("label-output"))
                     .child(self.conversion_destination(cx))
-                    .when(use_suffix, |panel| {
-                        panel.child(
-                            h_flex()
-                                .gap_2()
-                                .text_sm()
-                                .child(self.t("copy-suffix"))
-                                .child(
-                                    div().flex_1().min_w_0().child(
-                                        Input::new(&self.convert_suffix)
-                                            .small()
-                                            .disabled(self.running.is_some())
-                                            .aria_label(self.t("copy-suffix")),
-                                    ),
-                                ),
-                        )
-                    })
-                    .child(if invalid {
-                        div()
-                            .text_sm()
-                            .text_color(theme.danger)
-                            .child(self.t("copy-suffix-invalid"))
-                    } else {
-                        hint(self.t_args(
-                            "copy-suffix-example",
-                            &[("name", Arg::from(output_example))],
-                        ))
-                    })
+                    .child(self.render_name_pattern(
+                        Worklist::Convert,
+                        settings.format.extension(),
+                        cx,
+                    ))
                     .children(
                         self.output_folder_controls(Worklist::Convert, cx)
                             .into_iter()
@@ -567,6 +526,9 @@ impl SvelpixApp {
                     .p_4()
                     .border_t_1()
                     .border_color(theme.border)
+                    .when(!needs_folder, |el| {
+                        el.child(self.render_estimate(Worklist::Convert, cx))
+                    })
                     .child(if needs_folder {
                         Button::new("choose-output")
                             .primary()

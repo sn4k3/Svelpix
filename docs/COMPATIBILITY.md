@@ -178,6 +178,13 @@ with no trailing data. If verification fails, the result is
 
 The EXIF orientation is not changed, because pixels are not rotated.
 
+**Remove location** is the exception to the byte-for-byte copy, for every
+format. The EXIF GPS directory, the coordinate and place fields of XMP and
+IPTC, and the `©xyz` and `loci` atoms of a Motion Photo video are removed; the
+rest is kept. The source is cleaned in memory before the usual checks, and the
+output is read again: one that still names a location is refused. A file whose
+metadata cannot be read reliably is skipped, not passed through.
+
 ## Known limitations
 
 - The quality metric reads matrix/TRC ICC profiles (sRGB, Display P3, Adobe
@@ -196,6 +203,13 @@ The EXIF orientation is not changed, because pixels are not rotated.
   [ADR 0012](adr/0012-in-place-replacement.md)); it does not carry over
   explicit ACLs or alternate data streams. Deduplication is limited to
   recognizing earlier outputs through the local history.
+- **Remove location** does not interpret captions, keywords or a camera
+  maker's private notes, which can also name a place.
+- A size limit only lowers the quality. It does not resize, and it skips
+  files over the limit that cannot be encoded again, such as HDR and motion
+  photos.
+- Copies named with placeholders are not recognized by their name when a folder is
+  scanned again, unlike copies with a plain suffix.
 - Real-device HDR results cover only the files under
   [Tested devices](#tested-devices). No real Motion Photo has been tested:
   Motion Photo preservation is covered by synthetic files built from the
@@ -206,7 +220,7 @@ The EXIF orientation is not changed, because pixels are not rotated.
 | Code | Kind |
 | --- | --- |
 | `FORMAT_DISABLED`, `CODEC_UNAVAILABLE`, `OPTIMIZED_BY_OTHER_TOOL` | Skip |
-| `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
+| `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `SIZE_LIMIT_NOT_MET` (no acceptable copy fits the requested size), `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
 | `CONVERSION_SAME_FORMAT`, `CONVERSION_ALPHA_UNSUPPORTED` | Conversion skipped because the source already uses the target format or the target encoder cannot preserve its transparency. |
 | `DECODE_FAILED`, `ENCODE_FAILED`, `READ_FAILED`, `WRITE_FAILED`, `METADATA_INTEGRITY_FAILED`, `SOURCE_CHANGED`, plus `OUTPUT_COLLISION` and `PATH_NOT_ALLOWED` when the writer refuses a destination | Failure (status `failed`, CLI exit code 1) |
 | `CANCELLED` | Cancelled by the user |

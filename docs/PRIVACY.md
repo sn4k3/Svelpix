@@ -53,7 +53,9 @@ are processed locally. HEIC uses the codecs installed on the system. See
   exactly, including GPS location if present. Turn on **Settings → Optimization
   settings → Remove metadata** to drop EXIF (including location), XMP, IPTC and
   comments from the output (see the
-  [user guide](USER_GUIDE.md#settings)). The strip setting applies to the copy and also removes GIF comments.
+  [user guide](USER_GUIDE.md#settings)). **Remove location** drops only where
+  the photo was taken and keeps the rest; it does not check captions, keywords
+  or a camera maker's private notes. The strip setting applies to the copy and also removes GIF comments.
 - **MCP.** An agent connected to the server can only read inside the folders
   you grant with `--allow-read` and write copies inside `--allow-write`.
   Responses contain paths inside those folders, sizes, reason codes and

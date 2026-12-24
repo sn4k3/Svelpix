@@ -11,8 +11,8 @@ queue-progress = { $done } van { $total } klaar
 
 status-discovered = Wachtend
 status-optimizing = Optimaliseren…
-status-optimized = { $percent } bespaard
-status-would-optimize = Zou { $percent } besparen
+status-optimized = { $percent } bespaard ({ $saved })
+status-would-optimize = Zou { $percent } besparen ({ $saved })
 status-larger = { $percent } groter
 convert-status-larger = Geconverteerd · { $percent } groter
 status-skipped = Overgeslagen

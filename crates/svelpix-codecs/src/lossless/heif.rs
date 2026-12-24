@@ -693,6 +693,21 @@ impl<'a> Heif<'a> {
         })
     }
 
+    /// Edit every EXIF and XMP item of the file this was parsed from (`data`)
+    /// in place; `None` when nothing changed.
+    pub fn edit_metadata(
+        &self,
+        data: &'a [u8],
+        edit: super::MetadataEdit<'_>,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        let blocks = self.items.values().filter_map(|item| match item.kind {
+            Kind::Exif => Some((super::Block::Exif, exif_tiff(item.bytes)?)),
+            Kind::Xmp => Some((super::Block::Xmp, item.bytes)),
+            Kind::Image | Kind::Grid | Kind::Credentials => None,
+        });
+        super::edit_slices(data, blocks, edit)
+    }
+
     pub fn exif_tiff(&self) -> Option<&'a [u8]> {
         self.items
             .values()

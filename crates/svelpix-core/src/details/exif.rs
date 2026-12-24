@@ -521,6 +521,38 @@ fn gps(entries: &[Entry<'_>]) -> Vec<Row> {
 }
 
 /// The tags of a TIFF structure, one group per kind of directory.
+/// When the photo was taken (`DateTimeOriginal`, then `DateTimeDigitized`):
+/// year, month, day, hour, minute and second. `DateTime` is left out, because
+/// it is the time of the last edit. Cameras without a set clock write zeros or
+/// spaces, which give `None`.
+pub fn taken(data: &[u8]) -> Option<[u16; 6]> {
+    let (tiff, first) = Tiff::new(data)?;
+    let (main, _) = tiff.ifd(first)?;
+    let at = main.iter().find(|e| e.tag == EXIF_IFD)?.number()?;
+    let (camera, _) = tiff.ifd(at as usize)?;
+    [0x9003, 0x9004].into_iter().find_map(|tag| {
+        let text = camera.iter().find(|e| e.tag == tag)?.bytes.get(..19)?;
+        let mut out = [0u16; 6];
+        // `YYYY:MM:DD HH:MM:SS`; some writers use other separators.
+        for (value, range) in out
+            .iter_mut()
+            .zip([0..4, 5..7, 8..10, 11..13, 14..16, 17..19])
+        {
+            for digit in &text[range] {
+                *value = *value * 10 + u16::from(digit.is_ascii_digit().then(|| digit - b'0')?);
+            }
+        }
+        let [year, month, day, hour, minute, second] = out;
+        (year > 0
+            && (1..=12).contains(&month)
+            && (1..=31).contains(&day)
+            && hour < 24
+            && minute < 60
+            && second <= 60)
+            .then_some(out)
+    })
+}
+
 pub fn read(data: &[u8]) -> Vec<Group> {
     let mut groups: Vec<Group> = Vec::new();
     let mut add = |title, rows: Vec<Row>| {

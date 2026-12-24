@@ -14,8 +14,8 @@ queue-progress = { $total ->
 
 status-discovered = Em espera
 status-optimizing = A otimizar…
-status-optimized = Poupou { $percent }
-status-would-optimize = Pouparia { $percent }
+status-optimized = Poupou { $percent } ({ $saved })
+status-would-optimize = Pouparia { $percent } ({ $saved })
 status-larger = { $percent } maior
 convert-status-larger = Convertida · { $percent } maior
 status-skipped = Ignorado

@@ -15,7 +15,7 @@ use gpui_kit::RenderImage;
 use image::{Frame, ImageBuffer, ImageDecoder as _, Rgba};
 use svelpix_codecs::{ColorProfile, DecodedImage, PixelLayout, decode_jpeg};
 use svelpix_container::jpeg::JpegInventory;
-use svelpix_core::{ImageFormat, ResourceLimits, inspect};
+use svelpix_core::{ImageFormat, ReasonCode, ResourceLimits, inspect};
 
 /// Bounds the GPU texture and temporary ICC conversion buffers, not image size.
 const TILE: u32 = 1024;
@@ -62,7 +62,11 @@ fn load_one(
 ) -> Result<Arc<PreviewImage>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     let limits = ResourceLimits::default();
-    let info = inspect(&data, &limits);
+    let mut info = inspect(&data, &limits);
+    // Only a reason not to compress our own PNG and GIF copies again.
+    if info.capability.reason == Some(ReasonCode::AlreadyOptimized) {
+        info.capability.detail = None;
+    }
     if matches!(
         info.format,
         ImageFormat::Png | ImageFormat::Gif | ImageFormat::Webp | ImageFormat::Tiff
@@ -136,7 +140,8 @@ fn load_one(
                 limits.memory_budget_bytes,
                 &std::sync::atomic::AtomicBool::new(false),
                 false,
-                true,
+                // Our own copies may hold patches, which sources may not.
+                false,
             )
             .map_err(|e| e.to_string())?;
         let profile = ColorProfile::from_icc(&decoded.rendered_icc).map_err(|e| e.to_string())?;
@@ -174,7 +179,7 @@ fn load_one(
         return Ok(Arc::new(prepare_rgba(image.into_rgba8())));
     }
     if info.format == ImageFormat::Heif {
-        if info.capability.reason == Some(svelpix_core::ReasonCode::CodecUnavailable) {
+        if info.capability.reason == Some(ReasonCode::CodecUnavailable) {
             return Err(codec_unavailable.into());
         }
         if let Some(detail) = info.capability.detail {
@@ -579,6 +584,75 @@ mod tests {
         assert_eq!((f.width, f.height), (3, 3));
         assert!(f.bgra.chunks(4).all(|p| p == [90, 90, 90, 255]));
         assert!(prepare(&img, 1, None).is_ok());
+    }
+
+    /// libjxl stores repeated shapes, such as text in a screenshot, once in a
+    /// frame of their own.
+    #[test]
+    fn converted_jpeg_xl_with_repeated_shapes_can_be_shown() {
+        use svelpix_core::{ExportFormat, ExportOptions, ExportOutcome, OptimizationPolicy};
+        let picture = image::RgbImage::from_fn(640, 480, |x, y| {
+            let (column, row) = (x % 16, y % 24);
+            let ink = match (x / 16 + y / 24) % 3 {
+                0 => column == 4 || (row == 12 && column < 9),
+                1 => row == 6 || column == row / 2,
+                _ => (column == 3 || column == 9) != (row == 9),
+            };
+            image::Rgb(if ink && column < 11 && (4..18).contains(&row) {
+                [20, 20, 30]
+            } else {
+                [245, 245, 245]
+            })
+        });
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("text.png");
+        picture.save(&path).expect("save");
+        let source = std::fs::read(&path).expect("read");
+        let result = svelpix_core::export(
+            &source,
+            &ExportOptions::conversion(ExportFormat::Jxl),
+            &OptimizationPolicy::default(),
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        let ExportOutcome::Exported(copy) = result.outcome else {
+            panic!("not converted: {:?}", result.outcome);
+        };
+        let jxl = svelpix_codecs::lossless::jxl::Jxl::parse(&copy.bytes).expect("JPEG XL");
+        let never = std::sync::atomic::AtomicBool::new(false);
+        assert!(
+            jxl.decode(1 << 30, &never, false, true).is_err(),
+            "the copy has no patches, so this tests nothing"
+        );
+        let output = dir.path().join("text.jxl");
+        std::fs::write(&output, &copy.bytes).expect("write");
+        let (before, after) = load_pair(&path, &output, "", "").expect("preview");
+        assert_eq!((before.width, before.height), (after.width, after.height));
+        let pixels =
+            |image: &PreviewImage| image.tiles[0].full.as_bytes(0).expect("pixels").to_vec();
+        for (a, b) in pixels(&before).iter().zip(pixels(&after)) {
+            assert!(a.abs_diff(b) < 60, "{a} {b}");
+        }
+    }
+
+    #[test]
+    fn a_png_optimized_before_can_be_shown() {
+        use svelpix_core::{OptimizationPolicy, OptimizeOutcome};
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("before.png");
+        image::RgbImage::from_fn(300, 200, |x, y| image::Rgb([x as u8, y as u8, 90]))
+            .save(&path)
+            .expect("save");
+        let source = std::fs::read(&path).expect("read");
+        let never = std::sync::atomic::AtomicBool::new(false);
+        let result = svelpix_core::optimize(&source, &OptimizationPolicy::default(), &never);
+        let OptimizeOutcome::Optimized(copy) = result.outcome else {
+            panic!("not optimized: {:?}", result.outcome);
+        };
+        let marked = inspect(&copy.bytes, &ResourceLimits::default());
+        assert_eq!(marked.capability.reason, Some(ReasonCode::AlreadyOptimized));
+        std::fs::write(&path, &copy.bytes).expect("write");
+        let shown = load_one(&path, "", "").expect("preview");
+        assert_eq!((shown.width, shown.height), (300, 200));
     }
 
     #[test]

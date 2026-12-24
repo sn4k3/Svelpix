@@ -437,6 +437,12 @@ pub struct OptimizationPolicy {
     /// `unsigned_copies`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strip_metadata: bool,
+    /// Remove only where the photo was taken: the EXIF GPS directory, the
+    /// location fields of XMP and IPTC, and the location atoms of a Motion
+    /// Photo video. Every other field is kept. A file whose metadata cannot
+    /// be edited reliably is skipped.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_location: bool,
     /// Keep recognized camera debug data (such as Qualcomm
     /// `QTI Debug Metadata`) byte for byte. By default it is removed and
     /// every other metadata segment is kept; `strip_metadata` removes it

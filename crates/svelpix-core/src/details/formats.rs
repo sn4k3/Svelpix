@@ -811,6 +811,7 @@ pub fn bmff(data: &[u8], found: &mut Found) -> Option<()> {
             }
             b"irot" => {
                 let turns = body.first().map_or(0, |b| b & 3);
+                found.turned = turns & 1 == 1;
                 found.image.push(row(
                     "inspect-rotation",
                     raw(format!("{}°", (4 - u32::from(turns)) % 4 * 90)),

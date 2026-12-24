@@ -52,10 +52,12 @@ pub enum ReasonCode {
     CodecUnavailable,
     ConversionSameFormat,
     ConversionAlphaUnsupported,
+    /// No acceptable copy fits the requested file size.
+    SizeLimitNotMet,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 31] = [
+    pub const ALL: [Self; 32] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -87,6 +89,7 @@ impl ReasonCode {
         Self::CodecUnavailable,
         Self::ConversionSameFormat,
         Self::ConversionAlphaUnsupported,
+        Self::SizeLimitNotMet,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -123,6 +126,7 @@ impl ReasonCode {
             Self::CodecUnavailable => "CODEC_UNAVAILABLE",
             Self::ConversionSameFormat => "CONVERSION_SAME_FORMAT",
             Self::ConversionAlphaUnsupported => "CONVERSION_ALPHA_UNSUPPORTED",
+            Self::SizeLimitNotMet => "SIZE_LIMIT_NOT_MET",
         }
     }
 

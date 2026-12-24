@@ -10,10 +10,10 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
 
 1. Start `svelpix-desktop`.
 2. Under **Output**, choose where copies go:
-   - **Same folder, with a suffix** (default): each copy is saved next to its
-     photo, for example `IMG_0001-svelpix.jpg`. Edit the suffix in the field
-     below. Files whose name already ends with the suffix are treated as
-     earlier copies and are not optimized again.
+   - **Same folder** (default): each copy is saved next to its photo, for
+     example `IMG_0001-svelpix.jpg`. Set your own suffix or name in
+     [**Name or suffix**](#naming-copies) below. Files whose name already ends
+     with the suffix are treated as earlier copies and are not optimized again.
    - **A folder of your choice**: select **Choose output folder**. Copies go
      there, mirroring the structure of what you dropped.
 
@@ -256,6 +256,70 @@ effort or lower AVIF speeds can take longer. These settings are disabled
 when you switch their format off. CLI and MCP accept values throughout the
 supported ranges.
 
+### Previewing the savings
+
+**Preview savings**, above the start button, tries the waiting files with the
+current settings and shows how much space you would save. Nothing is written
+or added to the history, and the files stay in the list, ready to start. The
+sizes are measured rather than estimated, so a preview takes about as long as
+the real run. When some files would get no copy, the most common reasons are
+listed below the result. It disappears when the files or settings change.
+
+Files only wait when **Auto-optimize** is off, or when you add them with
+**Open in Svelpix** from the File Explorer menu. **Convert** always waits, so
+the button works there too.
+
+### Largest file size
+
+**Largest file size** keeps every copy under a size, for example for a form or
+an email that refuses larger files. Choose one of the sizes from 100 KB to
+25 MB, or **Custom…** to enter your own in MB, with one decimal (0.1 to 1000). 1 MB is
+1,000,000 bytes here. Optimize and Convert each have their own limit.
+
+- Copies already under the limit keep their usual quality. Larger ones are
+  encoded again at the best quality that fits, below the profile's minimum
+  score if necessary. The dimensions never change; to make them smaller, use
+  [Resize](#resizing-copies) as well.
+- A photo that cannot fit without clear damage (a SSIMULACRA2 score under 50)
+  is skipped with `SIZE_LIMIT_NOT_MET`. So is one with no quality to lower,
+  such as a large PNG in Optimize or a lossless conversion.
+- With the **Lossless** profile in Optimize, a photo over the limit still gets
+  a lossy copy: the limit comes first.
+- HDR and motion photos over the limit are skipped, because they cannot be
+  encoded again this way.
+- The limit applies to copies, not to replaced originals.
+
+### Naming copies
+
+**Name or suffix**, under **Output**, decides what copies are called. The
+example below the field shows the result.
+
+- Text without `{name}` is a suffix: `-web` gives `IMG_1234-web.jpg`.
+- Text with `{name}` is the whole name: `{date}_{name}` gives
+  `2026-12-24_IMG_1234.jpg`.
+- Empty gives the usual name: the suffix `-svelpix` for optimized copies in
+  the same folder, and the original name for conversions and for copies in
+  another folder.
+
+Suffixes and names can use any of these:
+
+| Placeholder | Becomes |
+| --- | --- |
+| `{name}` | The original name, without its extension. |
+| `{date}`, `{time}` | When the photo was taken, such as `2026-12-24` and `18-30-05`. Without a camera date, when the file was last changed. |
+| `{width}`, `{height}` | The size of the copy in pixels, as displayed. |
+| `{size}` | Both, as in `1920x1080`. |
+| `{quality}` | The quality used, or `lossless`. |
+| `{format}` | The format's extension, such as `jpg`. |
+
+For example, `-{size}` gives `IMG_1234-2560x1707.jpg`. The extension is added
+for you. A name cannot contain folders, and one that is taken gets a number.
+
+With a plain suffix, earlier copies in the same folder are left out when the
+folder is added again. Copies named with placeholders are not recognized by
+name: the history or the optimization comment can still skip them
+(`ALREADY_OPTIMIZED`), but another folder is the safer choice for them.
+
 ## Resizing copies
 
 **Resize**, below the profiles, applies size and aspect-ratio rules to copies.
@@ -299,9 +363,8 @@ folders into its own file list. Pick a target format, then a **Profile**. Copies
 original size by default. Choose a resize preset to change their dimensions
 and use the metadata and optimization comment switches as needed.
 
-**Same folder** is the default and changes only the extension. **Same folder
-with suffix** lets you edit the suffix, which starts as `-converted`.
-**Another folder** keeps the source folder structure in a destination you
+**Same folder** is the default and changes only the extension, unless you set
+a [**Name or suffix**](#naming-copies). **Another folder** keeps the source folder structure in a destination you
 choose. Existing names get a numbered copy. **Copy files from “Optimize”** adds the
 Optimize list's files and folders once to the Convert list.
 
@@ -401,6 +464,9 @@ default.
 Conversion carries ICC, EXIF and XMP in compatible layouts. It applies EXIF
 orientation to the pixels and normalizes the orientation tag. Metadata
 removal keeps the ICC profile and omits EXIF and XMP from the copy.
+**Remove location** omits only where the photo was taken.
+[Largest file size](#largest-file-size), [Name or suffix](#naming-copies) and
+[Preview savings](#previewing-the-savings) work as in Optimize.
 When compositing requires rendering a source profile into sRGB, the copy
 uses sRGB in place of that profile.
 
@@ -469,6 +535,8 @@ Skips are a safety feature, not errors. Common reasons:
   Svelpix allows itself by default, so they are skipped with
   `RESOURCE_LIMIT`. Raise the budget with `--memory-budget-mib` in the CLI.
   The Lossless profile needs far less memory.
+- **Size limit** (`SIZE_LIMIT_NOT_MET`): no copy of acceptable quality fits
+  the [largest file size](#largest-file-size) you chose.
 - **Already optimized** (`ALREADY_OPTIMIZED`): the file is an optimized copy
   that Svelpix made earlier, so it is not compressed again. Svelpix recognizes
   it by its content in the local history, or by its optimization comment in
@@ -571,14 +639,21 @@ shown disabled.
   mode while the app runs; *Light* and *Dark* override it. Changes apply
   immediately.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
-  [unsigned copies](#camera-content-credentials) and two opt-in output
-  options, both off by default and applied to copies and replaced originals
+  [unsigned copies](#camera-content-credentials) and three opt-in output
+  options, all off by default and applied to copies and replaced originals
   alike:
   - **Compress as SDR (discard HDR)** removes supported gain maps from Ultra
     HDR JPEG and Apple HEIC copies. For JPEG, the gain map, its MPF index,
     the HDR XMP packet and anything stored after
     the gain map (such as the vivo portrait blur album) are dropped. Such
     photos can then also be resized. HDR Motion Photos are skipped.
+  - **Remove location** removes only where photos were taken: the GPS data,
+    the coordinates and the city, state, country and location fields of XMP
+    and IPTC, and the location of a Motion Photo's video. The camera, date,
+    copyright and everything else stay. A photo whose location cannot be
+    removed safely is skipped and left as it is. Captions, keywords and the
+    camera maker's private notes are not checked, and neither is what the
+    photo shows. **Remove metadata** already removes the location.
   - **Remove metadata** removes private metadata such as EXIF location,
     camera and date details, XMP, IPTC and comments where supported. The colour
     profile and display orientation are kept. JPEG, PNG, WebP, AVIF, JPEG XL and HEIC store

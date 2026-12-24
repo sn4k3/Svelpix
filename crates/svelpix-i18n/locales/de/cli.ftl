@@ -61,6 +61,8 @@ cli-help-optimize-arg-jsonl = JSON Lines: ein Ergebnis pro Datei, dann Zusammenf
 cli-help-optimize-arg-workers = Arbeitsthreads (0 = automatisch).
 cli-help-optimize-arg-quiet = Nur Zusammenfassung ausgeben.
 cli-help-optimize-arg-no_history = Lokalen Verlauf diesmal weder lesen noch schreiben.
+cli-help-optimize-arg-max_size = Maximale Größe einer Kopie, etwa 500KB oder 2MB. Noch größere Kopien werden mit geringerer Qualität kodiert, bis sie passen. Nicht mit --replace möglich.
+cli-help-optimize-arg-name = Suffix der Kopien, etwa -web, oder ihr ganzer Name, wenn er {"{name}"} enthält. Außerdem {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. Die Endung wird ergänzt.
 cli-help-optimize-arg-unsigned_copies = Unsignierte Kopien ohne unterstützte C2PA-Kameranachweise erstellen. Unvereinbar mit --replace.
 cli-help-optimize-arg-unsigned_in_place = Mit --replace: unterstützte C2PA-Kameranachweise aus den ersetzten Originalen weglassen. Nur eine Sicherung behält das signierte Foto. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = Gesamtspeicher in MiB (Standard 8192). Große Fotos verringern die Parallelität. Fotos über dem Limit werden mit RESOURCE_LIMIT übersprungen.
@@ -135,6 +137,8 @@ cli-help-export-arg-max_width = Maximale Breite in Pixeln (0 = unbegrenzt). Verg
 cli-help-export-arg-max_height = Maximale Höhe in Pixeln (0 = unbegrenzt). Vergrößert nie.
 cli-help-export-arg-min_score = Minimaler SSIMULACRA2-Wert der Kodierung gegenüber dem verkleinerten Bild (50–100).
 cli-help-export-arg-no_recursive = Unterordner nicht durchsuchen.
+cli-help-export-arg-max_size = Maximale Größe einer Kopie, etwa 500KB oder 2MB. Die Qualität sinkt, bis die Kopie passt; die Abmessungen bleiben gleich.
+cli-help-export-arg-name = Suffix der Kopien, etwa -web, oder ihr ganzer Name, wenn er {"{name}"} enthält. Außerdem {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. Die Endung wird ergänzt.
 cli-help-export-arg-dry_run = Im Speicher auswerten; nichts schreiben.
 cli-help-export-arg-json = Am Ende ein versioniertes JSON-Dokument ausgeben.
 cli-help-export-arg-jsonl = JSON Lines streamen: ein Ergebnis pro Datei, danach eine Zusammenfassungszeile.
@@ -192,6 +196,7 @@ cli-help-export-arg-max_megapixels = Maximale Pixelzahl in Megapixeln, etwa 12. 
 cli-help-export-arg-aspect = Schneidet die Mitte auf ein Seitenverhältnis wie 1:1, 4:5 oder 16:9 zu.
 cli-help-export-arg-fixed_orientation = Wendet --aspect und den Größenrahmen unverändert an, statt sie mit dem Foto zu drehen.
 cli-help-common-arg-strip_metadata = Entfernt Metadaten aus den Ausgaben (EXIF, XMP, IPTC, Kommentare); ICC-Profil, Ausrichtung und die Struktur von HDR-Gain-Map oder Motion Photo bleiben erhalten.
+cli-help-common-arg-strip_location = Nur den Aufnahmeort entfernen (GPS und Ortsfelder). Dateien, deren Standort sich nicht entfernen lässt, werden übersprungen.
 cli-help-common-arg-keep_debug_data = Behält Kamera-Debugdaten (etwa Qualcomm-Debugdaten), die standardmäßig entfernt werden; wird mit --strip-metadata ignoriert. ({ settings-jpeg-only })
 cli-help-common-arg-include_externally_optimized = Verarbeitet auch Fotos, die ein anderer Optimierer (JPEGmini, jpeg-recompress) bereits komprimiert hat; standardmäßig werden sie übersprungen. ({ settings-jpeg-only })
 cli-help-common-arg-no_comment = Fügt JPEG-, PNG- und GIF-Kopien keinen Optimierungskommentar ({ $app }, Version und Profil) hinzu.

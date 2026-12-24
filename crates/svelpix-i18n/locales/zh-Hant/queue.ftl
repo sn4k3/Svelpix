@@ -11,8 +11,8 @@ queue-progress = 已完成 { $done } / { $total }
 
 status-discovered = 等待中
 status-optimizing = 正在最佳化…
-status-optimized = 已節省 { $percent }
-status-would-optimize = 預計節省 { $percent }
+status-optimized = 已節省 { $percent }（{ $saved }）
+status-would-optimize = 預計節省 { $percent }（{ $saved }）
 status-larger = 增大 { $percent }
 convert-status-larger = 已轉換 · 增大 { $percent }
 status-skipped = 已略過

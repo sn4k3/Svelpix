@@ -13,6 +13,7 @@ pub mod exif;
 mod fpxr;
 pub mod gainmap;
 pub mod jpeg;
+pub mod location;
 pub mod motion;
 pub mod optimizers;
 mod qti;

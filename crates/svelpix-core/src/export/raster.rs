@@ -19,8 +19,8 @@ use svelpix_codecs::{
 use svelpix_container::exif;
 
 use super::{
-    ExportGeometry, ExportOptions, ExportOutcome, Exported, QUALITY_RANGE, check, plan_geometry,
-    skip,
+    ExportGeometry, ExportOptions, ExportOutcome, Exported, MIN_FITTED_SCORE, QUALITY_RANGE, check,
+    fidelity, plan_geometry, skip,
 };
 use crate::inspect::ImageFormat;
 use crate::optimize::lossless::{exif_rewrite, reason};
@@ -127,15 +127,72 @@ pub(super) struct Encoded {
     note: &'static str,
 }
 
-/// Search for the lowest quality in `QUALITY_RANGE` whose output scores at
-/// least `target`.
-fn search(
-    target: f64,
+/// Search for the lowest quality in `QUALITY_RANGE` that reaches the target,
+/// then fit the size limit.
+pub(super) fn search(
+    options: &ExportOptions,
     cancel: &AtomicBool,
-    encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
+    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
 ) -> Result<Encoded, Failure> {
     let search = QualitySearch::new(QUALITY_RANGE.0, QUALITY_RANGE.1);
-    search_range(target, false, cancel, search, encode)
+    let best_effort = options.max_bytes.is_some();
+    let encoded = search_range(options.min_score, best_effort, cancel, search, &mut encode)?;
+    fit(options.max_bytes, 1, cancel, encoded, encode)
+}
+
+/// When `encoded` is over `limit` bytes, the copy with the highest quality
+/// from `lowest` up that fits. Files grow with quality, so a bisection finds
+/// it; a quality is only used after its own file was seen to fit.
+pub(super) fn fit(
+    limit: Option<u64>,
+    lowest: u8,
+    cancel: &AtomicBool,
+    encoded: Encoded,
+    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
+) -> Result<Encoded, Failure> {
+    let Some(limit) = limit.filter(|&limit| encoded.bytes.len() as u64 > limit) else {
+        return Ok(encoded);
+    };
+    let (mut low, mut high) = (i32::from(lowest), i32::from(encoded.quality) - 1);
+    let mut candidates = encoded.candidates;
+    let mut smallest = (encoded.quality, encoded.bytes.len(), encoded.score);
+    let mut best = None;
+    while low <= high {
+        if cancel.load(Ordering::Relaxed) {
+            return Err((ReasonCode::Cancelled, "cancelled".to_string()));
+        }
+        let quality = u8::try_from((low + high + 1) / 2).unwrap_or(lowest);
+        candidates += 1;
+        let (bytes, score) = encode(quality)?;
+        if bytes.len() as u64 <= limit {
+            low = i32::from(quality) + 1;
+            best = Some((quality, bytes, score));
+        } else {
+            high = i32::from(quality) - 1;
+            smallest = (quality, bytes.len(), score);
+            // Everything that could still fit looks worse than this.
+            if score < MIN_FITTED_SCORE {
+                break;
+            }
+        }
+    }
+    let failed = |detail| Err((ReasonCode::SizeLimitNotMet, detail));
+    match best {
+        Some((quality, bytes, score)) if score >= MIN_FITTED_SCORE => Ok(Encoded {
+            bytes,
+            quality,
+            score,
+            candidates,
+            ..encoded
+        }),
+        Some((quality, _, score)) => failed(format!(
+            "at quality {quality} the copy fits {limit} bytes but scores {score:.2}, below {MIN_FITTED_SCORE:.0}; a smaller image size would fit better"
+        )),
+        None => failed(format!(
+            "quality {} still gives {} bytes with a score of {:.2}, over the limit of {limit} bytes; a smaller image size would fit better",
+            smallest.0, smallest.1, smallest.2
+        )),
+    }
 }
 
 /// With `best_effort`, a highest quality that misses `target` is kept
@@ -338,7 +395,7 @@ fn export(
             } else {
                 let color = profile(webp.icc)?;
                 let reference = reference(&visible(&resized)?, color.as_ref())?;
-                search(target, cancel, |quality| {
+                search(options, cancel, |quality| {
                     let bytes = webp.resized(&resized, quality, rewrite).map_err(failure)?;
                     let back = decode(&bytes).map_err(failure)?;
                     if !back.alpha().eq(resized.alpha()) {
@@ -405,7 +462,7 @@ fn export(
             drop(raster);
             let color = profile(avif.icc)?;
             let reference = reference(&resized.rgb(), color.as_ref())?;
-            let mut result = search(target, cancel, |quality| {
+            let mut result = search(options, cancel, |quality| {
                 let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
                 let bytes = avif
                     .encode_resized(&resized, quantizer, rewrite, policy.codecs.avif_speed)
@@ -439,7 +496,7 @@ fn export(
                 let color = profile(Some(&resized.rendered_icc))?;
                 let image = resized.metric_image().map_err(failure)?;
                 let reference = reference(&image, color.as_ref())?;
-                search(target, cancel, |quality| {
+                search(options, cancel, |quality| {
                     let distance = 0.01 + f32::from(100 - quality) * 0.08;
                     let bytes = jxl
                         .encode_with_effort(&resized, Some(distance), rewrite, true, cancel, effort)
@@ -487,7 +544,7 @@ fn export(
             };
             let color = profile(heif.icc)?;
             let reference = reference(&resized.metric_image().map_err(metric)?, color.as_ref())?;
-            search(target, cancel, |quality| {
+            search(options, cancel, |quality| {
                 let bytes = heif
                     .resized(&image, quality, rewrite, cancelled)
                     .map_err(failure)?;
@@ -517,13 +574,11 @@ fn export(
             CheckStatus::Passed,
             Some("the copy decodes to exactly the resized pixels".into()),
         ),
-        None => check(
-            "perceptual_fidelity",
-            CheckStatus::Passed,
-            Some(format!(
-                "ssimulacra2 {:.2} >= {:.1} against the resized image{}",
-                encoded.score, target, encoded.note
-            )),
+        None => fidelity(
+            options,
+            encoded.quality,
+            encoded.score,
+            &format!("the resized image{}", encoded.note),
         ),
     };
     let metadata = if policy.strip_metadata {

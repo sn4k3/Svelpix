@@ -145,6 +145,114 @@ fn next_chunk<'a>(rest: &mut &'a [u8]) -> Result<Chunk<'a>, Error> {
     Ok(Chunk { kind, raw })
 }
 
+/// ImageMagick's text form of a metadata block: its name, its size and the
+/// bytes in hexadecimal.
+fn raw_profile(text: &[u8]) -> Option<Vec<u8>> {
+    let mut words = text
+        .split(u8::is_ascii_whitespace)
+        .filter(|word| !word.is_empty());
+    words.next()?;
+    let size: usize = std::str::from_utf8(words.next()?).ok()?.parse().ok()?;
+    let digits: Option<Vec<u8>> = words
+        .flatten()
+        .map(|&b| {
+            char::from(b)
+                .to_digit(16)
+                .and_then(|d| u8::try_from(d).ok())
+        })
+        .collect();
+    let (pairs, []) = digits.as_deref()?.as_chunks::<2>() else {
+        return None;
+    };
+    let bytes: Vec<u8> = pairs.iter().map(|[high, low]| high << 4 | low).collect();
+    (bytes.len() == size).then_some(bytes)
+}
+
+/// Whether `edit` would change a metadata block stored as text.
+fn raw_profile_changes(text: &[u8], edit: super::MetadataEdit<'_>) -> Result<bool, Error> {
+    const XMP_ID: &[u8] = b"http://ns.adobe.com/xap/1.0/\0";
+    let mut bytes = raw_profile(text).ok_or(Error::Layout("unreadable PNG raw profile"))?;
+    let skip = |prefix: &[u8]| bytes.starts_with(prefix).then_some(prefix.len());
+    let (block, start) = if let Some(start) = skip(b"Exif\0\0") {
+        (super::Block::Exif, start)
+    } else if skip(b"II*\0").or(skip(b"MM\0*")).is_some() {
+        (super::Block::Exif, 0)
+    } else if skip(b"8BIM").is_some() {
+        (super::Block::Photoshop, 0)
+    } else if let Some(start) = skip(b"Photoshop 3.0\0") {
+        (super::Block::Photoshop, start)
+    } else {
+        (super::Block::Xmp, skip(XMP_ID).unwrap_or(0))
+    };
+    edit(block, &mut bytes[start..]).map_err(Error::Layout)
+}
+
+/// Edit the metadata chunks; `None` when nothing changed. Compressed XMP
+/// that changes is written uncompressed, and ImageMagick's `exif:GPS…` text
+/// chunks are dropped when `drop_text` accepts their keyword. A block stored
+/// as hexadecimal text is only checked: one that would change is an error.
+pub fn edit_metadata(
+    data: &[u8],
+    budget: u64,
+    drop_text: fn(&[u8]) -> bool,
+    edit: super::MetadataEdit<'_>,
+) -> Result<Option<Vec<u8>>, Error> {
+    const RAW: &[u8] = b"Raw profile type ";
+    let mut out = SIGNATURE.to_vec();
+    let mut changed = false;
+    for chunk in Png::parse(data)?.chunks() {
+        let body = &chunk.raw[8..chunk.raw.len() - 4];
+        let text = matches!(&chunk.kind, b"tEXt" | b"zTXt" | b"iTXt");
+        let keyword = body.split(|&b| b == 0).next().unwrap_or_default();
+        let replaced = if chunk.kind == *b"eXIf" {
+            let mut exif = body.to_vec();
+            let start = body.len() - super::bare_exif(body).len();
+            edit(super::Block::Exif, &mut exif[start..])
+                .map_err(Error::Layout)?
+                .then_some(exif)
+        } else if text && drop_text(keyword) {
+            changed = true;
+            continue;
+        } else if let (b"iTXt", Some(rest)) = (&chunk.kind, body.strip_prefix(XMP)) {
+            let (flags, fields) = rest.split_first_chunk::<2>().ok_or(INVALID)?;
+            let packet = after_nul(after_nul(fields)?)?;
+            let names = &fields[..fields.len() - packet.len()];
+            let mut xmp = match flags {
+                [0, 0] => packet.to_vec(),
+                [1, 0] => inflate_metadata(packet, budget)?,
+                _ => return Err(INVALID),
+            };
+            edit(super::Block::Xmp, &mut xmp)
+                .map_err(Error::Layout)?
+                .then(|| [XMP, &[0, 0], names, &xmp].concat())
+        } else {
+            if text && keyword.starts_with(RAW) && !keyword[RAW.len()..].starts_with(b"ic") {
+                let value = after_nul(body)?;
+                let changes = match &chunk.kind {
+                    b"tEXt" => raw_profile_changes(value, edit)?,
+                    b"zTXt" => {
+                        let packed = value.strip_prefix(&[0]).ok_or(INVALID)?;
+                        raw_profile_changes(&inflate_metadata(packed, budget)?, edit)?
+                    }
+                    _ => return Err(Error::Layout("PNG raw profile in an iTXt chunk")),
+                };
+                if changes {
+                    return Err(Error::Layout("PNG raw profile text cannot be edited"));
+                }
+            }
+            None
+        };
+        match replaced {
+            Some(body) => {
+                changed = true;
+                out.extend(chunk_bytes(&chunk.kind, &body)?);
+            }
+            None => out.extend_from_slice(chunk.raw),
+        }
+    }
+    Ok(changed.then_some(out))
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Png<'a> {
     data: &'a [u8],

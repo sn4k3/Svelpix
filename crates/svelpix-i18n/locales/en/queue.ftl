@@ -11,8 +11,8 @@ queue-progress = { $done } of { $total } done
 
 status-discovered = Waiting
 status-optimizing = Optimizing…
-status-optimized = Saved { $percent }
-status-would-optimize = Would save { $percent }
+status-optimized = Saved { $percent } ({ $saved })
+status-would-optimize = Would save { $percent } ({ $saved })
 status-larger = { $percent } larger
 convert-status-larger = Converted · { $percent } larger
 status-skipped = Skipped

@@ -1,33 +1,11 @@
-//! Where separate copies go: next to each source with a suffix, or a chosen folder.
+//! Where separate copies go: next to each source, or a chosen folder.
 use super::*;
-use gpui_kit::AppContext as _;
-use gpui_kit::component::input::{Input, InputEvent};
 use gpui_kit::component::radio::{Radio, RadioGroup};
 
 impl SvelpixApp {
-    pub(super) fn copy_suffix_input(
-        settings: &Settings,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> (Entity<InputState>, Subscription) {
-        let suffix = settings.copy_suffix.clone();
-        let state = cx.new(|cx| InputState::new(window, cx).default_value(suffix));
-        let events = cx.subscribe(&state, |this, state, event: &InputEvent, cx| {
-            if matches!(event, InputEvent::Change) {
-                let value = state.read(cx).value().to_string();
-                if value != this.settings.copy_suffix {
-                    this.settings.copy_suffix = value;
-                    this.save();
-                    cx.notify();
-                }
-            }
-        });
-        (state, events)
-    }
-
     pub(super) fn copy_destination_controls(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         let options = [
-            (CopyDestination::SameFolder, "copy-destination-same-folder"),
+            (CopyDestination::SameFolder, "convert-same-folder"),
             (CopyDestination::Folder, "copy-destination-folder"),
         ];
         let group = RadioGroup::vertical("copy-destination")
@@ -42,52 +20,19 @@ impl SvelpixApp {
                     .iter()
                     .map(|(_, key)| Radio::new(*key).label(self.t(key))),
             )
-            .on_change(cx.listener(move |this, index: &usize, _, cx| {
+            .on_change(cx.listener(move |this, index: &usize, window, cx| {
                 if let Some((dest, _)) = options.get(*index) {
                     this.settings.copy_destination = *dest;
+                    this.show_usual_name(window, cx);
                     this.notice = None;
                     this.save();
                     cx.notify();
                 }
             }));
-        let suffix = &self.settings.copy_suffix;
-        let valid = is_valid_copy_suffix(suffix);
-        let hint = if valid {
-            self.t_args(
-                "copy-suffix-example",
-                &[("name", Arg::from(format!("IMG_0001{suffix}.jpg")))],
-            )
-        } else {
-            self.t("copy-suffix-invalid")
-        };
-        v_flex().gap_2().flex_shrink_0().child(group).when(
-            self.settings.same_folder_copies(),
-            |el| {
-                el.child(
-                    h_flex()
-                        .gap_2()
-                        .text_sm()
-                        .child(self.t("copy-suffix"))
-                        .child(
-                            div().flex_1().min_w_0().child(
-                                Input::new(&self.copy_suffix)
-                                    .small()
-                                    .disabled(self.running.is_some())
-                                    .aria_label(self.t("copy-suffix")),
-                            ),
-                        ),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(if valid {
-                            cx.theme().muted_foreground
-                        } else {
-                            cx.theme().danger
-                        })
-                        .child(hint),
-                )
-            },
-        )
+        v_flex()
+            .gap_2()
+            .flex_shrink_0()
+            .child(group)
+            .child(self.render_name_pattern(Worklist::Queue, "jpg", cx))
     }
 }

@@ -128,6 +128,21 @@ pub fn without_unknown_applications(data: &[u8]) -> Option<(Vec<u8>, usize)> {
     (dropped > 0).then_some((out, dropped))
 }
 
+/// Edit the XMP packet in place; `None` when nothing changed.
+pub fn edit_metadata(data: &[u8], edit: super::MetadataEdit<'_>) -> Result<Option<Vec<u8>>, Error> {
+    let gif = Gif::parse(data)?;
+    let mut rest = gif.body;
+    let mut packets = Vec::new();
+    loop {
+        match gif.block(&mut rest)? {
+            Block::Xmp { packet, .. } => packets.push((super::Block::Xmp, packet)),
+            Block::Trailer => break,
+            _ => {}
+        }
+    }
+    super::edit_slices(data, packets, edit)
+}
+
 /// An XMP application extension holding `packet`.
 fn xmp_extension(packet: &[u8]) -> Vec<u8> {
     let mut out = vec![0x21, 0xff];

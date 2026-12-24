@@ -136,6 +136,30 @@ pub fn without_unknown_chunks(data: &[u8]) -> Option<(Vec<u8>, usize)> {
     (dropped > 0).then_some((out, dropped))
 }
 
+/// Edit the EXIF and XMP chunks in place, of animations too; `None` when
+/// nothing changed.
+pub fn edit_metadata(data: &[u8], edit: super::MetadataEdit<'_>) -> Result<Option<Vec<u8>>, Error> {
+    let (header, mut rest) = data.split_first_chunk::<12>().ok_or(INVALID)?;
+    if &header[..4] != b"RIFF" || &header[8..] != b"WEBP" {
+        return Err(INVALID);
+    }
+    let mut blocks = Vec::new();
+    while !rest.is_empty() {
+        let (head, _) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
+        let len = le32(&head[4..])? as usize;
+        let size = len.checked_add(8 + len % 2).ok_or(INVALID)?;
+        let (raw, tail) = rest.split_at_checked(size).ok_or(INVALID)?;
+        rest = tail;
+        let body = &raw[8..8 + len];
+        match &head[..4] {
+            b"EXIF" => blocks.push((super::Block::Exif, super::bare_exif(body))),
+            b"XMP " => blocks.push((super::Block::Xmp, body)),
+            _ => {}
+        }
+    }
+    super::edit_slices(data, blocks, edit)
+}
+
 #[derive(Debug)]
 pub struct Webp<'a> {
     data: &'a [u8],

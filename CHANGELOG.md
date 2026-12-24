@@ -12,9 +12,28 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The AppImage contains update information and is published with a `.zsync`
   file, so AppImageUpdate and similar tools can update it by downloading only
   the changed parts.
+- **Largest file size.** Optimize and Convert can keep every copy under a
+  size: choose from 100 KB to 25 MB, or enter your own in MB. Copies that are
+  still larger get a lower quality, never fewer pixels, and a photo that would
+  look clearly damaged is skipped (`SIZE_LIMIT_NOT_MET`). Also `--max-size` in the
+  CLI and `max_bytes` in the MCP server.
+- **Remove location.** Removes where photos were taken (GPS data and the place
+  fields of XMP and IPTC) and keeps the camera, date, copyright and other
+  metadata. Also `--strip-location` and `strip_location`.
+- **Preview savings.** Shows how much the waiting files would save before
+  anything is written, in Optimize and in Convert, and why files would get no
+  copy.
+- **Sizes of waiting files.** Files show their size as soon as they are added,
+  and can be sorted by it.
+- **Names with placeholders.** Copies can have a suffix such as `-{size}` or a
+  whole name such as `{date}_{name}`. Also `--name` and `name_pattern`.
 
 ### Changed
 
+- **Same folder** and **Same folder with suffix** are one choice, with a **Name
+  or suffix** field below it. Suffixes you had set are kept.
+- Finished files show how much space they saved next to the percentage, in
+  Optimize and in Convert.
 - The update dialog is larger and its release notes have a visible scrollbar.
 - JPEG optimization needs fewer quality trials: scores pick the next quality,
   and the search stops when no re-encode can beat the lossless result. The
@@ -22,6 +41,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Converting to AVIF and JPEG XL, and optimizing files in those formats, needs
   fewer quality trials: the search starts near the usual answer, and
   optimization stops when no passing quality can save enough.
+
+### Fixed
+
+- The before/after preview was empty for some JPEG XL copies, mostly of
+  screenshots and other images with repeated shapes, and for PNG and GIF files
+  that Svelpix had already optimized.
 
 ## [1.0.0] - 2026-12-23
 
