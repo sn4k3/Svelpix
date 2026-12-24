@@ -3,7 +3,10 @@
 Status: **one developer machine, synthetic images only.** A reproducible
 runner and a deterministic synthetic corpus exist (see below); there is no
 corpus of real photographs yet. The numbers are sanity checks, not
-performance claims.
+performance claims. For current timings see
+[Runner results after the speed-up](#runner-results-after-the-speed-up-2026-12-24);
+the dated sections before it, and the memory tables after it, were measured
+with older, slower builds.
 
 ## Method used so far
 
@@ -76,7 +79,9 @@ Three images are not a corpus; this only shows the mechanism works.
 
 - The full-resolution "encode, splice, decode, score" loop cost about 2.5 s per
   candidate at 12 MP with one worker with the crate's metric, and about 1 s
-  with the streamed metric (see the runner results). Larger batches use several workers
+  with the streamed metric. With the AVX2 metric the 12 MP corpus file takes
+  about 0.4 to 0.6 s per candidate, averaged over scored and lossless ones
+  (see the runner results). Larger batches use several workers
   (default: half the logical CPUs, up to 8).
 - Recompressing a q95 source with different quantization tables needs a
   higher encoder quality to stay above the Balanced threshold, and that can
@@ -149,6 +154,54 @@ selections and scores. With the `ssimulacra2` crate's metric: median wall
 time 41.9 s, peak working set 1,933 MiB. With the streamed metric
 ([ADR 0013](adr/0013-streamed-metric.md)): 15.4 s, 388 MiB. Selections
 identical in all runs.
+
+## Runner results after the speed-up (2026-12-24)
+
+Same machine and corpus generator (the source files have the same sizes),
+Svelpix 1.0.0 at commit `6d84739`, release build, 1 worker, dry run, median of
+3 runs. This build has the AVX2 metric
+([ADR 0013](adr/0013-streamed-metric.md)). Candidates include two lossless
+transcodes, which are not scored.
+
+| File | Balanced | Candidates | Median ms | Maximum compression | Candidates | Median ms |
+| --- | --- | ---: | ---: | --- | ---: | ---: |
+| mixed-12mp-q95 | lossless | 7 | 4,469 | q90 | 9 | 3,437 |
+| shapes-1mp-q75 | lossless | 4 | 190 | q68 | 9 | 372 |
+| shapes-1mp-q95 | lossless | 4 | 212 | q71 | 8 | 336 |
+| smooth-sky-2mp-q85 | q83 | 8 | 758 | q75 | 9 | 520 |
+| smooth-sky-2mp-q95 | q86 | 8 | 888 | q75 | 9 | 505 |
+| strokes-small-q90 | lossless | 7 | 135 | q88 | 10 | 109 |
+| texture-3mp-q92-444 | lossless | 7 | 1,813 | q90 | 9 | 1,412 |
+| texture-3mp-q92 | lossless | 8 | 1,819 | q91 | 9 | 1,284 |
+
+| Profile | Saved | Median wall time | Wall time range | Peak working set |
+| --- | ---: | ---: | ---: | ---: |
+| Balanced | 8.6 % | 10.5 s | 8.9 to 16.6 s | 427 MiB |
+| Maximum compression | 26.9 % | 8.0 s | 8.0 to 8.7 s | 426 MiB |
+
+Selections were identical in every run. Balanced selects the same qualities
+as on 2026-12-13. The Balanced runs varied a lot in wall time, so treat its
+timings as approximate and do not compare the two profiles' speed.
+
+### Conversions
+
+Same files and build, `svelpix export --preset original-size --format F
+--dry-run --workers 1`, target score 90, **one run only**. Each cell is the
+number of candidates and the time.
+
+| File | JPEG XL | AVIF | WebP |
+| --- | ---: | ---: | ---: |
+| mixed-12mp-q95 | 6, 7.2 s | 4, 12.9 s | not met, 3.9 s |
+| shapes-1mp-q75 | 5, 1.4 s | 5, 11.8 s | not met, 0.4 s |
+| shapes-1mp-q95 | 5, 2.1 s | 5, 7.9 s | not met, 0.4 s |
+| smooth-sky-2mp-q85 | 4, 3.5 s | 7, 5.6 s | not met, 0.4 s |
+| smooth-sky-2mp-q95 | 6, 6.2 s | 10, 12.9 s | not met, 0.5 s |
+| strokes-small-q90 | 5, 2.3 s | 5, 5.1 s | 3, 0.3 s |
+| texture-3mp-q92-444 | 5, 7.5 s | 3, 9.9 s | 5, 7.0 s |
+| texture-3mp-q92 | 5, 4.2 s | 5, 12.0 s | 5, 6.0 s |
+
+"Not met": WebP at quality 100 scored below the target, so the file was
+skipped (`QUALITY_THRESHOLD_NOT_MET`).
 
 ## Memory per image (streamed metric, one process per file, 1 worker)
 
