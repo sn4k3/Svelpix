@@ -12,7 +12,7 @@ windows = { version = "=0.62.2", features = ["Win32_Graphics_Imaging", "Win32_Sy
 
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 # libheif is loaded at run time; nothing is linked at build time (ADR 0017).
-libloading = "=0.8.9"
+libloading = "=0.9.1"
 
 [lints]
 workspace = true
