@@ -21,7 +21,7 @@ tempfile.workspace = true
 [target.'cfg(windows)'.dependencies]
 windows = { version = "=0.62.2", features = ["Win32_Graphics_Gdi", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_UI_Shell_Common", "Win32_UI_WindowsAndMessaging"] }
 # The `implement` macro names this crate directly.
-windows-core = "=0.62.2"
+windows-core = "=0.101.0"
 windows-registry = "=0.101.0"
 
 [target.'cfg(windows)'.build-dependencies]
