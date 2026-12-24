@@ -75,7 +75,7 @@ ravif = { version = "=0.13.0", default-features = false }
 rav1e = { version = "=0.8.1", default-features = false, features = ["asm", "threading"] }
 webp = { version = "=0.3.1", default-features = false }
 # The animation encoder is called directly (ADR 0017); same build as `webp` uses.
-libwebp-sys = "=0.9.6"
+libwebp-sys = "=0.14.5"
 # Independent, memory-limited decoder that checks animated WebP output.
 image-webp = "=0.2.5"
 oxipng = { version = "=10.2.1", default-features = false }
