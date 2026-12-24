@@ -8,7 +8,9 @@
 //!
 //! The constants were chosen on recorded curves of four photos in JPEG, WebP,
 //! AVIF and JPEG XL at six targets, where the search took 31% fewer trials
-//! than a bisection.
+//! than a bisection. Those of [`Start::jpeg`] come from 40 JPEG images, 24 of
+//! them photos, at four targets; those of [`Start::avif`] and [`Start::jxl`]
+//! are the median answers for 13 photos, each cropped and scaled down.
 
 use crate::regions::REGION_MARGIN;
 
@@ -29,14 +31,68 @@ pub(crate) fn margin(score: f64, worst: Option<f64>, threshold: f64) -> f64 {
     })
 }
 
-/// Picks the qualities to try in `low..=high`: the highest first, because
-/// nothing passes if it fails, then towards the lowest that passes. Takes at
-/// most [`EXTRA_TRIALS`] more than a bisection would.
+/// Where a search starts when the answer can be estimated.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Start {
+    quality: u8,
+    /// Quality to go down per point of margin after a first trial that passes.
+    down: f64,
+    /// Quality to go up per missing point after a first trial that fails.
+    up: f64,
+}
+
+impl Start {
+    /// JPEG gains more score per step near the top, so it goes up less.
+    pub(crate) fn jpeg(quality: u8) -> Self {
+        Self {
+            quality,
+            down: 2.0,
+            up: 0.75,
+        }
+    }
+
+    /// The usual AVIF answer for a score of `target`.
+    pub(crate) fn avif(target: f64) -> Self {
+        Self::expected(target, [51.0, 61.0, 80.0])
+    }
+
+    /// The usual JPEG XL answer for a score of `target`.
+    pub(crate) fn jxl(target: f64) -> Self {
+        Self::expected(target, [60.0, 75.0, 88.0])
+    }
+
+    /// Interpolates the usual answers for scores of 80, 85 and 90. Many images
+    /// cannot reach 95, which the highest quality shows in one trial.
+    fn expected(target: f64, [q80, q85, q90]: [f64; 3]) -> Self {
+        let (from, to, base) = match target {
+            t if t < 85.0 => (q80, q85, 80.0),
+            t if t < 90.0 => (q85, q90, 85.0),
+            _ => (q90, 100.0, 90.0),
+        };
+        let quality = from + (to - from) * (target - base) / 5.0;
+        Self {
+            quality: quality.round().clamp(1.0, 100.0) as u8,
+            down: QUALITY_PER_POINT,
+            up: QUALITY_PER_POINT,
+        }
+    }
+}
+
+/// Picks the qualities to try in `low..=high`: first the highest, because
+/// nothing passes if it fails, or a given start, then towards the lowest that
+/// passes. After the first trial it takes at most [`EXTRA_TRIALS`] more than a
+/// bisection of what is left would.
 #[derive(Debug)]
 pub(crate) struct QualitySearch {
     /// Inclusive bounds of the qualities still undecided.
     low: i32,
     high: i32,
+    /// The first quality to try.
+    first: i32,
+    /// Quality lost per point of margin, until two scores are known, and
+    /// gained per missing point.
+    down: f64,
+    up: f64,
     /// Trials left. `high - low + 1` never exceeds `2^left - 1`, so plain
     /// bisection can always finish within them.
     left: u32,
@@ -45,8 +101,8 @@ pub(crate) struct QualitySearch {
     closest: Option<Point>,
     /// The lowest pass so far and the pass before it.
     passes: [Option<Point>; 2],
-    /// The highest failure so far.
-    failure: Option<Point>,
+    /// The highest failure so far and the failure before it.
+    failures: [Option<Point>; 2],
 }
 
 /// A quality and its margin.
@@ -62,12 +118,25 @@ impl QualitySearch {
         Self {
             low: i32::from(low),
             high: i32::from(high),
+            first: i32::from(high),
+            down: QUALITY_PER_POINT,
+            up: QUALITY_PER_POINT,
             left: 0,
             started: false,
             closest: None,
             passes: [None; 2],
-            failure: None,
+            failures: [None; 2],
         }
+    }
+
+    /// Starts at `start` instead of `high`. When nothing passes, `high` is
+    /// still the last quality tried.
+    pub(crate) fn starting_at(low: u8, high: u8, start: Start) -> Self {
+        let mut search = Self::new(low, high);
+        search.first = i32::from(start.quality).min(search.high).max(search.low);
+        search.down = start.down;
+        search.up = start.up;
+        search
     }
 
     /// The next quality to try, or `None` when the search is over.
@@ -82,7 +151,7 @@ impl QualitySearch {
                 .clamp(self.high - side, self.low + side)
                 .clamp(self.low, self.high)
         } else {
-            self.high
+            self.first
         };
         u8::try_from(quality).ok()
     }
@@ -114,22 +183,27 @@ impl QualitySearch {
             if passed {
                 self.passes = [Some(point), self.passes[0]];
             } else {
-                self.failure = Some(point);
+                self.failures = [Some(point), self.failures[0]];
             }
         }
     }
 
     /// Estimated lowest passing quality, or the middle if scores do not tell.
     fn guess(&self) -> i32 {
-        let estimate = match (self.passes, self.failure, self.closest) {
-            ([Some(pass), _], Some(failure), Some((quality, margin))) => {
+        let estimate = match (self.passes, self.failures, self.closest) {
+            ([Some(pass), _], [Some(failure), _], Some((quality, margin))) => {
                 f64::from(quality) - margin / slope(pass, failure)
             }
             // Nothing has failed yet: go one step further to find a failure.
-            ([Some(pass), Some(before)], None, _) => {
+            ([Some(pass), Some(before)], [None, _], _) => {
                 f64::from(pass.0) - pass.1 / slope(pass, before) - 1.0
             }
-            ([Some(pass), None], None, _) => f64::from(pass.0) - pass.1 * QUALITY_PER_POINT,
+            ([Some(pass), None], [None, _], _) => f64::from(pass.0) - pass.1 * self.down,
+            // Nothing has passed yet: go one step further to find a pass.
+            ([None, _], [Some(failure), Some(before)], _) => {
+                f64::from(failure.0) - failure.1 / slope(before, failure) + 1.0
+            }
+            ([None, _], [Some(failure), None], _) => f64::from(failure.0) - failure.1 * self.up,
             _ => return self.low + (self.high - self.low) / 2,
         };
         // Saturating cast; `next` clamps it to the undecided range.
@@ -144,7 +218,14 @@ mod tests {
     /// Runs a search over `score(quality)`; returns the lowest quality that
     /// passed and the number of trials.
     fn run(range: (u8, u8), target: f64, score: impl Fn(u8) -> f64) -> (Option<u8>, usize) {
-        let mut search = QualitySearch::new(range.0, range.1);
+        drive(QualitySearch::new(range.0, range.1), target, score)
+    }
+
+    fn drive(
+        mut search: QualitySearch,
+        target: f64,
+        score: impl Fn(u8) -> f64,
+    ) -> (Option<u8>, usize) {
         let (mut best, mut trials) = (None, 0);
         while let Some(quality) = search.next() {
             trials += 1;
@@ -210,6 +291,50 @@ mod tests {
             total < searches * 7,
             "{total} trials in {searches} searches"
         );
+    }
+
+    /// Starting anywhere still finds the exact boundary, on either side, and
+    /// reports that nothing passes.
+    #[test]
+    fn any_start_finds_the_lowest_passing_quality() {
+        let curves: [fn(f64) -> f64; 4] = [
+            |q| 60.0 + q * 0.38,
+            |q| 98.0 - (100.0 - q).powf(1.4) * 0.2,
+            |q| if q < 70.0 { 10.0 } else { 95.0 },
+            |q| 100.0 * (q / 100.0).powi(6),
+        ];
+        for (i, curve) in curves.iter().enumerate() {
+            let score = |q: u8| curve(f64::from(q));
+            for first in [1, 40, 41, 80, 97, 98, 255] {
+                for target in 1..=100 {
+                    let target = f64::from(target);
+                    let search = QualitySearch::starting_at(40, 98, Start::jpeg(first));
+                    let (best, trials) = drive(search, target, score);
+                    assert_eq!(
+                        best,
+                        lowest((40, 98), target, score),
+                        "curve {i} first {first} target {target}"
+                    );
+                    // The start, then a bisection of at most 58 qualities.
+                    assert!(trials <= 1 + 6 + EXTRA_TRIALS as usize);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn an_unreachable_target_ends_at_the_highest_quality() {
+        for target in [50.0, 80.0, 90.0, 95.0, 100.0] {
+            for start in [Start::avif(target), Start::jxl(target)] {
+                let mut search = QualitySearch::starting_at(1, 100, start);
+                let mut last = None;
+                while let Some(quality) = search.next() {
+                    search.record(quality, -0.1, false);
+                    last = Some(quality);
+                }
+                assert_eq!(last, Some(100), "target {target}");
+            }
+        }
     }
 
     #[test]

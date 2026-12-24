@@ -57,19 +57,22 @@ for the available paths.
    (optimized Huffman, then progressive) with all markers dropped. Each one is
    spliced and decoded, and is accepted only if its pixels are bit-identical
    to the decoded original. The Lossless profile stops here.
-5. Lossy search. Encode candidates with the source's chroma subsampling. A coarse
-   quality ladder (98, 95, 92, 88, 84, 80, 75, 70, 65, 60, 50, 40) descends
-   until the first failure, then a bisection refines between the last pass and
-   the first failure. The ladder starts no more than 5 above the source quality
-   estimated from its luma quantization table (best fit to IJG-scaled Annex K
-   tables, `svelpix_container::quant`). If the first quality tried fails, the
-   highest skipped quality is tried once and, if it passes, the bisection runs
-   between the two. The estimate only orders the search; it never accepts a
-   candidate. After that, then a progressive variant is tried at the chosen
-   quality. The number of candidates is capped per profile. Conversions,
-   resized exports and scored WebP, AVIF, JPEG XL and HEIC try the highest
-   quality first and then interpolate the scores to pick the next one
-   (`svelpix_core::search`), which takes fewer trials than a bisection.
+5. Lossy search. Encode candidates with the source's chroma subsampling, at
+   qualities from 40 to 98. The first one depends on the profile and is no more
+   than 5 above the source quality estimated from its luma quantization table
+   (best fit to IJG-scaled Annex K tables, `svelpix_container::quant`). The
+   scores seen so far then pick each next quality (`svelpix_core::search`)
+   until a passing quality sits next to a failing one. The estimates only order
+   the search; they never accept a candidate. If a candidate fails and is
+   already no smaller than the lossless result, the search stops: only higher
+   qualities could pass, and they are larger. Otherwise a progressive variant
+   is tried at the chosen quality. The number of candidates is capped per
+   profile. Conversions, resized exports and scored WebP, AVIF, JPEG XL and
+   HEIC use the same search but try the highest quality first, except that
+   conversions to AVIF and JPEG XL and their scored optimization start at the
+   usual answer for the target score (at 95 and above, still the highest
+   quality). Scored AVIF and JPEG XL also stop with `INSUFFICIENT_SAVINGS` once
+   a failed candidate already misses the minimum savings.
    Every candidate is spliced after the original metadata prefix, parsed
    again, decoded again and scored at full resolution. If the global score
    passes, the candidate is also scored on up to six fixed 256×256 regions

@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - The update dialog is larger and its release notes have a visible scrollbar.
+- JPEG optimization needs fewer quality trials: scores pick the next quality,
+  and the search stops when no re-encode can beat the lossless result. The
+  chosen quality can differ slightly from 1.0.0 on some images.
+- Converting to AVIF and JPEG XL, and optimizing files in those formats, needs
+  fewer quality trials: the search starts near the usual answer, and
+  optimization stops when no passing quality can save enough.
 
 ## [1.0.0] - 2026-12-23
 

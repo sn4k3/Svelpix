@@ -134,7 +134,8 @@ fn search(
     cancel: &AtomicBool,
     encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
 ) -> Result<Encoded, Failure> {
-    search_range(target, false, cancel, QUALITY_RANGE, encode)
+    let search = QualitySearch::new(QUALITY_RANGE.0, QUALITY_RANGE.1);
+    search_range(target, false, cancel, search, encode)
 }
 
 /// With `best_effort`, a highest quality that misses `target` is kept
@@ -143,49 +144,44 @@ pub(super) fn search_range(
     target: f64,
     best_effort: bool,
     cancel: &AtomicBool,
-    quality_range: (u8, u8),
+    mut search: QualitySearch,
     mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
 ) -> Result<Encoded, Failure> {
     let mut candidates = 0;
-    let mut trial = |quality| {
+    let mut best = None;
+    let mut missed = None;
+    while let Some(quality) = search.next() {
         if cancel.load(Ordering::Relaxed) {
             return Err((ReasonCode::Cancelled, "cancelled".to_string()));
         }
         candidates += 1;
-        encode(quality)
-    };
-    let (lo, hi) = quality_range;
-    let mut search = QualitySearch::new(lo, hi);
-    let mut best = match trial(hi)? {
-        (bytes, score) if score >= target => (hi, bytes, score),
-        // The highest quality is the closest this format comes to the target.
-        (bytes, score) if best_effort => {
-            return Ok(Encoded {
-                bytes,
-                quality: hi,
-                score,
-                candidates: 1,
-                exact: None,
-                note: "",
-            });
-        }
-        (_, score) => {
-            return Err((
-                ReasonCode::QualityThresholdNotMet,
-                format!("quality {hi} scores {score:.2}, below the target {target:.1}"),
-            ));
-        }
-    };
-    search.record(hi, best.2 - target, true);
-    while let Some(quality) = search.next() {
-        let (bytes, score) = trial(quality)?;
+        let (bytes, score) = encode(quality)?;
         let passed = score >= target;
         search.record(quality, score - target, passed);
         if passed {
-            best = (quality, bytes, score);
+            best = Some((quality, bytes, score));
+        } else {
+            missed = Some((quality, bytes, score));
         }
     }
-    let (quality, bytes, score) = best;
+    // When nothing passed, the last quality tried is the highest: the closest
+    // this format comes to the target.
+    let (quality, bytes, score) = match (best, missed) {
+        (Some(best), _) => best,
+        (None, Some(highest)) if best_effort => highest,
+        (None, Some((quality, _, score))) => {
+            return Err((
+                ReasonCode::QualityThresholdNotMet,
+                format!("quality {quality} scores {score:.2}, below the target {target:.1}"),
+            ));
+        }
+        (None, None) => {
+            return Err((
+                ReasonCode::QualityThresholdNotMet,
+                "no quality to try".into(),
+            ));
+        }
+    };
     Ok(Encoded {
         bytes,
         quality,

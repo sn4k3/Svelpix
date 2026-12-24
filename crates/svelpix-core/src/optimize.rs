@@ -35,17 +35,13 @@ use crate::policy::{OptimizationPolicy, Profile, Sampling};
 use crate::prepare;
 use crate::reason::ReasonCode;
 use crate::regions::{REGION_MARGIN, select_regions};
+use crate::search::{QualitySearch, Start, margin};
 
-/// Coarse quality ladder, highest first.
-const COARSE_QUALITIES: [u8; 12] = [98, 95, 92, 88, 84, 80, 75, 70, 65, 60, 50, 40];
-/// Bounds of the adaptive search, including the high-quality retry.
-pub const ADAPTIVE_QUALITY_RANGE: (u8, u8) = (
-    COARSE_QUALITIES[COARSE_QUALITIES.len() - 1],
-    COARSE_QUALITIES[0],
-);
+/// Bounds of the adaptive search.
+pub const ADAPTIVE_QUALITY_RANGE: (u8, u8) = (40, 98);
 
-/// Coarse qualities more than this above the estimated source quality are
-/// tried only if every lower one fails.
+/// The search starts at most this far above the estimated source quality and
+/// goes higher only if that fails.
 const SOURCE_QUALITY_HEADROOM: u8 = 5;
 
 /// Status of one validation check. `NotEvaluated` is never a pass.
@@ -546,50 +542,47 @@ impl Search<'_> {
     }
 }
 
-/// Lowest passing quality on a descending ladder of `rungs`: coarse steps
-/// from no higher than `cap` (but at least the lowest rung) until the first
-/// failure, a retry at the top rung when nothing below `cap` passed, then
-/// bisection between the last pass and the first failure. `None` when
-/// nothing passed.
-fn ladder_search(
+/// Lowest passing quality in `range`, starting at `start` and then guided by
+/// the scores. `None` when nothing passed or no re-encode can win.
+fn guided_search(
     search: &mut Search<'_>,
-    rungs: &[u8],
-    cap: u8,
+    range: (u8, u8),
+    start: u8,
     params: impl Fn(u8) -> JpegEncodeParams,
 ) -> Result<Option<u8>, EvalError> {
-    let (Some(&top), Some(&bottom)) = (rungs.first(), rungs.last()) else {
+    let Some(threshold) = search.threshold else {
         return Ok(None);
     };
-    let cap = cap.max(bottom);
-    let mut last_pass = None;
-    let mut first_fail = None;
-    for &q in rungs.iter().filter(|&&q| q <= cap) {
-        if search.evaluate(params(q))? {
-            last_pass = Some(q);
-        } else {
-            first_fail = Some(q);
+    let mut qualities = QualitySearch::starting_at(range.0, range.1, Start::jpeg(start));
+    let mut lowest = None;
+    while let Some(quality) = qualities.next() {
+        let passed = match search.evaluate(params(quality)) {
+            Ok(passed) => passed,
+            Err(EvalError::Budget) => break,
+            Err(e) => return Err(e),
+        };
+        let Some(trial) = search.evaluated.last() else {
             break;
+        };
+        if passed {
+            lowest = Some(quality);
+        } else if search
+            .best
+            .as_ref()
+            .is_some_and(|(best, _)| best.candidate.is_lossless() && trial.bytes >= best.bytes)
+        {
+            // Only higher qualities can pass, and they are larger still.
+            return Ok(None);
         }
+        let sdr = margin(
+            trial.score.unwrap_or(f64::NAN),
+            trial.worst_region_score,
+            threshold,
+        );
+        let margin = trial.hdr_score.map_or(sdr, |hdr| sdr.min(hdr - threshold));
+        qualities.record(quality, margin, passed);
     }
-    if last_pass.is_none() && first_fail != Some(top) && search.evaluate(params(top))? {
-        last_pass = Some(top);
-    }
-    let Some(mut hi) = last_pass else {
-        return Ok(None);
-    };
-    // Bracket refinement between the last pass and the first failure.
-    if let Some(mut lo) = first_fail.filter(|&f| f < hi) {
-        while hi - lo > 1 {
-            let mid = lo + (hi - lo) / 2;
-            match search.evaluate(params(mid)) {
-                Ok(true) => hi = mid,
-                Ok(false) => lo = mid,
-                Err(EvalError::Budget) => break,
-                Err(e) => return Err(e),
-            }
-        }
-    }
-    Ok(Some(hi))
+    Ok(lowest)
 }
 
 /// Optimize one in-memory image under `policy`.
@@ -891,19 +884,8 @@ fn run(
                 sampling,
             };
             if p.adaptive {
-                // The configured range bounds the search: the ceiling first,
-                // the coarse rungs inside it, and the floor itself last so the
-                // bracket refinement never goes below it.
-                let floor = p.min_quality.min(p.quality);
-                let rungs: Vec<u8> = std::iter::once(p.quality)
-                    .chain(
-                        COARSE_QUALITIES
-                            .into_iter()
-                            .filter(|&q| q < p.quality && q > floor),
-                    )
-                    .chain((floor < p.quality).then_some(floor))
-                    .collect();
-                ladder_search(&mut search, &rungs, source_cap, custom)?;
+                let range = (p.min_quality.min(p.quality), p.quality);
+                guided_search(&mut search, range, source_cap, custom)?;
             } else {
                 search.evaluate(custom(p.quality))?;
             }
@@ -922,16 +904,19 @@ fn run(
             return Ok(());
         }
         // Probe near the expected boundary instead of scoring every higher
-        // quality first. A failed probe still brackets against the top rung.
+        // quality first.
         let start = match policy.profile {
             Profile::MaximumCompression => 80,
             Profile::HighCompression => 86,
             Profile::Balanced => 92,
             _ => 98,
         };
-        let Some(hi) = ladder_search(&mut search, &COARSE_QUALITIES, source_cap.min(start), |q| {
-            params(q, false)
-        })?
+        let Some(hi) = guided_search(
+            &mut search,
+            ADAPTIVE_QUALITY_RANGE,
+            source_cap.min(start),
+            |q| params(q, false),
+        )?
         else {
             return Ok(());
         };
@@ -1394,6 +1379,31 @@ mod tests {
         assert!(
             matches!(run(CustomProfile {quality:5,min_score:99,..custom}), OptimizeOutcome::Skipped(s) if s.reason==ReasonCode::QualityThresholdNotMet)
         );
+    }
+
+    #[test]
+    fn search_stops_once_no_reencode_can_beat_the_lossless_result() {
+        let src = source_jpeg(30);
+        let policy = OptimizationPolicy::default();
+        // The lossless result of this tiny file saves nothing either.
+        let OptimizeOutcome::Skipped(s) = optimize(&src, &policy, &AtomicBool::new(false)).outcome
+        else {
+            panic!("expected a skip");
+        };
+        assert_eq!(s.reason, ReasonCode::InsufficientSavings);
+        let lossless = s
+            .evaluated
+            .iter()
+            .filter(|c| c.candidate.is_lossless())
+            .map(|c| c.bytes)
+            .min()
+            .expect("lossless candidates");
+        // The first failure at or above the lossless size is the last trial.
+        let hopeless = s
+            .evaluated
+            .iter()
+            .position(|c| !c.passed && c.bytes >= lossless);
+        assert_eq!(hopeless, Some(s.evaluated.len() - 1), "{:?}", s.evaluated);
     }
 
     #[test]

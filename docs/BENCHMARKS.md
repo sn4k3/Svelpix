@@ -183,6 +183,51 @@ Selections were identical in every run. Balanced selects the same qualities
 as on 2026-12-13. The Balanced runs varied a lot in wall time, so treat its
 timings as approximate and do not compare the two profiles' speed.
 
+### Score-guided JPEG search (unreleased)
+
+The tables above predate this change. Quality ladder of commit `6d84739`
+against the score-guided search, in one release harness, over the four scored
+built-in profiles. Scored trials exclude the lossless and progressive
+candidates. The photos are Windows wallpapers with their metadata removed
+losslessly; the other files are the synthetic corpus and Windows keyboard
+themes. The search constants were chosen on these same images, so expect
+somewhat less elsewhere.
+
+| Set | Images | Trials before | Trials after | Change |
+| --- | ---: | ---: | ---: | ---: |
+| Photos | 24 | 399 | 301 | −25 % |
+| Synthetic and themes | 16 | 288 | 257 | −11 % |
+| All | 40 | 687 | 558 | −19 % |
+
+Measured alone on one thread, six of the photos took 13 % less time (55.1 s to
+48.1 s, one run). One of the 160 outputs grew, from 222,044 to 253,889 bytes:
+its score dips 0.03 below the target at one quality, and the search settled
+above the dip instead of below it. The others kept their size.
+
+### Starting quality for AVIF and JPEG XL (unreleased)
+
+Commit `6d84739` against a search that starts at the usual answer for the
+target score instead of quality 100. Optimization also stops early when no
+passing quality can save enough. The starting qualities are medians from 13
+wallpaper photos; the results below are from 13 others, at targets 80, 85, 90
+and 95. Conversions use an 800x800 crop and a 1200-pixel copy of each photo;
+optimization uses the crops, encoded at qualities 82 and 96.
+
+| Operation | Format | Searches | Trials before | Trials after | Change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Convert | AVIF | 104 | 466 | 389 | −17 % |
+| Convert | JPEG XL | 104 | 460 | 405 | −12 % |
+| Optimize | AVIF | 104 | 527 | 400 | −24 % |
+| Optimize | JPEG XL | 104 | 486 | 414 | −15 % |
+
+All conversions had the same size as before, and no skip reason changed. When
+optimizing, one AVIF file got smaller, and with JPEG XL six got smaller and
+four larger (0.2 % larger in total, at most 8 % for one file). At target 95
+conversions still start at 100, because about 30 % of the photos cannot reach
+it. Run alone, one at a time, conversions of four crops at the four targets
+took 34 % less time for AVIF (55.5 s to 36.7 s) and 10 % less for JPEG XL
+(6.2 s to 5.5 s), one run each.
+
 ### Conversions
 
 Same files and build, `svelpix export --preset original-size --format F

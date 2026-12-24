@@ -33,6 +33,7 @@ use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationReport};
 use crate::policy::{CustomProfile, OptimizationPolicy, Profile, Sampling};
 use crate::reason::ReasonCode as R;
+use crate::search::{QualitySearch, Start};
 
 mod animation;
 
@@ -740,7 +741,16 @@ fn convert(
         let reference = reference(&visible(&resized)?, color.as_ref())?;
         // At quality 1.0, macOS ImageIO writes a HEVC coding that HEIC
         // rebuilding refuses, so HEIC stays in the range its resize uses.
-        let quality_range = custom_range(custom, target.quality_range());
+        let (low, high) = custom_range(custom, target.quality_range());
+        let search = match target {
+            ExportFormat::Avif => {
+                QualitySearch::starting_at(low, high, Start::avif(options.min_score))
+            }
+            ExportFormat::Jxl => {
+                QualitySearch::starting_at(low, high, Start::jxl(options.min_score))
+            }
+            _ => QualitySearch::new(low, high),
+        };
         let mut trial = |quality, half_chroma| {
             let bytes = encode(quality, half_chroma)?;
             let back = decode(&bytes)?;
@@ -757,7 +767,7 @@ fn convert(
             options.min_score,
             options.always_convert,
             cancel,
-            quality_range,
+            search,
             |quality| trial(quality, false),
         )?;
         // A JPEG copy may also halve the colour resolution. It is smaller for
@@ -772,7 +782,7 @@ fn convert(
                 options.min_score,
                 false,
                 cancel,
-                (encoded.quality, quality_range.1),
+                QualitySearch::new(encoded.quality, high),
                 |quality| trial(quality, true),
             ) {
                 Ok(mut half) => {

@@ -11,7 +11,7 @@ use super::{
     Optimized, Profile, ReasonCode, ValidationOutcome, check, exif_rewrite, reason, skip, validate,
 };
 use crate::regions::{REGION_MARGIN, select_regions};
-use crate::search::{QualitySearch, margin};
+use crate::search::{QualitySearch, Start, margin};
 
 type Failure = (ReasonCode, String);
 
@@ -131,7 +131,7 @@ pub(super) fn optimize(
             _ => (1, 100),
         };
         let mut best: Option<(Vec<u8>, CandidateSummary)> = None;
-        let mut search = QualitySearch::new(low, high);
+        let mut search = QualitySearch::starting_at(low, high, Start::avif(reference.threshold));
         for _ in 0..policy.profile.candidate_budget() {
             if cancel.load(Ordering::Relaxed) {
                 return Err((ReasonCode::Cancelled, "cancelled".into()));
@@ -157,9 +157,10 @@ pub(super) fn optimize(
                 ));
             }
             let (score, worst, passed) = reference.measure(&candidate.rgb(), "AVIF")?;
+            let size = bytes.len() as u64;
             let summary = CandidateSummary {
                 candidate: Candidate::AvifReencode { quality },
-                bytes: bytes.len() as u64,
+                bytes: size,
                 score: Some(score),
                 worst_region_score: worst,
                 hdr_score: None,
@@ -175,6 +176,22 @@ pub(super) fn optimize(
                 best = Some((bytes, summary));
             }
             search.record(quality, margin(score, worst, reference.threshold), passed);
+            // Only higher qualities can pass now, and they are larger still.
+            if !passed
+                && search.next().is_some()
+                && !policy.min_savings.is_met(original.len() as u64, size)
+            {
+                if best.is_some() {
+                    break;
+                }
+                return Err((
+                    ReasonCode::InsufficientSavings,
+                    format!(
+                        "quality {quality} misses the target and already takes {size} of {} bytes",
+                        original.len()
+                    ),
+                ));
+            }
         }
         best.ok_or_else(|| {
             (

@@ -185,6 +185,26 @@ fn exact_lossless_samples_and_fragmented_metadata() {
 }
 
 #[test]
+fn jxl_stops_when_no_passing_quality_can_save_enough() {
+    let data = encode(&pixels(), Quality::Distance(0.35), &[], false);
+    let policy = OptimizationPolicy {
+        min_savings: MinSavings {
+            bytes: 0,
+            percent: 99.9,
+        },
+        ..policy()
+    };
+    let result = optimize(&data, &policy, &AtomicBool::new(false));
+    let OptimizeOutcome::Skipped(skip) = result.outcome else {
+        panic!("{:?}", result.outcome);
+    };
+    assert_eq!(skip.reason, ReasonCode::InsufficientSavings);
+    // The first failure ends the search: only larger outputs could follow.
+    let failed = skip.evaluated.iter().filter(|c| !c.passed).count();
+    assert_eq!(failed, 1, "{:?}", skip.evaluated);
+}
+
+#[test]
 fn scored_mode_preserves_alpha_and_lossless_profile_skips_vardct() {
     let source = encode(&pixels(), Quality::Distance(0.35), &[], false);
     let lossless = OptimizationPolicy {

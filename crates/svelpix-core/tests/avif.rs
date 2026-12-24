@@ -45,6 +45,8 @@ fn avif_policy_speed_reaches_rav1e() {
     let source = Avif::parse(&data).expect("AVIF fixture");
     let raster = source.decode().expect("decode");
     let mut policy = policy();
+    // Its search starts at the highest quality.
+    policy.profile = Profile::MaximumQuality;
     policy.codecs.avif_speed = 10;
     let result = optimize(&data, &policy, &AtomicBool::new(false));
     let evaluated = match result.outcome {
@@ -57,6 +59,26 @@ fn avif_policy_speed_reaches_rav1e() {
     let default = source.encode(&raster, 1, None).expect("default speed");
     assert_ne!(best_quality.len(), default.len());
     assert_eq!(evaluated[0].bytes, best_quality.len() as u64);
+}
+
+#[test]
+fn avif_stops_when_no_passing_quality_can_save_enough() {
+    let data = fixture(1, ravif::ColorModel::YCbCr, ravif::BitDepth::Eight);
+    let policy = OptimizationPolicy {
+        min_savings: MinSavings {
+            bytes: 0,
+            percent: 99.9,
+        },
+        ..policy()
+    };
+    let result = optimize(&data, &policy, &AtomicBool::new(false));
+    let OptimizeOutcome::Skipped(skip) = result.outcome else {
+        panic!("{:?}", result.outcome);
+    };
+    assert_eq!(skip.reason, ReasonCode::InsufficientSavings);
+    // The first failure ends the search: only larger outputs could follow.
+    let failed = skip.evaluated.iter().filter(|c| !c.passed).count();
+    assert_eq!(failed, 1, "{:?}", skip.evaluated);
 }
 
 #[test]

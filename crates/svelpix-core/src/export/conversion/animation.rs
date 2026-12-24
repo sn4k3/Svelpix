@@ -20,6 +20,7 @@ use crate::inspect::ImageFormat;
 use crate::optimize::{CheckStatus, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode as R;
+use crate::search::QualitySearch;
 
 /// Frames × pixels above which an animation is not converted at all.
 const PIXEL_LIMIT: u64 = 1_000_000_000;
@@ -252,7 +253,7 @@ fn gif_to_webp(
             options.min_score,
             options.always_convert,
             cancel,
-            range,
+            QualitySearch::new(range.0, range.1),
             scored,
         ) {
             Ok(lossy) => {
