@@ -167,7 +167,7 @@ fn image_files(roots: &[PathBuf]) -> Vec<PathBuf> {
 
 fn local_time(time: SystemTime) -> Option<String> {
     let stamp = jiff::Timestamp::try_from(time).ok()?;
-    let local = stamp.to_zoned(jiff::tz::TimeZone::system());
+    let local = stamp.to_zoned_datetime(jiff::tz::TimeZone::system());
     Some(local.strftime("%Y-%m-%d %H:%M:%S").to_string())
 }
 

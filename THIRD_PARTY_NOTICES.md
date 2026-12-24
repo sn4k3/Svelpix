@@ -393,7 +393,7 @@ SOFTWARE.
   distributions must include the BSD-3-Clause license text (the crate's
   `LICENSE`) and this copyright line.
 
-### tracing 0.1.45, tracing-subscriber 0.3.24, notify 9.0.0
+### tracing 0.1.45, tracing-subscriber 0.3.24, notify 9.0.1
 
 - Used for: diagnostic logging (`--verbose`, `SVELPIX_LOG`) and folder
   watching (`svelpix watch`; the desktop app already used `notify`).
@@ -404,17 +404,17 @@ SOFTWARE.
 - License: MIT OR Unlicense (bindings only; see libjpeg-turbo above for the
   native library).
 
-### GPUI (gpui-kit 1.0.0, gpui 0.3.0, gpui-base 1.0.0, gpui-component 1.0.0)
+### GPUI (gpui-kit 1.1.0, gpui 0.3.0, gpui-base 1.1.0, gpui-component 1.1.0)
 
 - Used for: the desktop UI.
 - License: Apache-2.0. `gpui` and `gpui_platform` are the GPUI crates
   published from the Zed repository. Only the Apache-2.0 GPUI crates are used; no
   GPL-licensed Zed application code is included. See
   [ADR 0002](docs/adr/0002-gpui-distribution.md).
-- `gpui-kit-assets` 1.0.0 (Apache-2.0) bundles the Lucide icons listed
+- `gpui-kit-assets` 1.1.0 (Apache-2.0) bundles the Lucide icons listed
   below. It ships no fonts.
 
-### Lucide icons 1.43.0 (bundled through gpui-kit-assets 1.0.0)
+### Lucide icons 1.43.0 (bundled through gpui-kit-assets 1.1.0)
 
 - Used for: every icon in the desktop UI. `svelpix-desktop` embeds only
   gpui-kit's default component icons and the few extra icons the app uses
@@ -466,7 +466,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Model Context Protocol SDK (rmcp 3.15.0)
+### Model Context Protocol SDK (rmcp 3.17.0)
 
 - License: Apache-2.0.
 

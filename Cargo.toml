@@ -55,8 +55,8 @@ clap = { version = "4.6.10", features = ["derive", "string"] }
 directories = "6.0.0"
 embed-resource = "3.0.12"
 fluent-bundle = "0.16.0"
-gpui-kit = "=1.0.0"
-jiff = { version = "=0.2.46", default-features = false, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+gpui-kit = "=1.1.0"
+jiff = { version = "=1.1.1", default-features = false, features = ["tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 raw-window-handle = "0.6.2"
 rfd = "=0.18.0"
 # Same major/minor as GPUI's own `image` dependency (RenderImage frames).

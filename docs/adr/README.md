@@ -3,7 +3,7 @@
 | ADR | Title | Status |
 | --- | --- | --- |
 | [0001](0001-workspace-architecture.md) | Workspace layout: one engine, thin interfaces | Accepted |
-| [0002](0002-gpui-distribution.md) | GPUI distribution: gpui-kit 1.0.0, pinned | Accepted |
+| [0002](0002-gpui-distribution.md) | GPUI distribution: gpui-kit 1.1.0, pinned | Accepted |
 | [0003](0003-gate-a-jpeg-codecs.md) | Gate A JPEG codecs and quality metric | Accepted (Gate B revisits) |
 | [0004](0004-static-msvc-crt.md) | Static MSVC C runtime on Windows | Accepted |
 | [0005](0005-localization-fluent.md) | Localization with Project Fluent | Accepted |

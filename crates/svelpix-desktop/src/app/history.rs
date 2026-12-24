@@ -79,7 +79,7 @@ impl SvelpixApp {
             |_| iso_utc(e.recorded_at),
             |stamp| {
                 stamp
-                    .to_zoned(zone.clone())
+                    .to_zoned_datetime(zone.clone())
                     .strftime("%Y-%m-%d %H:%M")
                     .to_string()
             },

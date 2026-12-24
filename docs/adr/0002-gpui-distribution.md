@@ -1,4 +1,4 @@
-# ADR 0002: GPUI distribution: gpui-kit 1.0.0, pinned
+# ADR 0002: GPUI distribution: gpui-kit 1.1.0, pinned
 
 Status: Accepted (Gate A)
 
@@ -12,11 +12,13 @@ application itself is GPL and must not be pulled in.
 
 ## Decision
 
-Use `gpui-kit = "=1.0.0"` as the only GPUI dependency. It re-exports
+Use `gpui-kit = "=1.1.0"` as the only GPUI dependency. It re-exports
 `gpui` 0.3.0 and `gpui_platform` 0.3.0 (the Zed GPUI crates on crates.io),
-`gpui-base` 1.0.0 and `gpui-component` 1.0.0 widgets (buttons, switches,
+`gpui-base` 1.1.0 and `gpui-component` 1.1.0 widgets (buttons, switches,
 tooltips, theme). Upgraded from 0.13.0 on 2026-12-16 with no source changes;
-the checks below were re-run against 1.0.0.
+the checks below were re-run against 1.0.0. Upgraded to 1.1.0 on 2026-12-24,
+also with no source changes: lints, tests and `cargo deny` were re-run on
+Windows; the manual window check was not.
 
 Verified at adoption:
 

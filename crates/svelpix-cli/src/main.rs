@@ -1547,7 +1547,7 @@ fn history_line(e: &HistoryEntry, l10n: &Localizer) -> String {
         |_| iso_utc(e.recorded_at),
         |stamp| {
             stamp
-                .to_zoned(jiff::tz::TimeZone::system())
+                .to_zoned_datetime(jiff::tz::TimeZone::system())
                 .strftime("%Y-%m-%dT%H:%M:%S%:z")
                 .to_string()
         },

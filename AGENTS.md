@@ -17,7 +17,7 @@ Native builds need CMake and NASM on `PATH`. Windows builds also need LLVM `clan
 
 - Never mix GPUI distributions (official `gpui`, `gpui-kit`, forks such as `gpui-ce` or `gpui-box`). Use exactly one, with a pinned version.
 - GPUI is pre-1.0 and its API changes between releases. Look up the documentation for the pinned version through the `rustdoc` MCP server instead of relying on memory.
-- This workspace uses `gpui-kit = "=1.0.0"` only (see `docs/adr/0002-gpui-distribution.md`).
+- This workspace uses `gpui-kit = "=1.1.0"` only (see `docs/adr/0002-gpui-distribution.md`).
 
 ## Architecture
 
