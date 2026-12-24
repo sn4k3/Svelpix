@@ -6,6 +6,10 @@ updates:
       interval: weekly
     open-pull-requests-limit: 5
     groups:
+      # `windows` and `windows-core` only build at matching versions. Listed
+      # first: a dependency joins the first group it matches.
+      windows:
+        patterns: ["windows", "windows-*"]
       cargo-minor-and-patch:
         update-types: [minor, patch]
     ignore:
