@@ -39,6 +39,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ inputs.version != '' && 'release' || 'ci' }}-${{ matrix.arch }}
+          # Pull requests only restore (see ci.yml).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check native architecture
         run: test "$(uname -m)" = "${{ matrix.machine }}"
       - name: Lint desktop and engine
@@ -116,6 +118,8 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: ${{ inputs.version != '' && 'release' || 'ci' }}-${{ matrix.arch }}
+          # Pull requests only restore (see ci.yml).
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Test
         if: matrix.arch == 'arm64'
         run: cargo test --locked --workspace --target ${{ matrix.target }} ${{ inputs.version != '' && '--release' || '' }}

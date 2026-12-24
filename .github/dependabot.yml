@@ -16,6 +16,12 @@ updates:
       # GPUI is pinned on purpose (see docs/adr/0002-gpui-distribution.md);
       # upgrades need a manual API review.
       - dependency-name: gpui-kit
+      # GPUI and trash use windows 0.62; newer versions fail to build. Remove
+      # both entries when GPUI moves on.
+      - dependency-name: windows
+        versions: ['>=0.63']
+      - dependency-name: windows-core
+        versions: ['>=0.63']
   - package-ecosystem: github-actions
     directory: /
     schedule:
