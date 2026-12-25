@@ -3,6 +3,7 @@
 //! is the original is decided by [`CopyOptimization::original_policy`].
 
 use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use svelpix_core::optimize::CopyOptimization;
@@ -18,6 +19,8 @@ pub struct KnownSource {
     pub hash: String,
     /// `None` when it was recorded in privacy mode.
     pub path: Option<PathBuf>,
+    /// Where the output was written. `None` like `path`.
+    pub output: Option<PathBuf>,
 }
 
 /// Recorded sources by the hash of the output they made.
@@ -85,6 +88,48 @@ pub(crate) fn candidates(
         .collect()
 }
 
+/// The name, without its extension, of the original that the copy at `path`
+/// descends from, so that a copy of a copy does not add its name to the
+/// other's. `None` for a file that is no known copy or was renamed since: a
+/// name the user chose is kept. The original itself may be gone.
+pub(crate) fn original_stem(path: &Path, hash: &str, req: &BatchRequest) -> Option<OsString> {
+    let name = |path: &Path| Some(path.file_name()?.to_string_lossy().to_lowercase());
+    let mut seen = HashSet::new();
+    let (mut path, mut hash) = (path, hash);
+    let copy = path;
+    while seen.insert(hash) {
+        let made_here = |s: &&KnownSource| s.output.as_deref().and_then(name) == name(path);
+        let sources = req.known_sources.get(hash).into_iter().flatten();
+        let Some((source, from)) = sources
+            .filter(made_here)
+            .find_map(|s| Some((s, s.path.as_deref()?)))
+            .filter(|(_, from)| may_name(from, req))
+        else {
+            break;
+        };
+        (path, hash) = (from, &source.hash);
+    }
+    // Made with the usual suffix. A number after it alone proves nothing.
+    if let Some(suffix) = &req.copy_suffix
+        && let Some(first) = CopyName::parse(path, suffix)
+        && first.number == 0
+        && !first.base.is_empty()
+    {
+        return Some(first.base.into());
+    }
+    (path != copy).then(|| path.file_stem().map(Into::into))?
+}
+
+/// Whether the name of `path` may be shown: it is in a permitted folder.
+fn may_name(path: &Path, req: &BatchRequest) -> bool {
+    let Some(roots) = &req.original_roots else {
+        return true;
+    };
+    path.parent()
+        .and_then(|folder| std::fs::canonicalize(folder).ok())
+        .is_some_and(|folder| roots.iter().any(|root| folder.starts_with(root)))
+}
+
 /// Read a candidate. Anything unreadable, linked, too large, outside the
 /// permitted folders or of another format or size is left out: the copy itself
 /// is used instead.
@@ -133,6 +178,7 @@ mod tests {
         let source = |hash: &str| KnownSource {
             hash: hash.into(),
             path: Some(hash.into()),
+            output: None,
         };
         let known = KnownSources::from([
             ("c".into(), vec![source("b"), source("a")]),

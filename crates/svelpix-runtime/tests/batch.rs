@@ -1178,3 +1178,52 @@ fn the_history_leads_to_an_original_in_another_folder() {
     assert_eq!(changed[0].status, FileStatus::WouldOptimize);
     assert_eq!(changed[0].compressed_from, None);
 }
+
+#[test]
+fn a_copy_of_a_copy_is_named_after_the_original() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let source = dir.path().join("photo.jpg");
+    std::fs::write(&source, jpeg(100)).expect("photo");
+    let mut history = History::open_in_memory().expect("history");
+    let mut req = request(vec![source.clone()], dir.path(), false);
+    req.output_dir = None;
+    req.copy_suffix = Some("-svelpix".into());
+    req.name_pattern = Some("-{profile}".into());
+    req.policy.reoptimize_copies = true;
+    let mut make = |from: &Path, profile: Profile| {
+        req.roots = vec![from.to_path_buf()];
+        req.policy.profile = profile;
+        req.load_known(&history).expect("known");
+        let made = run(&req);
+        let ctx = RunContext {
+            interface: "cli",
+            profile,
+            privacy_mode: false,
+        };
+        history.record(&ctx, &made, 1).expect("record");
+        made[0].output_path.clone().expect("output")
+    };
+    let first = make(&source, Profile::Balanced);
+    assert!(first.ends_with("photo-balanced.jpg"), "{first:?}");
+    let second = make(&first, Profile::HighCompression);
+    assert!(second.ends_with("photo-high-compression.jpg"), "{second:?}");
+    // Through both copies, also when the original is gone.
+    std::fs::remove_file(&source).expect("remove");
+    let third = make(&second, Profile::MaximumCompression);
+    assert!(
+        third.ends_with("photo-maximum-compression.jpg"),
+        "{third:?}"
+    );
+
+    // A name the user gave the copy stays.
+    let renamed = dir.path().join("beach.jpg");
+    std::fs::rename(&first, &renamed).expect("rename");
+    let named = make(&renamed, Profile::WebSharing);
+    assert!(named.ends_with("beach-web-sharing.jpg"), "{named:?}");
+
+    // The usual suffix needs no history.
+    let usual = dir.path().join("other-svelpix.jpg");
+    std::fs::rename(&renamed, &usual).expect("rename");
+    let named = make(&usual, Profile::WebSharing);
+    assert!(named.ends_with("other-web-sharing.jpg"), "{named:?}");
+}

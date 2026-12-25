@@ -612,7 +612,7 @@ impl History {
     /// Recorded sources of every written optimized output, the newest first.
     pub fn known_sources(&self) -> Result<KnownSources, HistoryError> {
         let mut stmt = self.conn.prepare(
-            "SELECT output_hash, source_hash, source_path FROM files
+            "SELECT output_hash, source_hash, source_path, output_path FROM files
              WHERE status = 'optimized' AND output_hash IS NOT NULL
                  AND source_hash IS NOT NULL
              ORDER BY id DESC",
@@ -623,6 +623,7 @@ impl History {
                 KnownSource {
                     hash: r.get(1)?,
                     path: r.get::<_, Option<String>>(2)?.map(PathBuf::from),
+                    output: r.get::<_, Option<String>>(3)?.map(PathBuf::from),
                 },
             ))
         })?;

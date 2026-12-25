@@ -367,6 +367,11 @@ This works for dates written year first, with or without separators, and for
 the folder, camera, lens and size. A date or time in the name that differs from
 the photo's is kept; times up to 5 seconds apart count as the same.
 
+With **Optimize Svelpix copies again** on, a copy of a copy is named after the
+original, so its suffixes do not add up: `photo-balanced-q94.jpg` becomes
+`photo-high-compression-q86.jpg`. This uses the local history. A copy you
+renamed keeps your name, and so do conversions.
+
 For example, `-{size}` gives `IMG_1234-2560x1707.jpg`. The extension is added
 for you. A name cannot contain folders, and one that is taken gets a number.
 

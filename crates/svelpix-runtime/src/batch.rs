@@ -1073,6 +1073,7 @@ fn process_inner(
                 file,
                 req,
                 source: &data,
+                source_hash: &source_hash,
                 modified: before.modified,
                 bytes: &o.bytes,
                 quality: r.quality,
@@ -1149,6 +1150,7 @@ struct Copy<'a> {
     file: &'a DiscoveredFile,
     req: &'a BatchRequest,
     source: &'a [u8],
+    source_hash: &'a str,
     modified: Option<SystemTime>,
     bytes: &'a [u8],
     /// `None` for lossless copies.
@@ -1221,8 +1223,13 @@ impl Copy<'_> {
             let source = svelpix_core::details::facts(self.source);
             let profile =
                 naming::profile_text(self.req.policy.profile, self.req.profile_name.as_deref());
+            // A conversion is made from the copy itself, so it keeps the name.
+            let original = match self.converted {
+                Some(_) => None,
+                None => originals::original_stem(path, self.source_hash, self.req),
+            };
             let values = NameValues {
-                stem,
+                stem: original.as_deref().unwrap_or(stem),
                 folder: folder.and_then(Path::file_name).map(OsStr::to_string_lossy),
                 taken: source.taken,
                 shot: source.shot,
@@ -1286,7 +1293,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         original_bytes: j.data.len() as u64,
         hdr_detected: res.inspection.hdr_detected,
         motion_detected: res.inspection.motion_detected,
-        source_hash: Some(j.source_hash),
+        source_hash: Some(j.source_hash.clone()),
         ..FileResult::bare(
             j.job_id,
             path,
@@ -1348,6 +1355,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         file: j.file,
         req: j.req,
         source: j.data,
+        source_hash: &j.source_hash,
         modified: j.before.modified,
         bytes: &e.bytes,
         // Lossless copies report the top quality and a perfect score.
@@ -1421,6 +1429,7 @@ mod copy_name_tests {
                     ..Default::default()
                 },
                 source: &[],
+                source_hash: "",
                 modified: None,
                 bytes: &[],
                 quality: Some(80),
