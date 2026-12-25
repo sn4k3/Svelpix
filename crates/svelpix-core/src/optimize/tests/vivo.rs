@@ -364,16 +364,18 @@ fn sdr_file(extra: &[u8], album: &[u8]) -> Vec<u8> {
 }
 
 fn sdr_file_with(chunks: &[u8], extra: &[u8], album: &[u8]) -> Vec<u8> {
+    let settings = b"niceRunStatus: 2; hdrForward: 0;\nModuleId: scenery;sceneMode: SCENE_RESULT_NICEHDR;cameraType: Tele3P5x; zeissColor: bright;";
+    sdr_file_from(settings, chunks, extra, album)
+}
+
+fn sdr_file_from(settings: &[u8], chunks: &[u8], extra: &[u8], album: &[u8]) -> Vec<u8> {
     let base = source_jpeg(100);
     let inv = JpegInventory::parse(&base).expect("JPEG");
     let exif = inv.segments[0].range.clone();
     let icc = with_icc(&base[..2], &svelpix_codecs::color::test_profiles::srgb());
     [
         &base[..exif.end],
-        &marker(
-            0xe6,
-            b"niceRunStatus: 2; hdrForward: 0;\nModuleId: scenery;sceneMode: SCENE_RESULT_NICEHDR;cameraType: Tele3P5x; zeissColor: bright;",
-        ),
+        &marker(0xe6, settings),
         &icc[2..],
         chunks,
         extra,
@@ -472,7 +474,6 @@ fn anything_but_the_complete_layout_without_gain_map_is_skipped() {
     let xmp = marker(0xe1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>");
     for bad in [
         data,
-        sdr_file(&[], &[]),
         // Some of the debug chunks: the first five, or the last one.
         sdr_file_with(&chunks[..5 * 65537], &[], &album),
         sdr_file_with(&chunks[5 * 65537..], &[], &album),
@@ -505,6 +506,81 @@ fn removing_metadata_without_gain_map_drops_records_and_album() {
             .all(|s| !matches!(s.kind, SegmentKind::UnknownApp | SegmentKind::VendorDebug))
     );
     assert!(!result.bytes.windows(4).any(|w| w == b"vivo"));
+}
+
+/// Some modes start the settings record with `shaking`, and other optimizers
+/// drop the album. Both keep their records; the HDR layout stays as it was.
+#[test]
+fn photo_without_gain_map_may_lack_the_album_and_start_with_shaking() {
+    const SHAKING: &[u8] = b"shaking: 0.0; highlight: false;\nModuleId: scenery;sceneMode: RemosaicNight;cameraType: Tele3P5x; zeissColor: bright;";
+    let album = photo_album();
+    let mini = marker(0xfe, b"Optimized by JPEGmini 3.18.32.25");
+    let policy = OptimizationPolicy {
+        include_externally_optimized: true,
+        keep_debug_data: true,
+        ..Default::default()
+    };
+    for data in [
+        sdr_file_from(SHAKING, &debug_chunks(), &[], &album),
+        sdr_file_from(SHAKING, &debug_chunks(), &mini, &[]),
+        sdr_file(&mini, &[]),
+        sdr_file_with(&[], &[], &[]),
+    ] {
+        let inv = JpegInventory::parse(&data).expect("JPEG");
+        let result = optimized(optimize(&data, &policy, &AtomicBool::new(false)).outcome);
+        let out = JpegInventory::parse(&result.bytes).expect("JPEG");
+        let lead = inv.metadata_prefix_end();
+        assert_eq!(data[..lead], result.bytes[..lead]);
+        assert_eq!(data[inv.trailing.clone()], result.bytes[out.trailing]);
+        assert!(crate::validate::validate(&data, &result.bytes, &policy).passed);
+    }
+    // Another optimizer's photo is still skipped unless it is included.
+    assert_eq!(
+        reason(&sdr_file(&mini, &[])),
+        Some(ReasonCode::OptimizedByOtherTool)
+    );
+    // Neither a cut-off album nor another first field is accepted.
+    let cut = &album[..album.len() - 1];
+    assert_eq!(
+        reason(&sdr_file(&[], cut)),
+        Some(ReasonCode::UnknownAuxiliaryData)
+    );
+    let other = [b"other: 1; ", SHAKING].concat();
+    assert_eq!(
+        reason(&sdr_file_from(&other, &debug_chunks(), &[], &album)),
+        Some(ReasonCode::UnknownAuxiliaryData)
+    );
+}
+
+/// Without an album a resized JPEG keeps the camera settings. Other formats cannot,
+/// so conversion needs the request to drop unrecognized metadata.
+#[test]
+fn converting_drops_the_camera_settings_only_on_request() {
+    use crate::export::{ExportFormat, ExportOptions, ExportOutcome, ExportPreset, export};
+    let data = sdr_file(&[], &[]);
+    let run = |options: &ExportOptions| {
+        export(&data, options, &Default::default(), &AtomicBool::new(false)).outcome
+    };
+    let strict = ExportOptions::conversion(ExportFormat::Png);
+    assert!(
+        matches!(run(&strict), ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnknownAuxiliaryData)
+    );
+    let lenient = ExportOptions {
+        drop_unknown_metadata: true,
+        ..strict
+    };
+    assert!(matches!(run(&lenient), ExportOutcome::Exported(_)));
+
+    let outcome = run(&ExportPreset::Web.options());
+    let ExportOutcome::Exported(resized) = outcome else {
+        panic!("resized copy expected, got {outcome:?}");
+    };
+    // Debug data follows its own setting; everything else is kept.
+    let lean = sdr_file_with(&[], &[], &[]);
+    let lead = JpegInventory::parse(&lean)
+        .expect("JPEG")
+        .metadata_prefix_end();
+    assert_eq!(lean[..lead], resized.bytes[..lead]);
 }
 
 /// Neither a resized nor a converted copy can keep the album, so both skip.

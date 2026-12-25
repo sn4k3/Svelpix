@@ -46,7 +46,10 @@ pub(crate) fn recognize(
     {
         return None;
     }
-    if !camera_settings(data.get(settings.payload.clone())?) {
+    if !camera_settings(
+        data.get(settings.payload.clone())?,
+        &["niceRunStatus: ", "hdrForward: "],
+    ) {
         return None;
     }
     // The camera writes a primary size short by APP6 plus 462–513 bytes
@@ -85,6 +88,7 @@ pub(crate) fn recognize(
 /// The same camera records around a plain SDR photo: EXIF, the APP6 settings,
 /// one ICC segment, the six QTI chunks and the short album after the image.
 /// The chunks may all be absent (removed as camera debug data), never some.
+/// The album may be absent too (other optimizers drop it), never altered.
 /// Returns how many private segments the layout accounts for.
 ///
 /// Only a comment (the optimization marker) may accompany them. A gain map,
@@ -105,18 +109,22 @@ pub fn standalone(data: &[u8], inv: &JpegInventory) -> Option<usize> {
                 count: 1,
             }
         && others.iter().all(|s| s.kind == Comment)
-        && camera_settings(data.get(settings.payload.clone())?)
+        && camera_settings(
+            data.get(settings.payload.clone())?,
+            &["niceRunStatus: ", "hdrForward: ", "shaking: "],
+        )
         && (chunks.is_empty() || debug_chunks(data, chunks))
-        && short_album(data.get(inv.trailing.clone())?);
+        && (inv.trailing.is_empty() || short_album(data.get(inv.trailing.clone())?));
     known.then_some(1 + chunks.len())
 }
 
-/// The printable APP6 key/value list of the camera app.
-fn camera_settings(body: &[u8]) -> bool {
+/// The printable APP6 key/value list of the camera app. Its first field
+/// (`starts`) depends on the camera mode.
+fn camera_settings(body: &[u8], starts: &[&str]) -> bool {
     let Ok(text) = std::str::from_utf8(body) else {
         return false;
     };
-    (text.starts_with("niceRunStatus: ") || text.starts_with("hdrForward: "))
+    starts.iter().any(|start| text.starts_with(start))
         && text.ends_with(';')
         && text.bytes().all(|b| (32..=126).contains(&b) || b == b'\n')
         && ["ModuleId: ", "sceneMode: ", "cameraType: ", "zeissColor: "]

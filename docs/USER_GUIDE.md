@@ -515,7 +515,8 @@ Skips are a safety feature, not errors. Common reasons:
   Photos from that camera without a gain map (such as 200 MP shots) keep the
   camera settings and album too, and **Remove camera debug data** applies to
   their QTI records. Resize and Convert skip them because they cannot keep
-  the album.
+  the album. If another app already removed the album, Resize works, and
+  Convert needs **Drop unrecognised metadata**.
   An HDR scene label alone does not establish
   that a JPEG contains a gain map.
 - **Motion photo**: motion photos in the standard Motion Photo 1.0 layout,

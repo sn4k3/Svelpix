@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - vivo X200 Ultra photos without a gain map, such as 200 MP shots, are
   optimized. The camera settings and the album data after the image are kept
   byte for byte; **Remove camera debug data** and **Remove metadata** apply as
-  usual. Resize and Convert still skip these photos.
+  usual. Resize and Convert still skip these photos while they have the album.
+  Photos whose album another app removed, such as JPEGmini, work too when
+  **Skip photos optimized by other apps** is off.
 - Accept animated WebP files with an alpha hint and fully opaque frames.
 - Same-format optimization for animated PNG and WebP. Copies keep the
   original frame rectangles, timing and loop count.

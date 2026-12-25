@@ -300,15 +300,23 @@ fn convert(
     }
     let animated = animation::is_animated(inspection.format, data)?;
     check_capability(inspection)?;
-    // Optimizing keeps a verified camera album; another format cannot.
+    // Optimizing keeps a verified camera layout; another format cannot. Its
+    // private segments are dropped only on request (`drop_unknown_metadata`).
     if inspection.format == ImageFormat::Jpeg
         && !discard
-        && JpegInventory::parse(data).is_ok_and(|inv| !inv.trailing.is_empty())
+        && let Ok(inv) = JpegInventory::parse(data)
     {
-        return Err((
-            R::UnknownAuxiliaryData,
-            "data after the image cannot be carried by a converted copy".into(),
-        ));
+        let refuse = |detail: &str| Err((R::UnknownAuxiliaryData, detail.into()));
+        if !inv.trailing.is_empty() {
+            return refuse("data after the image cannot be carried by a converted copy");
+        }
+        if inv
+            .segments
+            .iter()
+            .any(|s| s.kind == SegmentKind::UnknownApp)
+        {
+            return refuse("camera records cannot be carried by a converted copy");
+        }
     }
     if discard && !matches!(inspection.format, ImageFormat::Jpeg | ImageFormat::Heif) {
         return Err((
