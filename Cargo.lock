@@ -7546,7 +7546,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "svelpix-cli"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "clap",
@@ -7568,7 +7568,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-codecs"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "av1oxide",
  "brotli-decompressor",
@@ -7598,7 +7598,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-container"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "proptest",
  "serde",
@@ -7607,7 +7607,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-core"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "av1oxide",
  "blake3",
@@ -7629,7 +7629,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-desktop"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "async-channel",
  "directories",
@@ -7660,7 +7660,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-i18n"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "fluent-bundle",
  "sys-locale",
@@ -7669,7 +7669,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-mcp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "rmcp",
@@ -7687,7 +7687,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-runtime"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "blake3",
  "directories",
@@ -7711,7 +7711,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-shell"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "directories",
  "embed-resource",
@@ -7727,7 +7727,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-syscodec"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "libloading 0.9.1",
  "windows 0.62.2",
@@ -7735,7 +7735,7 @@ dependencies = [
 
 [[package]]
 name = "svelpix-update"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "rustls",
  "semver",

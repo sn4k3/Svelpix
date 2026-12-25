@@ -12,8 +12,8 @@ authors:
   - given-names: Tiago Manuel Fragoso
     family-names: Conceição
     alias: sn4k3
-version: 1.0.0
-date-released: 2026-12-23
+version: 1.1.0
+date-released: 2026-12-25
 license: Apache-2.0
 repository-code: "https://github.com/sn4k3/Svelpix"
 url: "https://github.com/sn4k3/Svelpix"

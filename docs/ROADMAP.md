@@ -4,9 +4,23 @@ Gates follow the private master specification (v1.7, section 18; not in the
 repository). An item is done only with evidence: a command that was run and
 its result, or a recorded manual check. Version 0.1.0 shipped on 2026-12-18
 with Gates A to C. Version 1.0.0, dated 2026-12-23, adds multi-format
-optimization, HEIC through the system codecs and format conversion. Earlier
+optimization, HEIC through the system codecs and format conversion. Version
+1.1.0, dated 2026-12-25, adds size limits, names with placeholders, location
+removal, savings previews and animated PNG and WebP. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-24.
+Last updated: 2026-12-25.
+
+## 1.1.0 release evidence (local, Windows 11 x64, 2026-12-25)
+
+| Command | Result |
+| --- | --- |
+| `cargo test --locked --workspace` | pass (1 live GitHub test ignored by default) |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings` | pass |
+| `cargo fmt --all -- --check`, `typos` | pass |
+| `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
+| `./scripts/check-branding.ps1 -RequirePublicRelease` | ok |
+| `./scripts/package-msi.ps1` | x64 ZIP and MSI built; checksums match; the packaged `svelpix --version` reports 1.1.0 |
+| GitHub workflows, MSI upgrade from 1.0.0, Linux and macOS | not run yet for this version |
 
 ## 1.0.0 release evidence (local, Windows 11 x64, Rust 1.100.1, 2026-12-21)
 

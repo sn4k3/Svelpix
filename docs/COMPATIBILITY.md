@@ -1,6 +1,6 @@
 # Compatibility matrix
 
-Status as of version 1.0.0. "Skipped" means the file is detected,
+Status as of version 1.1.0. "Skipped" means the file is detected,
 reported with a reason code and left untouched. Nothing listed as planned
 ships yet.
 

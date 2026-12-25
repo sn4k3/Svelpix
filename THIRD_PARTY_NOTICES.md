@@ -5,10 +5,10 @@ components below keep their own licenses. This file is maintained by hand for
 the components that need specific attribution, and it is backed by a generated
 Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
 
-Status: reviewed for 1.0.0 (2026-12-22; no new shipped crates since the
-0.2.0 review on 2026-12-20: `jiff` became a direct dependency but already
-shipped through GPUI, and `serde_path_to_error` and `tokio-stream` are
-test-only; `cargo deny check` passes) on every shipped target (Windows,
+Status: reviewed for 1.1.0 (2026-12-25; since 1.0.0 only versions of crates
+that already shipped changed, all under the same licenses: GPUI Kit, `rmcp`,
+`tokio`, `notify`, `libloading` and Microsoft's Windows crates; `cargo deny
+check` passes) on every shipped target (Windows,
 Linux, macOS). This file ships in every package. Review it again when
 dependencies change, before each release.
 
@@ -77,7 +77,7 @@ ship unaltered with any distribution that includes libjpeg-turbo source.
   Microsoft Store. No HEVC codec is bundled with the application.
 - On macOS, HEIC uses the system ImageIO framework. On Linux, HEIC uses the
   system libheif (LGPL-3.0) and its plugins, loaded at run time through
-  `libloading` 0.8.9 (ISC) when installed. They are not distributed with
+  `libloading` 0.9.1 (ISC) when installed. They are not distributed with
   the application.
 
 ### AVIF codecs

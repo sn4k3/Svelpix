@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-25
+
+Size limits, names with placeholders, location removal, savings previews,
+animated PNG and WebP, and a new settings window.
+
 ### Added
 
 - Settings opens with a sidebar for its ten groups. The main window opens at
