@@ -485,12 +485,20 @@ fn named_copies_are_reoptimized_when_picked_or_without_their_source() {
     // On: a folder leaves the copy out while its source is there.
     let folder = run(&request(&album, strongest, true));
     assert_eq!(folder.len(), 1, "{folder:?}");
-    assert_eq!(folder[0].source_path, source);
+    // Compared resolved: the temp folder can be a short name or a link.
+    assert_eq!(
+        folder[0].source_path.canonicalize().expect("source"),
+        source.canonicalize().expect("photo")
+    );
     // The picked copy is compressed from the same photo: the same bytes.
     std::fs::remove_file(folder[0].output_path.as_ref().expect("written")).expect("remove");
     // Picked, it reports why nothing can be gained, or gets smaller.
     let same = run(&request(&copy, Profile::Balanced, true));
     assert_eq!(same[0].reason, Some(ReasonCode::AlreadyOptimized));
+    // Also when picked through a path that is not in its resolved form.
+    let indirect = album.join("..").join("Album").join("photo-svelpix.jpg");
+    let same = run(&request(&indirect, Profile::Balanced, true));
+    assert_eq!(same.len(), 1, "{same:?}");
     let picked = run(&request(&copy, strongest, true));
     assert_eq!(picked[0].status, FileStatus::Optimized, "{picked:?}");
     assert_eq!(std::fs::read(&copy).expect("copy"), made);

@@ -595,7 +595,7 @@ pub fn run_batch(
                 (&req.in_place, &req.copy_suffix, &d)
                 && let Some(copy) = CopyName::parse(&file.path, suffix)
                 && ((copy.number == 0 && !req.policy.reoptimize_copies)
-                    || (!req.roots.contains(&file.path)
+                    || (!roots.contains(&file.path)
                         && series.has_better_source(&file.path, &copy, suffix)))
             {
                 return true;

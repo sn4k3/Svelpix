@@ -405,6 +405,8 @@ mod tests {
                 for (has_read, has_write) in
                     [(false, false), (true, false), (false, true), (true, true)]
                 {
+                    // The other fields exist only on Windows.
+                    #[cfg_attr(not(windows), allow(clippy::needless_update))]
                     let settings = Integrations {
                         read_all,
                         replace,
