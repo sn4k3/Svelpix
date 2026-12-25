@@ -131,7 +131,13 @@ fn glob_match(pattern: &[u8], text: &[u8]) -> bool {
                 }
                 false
             }
-            Some(b'?') => t.first().is_some_and(|&c| c != b'/') && rec(&p[1..], &t[1..], budget),
+            Some(b'?') => {
+                // One whole character: the lead byte and its UTF-8 continuation bytes.
+                t.first().is_some_and(|&c| c != b'/') && {
+                    let len = 1 + t[1..].iter().take_while(|&&c| c & 0xC0 == 0x80).count();
+                    rec(&p[1..], &t[len..], budget)
+                }
+            }
             Some(&c) => t.first() == Some(&c) && rec(&p[1..], &t[1..], budget),
         }
     }
@@ -361,6 +367,13 @@ mod tests {
         assert!(glob_match(b"a*c", b"abbbc"));
         assert!(!glob_match(b"a*c", b"ab/c"));
         assert!(glob_match(b"**/c", b"a/b/c"));
+        // `?` is one character, not one UTF-8 byte.
+        for name in ["foto-a.png", "foto-é.png", "foto-日.png", "foto-😀.png"] {
+            assert!(glob_match(b"foto-?.png", name.as_bytes()), "{name}");
+            assert!(!glob_match(b"foto-??.png", name.as_bytes()), "{name}");
+        }
+        assert!(glob_match(b"*?.png", "é.png".as_bytes()));
+        assert!(!glob_match(b"a?b", b"a/b"));
         // Pathological patterns stay bounded.
         let p = "*a".repeat(40) + "b";
         assert!(!glob_match(p.as_bytes(), "a".repeat(60).as_bytes()));

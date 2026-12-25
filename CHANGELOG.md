@@ -53,6 +53,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The before/after preview was empty for some JPEG XL copies, mostly of
   screenshots and other images with repeated shapes, and for PNG and GIF files
   that Svelpix had already optimized.
+- `?` in exclude patterns matches one character. It did not match letters such
+  as `é`, so those files were not excluded (#10).
 
 ## [1.0.0] - 2026-12-23
 
