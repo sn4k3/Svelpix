@@ -20,3 +20,7 @@ ue = "ue"
 flate = "flate"
 # Pengwin, a WSL distribution (docs/FUZZING.md).
 Pengwin = "Pengwin"
+# DJI's own spelling of a GPS XMP field (location removal must match it).
+longtitude = "longtitude"
+# MP4 and QuickTime track box.
+trak = "trak"

@@ -368,9 +368,9 @@ mod tests {
         assert!(!glob_match(b"a*c", b"ab/c"));
         assert!(glob_match(b"**/c", b"a/b/c"));
         // `?` is one character, not one UTF-8 byte.
-        for name in ["foto-a.png", "foto-é.png", "foto-日.png", "foto-😀.png"] {
-            assert!(glob_match(b"foto-?.png", name.as_bytes()), "{name}");
-            assert!(!glob_match(b"foto-??.png", name.as_bytes()), "{name}");
+        for name in ["photo-a.png", "photo-é.png", "photo-日.png", "photo-😀.png"] {
+            assert!(glob_match(b"photo-?.png", name.as_bytes()), "{name}");
+            assert!(!glob_match(b"photo-??.png", name.as_bytes()), "{name}");
         }
         assert!(glob_match(b"*?.png", "é.png".as_bytes()));
         assert!(!glob_match(b"a?b", b"a/b"));
