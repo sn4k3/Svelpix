@@ -3,7 +3,7 @@
 use super::*;
 use gpui_kit::component::input::{Input, InputEvent, NumberInput};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
-use gpui_kit::{AnyElement, AppContext as _};
+use gpui_kit::{Anchor, AnyElement, AppContext as _};
 use svelpix_runtime::naming;
 use svelpix_runtime::settings::{COPY_LIMITS, default_copy_suffix};
 
@@ -15,6 +15,24 @@ const FIRST_CUSTOM_LIMIT: u64 = 3_000_000;
 
 /// Sizes the custom field takes, in megabytes with one decimal.
 const CUSTOM_RANGE: (f64, f64) = (0.1, 1000.0);
+
+/// Ready-made names as (label, pattern): suffixes first, then whole names.
+const NAME_PRESETS: [&[(&str, &str)]; 2] = [
+    &[
+        ("copy-name-preset-default", ""),
+        ("copy-name-preset-profile", "-{profile}"),
+        ("copy-name-preset-profile-quality", "-{profile}-q{quality}"),
+        ("copy-name-preset-profile-score", "-{profile}-s{score}"),
+        ("copy-name-preset-size", "-{size}"),
+    ],
+    &[
+        ("copy-name-preset-date", "{date}_{name}"),
+        ("copy-name-preset-date-time", "{date}_{time}_{name}"),
+        ("copy-name-preset-phone", "{phone_name}"),
+        ("copy-name-preset-folder", "{folder}_{name}"),
+        ("copy-name-preset-camera", "{camera}_{name}"),
+    ],
+];
 
 /// The fields of one list.
 pub(super) struct CopyOptions {
@@ -117,16 +135,7 @@ impl SvelpixApp {
             cx.subscribe(&name, move |this, state, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let value = state.read(cx).value().to_string();
-                    let pattern = match list {
-                        Worklist::Queue => &mut this.settings.name_pattern,
-                        Worklist::Convert => &mut this.settings.convert.name_pattern,
-                    };
-                    if *pattern != value {
-                        *pattern = value;
-                        this.notice = None;
-                        this.save();
-                        cx.notify();
-                    }
+                    this.set_name_pattern(list, value, cx);
                 }
             }),
         ];
@@ -171,6 +180,19 @@ impl SvelpixApp {
         self.queue_copies
             .name
             .update(cx, |s, cx| s.set_placeholder(usual, window, cx));
+    }
+
+    fn set_name_pattern(&mut self, list: Worklist, value: String, cx: &mut Context<Self>) {
+        let pattern = match list {
+            Worklist::Queue => &mut self.settings.name_pattern,
+            Worklist::Convert => &mut self.settings.convert.name_pattern,
+        };
+        if *pattern != value {
+            *pattern = value;
+            self.notice = None;
+            self.save();
+            cx.notify();
+        }
     }
 
     fn set_copy_limit(&mut self, list: Worklist, limit: Option<u64>) {
@@ -246,12 +268,7 @@ impl SvelpixApp {
             .child(
                 h_flex()
                     .gap_1()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(title.clone()),
-                    )
+                    .child(self.option_title("copy-limit", selected.is_some() && !replacing, cx))
                     .child(self.info_hint("copy-limit", title.clone())),
             )
             .child(
@@ -336,6 +353,85 @@ impl SvelpixApp {
             .into_any_element()
     }
 
+    /// The arrow in the name field, with ready-made names and what each gives.
+    fn name_presets(
+        &self,
+        list: Worklist,
+        extension: &str,
+        profile: &str,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<> {
+        let current = values(&self.settings, list).1.trim();
+        let groups = NAME_PRESETS.map(|group| {
+            group
+                .iter()
+                .map(|&(key, pattern)| {
+                    let shown = if pattern.is_empty() {
+                        usual_name(&self.settings, list)
+                    } else {
+                        pattern.into()
+                    };
+                    let example = naming::example(&shown, extension, profile).unwrap_or_default();
+                    (
+                        self.t(key),
+                        SharedString::from(example),
+                        pattern,
+                        pattern == current,
+                    )
+                })
+                .collect::<Vec<_>>()
+        });
+        let label = self.t("copy-name-presets");
+        let app = cx.entity().downgrade();
+        Button::new("copy-name-presets")
+            .ghost()
+            .xsmall()
+            .icon(IconName::ChevronDown)
+            .disabled(self.running.is_some())
+            .accessibility_label(label.clone())
+            .tooltip(label)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
+                menu = menu.max_w(px(560.));
+                for (at, group) in groups.iter().enumerate() {
+                    if at > 0 {
+                        menu = menu.separator();
+                    }
+                    for (label, example, pattern, checked) in group {
+                        let app = app.clone();
+                        let pattern = *pattern;
+                        let spoken = format!("{label}: {example}");
+                        let (label, example) = (label.clone(), example.clone());
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, cx| {
+                                h_flex()
+                                    .w_full()
+                                    .gap_6()
+                                    .justify_between()
+                                    .child(div().flex_shrink_0().child(label.clone()))
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .truncate()
+                                            .text_color(cx.theme().muted_foreground)
+                                            .child(example.clone()),
+                                    )
+                            })
+                            .accessibility_label(spoken)
+                            .checked(*checked)
+                            .on_click(move |_, window, cx| {
+                                _ = app.update(cx, |this, cx| {
+                                    this.set_name_pattern(list, pattern.into(), cx);
+                                    let name = this.copy_options(list).name.clone();
+                                    name.update(cx, |s, cx| s.set_value(pattern, window, cx));
+                                });
+                            }),
+                        );
+                    }
+                }
+                menu
+            })
+    }
+
     /// The name or suffix field and the name it gives.
     pub(super) fn render_name_pattern(
         &self,
@@ -343,14 +439,20 @@ impl SvelpixApp {
         extension: &str,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let pattern = match list {
-            Worklist::Queue => self.settings.copy_name_pattern(),
-            Worklist::Convert => self.settings.convert.copy_name_pattern(),
-        }
-        .unwrap_or_else(|| usual_name(&self.settings, list));
+        let (pattern, profile) = match list {
+            Worklist::Queue => (
+                self.settings.copy_name_pattern(),
+                self.settings.copy_profile_text(),
+            ),
+            Worklist::Convert => (
+                self.settings.convert.copy_name_pattern(),
+                self.settings.convert_profile_text(),
+            ),
+        };
+        let pattern = pattern.unwrap_or_else(|| usual_name(&self.settings, list));
         let title = self.t("copy-name");
         let theme = cx.theme();
-        let (text, color) = match naming::example(&pattern, extension) {
+        let (text, color) = match naming::example(&pattern, extension, &profile) {
             Some(name) => (
                 self.t_args("copy-name-example", &[("name", Arg::from(name))]),
                 theme.muted_foreground,
@@ -375,6 +477,7 @@ impl SvelpixApp {
                             Input::new(&self.copy_options(list).name)
                                 .small()
                                 .disabled(self.running.is_some())
+                                .suffix(self.name_presets(list, extension, &profile, cx))
                                 .aria_label(title),
                         ),
                     ),
@@ -387,6 +490,17 @@ impl SvelpixApp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ready_made_names_are_valid() {
+        let [suffixes, names] = NAME_PRESETS;
+        for (key, pattern) in suffixes.iter().chain(names) {
+            let valid = pattern.is_empty() || naming::is_valid_pattern(pattern);
+            assert!(valid, "{key}: {pattern}");
+        }
+        assert!(suffixes.iter().all(|(_, p)| !p.contains("name}")));
+        assert!(names.iter().all(|(_, p)| p.contains("name}")));
+    }
 
     #[test]
     fn custom_sizes_are_megabytes_with_one_decimal() {

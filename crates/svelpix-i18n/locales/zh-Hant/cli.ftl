@@ -65,7 +65,7 @@ cli-help-optimize-arg-workers = 工作執行緒數（0 = 自動）。
 cli-help-optimize-arg-quiet = 只輸出摘要。
 cli-help-optimize-arg-no_history = 此次執行不讀取也不寫入本機歷程記錄。
 cli-help-optimize-arg-max_size = 副本的大小上限，例如 500KB 或 2MB。仍然超出的副本會以較低品質編碼，直到符合上限。不能與 --replace 同時使用。
-cli-help-optimize-arg-name = 副本的字尾（例如 -web），或包含 {"{name}"} 時的完整名稱。也可使用 {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}。副檔名會自動加上。
+cli-help-optimize-arg-name = 副本的字尾（例如 -web），或包含 {"{name}"} 時的完整名稱。也可使用 {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}。副檔名會自動加上。
 cli-help-optimize-arg-unsigned_copies = 省略支援的相機 C2PA 憑證，以建立無簽章副本。不可與 --replace 併用。
 cli-help-optimize-arg-unsigned_in_place = 搭配 --replace：從被取代的原始檔案中移除支援的相機 C2PA 憑證。只有備份會保留已簽署的相片。 ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 所有工作執行緒可同時使用的工作記憶體，單位為 MiB（預設 8192）。大型相片會因此減少平行處理的檔案數；需要超過整個預算的相片會以 RESOURCE_LIMIT 略過。
@@ -143,7 +143,7 @@ cli-help-export-arg-max_height = 最大高度，單位為像素（0 = 不限）�
 cli-help-export-arg-min_score = 編碼結果相對於縮小後圖片的最低 SSIMULACRA2 分數（50–100）。
 cli-help-export-arg-no_recursive = 不遞迴處理子資料夾。
 cli-help-export-arg-max_size = 副本的大小上限，例如 500KB 或 2MB。會降低品質直到副本符合上限，不改變影像尺寸。
-cli-help-export-arg-name = 副本的字尾（例如 -web），或包含 {"{name}"} 時的完整名稱。也可使用 {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}。副檔名會自動加上。
+cli-help-export-arg-name = 副本的字尾（例如 -web），或包含 {"{name}"} 時的完整名稱。也可使用 {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}。副檔名會自動加上。
 cli-help-export-arg-dry_run = 在記憶體中評估，不寫入任何內容。
 cli-help-export-arg-json = 結束時輸出一份含版本的 JSON 文件。
 cli-help-export-arg-jsonl = 以串流輸出 JSON Lines：每個檔案一筆結果，最後是一行摘要。

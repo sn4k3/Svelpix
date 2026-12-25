@@ -26,6 +26,7 @@ icon_assets!(
         ImagePlus,
         Images,
         Lightbulb,
+        List,
         MapPin,
         MessageCircleQuestionMark,
         Pin,
@@ -36,7 +37,9 @@ icon_assets!(
         PinOff,
         ShieldAlert,
         ShieldCheck,
+        SlidersHorizontal,
         Sparkles,
+        SquareChevronDown,
         SquareSplitHorizontal
     ]
 );

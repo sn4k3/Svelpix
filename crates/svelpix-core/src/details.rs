@@ -267,13 +267,28 @@ fn density(x: u32, y: u32, unit: Option<&str>) -> Option<Row> {
 }
 
 /// What a file name can say about an image.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Facts {
     /// Size as shown, with its rotation applied.
     pub size: Option<(u32, u32)>,
     /// When the photo was taken by the camera's clock: year, month, day,
     /// hour, minute and second.
     pub taken: Option<[u16; 6]>,
+    pub shot: Shot,
+}
+
+/// The camera and its settings, as text from the file. Numbers have at most
+/// one decimal and no unit.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Shot {
+    /// Maker and model.
+    pub camera: Option<String>,
+    pub lens: Option<String>,
+    pub iso: Option<String>,
+    /// F-number.
+    pub aperture: Option<String>,
+    /// Focal length in millimetres, not converted to 35 mm.
+    pub focal: Option<String>,
 }
 
 /// Read the [`Facts`] of `data`; what cannot be read is `None`.
@@ -295,6 +310,7 @@ pub fn facts(data: &[u8]) -> Facts {
             .size
             .map(|(w, h)| if turned { (h, w) } else { (w, h) }),
         taken: exif.and_then(exif::taken),
+        shot: exif.and_then(exif::shot).unwrap_or_default(),
     }
 }
 

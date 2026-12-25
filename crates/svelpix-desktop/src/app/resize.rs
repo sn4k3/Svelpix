@@ -354,12 +354,7 @@ impl SvelpixApp {
             .child(
                 h_flex()
                     .justify_between()
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(self.t("label-resize")),
-                    )
+                    .child(self.option_title("label-resize", rules.is_some() && !replacing, cx))
                     .child(
                         Button::new("new-resize")
                             .small()

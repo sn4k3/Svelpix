@@ -1001,14 +1001,17 @@ fn name_patterns_name_copies_and_keep_folders_and_existing_files() {
     std::fs::write(src.join("a.JPG"), &photo).expect("w");
     std::fs::write(src.join("nested/b.jpg"), &photo).expect("w");
     let mut req = request(vec![src.clone()], &out, false);
-    req.name_pattern = Some("{name}-{width}x{height}".into());
+    req.name_pattern = Some("{name}-{profile}-{width}x{height}".into());
     let results = run(&req);
     let paths: Vec<_> = results
         .iter()
         .map(|r| r.output_path.clone().expect("written"))
         .collect();
-    assert!(paths[0].ends_with("a-320x240.JPG"), "{paths:?}");
-    assert!(paths[1].ends_with("nested/b-320x240.jpg"), "{paths:?}");
+    assert!(paths[0].ends_with("a-balanced-320x240.JPG"), "{paths:?}");
+    assert!(
+        paths[1].ends_with("nested/b-balanced-320x240.jpg"),
+        "{paths:?}"
+    );
 
     // Next to the source, the pattern replaces the suffix. The bare name is
     // taken by the original, which stays as it is.

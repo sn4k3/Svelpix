@@ -318,6 +318,13 @@ impl JobManager {
                 ..Default::default()
             },
             name_pattern: spec.name_pattern,
+            // Exports have a preset instead of a profile.
+            profile_name: match &spec.operation {
+                Operation::Export(options) if !options.optimize_fallback => {
+                    Some(options.preset.id().replace('_', "-"))
+                }
+                _ => None,
+            },
             dry_run: spec.dry_run,
             // Never overwrite: an existing output name gets " (n)".
             collision: CollisionPolicy::Rename,

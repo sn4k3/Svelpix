@@ -714,7 +714,7 @@ fn copies_take_a_size_limit_a_name_pattern_and_lose_their_location() {
         ("--max-size", "5 parsecs"),
         ("--max-size", "1.2.3MB"),
         ("--name", ""),
-        ("--name", "{name}-{camera}"),
+        ("--name", "{name}-{unknown}"),
         ("--name", "../{name}"),
     ] {
         let o = run(&cfg, &["optimize", "--dry-run", flag, value, &s(&photo)]);

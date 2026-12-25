@@ -62,7 +62,7 @@ cli-help-optimize-arg-workers = 工作线程数（0 = 自动）。
 cli-help-optimize-arg-quiet = 仅显示汇总。
 cli-help-optimize-arg-no_history = 本次不读写本地历史记录。
 cli-help-optimize-arg-max_size = 副本的最大大小，例如 500KB 或 2MB。仍然超出的副本会以较低质量编码，直到符合限制。不能与 --replace 同时使用。
-cli-help-optimize-arg-name = 副本的后缀（例如 -web），或包含 {"{name}"} 时的完整名称。还可使用 {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}。扩展名会自动添加。
+cli-help-optimize-arg-name = 副本的后缀（例如 -web），或包含 {"{name}"} 时的完整名称。还可使用 {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}。扩展名会自动添加。
 cli-help-optimize-arg-unsigned_copies = 移除支持的相机 C2PA 凭证以创建无签名副本。不能与 --replace 同用。
 cli-help-optimize-arg-unsigned_in_place = 与 --replace 一起使用：从被替换的原始文件中移除受支持的相机 C2PA 凭证。只有备份会保留带签名的照片。 ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 工作内存总量（MiB，默认 8192）。大图会减少并行数，单张超限时以 RESOURCE_LIMIT 跳过。
@@ -138,7 +138,7 @@ cli-help-export-arg-max_height = 最大高度，单位像素（0 = 不限）。�
 cli-help-export-arg-min_score = 编码结果相对于缩小后图像的最低 SSIMULACRA2 分数（50–100）。
 cli-help-export-arg-no_recursive = 不遍历子文件夹。
 cli-help-export-arg-max_size = 副本的最大大小，例如 500KB 或 2MB。会降低质量直到副本符合限制，不改变图像尺寸。
-cli-help-export-arg-name = 副本的后缀（例如 -web），或包含 {"{name}"} 时的完整名称。还可使用 {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}。扩展名会自动添加。
+cli-help-export-arg-name = 副本的后缀（例如 -web），或包含 {"{name}"} 时的完整名称。还可使用 {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}。扩展名会自动添加。
 cli-help-export-arg-dry_run = 在内存中评估；不写入任何内容。
 cli-help-export-arg-json = 结束时输出一个带版本的 JSON 文档。
 cli-help-export-arg-jsonl = 流式输出 JSON Lines：每个文件一条结果，最后一行为摘要。

@@ -11,7 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Settings opens with a sidebar for its ten groups. The main window opens at
   1100 × 840 where space allows. Appearance can remember its size, open it
-  maximized or show Optimize profiles in a dropdown.
+  maximized or show Optimize profiles in a dropdown, which a button beside
+  **Optimization profile** also switches.
+- **Resize** and **Largest file size** are highlighted while they differ from
+  the default.
 - Integrations offers Explorer and user PATH controls on Windows. The MCP
   configuration includes folder pickers and optional read and replacement
   permissions, and can use the command name once it is in PATH.
@@ -62,7 +65,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Sizes of waiting files.** Files show their size as soon as they are added,
   and can be sorted by it.
 - **Names with placeholders.** Copies can have a suffix such as `-{size}` or a
-  whole name such as `{date}_{name}`. Also `--name` and `name_pattern`.
+  whole name such as `{date}_{name}`. Placeholders cover the date
+  and its parts, size, folder, profile, quality, score, both formats, camera,
+  lens, ISO, aperture and focal length, and `{phone_name}` gives names such as
+  `IMG_20260714_183005`. A date, folder, camera, lens or size that the original
+  name already has is not repeated. The field has a menu of ready-made names.
+  Also `--name` and `name_pattern`.
 
 ### Changed
 

@@ -337,3 +337,68 @@ fn hostile_metadata_stays_cheap() {
     }
     assert_eq!(found.inflated, MAX_METADATA);
 }
+
+#[test]
+fn shots_name_the_camera_and_skip_unset_values() {
+    // IFD0 with maker, model and the EXIF directory, which has the lens and
+    // three numbers.
+    let tiff = |make: &[u8], model: &[u8], iso: u16, aperture: (u32, u32), focal: (u32, u32)| {
+        let lens = b"50mm F1.8\0";
+        let (main, exif) = (8, 50);
+        let values = exif + 2 + 4 * 12 + 4;
+        let mut texts: Vec<u8> = Vec::new();
+        let mut put = |bytes: &[u8]| {
+            let at = values + texts.len() as u32;
+            texts.extend(bytes);
+            (bytes.len() as u32, at)
+        };
+        let (make, model, lens) = (put(make), put(model), put(lens));
+        let mut ratio = |(a, b): (u32, u32)| put(&[a.to_le_bytes(), b.to_le_bytes()].concat()).1;
+        let (aperture, focal) = (ratio(aperture), ratio(focal));
+        let mut out = b"II*\0".to_vec();
+        out.extend(u32::to_le_bytes(main));
+        let mut directory = |entries: &[(u16, u16, u32, u32)]| {
+            out.extend((entries.len() as u16).to_le_bytes());
+            for (tag, kind, count, value) in entries {
+                out.extend(tag.to_le_bytes());
+                out.extend(kind.to_le_bytes());
+                out.extend(count.to_le_bytes());
+                out.extend(value.to_le_bytes());
+            }
+            out.extend([0; 4]);
+        };
+        directory(&[
+            (0x010F, 2, make.0, make.1),
+            (0x0110, 2, model.0, model.1),
+            (0x8769, 4, 1, exif),
+        ]);
+        directory(&[
+            (0x829D, 5, 1, aperture),
+            (0x8827, 3, 1, iso.into()),
+            (0x920A, 5, 1, focal),
+            (0xA434, 2, lens.0, lens.1),
+        ]);
+        out.extend(texts);
+        out
+    };
+    let some = |s: &str| Some(s.to_owned());
+    let data = tiff(b"Maker\0", b"X-10\0", 100, (178, 100), (50, 1));
+    assert_eq!(
+        exif::shot(&data),
+        Some(Shot {
+            camera: some("Maker X-10"),
+            lens: some("50mm F1.8"),
+            iso: some("100"),
+            aperture: some("1.8"),
+            focal: some("50"),
+        })
+    );
+    for cut in 0..data.len() {
+        let _ = exif::shot(&data[..cut]);
+    }
+    // The maker is not repeated, and zero or 0/0 is no value.
+    let data = tiff(b"NIKON CORPORATION\0", b"NIKON D850\0", 0, (0, 0), (0, 1));
+    let shot = exif::shot(&data).expect("readable");
+    assert_eq!(shot.camera, some("NIKON D850"));
+    assert_eq!((shot.iso, shot.aperture, shot.focal), (None, None, None));
+}

@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use serde::{Deserialize, Serialize};
 use svelpix_core::{ExportFormat, ExportOptions, OptimizationPolicy, Profile};
 
+use crate::naming::profile_text;
 use crate::settings::{
     BackupMode, ConvertDestination, ConvertSettings, CopyDestination, Settings, SettingsStore,
     backup_folder_name, default_copy_suffix,
@@ -46,6 +47,16 @@ pub enum RequestError {
 /// the Lossless profile for formats that can be either.
 pub fn is_lossless_conversion(format: ExportFormat, profile: Profile) -> bool {
     format.always_lossless() || (format.supports_lossless() && profile == Profile::Lossless)
+}
+
+/// The profile a conversion really uses: Lossless for lossless copies,
+/// otherwise a scored one.
+fn conversion_profile(format: ExportFormat, profile: Profile) -> Profile {
+    if is_lossless_conversion(format, profile) {
+        Profile::Lossless
+    } else {
+        scored_profile(profile)
+    }
 }
 
 /// The scored profile for formats without lossless coding: Lossless falls
@@ -106,6 +117,33 @@ impl Settings {
                 .get(name)
                 .map(|custom| Profile::Custom(*custom)),
         }
+    }
+
+    /// Name of the saved custom profile with these values, `preferred` first.
+    fn custom_name(&self, profile: Profile, preferred: Option<&String>) -> Option<String> {
+        let Profile::Custom(custom) = profile else {
+            return None;
+        };
+        preferred
+            .and_then(|name| self.custom_profiles.get_key_value(name))
+            .into_iter()
+            .chain(&self.custom_profiles)
+            .find(|(_, saved)| **saved == custom)
+            .map(|(name, _)| name.clone())
+    }
+
+    /// What `{profile}` stands for in the names of optimized copies.
+    pub fn copy_profile_text(&self) -> String {
+        let profile = self.selected_profile();
+        let name = self.custom_name(profile, self.active_custom.as_ref());
+        profile_text(profile, name.as_deref())
+    }
+
+    /// What `{profile}` stands for in the names of converted copies.
+    pub fn convert_profile_text(&self) -> String {
+        let profile = conversion_profile(self.convert.format, self.convert_profile());
+        let name = self.custom_name(profile, self.convert.active_custom.as_ref());
+        profile_text(profile, name.as_deref())
     }
 
     /// Optimized copies go next to their sources.
@@ -173,6 +211,7 @@ impl Settings {
         };
         let mut req = BatchRequest {
             name_pattern,
+            profile_name: self.custom_name(profile, self.active_custom.as_ref()),
             output_dir: self.copy_output_dir().cloned(),
             copy_suffix,
             policy: OptimizationPolicy {
@@ -263,13 +302,13 @@ impl Settings {
             output_dir,
             copy_suffix,
             name_pattern,
+            profile_name: self.custom_name(
+                conversion_profile(format, profile),
+                settings.active_custom.as_ref(),
+            ),
             policy: OptimizationPolicy {
                 codecs: self.codecs,
-                profile: if options.lossless {
-                    Profile::Lossless
-                } else {
-                    scored
-                },
+                profile: conversion_profile(format, profile),
                 strip_metadata: settings.strip_metadata,
                 strip_location: settings.strip_location,
                 discard_hdr: settings.discard_hdr,
@@ -288,6 +327,31 @@ mod tests {
 
     fn roots() -> Vec<PathBuf> {
         vec![PathBuf::from("photo.jpg")]
+    }
+
+    #[test]
+    fn custom_profiles_are_named_in_requests() {
+        let mut s = Settings::default();
+        let custom = svelpix_core::CustomProfile::default();
+        s.custom_profiles.insert("A".into(), custom);
+        s.custom_profiles.insert("B".into(), custom);
+        let name = |s: &Settings, profile| {
+            let request = s.optimize_request(roots(), profile).expect("request");
+            request.profile_name
+        };
+        assert_eq!(name(&s, Profile::Balanced), None);
+        assert_eq!(name(&s, Profile::Custom(custom)).as_deref(), Some("A"));
+        s.active_custom = Some("B".into());
+        assert_eq!(name(&s, Profile::Custom(custom)).as_deref(), Some("B"));
+        assert_eq!(s.copy_profile_text(), "B");
+        // A lossless format does not use the chosen profile.
+        s.convert.active_custom = Some("B".into());
+        s.convert.format = ExportFormat::Png;
+        let request = s
+            .convert_request(roots(), ExportFormat::Png, Profile::Custom(custom))
+            .expect("request");
+        assert_eq!(request.profile_name, None);
+        assert_eq!(s.convert_profile_text(), "lossless");
     }
 
     #[test]
@@ -411,7 +475,7 @@ mod tests {
         assert!(!req.policy.strip_location, "Convert has its own choice");
         assert!(!req.policy.reoptimize_copies);
 
-        s.name_pattern = "{camera}".into();
+        s.name_pattern = "{unknown}".into();
         assert_eq!(optimize(&s).err(), Some(RequestError::InvalidName));
     }
 

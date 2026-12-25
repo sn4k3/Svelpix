@@ -62,7 +62,7 @@ cli-help-optimize-arg-workers = Threads de traitement (0 = automatique).
 cli-help-optimize-arg-quiet = Afficher uniquement le résumé.
 cli-help-optimize-arg-no_history = Ne pas lire ni écrire l’historique local cette fois.
 cli-help-optimize-arg-max_size = Taille maximale de la copie, par exemple 500KB ou 2MB. Les copies encore trop grandes sont encodées avec une qualité plus basse. Incompatible avec --replace.
-cli-help-optimize-arg-name = Suffixe des copies, comme -web, ou leur nom complet s’il contient {"{name}"}. Également {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. L’extension est ajoutée.
+cli-help-optimize-arg-name = Suffixe des copies, comme -web, ou leur nom complet s’il contient {"{name}"}. Également {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. L’extension est ajoutée.
 cli-help-optimize-arg-unsigned_copies = Créer des copies non signées sans les certificats C2PA compatibles de l’appareil. Incompatible avec --replace.
 cli-help-optimize-arg-unsigned_in_place = Avec --replace : retire les certificats C2PA pris en charge des originaux remplacés. Seule une sauvegarde conserve la photo signée. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = Mémoire totale en Mio (8192 par défaut). Les grandes photos réduisent le parallélisme. Celles dépassant la limite sont ignorées avec RESOURCE_LIMIT.
@@ -138,7 +138,7 @@ cli-help-export-arg-max_height = Hauteur maximale en pixels (0 = illimitée). N�
 cli-help-export-arg-min_score = Score SSIMULACRA2 minimal de l’encodage par rapport à l’image redimensionnée (50–100).
 cli-help-export-arg-no_recursive = Ne pas parcourir les sous-dossiers.
 cli-help-export-arg-max_size = Taille maximale de la copie, par exemple 500KB ou 2MB. La qualité est réduite jusqu’à respecter la limite ; les dimensions ne changent pas.
-cli-help-export-arg-name = Suffixe des copies, comme -web, ou leur nom complet s’il contient {"{name}"}. Également {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. L’extension est ajoutée.
+cli-help-export-arg-name = Suffixe des copies, comme -web, ou leur nom complet s’il contient {"{name}"}. Également {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. L’extension est ajoutée.
 cli-help-export-arg-dry_run = Évaluer en mémoire ; ne rien écrire.
 cli-help-export-arg-json = Afficher un seul document JSON versionné à la fin.
 cli-help-export-arg-jsonl = Diffuser du JSON Lines : un résultat par fichier, puis une ligne de résumé.

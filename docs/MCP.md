@@ -200,8 +200,11 @@ The default is to create copies.
   GPS and the place fields of XMP and IPTC) and keep the other metadata. A
   file whose location cannot be removed is skipped.
 - `name_pattern` (optional, 1–128 characters): a suffix for the copies, such
-  as `-web`, or their whole name when it has `{name}`. Both can use `{date}`,
-  `{time}`, `{width}`, `{height}`, `{size}`, `{quality}` and `{format}`
+  as `-web`, or their whole name when it has `{name}` or `{phone_name}`. Both
+  can use `{date}`, `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`,
+  `{minute}`, `{second}`, `{width}`, `{height}`, `{size}`,
+  `{folder}`, `{profile}`, `{quality}`, `{score}`, `{format}`,
+  `{original_format}`, `{camera}`, `{lens}`, `{iso}`, `{aperture}` and `{focal}`
   ([meanings](USER_GUIDE.md#naming-copies)). A folder or an unknown
   placeholder is an invalid-params error.
 - `max_bytes` and `name_pattern` apply to copies and are refused with

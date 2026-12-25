@@ -160,7 +160,7 @@ pub const COPY_LIMIT_RANGE: (u64, u64) = (1_000, 1_000_000_000);
 /// Name or suffix to use for copies, or `None` for the usual names. A suffix
 /// may start with a space, such as ` (web)`.
 fn pattern(text: &str) -> Option<String> {
-    let text = if text.contains("{name}") {
+    let text = if crate::naming::is_whole_name(text) {
         text.trim()
     } else {
         text.trim_end()

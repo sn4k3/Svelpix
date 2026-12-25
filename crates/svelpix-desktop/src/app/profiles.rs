@@ -391,6 +391,28 @@ impl SvelpixApp {
             })
     }
 
+    /// Switches the profiles between a list and a dropdown. The icon and the
+    /// label say what the button changes to.
+    pub(super) fn profile_view_button(&self, cx: &Context<Self>) -> Button {
+        let (icon, key) = if self.settings.profile_dropdown {
+            (Symbol::List, "profile-show-list")
+        } else {
+            (Symbol::SquareChevronDown, "settings-profile-dropdown")
+        };
+        let label = self.t(key);
+        Button::new("profile-view")
+            .xsmall()
+            .ghost()
+            .icon(Icon::new(icon).small())
+            .accessibility_label(label.clone())
+            .tooltip(label)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.settings.profile_dropdown = !this.settings.profile_dropdown;
+                this.save();
+                cx.notify();
+            }))
+    }
+
     pub(super) fn profile_dropdown(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
         use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
         use svelpix_runtime::request::ProfileChoice;

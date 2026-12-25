@@ -12,6 +12,7 @@ blake3.workspace = true
 directories.workspace = true
 jiff.workspace = true
 notify.workspace = true
+regex.workspace = true
 svelpix-core.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

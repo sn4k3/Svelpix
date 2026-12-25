@@ -1590,8 +1590,10 @@ impl SvelpixApp {
                     .when(compact, |panel| panel.gap_2())
                     .child(
                         h_flex()
-                            .justify_between()
+                            .gap_1()
                             .child(section("label-profile"))
+                            .child(self.profile_view_button(cx))
+                            .child(div().flex_1())
                             .child(
                                 Button::new("new-profile")
                                     .small()

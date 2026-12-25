@@ -74,7 +74,7 @@ cli-help-optimize-arg-workers = 작업자 스레드 수(0 = 자동).
 cli-help-optimize-arg-quiet = 요약만 출력합니다.
 cli-help-optimize-arg-no_history = 이번 실행에서는 로컬 기록을 읽거나 쓰지 않습니다.
 cli-help-optimize-arg-max_size = 사본의 최대 크기(예: 500KB, 2MB). 여전히 더 큰 사본은 맞을 때까지 품질을 낮춰 인코딩합니다. --replace와 함께 사용할 수 없습니다.
-cli-help-optimize-arg-name = -web 과 같은 사본의 접미사 또는 {"{name}"} 이(가) 포함된 전체 이름. {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"} 도 사용할 수 있습니다. 확장자는 자동으로 붙습니다.
+cli-help-optimize-arg-name = -web 과 같은 사본의 접미사 또는 {"{name}"} 이(가) 포함된 전체 이름. {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"} 도 사용할 수 있습니다. 확장자는 자동으로 붙습니다.
 cli-help-optimize-arg-unsigned_copies = 지원되는 카메라 C2PA 자격 증명을 제외하여 서명 없는 사본을 만듭니다. --replace와 함께 사용할 수 없습니다.
 cli-help-optimize-arg-unsigned_in_place = --replace와 함께: 바꾼 원본에서 지원되는 카메라 C2PA 자격 증명을 제외합니다. 서명된 사진은 백업에만 남습니다. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 모든 작업자가 한꺼번에 사용할 수 있는 작업 메모리(MiB, 기본값 8192). 큰 사진은 동시에 처리하는 파일 수를 줄여 실행하며, 전체 예산보다 많은 메모리가 필요한 사진은 RESOURCE_LIMIT으로 건너뜁니다.
@@ -161,7 +161,7 @@ cli-help-export-arg-max_height = 최대 높이(픽셀, 0 = 제한 없음). 확�
 cli-help-export-arg-min_score = 크기를 조정한 이미지 대비 인코딩 결과의 최소 SSIMULACRA2 점수(50–100).
 cli-help-export-arg-no_recursive = 하위 폴더를 탐색하지 않습니다.
 cli-help-export-arg-max_size = 사본의 최대 크기(예: 500KB, 2MB). 사본이 맞을 때까지 품질을 낮추며 이미지 치수는 바꾸지 않습니다.
-cli-help-export-arg-name = -web 과 같은 사본의 접미사 또는 {"{name}"} 이(가) 포함된 전체 이름. {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"} 도 사용할 수 있습니다. 확장자는 자동으로 붙습니다.
+cli-help-export-arg-name = -web 과 같은 사본의 접미사 또는 {"{name}"} 이(가) 포함된 전체 이름. {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"} 도 사용할 수 있습니다. 확장자는 자동으로 붙습니다.
 cli-help-export-arg-dry_run = 메모리에서 평가하고 아무것도 쓰지 않습니다.
 cli-help-export-arg-json = 마지막에 버전이 지정된 JSON 문서 하나를 출력합니다.
 cli-help-export-arg-jsonl = JSON Lines를 스트리밍합니다. 파일마다 결과 한 줄, 마지막에 요약 한 줄.

@@ -339,6 +339,9 @@ pub struct BatchRequest {
     /// of `copy_suffix`. Folders are kept. Ignored for
     /// in-place runs. Earlier copies are not recognized by such a name.
     pub name_pattern: Option<String>,
+    /// Text for `{profile}` in `name_pattern`: the name of a custom profile or
+    /// an export preset. `None` uses the id of `policy.profile`.
+    pub profile_name: Option<String>,
     pub policy: OptimizationPolicy,
     pub dry_run: bool,
     pub collision: CollisionPolicy,
@@ -1073,6 +1076,7 @@ fn process_inner(
                 modified: before.modified,
                 bytes: &o.bytes,
                 quality: r.quality,
+                score: r.score,
                 converted: None,
             };
             match copy.write(precommit) {
@@ -1149,6 +1153,7 @@ struct Copy<'a> {
     bytes: &'a [u8],
     /// `None` for lossless copies.
     quality: Option<u8>,
+    score: Option<f64>,
     /// The format of a conversion, which decides the extension.
     converted: Option<ExportFormat>,
 }
@@ -1205,17 +1210,30 @@ impl Copy<'_> {
             None => path.extension(),
         };
         let mut name = if let Some(pattern) = &self.req.name_pattern {
-            let format = extension
-                .map(|e| e.to_string_lossy().to_lowercase())
-                .unwrap_or_default();
-            let values = NameValues::new(
+            let lower = |extension: Option<&OsStr>| {
+                extension
+                    .map(|e| e.to_string_lossy().to_lowercase())
+                    .unwrap_or_default()
+            };
+            // A relative path may not name its folder.
+            let full = std::path::absolute(path).ok();
+            let folder = full.as_deref().and_then(Path::parent);
+            let source = svelpix_core::details::facts(self.source);
+            let profile =
+                naming::profile_text(self.req.policy.profile, self.req.profile_name.as_deref());
+            let values = NameValues {
                 stem,
-                self.source,
-                self.modified,
-                self.bytes,
-                self.quality,
-                &format,
-            );
+                folder: folder.and_then(Path::file_name).map(OsStr::to_string_lossy),
+                taken: source.taken,
+                shot: source.shot,
+                modified: self.modified,
+                size: svelpix_core::details::facts(self.bytes).size,
+                profile: &profile,
+                quality: self.quality,
+                score: self.score,
+                format: &lower(extension),
+                original_format: &lower(path.extension()),
+            };
             naming::render(pattern, &values)?
         } else {
             let mut name = stem.to_os_string();
@@ -1334,6 +1352,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
         bytes: &e.bytes,
         // Lossless copies report the top quality and a perfect score.
         quality: (e.quality < 100 || e.score < 100.0).then_some(e.quality),
+        score: Some(e.score),
         converted: conversion.then_some(target),
     };
     match copy.write(|| source_unchanged(path, j.before, j.cancel)) {
@@ -1405,6 +1424,7 @@ mod copy_name_tests {
                 modified: None,
                 bytes: &[],
                 quality: Some(80),
+                score: None,
                 converted,
             }
             .name()
@@ -1422,6 +1442,16 @@ mod copy_name_tests {
         assert_eq!(same("a.jpg", ""), None);
         assert_eq!(name("a.webp", "", None, webp), None);
         assert_eq!(name("a.b.jpg", "", None, webp).as_deref(), Some("a.b.webp"));
+        assert_eq!(
+            name(
+                "C:/My album/x.HEIC",
+                "",
+                Some("{folder} {name} {original_format}"),
+                webp
+            )
+            .as_deref(),
+            Some("My album x heic.webp")
+        );
         // A pattern replaces the suffix and keeps or changes the extension.
         let pattern = Some("{format}-{name}.v2-q{quality}");
         assert_eq!(

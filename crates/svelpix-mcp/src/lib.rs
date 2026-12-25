@@ -279,8 +279,12 @@ pub struct OptimizeRequest {
     pub reoptimize_copies: bool,
     /// Suffix for the copies, such as `-web`, or their whole name when it has
     /// `{name}`, such as `{date}_{name}`. Placeholders: `{name}`, `{date}`,
-    /// `{time}`, `{width}`, `{height}`, `{size}` (width x height), `{quality}`
-    /// and `{format}`. No folders or extension. Copies only.
+    /// `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`,
+    /// `{second}`, `{phone_name}` (a whole name such as
+    /// `IMG_20260714_183005`), `{width}`, `{height}`, `{size}`
+    /// (width x height), `{folder}`, `{profile}`, `{quality}`, `{score}`,
+    /// `{format}`, `{original_format}`, `{camera}`, `{lens}`, `{iso}`,
+    /// `{aperture}` and `{focal}`. No folders or extension. Copies only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(length(min = 1, max = 128))]
     pub name_pattern: Option<String>,
@@ -564,8 +568,12 @@ pub struct ExportRequest {
     pub strip_location: bool,
     /// Suffix for the copies, such as `-web`, or their whole name when it has
     /// `{name}`, such as `{name}-{size}`. Placeholders: `{name}`, `{date}`,
-    /// `{time}`, `{width}`, `{height}`, `{size}` (width x height), `{quality}`
-    /// and `{format}`. No folders or extension.
+    /// `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`,
+    /// `{second}`, `{phone_name}` (a whole name such as
+    /// `IMG_20260714_183005`), `{width}`, `{height}`, `{size}`
+    /// (width x height), `{folder}`, `{profile}`, `{quality}`, `{score}`,
+    /// `{format}`, `{original_format}`, `{camera}`, `{lens}`, `{iso}`,
+    /// `{aperture}` and `{focal}`. No folders or extension.
     #[serde(default)]
     #[schemars(length(min = 1, max = 128))]
     pub name_pattern: Option<String>,
@@ -1621,7 +1629,7 @@ mod tests {
             strip_location: true,
             ..optimize_req(&["a.jpg"], "fit")
         };
-        for bad in ["", "../{name}", "{name}{camera}"] {
+        for bad in ["", "../{name}", "{name}{unknown}"] {
             assert!(s.optimize_t(Parameters(fit(bad))).await.is_err(), "{bad}");
         }
         let mut zero = fit("{name}");

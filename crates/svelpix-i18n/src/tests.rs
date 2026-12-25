@@ -145,7 +145,30 @@ fn every_message_formats_without_raw_keys() {
                 || (k.starts_with("cli-help-") && k.ends_with("-arg-name"))
             {
                 for p in [
-                    "name", "date", "time", "width", "height", "size", "quality", "format",
+                    "name",
+                    "phone_name",
+                    "date",
+                    "time",
+                    "year",
+                    "month",
+                    "day",
+                    "hour",
+                    "minute",
+                    "second",
+                    "folder",
+                    "score",
+                    "original_format",
+                    "camera",
+                    "lens",
+                    "iso",
+                    "aperture",
+                    "focal",
+                    "width",
+                    "height",
+                    "size",
+                    "profile",
+                    "quality",
+                    "format",
                 ] {
                     let p = format!("{{{p}}}");
                     assert!(rest.contains(&p), "{}: {k} lacks {p}", l.tag);

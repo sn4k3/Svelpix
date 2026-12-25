@@ -226,6 +226,34 @@ impl SvelpixApp {
             })
     }
 
+    /// A section title that stands out, with an icon, while its setting is
+    /// `changed` from the default.
+    pub(super) fn option_title(
+        &self,
+        key: &'static str,
+        changed: bool,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
+        let theme = cx.theme();
+        h_flex()
+            .gap_1()
+            .text_sm()
+            .font_weight(FontWeight::SEMIBOLD)
+            .when(changed, |row| {
+                let tip = self.t("option-changed");
+                row.text_color(theme.primary).child(
+                    div()
+                        .id(ElementId::from(format!("{key}-changed")))
+                        .child(Icon::new(Symbol::SlidersHorizontal).small())
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
+                                .build(window, cx)
+                        }),
+                )
+            })
+            .child(self.t(key))
+    }
+
     pub(super) fn info_switch_row(&self, key: &str, switch: Switch) -> gpui_kit::Div {
         let label = self.t(key);
         h_flex()

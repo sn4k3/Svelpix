@@ -184,8 +184,11 @@ struct OptimizeArgs {
     #[arg(long, value_name = "SIZE", value_parser = parse_size, conflicts_with = "replace")]
     max_size: Option<u64>,
     /// Suffix for the copies, such as -web, or their whole name when it has
-    /// {name}. Also {date}, {time}, {width}, {height}, {size}, {quality} and
-    /// {format}. The extension is added.
+    /// {name} or {phone_name} (IMG_20260714_183005). Also {date}, {time},
+    /// {year}, {month}, {day}, {hour}, {minute}, {second}, {width}, {height},
+    /// {size}, {folder}, {profile}, {quality}, {score}, {format},
+    /// {original_format}, {camera}, {lens}, {iso}, {aperture} and {focal}.
+    /// The extension is added.
     #[arg(long, value_name = "PATTERN", value_parser = parse_name, allow_hyphen_values = true, conflicts_with = "replace")]
     name: Option<String>,
     /// Do not read or write the local history for this run.
@@ -1182,8 +1185,11 @@ struct ExportArgs {
     #[arg(long, value_name = "SIZE", value_parser = parse_size)]
     max_size: Option<u64>,
     /// Suffix for the copies, such as -web, or their whole name when it has
-    /// {name}. Also {date}, {time}, {width}, {height}, {size}, {quality} and
-    /// {format}. The extension is added.
+    /// {name} or {phone_name} (IMG_20260714_183005). Also {date}, {time},
+    /// {year}, {month}, {day}, {hour}, {minute}, {second}, {width}, {height},
+    /// {size}, {folder}, {profile}, {quality}, {score}, {format},
+    /// {original_format}, {camera}, {lens}, {iso}, {aperture} and {focal}.
+    /// The extension is added.
     #[arg(long, value_name = "PATTERN", value_parser = parse_name, allow_hyphen_values = true)]
     name: Option<String>,
     /// Do not recurse into subfolders.
@@ -1337,6 +1343,7 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         roots: args.paths.clone(),
         recursive: !args.no_recursive,
         output_dir: Some(args.output.clone()),
+        profile_name: Some(preset.id().replace('_', "-")),
         policy: args.batch.policy(Profile::Balanced, false),
         dry_run: args.dry_run,
         collision: CollisionPolicy::Rename,

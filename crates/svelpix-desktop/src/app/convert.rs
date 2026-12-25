@@ -503,7 +503,11 @@ impl SvelpixApp {
                         ),
                     )
                     .child(divider())
-                    .child(section("label-resize"))
+                    .child({
+                        let choice = settings.active_resize.as_ref();
+                        let resizing = self.settings.resize_rules(choice).is_some();
+                        self.option_title("label-resize", resizing, cx)
+                    })
                     .child(self.render_resize_picker(Worklist::Convert, cx))
                     .child(self.render_copy_limit(Worklist::Convert, cx))
                     .child(divider())

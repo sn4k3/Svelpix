@@ -78,7 +78,7 @@ cli-help-optimize-arg-workers = Werkthreads (0 = automatisch).
 cli-help-optimize-arg-quiet = Alleen de samenvatting weergeven.
 cli-help-optimize-arg-no_history = De lokale geschiedenis voor deze uitvoering niet lezen of schrijven.
 cli-help-optimize-arg-max_size = Maximale grootte van een kopie, zoals 500KB of 2MB. Kopieën die nog groter zijn, worden met lagere kwaliteit gecodeerd tot ze passen. Niet te combineren met --replace.
-cli-help-optimize-arg-name = Achtervoegsel van de kopieën, zoals -web, of hun volledige naam als die {"{name}"} bevat. Ook {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. De extensie wordt toegevoegd.
+cli-help-optimize-arg-name = Achtervoegsel van de kopieën, zoals -web, of hun volledige naam als die {"{name}"} bevat. Ook {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. De extensie wordt toegevoegd.
 cli-help-optimize-arg-unsigned_copies = Ongetekende kopieën maken door ondersteunde C2PA-gegevens van de camera weg te laten. Niet combineerbaar met --replace.
 cli-help-optimize-arg-unsigned_in_place = Met --replace: ondersteunde C2PA-gegevens van de camera weglaten uit de vervangen originelen. Alleen een back-up bewaart de ondertekende foto. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = Werkgeheugen dat alle werkers tegelijk mogen gebruiken, in MiB (standaard 8192). Grote foto’s draaien dan met minder bestanden parallel; een foto die meer nodig heeft dan het hele budget wordt overgeslagen met RESOURCE_LIMIT.
@@ -168,7 +168,7 @@ cli-help-export-arg-max_height = Maximale hoogte in pixels (0 = onbeperkt). Verg
 cli-help-export-arg-min_score = Minimale SSIMULACRA2-score van de codering ten opzichte van de verkleinde afbeelding (50–100).
 cli-help-export-arg-no_recursive = Submappen niet doorlopen.
 cli-help-export-arg-max_size = Maximale grootte van een kopie, zoals 500KB of 2MB. De kwaliteit wordt verlaagd tot de kopie past; de afmetingen niet.
-cli-help-export-arg-name = Achtervoegsel van de kopieën, zoals -web, of hun volledige naam als die {"{name}"} bevat. Ook {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. De extensie wordt toegevoegd.
+cli-help-export-arg-name = Achtervoegsel van de kopieën, zoals -web, of hun volledige naam als die {"{name}"} bevat. Ook {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. De extensie wordt toegevoegd.
 cli-help-export-arg-dry_run = In het geheugen beoordelen; niets schrijven.
 cli-help-export-arg-json = Aan het einde één geversioneerd JSON-document weergeven.
 cli-help-export-arg-jsonl = JSON Lines streamen: één resultaat per bestand, daarna een samenvattingsregel.

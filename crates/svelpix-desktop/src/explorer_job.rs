@@ -86,13 +86,19 @@ pub fn handle(request: &Path) -> io::Result<Option<Launch>> {
         return in_app(open, Some("explorer-profile-missing"));
     };
     let roots = request.paths.iter().map(Into::into).collect();
-    let batch = match prepare(&settings, &command, profile, roots) {
+    let mut batch = match prepare(&settings, &command, profile, roots) {
         Ok(batch) => batch,
         Err(error) => {
             let key = request_error_key(error, open == Open::Convert);
             return in_app(open, Some(key));
         }
     };
+    // Several custom profiles can have the same values.
+    if let ProfileChoice::Custom(name) = choice
+        && batch.profile_name.is_some()
+    {
+        batch.profile_name = Some(name.clone());
+    }
     let replacement = if open == Open::Queue && settings.replace_originals {
         if store.is_none() {
             return in_app(open, Some("replace-store-required"));

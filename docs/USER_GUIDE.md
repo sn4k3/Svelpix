@@ -298,29 +298,73 @@ an email that refuses larger files. Choose one of the sizes from 100 KB to
 - APNG and animated WebP copies over the limit are skipped with
   `SIZE_LIMIT_NOT_MET` after their normal optimization.
 - The limit applies to copies, not to replaced originals.
+- The titles of **Resize** and **Largest file size** are highlighted, with an
+  icon, while a new size or a limit is in use.
 
 ### Naming copies
 
 **Name or suffix**, under **Output**, decides what copies are called. The
 example below the field shows the result.
 
-- Text without `{name}` is a suffix: `-web` gives `IMG_1234-web.jpg`.
+- Text without `{name}` or `{phone_name}` is a suffix: `-web` gives `IMG_1234-web.jpg`.
 - Text with `{name}` is the whole name: `{date}_{name}` gives
   `2026-12-24_IMG_1234.jpg`.
 - Empty gives the usual name: the suffix `-svelpix` for optimized copies in
   the same folder, and the original name for conversions and for copies in
   another folder.
 
+The arrow in the field opens a menu of ready-made names, each with an example.
+Choosing one fills in the field, which you can still edit:
+
+| Choice | Pattern |
+| --- | --- |
+| **Default** | Empty: the usual name |
+| **Profile** | `-{profile}` |
+| **Profile and quality** | `-{profile}-q{quality}` |
+| **Profile and score** | `-{profile}-s{score}` |
+| **Dimensions** | `-{size}` |
+| **Date and name** | `{date}_{name}` |
+| **Date, time and name** | `{date}_{time}_{name}` |
+| **Phone style** | `{phone_name}` |
+| **Folder and name** | `{folder}_{name}` |
+| **Camera and name** | `{camera}_{name}` |
+
 Suffixes and names can use any of these:
 
 | Placeholder | Becomes |
 | --- | --- |
 | `{name}` | The original name, without its extension. |
-| `{date}`, `{time}` | When the photo was taken, such as `2026-12-24` and `18-30-05`. Without a camera date, when the file was last changed. |
+| `{phone_name}` | A whole name like those of phones, such as `IMG_20261224_183005`. It does not keep the original name. |
+| `{date}`, `{time}` | When the photo was taken, such as `2026-12-24` and `18-30-05`. Without a camera date, the date in the file name; without that, when the file was last changed. |
+| `{year}`, `{month}`, `{day}` | The parts of that date, for your own order: `{year}{month}{day}` gives `20261224`. |
+| `{hour}`, `{minute}`, `{second}` | The parts of that time: `{hour}{minute}{second}` gives `183005`. |
 | `{width}`, `{height}` | The size of the copy in pixels, as displayed. |
 | `{size}` | Both, as in `1920x1080`. |
+| `{folder}` | The name of the folder the original is in. |
+| `{profile}` | The profile used, such as `balanced` or `web-sharing`, or the name of your custom profile. Conversions to a lossless format give `lossless`. Exports from the command line or MCP give their preset, such as `web`. |
 | `{quality}` | The quality used, or `lossless`. |
+| `{score}` | The SSIMULACRA2 score as a whole number, or `lossless`. |
 | `{format}` | The format's extension, such as `jpg`. |
+| `{original_format}` | The original's extension, such as `heic`. |
+| `{camera}`, `{lens}` | The camera's maker and model, and the lens. |
+| `{iso}`, `{aperture}`, `{focal}` | Numbers only, such as `100`, `1.8` and `50`. Write the rest yourself: `f{aperture} {focal}mm`. |
+
+A photo without camera, lens or exposure data gives `unknown` for that part.
+These values come from the original, so they appear in the name even when
+**Remove metadata** is on. Long names of folders, profiles, cameras and lenses
+are cut to 64 characters, and characters that file names cannot have become `-`.
+
+`{name}` leaves out what the pattern already writes, so nothing appears twice:
+
+| Original | Pattern | Copy |
+| --- | --- | --- |
+| `IMG_20261224_183005.jpg` | `{date}_{name}` | `2026-12-24_IMG_183005.jpg` |
+| `IMG_20261224_183005.jpg` | `{date}_{time}_{name}` | `2026-12-24_18-30-05_IMG.jpg` |
+| `Holiday 001.jpg` in `Holiday` | `{folder}_{name}` | `Holiday_001.jpg` |
+
+This works for dates written year first, with or without separators, and for
+the folder, camera, lens and size. A date or time in the name that differs from
+the photo's is kept; times up to 5 seconds apart count as the same.
 
 For example, `-{size}` gives `IMG_1234-2560x1707.jpg`. The extension is added
 for you. A name cannot contain folders, and one that is taken gets a number.
@@ -680,7 +724,7 @@ shown disabled.
   immediately. **Save and restore window size** remembers the main window's
   last size and whether it was maximized. **Start maximized** always opens it
   maximized. **Show profiles in a dropdown** changes the profile selector in
-  Optimize. These three options are off by default.
+  Optimize, as does the button beside **Optimization profile**. These three options are off by default.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and three opt-in output
   options, all off by default and applied to copies and replaced originals

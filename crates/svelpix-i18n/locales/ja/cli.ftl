@@ -62,7 +62,7 @@ cli-help-optimize-arg-workers = ワーカースレッド数（0 = 自動）。
 cli-help-optimize-arg-quiet = 概要のみ表示。
 cli-help-optimize-arg-no_history = 今回はローカル履歴を読み書きしない。
 cli-help-optimize-arg-max_size = コピーの最大サイズ（500KB、2MB など）。超えるコピーは、収まるまで画質を下げてエンコードします。--replace とは併用できません。
-cli-help-optimize-arg-name = -web のようなコピーの接尾辞、または {"{name}"} を含む名前全体。{"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"} も使えます。拡張子は自動で付きます。
+cli-help-optimize-arg-name = -web のようなコピーの接尾辞、または {"{name}"} を含む名前全体。{"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"} も使えます。拡張子は自動で付きます。
 cli-help-optimize-arg-unsigned_copies = 対応するカメラの C2PA 資格情報を除いて署名なしコピーを作成。--replace と併用不可。
 cli-help-optimize-arg-unsigned_in_place = --replace と併用: 置き換えるオリジナルから対応するカメラの C2PA 資格情報を除きます。署名付きの写真はバックアップにのみ残ります。 ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = 合計作業メモリ（MiB、既定 8192）。大きな写真では並列数を減らし、単体で上限を超える場合は RESOURCE_LIMIT でスキップ。
@@ -138,7 +138,7 @@ cli-help-export-arg-max_height = 最大高さ（ピクセル、0 = 無制限）�
 cli-help-export-arg-min_score = 縮小後の画像に対するエンコードの最小 SSIMULACRA2 スコア（50–100）。
 cli-help-export-arg-no_recursive = サブフォルダーを検索しません。
 cli-help-export-arg-max_size = コピーの最大サイズ（500KB、2MB など）。収まるまで画質を下げます。画像の寸法は変わりません。
-cli-help-export-arg-name = -web のようなコピーの接尾辞、または {"{name}"} を含む名前全体。{"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"} も使えます。拡張子は自動で付きます。
+cli-help-export-arg-name = -web のようなコピーの接尾辞、または {"{name}"} を含む名前全体。{"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"} も使えます。拡張子は自動で付きます。
 cli-help-export-arg-dry_run = メモリ上で評価し、何も書き込みません。
 cli-help-export-arg-json = 最後にバージョン付き JSON ドキュメントを 1 つ出力します。
 cli-help-export-arg-jsonl = JSON Lines を逐次出力します（ファイルごとに 1 件、最後に概要の行）。

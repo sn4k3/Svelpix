@@ -7694,6 +7694,7 @@ dependencies = [
  "jiff 1.1.1",
  "notify",
  "png",
+ "regex",
  "rusqlite",
  "serde",
  "serde_json",

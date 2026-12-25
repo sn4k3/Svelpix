@@ -62,7 +62,7 @@ cli-help-optimize-arg-workers = Thread di lavoro (0 = automatico).
 cli-help-optimize-arg-quiet = Mostra solo il riepilogo.
 cli-help-optimize-arg-no_history = Non leggere né scrivere la cronologia locale per questa esecuzione.
 cli-help-optimize-arg-max_size = Dimensione massima della copia, ad esempio 500KB o 2MB. Le copie ancora più grandi vengono codificate con qualità inferiore finché non rientrano. Incompatibile con --replace.
-cli-help-optimize-arg-name = Suffisso delle copie, ad esempio -web, o il loro nome completo se contiene {"{name}"}. Anche {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. L’estensione viene aggiunta.
+cli-help-optimize-arg-name = Suffisso delle copie, ad esempio -web, o il loro nome completo se contiene {"{name}"}. Anche {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. L’estensione viene aggiunta.
 cli-help-optimize-arg-unsigned_copies = Crea copie non firmate senza credenziali C2PA supportate della fotocamera. Incompatibile con --replace.
 cli-help-optimize-arg-unsigned_in_place = Con --replace: omette le credenziali C2PA supportate della fotocamera dagli originali sostituiti. Solo un backup conserva la foto firmata. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = Memoria totale in MiB (8192 predefiniti). Le foto grandi riducono il parallelismo. Quelle oltre il limite vengono saltate con RESOURCE_LIMIT.
@@ -138,7 +138,7 @@ cli-help-export-arg-max_height = Altezza massima in pixel (0 = illimitata). Non 
 cli-help-export-arg-min_score = Punteggio SSIMULACRA2 minimo della codifica rispetto all’immagine ridimensionata (50–100).
 cli-help-export-arg-no_recursive = Non scorrere le sottocartelle.
 cli-help-export-arg-max_size = Dimensione massima della copia, ad esempio 500KB o 2MB. La qualità viene ridotta finché la copia non rientra; le dimensioni in pixel no.
-cli-help-export-arg-name = Suffisso delle copie, ad esempio -web, o il loro nome completo se contiene {"{name}"}. Anche {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. L’estensione viene aggiunta.
+cli-help-export-arg-name = Suffisso delle copie, ad esempio -web, o il loro nome completo se contiene {"{name}"}. Anche {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. L’estensione viene aggiunta.
 cli-help-export-arg-dry_run = Valuta in memoria; non scrive nulla.
 cli-help-export-arg-json = Stampa un unico documento JSON con versione alla fine.
 cli-help-export-arg-jsonl = Trasmetti JSON Lines: un risultato per file, poi una riga di riepilogo.

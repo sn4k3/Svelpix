@@ -62,7 +62,7 @@ cli-help-optimize-arg-workers = Arbeitsthreads (0 = automatisch).
 cli-help-optimize-arg-quiet = Nur Zusammenfassung ausgeben.
 cli-help-optimize-arg-no_history = Lokalen Verlauf diesmal weder lesen noch schreiben.
 cli-help-optimize-arg-max_size = Maximale Größe einer Kopie, etwa 500KB oder 2MB. Noch größere Kopien werden mit geringerer Qualität kodiert, bis sie passen. Nicht mit --replace möglich.
-cli-help-optimize-arg-name = Suffix der Kopien, etwa -web, oder ihr ganzer Name, wenn er {"{name}"} enthält. Außerdem {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. Die Endung wird ergänzt.
+cli-help-optimize-arg-name = Suffix der Kopien, etwa -web, oder ihr ganzer Name, wenn er {"{name}"} enthält. Außerdem {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. Die Endung wird ergänzt.
 cli-help-optimize-arg-unsigned_copies = Unsignierte Kopien ohne unterstützte C2PA-Kameranachweise erstellen. Unvereinbar mit --replace.
 cli-help-optimize-arg-unsigned_in_place = Mit --replace: unterstützte C2PA-Kameranachweise aus den ersetzten Originalen weglassen. Nur eine Sicherung behält das signierte Foto. ({ settings-jpeg-only })
 cli-help-optimize-arg-memory_budget_mib = Gesamtspeicher in MiB (Standard 8192). Große Fotos verringern die Parallelität. Fotos über dem Limit werden mit RESOURCE_LIMIT übersprungen.
@@ -138,7 +138,7 @@ cli-help-export-arg-max_height = Maximale Höhe in Pixeln (0 = unbegrenzt). Verg
 cli-help-export-arg-min_score = Minimaler SSIMULACRA2-Wert der Kodierung gegenüber dem verkleinerten Bild (50–100).
 cli-help-export-arg-no_recursive = Unterordner nicht durchsuchen.
 cli-help-export-arg-max_size = Maximale Größe einer Kopie, etwa 500KB oder 2MB. Die Qualität sinkt, bis die Kopie passt; die Abmessungen bleiben gleich.
-cli-help-export-arg-name = Suffix der Kopien, etwa -web, oder ihr ganzer Name, wenn er {"{name}"} enthält. Außerdem {"{date}"} {"{time}"} {"{width}"} {"{height}"} {"{size}"} {"{quality}"} {"{format}"}. Die Endung wird ergänzt.
+cli-help-export-arg-name = Suffix der Kopien, etwa -web, oder ihr ganzer Name, wenn er {"{name}"} enthält. Außerdem {"{phone_name}"} (IMG_20260714_183005) {"{date}"} {"{time}"} {"{year}"} {"{month}"} {"{day}"} {"{hour}"} {"{minute}"} {"{second}"} {"{width}"} {"{height}"} {"{size}"} {"{folder}"} {"{profile}"} {"{quality}"} {"{score}"} {"{format}"} {"{original_format}"} {"{camera}"} {"{lens}"} {"{iso}"} {"{aperture}"} {"{focal}"}. Die Endung wird ergänzt.
 cli-help-export-arg-dry_run = Im Speicher auswerten; nichts schreiben.
 cli-help-export-arg-json = Am Ende ein versioniertes JSON-Dokument ausgeben.
 cli-help-export-arg-jsonl = JSON Lines streamen: ein Ergebnis pro Datei, danach eine Zusammenfassungszeile.

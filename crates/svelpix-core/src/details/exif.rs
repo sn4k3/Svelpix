@@ -1,7 +1,7 @@
 //! EXIF and TIFF tags as readable rows. Unlike `svelpix_container::exif`,
 //! this reader is lenient: a damaged entry is left out.
 
-use super::{MAX_ROWS, MAX_TEXT_BYTES, Row, Value, clean, clean_str, named, raw};
+use super::{MAX_ROWS, MAX_TEXT_BYTES, Row, Shot, Value, clean, clean_str, named, raw};
 
 const MAX_ENTRIES: usize = 512;
 const MAX_IFDS: usize = 16;
@@ -550,6 +550,51 @@ pub fn taken(data: &[u8]) -> Option<[u16; 6]> {
             && minute < 60
             && second <= 60)
             .then_some(out)
+    })
+}
+
+/// The camera, lens and exposure of a photo.
+pub fn shot(data: &[u8]) -> Option<Shot> {
+    let (tiff, first) = Tiff::new(data)?;
+    let (main, _) = tiff.ifd(first)?;
+    let exif = main
+        .iter()
+        .find(|e| e.tag == EXIF_IFD)
+        .and_then(Entry::number)
+        .and_then(|at| tiff.ifd(at as usize))
+        .map(|(entries, _)| entries)
+        .unwrap_or_default();
+    let text = |entries: &[Entry<'_>], tag| {
+        let entry = entries.iter().find(|e| e.tag == tag && e.kind == 2)?;
+        // Some writers leave other text after the terminator.
+        let text = clean(entry.bytes.split(|b| *b == 0).next()?);
+        (!text.is_empty()).then_some(text)
+    };
+    // Lenses without contacts and unknown values are written as zero or 0/0.
+    let number = |tag| {
+        let value = exif.iter().find(|e| e.tag == tag)?.numbers().next()?;
+        let value = (value * 10.).round() / 10.;
+        (value > 0. && value < 1e6).then(|| plain(value))
+    };
+    let camera = match (text(&main, 0x010F), text(&main, 0x0110)) {
+        // Many models already start with the maker, as in "NIKON D850" by
+        // "NIKON CORPORATION".
+        (Some(make), Some(model)) => {
+            let first = |s: &str| s.split_whitespace().next().map(str::to_lowercase);
+            Some(if first(&make) == first(&model) {
+                model
+            } else {
+                format!("{make} {model}")
+            })
+        }
+        (make, model) => model.or(make),
+    };
+    Some(Shot {
+        camera,
+        lens: text(&exif, 0xA434),
+        iso: number(0x8827),
+        aperture: number(0x829D),
+        focal: number(0x920A),
     })
 }
 
