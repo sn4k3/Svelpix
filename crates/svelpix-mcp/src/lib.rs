@@ -516,7 +516,7 @@ pub struct ExportRequest {
     /// opt in automatically.
     #[serde(default)]
     pub convert: bool,
-    /// Require exact decoded pixels (PNG, WebP, JPEG XL, TIFF or BMP at 8 bits per channel).
+    /// Require exact decoded pixels. GIF supports this for animated sources.
     #[serde(default)]
     pub lossless: bool,
     /// Bounding box in pixels (0 = unlimited); overrides the preset. Never upscales.

@@ -4,6 +4,11 @@ use crate::resize::{Samples, from8, to8};
 use crate::{DecodedImage, PixelLayout};
 use webp::{Decoder, Encoder, WebPConfig};
 
+#[path = "animated_webp.rs"]
+mod animated;
+pub use animated::{AnimatedWebp, has_animation_flag};
+pub use animated::{encode_webp_frames, with_animation_metadata};
+
 const INVALID: Error = Error::Invalid("WebP");
 const ANIMATION: Error = Error::Unsupported("animated WebP");
 /// Lossless coding effort. 100 also tries every coding mode exhaustively,
@@ -102,7 +107,7 @@ pub fn encode(
     Ok(result)
 }
 
-/// `data` without top-level chunks of unknown kind, and how many were
+/// `data` without chunks of unknown kind, and how many were
 /// removed; `None` when there are none or the RIFF envelope is broken or
 /// followed by other data. Unknown chunks are ignorable by the WebP
 /// specification and nothing points to them by offset, so only the RIFF size
@@ -118,22 +123,39 @@ pub fn without_unknown_chunks(data: &[u8]) -> Option<(Vec<u8>, usize)> {
     let mut out = header.to_vec();
     let mut dropped = 0;
     while !rest.is_empty() {
-        let (head, _) = rest.split_first_chunk::<8>()?;
-        let len = le32(&head[4..]).ok()? as usize;
-        let (raw, tail) = rest.split_at_checked(len.checked_add(8 + len % 2)?)?;
-        rest = tail;
-        if matches!(
-            &head[..4],
-            b"VP8X" | b"ICCP" | b"ANIM" | b"ANMF" | b"EXIF" | b"XMP " | b"ALPH" | b"VP8 " | b"VP8L"
-        ) {
+        let (raw, body) = next_chunk(&mut rest).ok()?;
+        if &raw[..4] == b"ANMF" {
+            let (header, mut frame) = body.split_first_chunk::<16>()?;
+            let mut retained = header.to_vec();
+            let before = dropped;
+            while !frame.is_empty() {
+                let (subchunk, _) = next_chunk(&mut frame).ok()?;
+                if known_chunk(&subchunk[..4]) {
+                    retained.extend_from_slice(subchunk);
+                } else {
+                    dropped += 1;
+                }
+            }
+            if before == dropped {
+                out.extend_from_slice(raw);
+            } else {
+                write_chunk(&mut out, b"ANMF", &retained).ok()?;
+            }
+        } else if known_chunk(&raw[..4]) {
             out.extend_from_slice(raw);
         } else {
             dropped += 1;
         }
     }
-    let size = u32::try_from(out.len() - 8).ok()?;
-    out[4..8].copy_from_slice(&size.to_le_bytes());
+    finish_riff(&mut out).ok()?;
     (dropped > 0).then_some((out, dropped))
+}
+
+fn known_chunk(kind: &[u8]) -> bool {
+    matches!(
+        kind,
+        b"VP8X" | b"ICCP" | b"ANIM" | b"ANMF" | b"EXIF" | b"XMP " | b"ALPH" | b"VP8 " | b"VP8L"
+    )
 }
 
 /// Edit the EXIF and XMP chunks in place, of animations too; `None` when
@@ -178,6 +200,72 @@ fn le32(bytes: &[u8]) -> Result<u32, Error> {
     Ok(u32::from_le_bytes(bytes.try_into().map_err(|_| INVALID)?))
 }
 
+fn next_chunk<'a>(rest: &mut &'a [u8]) -> Result<(&'a [u8], &'a [u8]), Error> {
+    let (head, _) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
+    let len = le32(&head[4..])? as usize;
+    let size = len.checked_add(8 + len % 2).ok_or(INVALID)?;
+    let (raw, tail) = rest.split_at_checked(size).ok_or(INVALID)?;
+    *rest = tail;
+    Ok((raw, &raw[8..8 + len]))
+}
+
+fn image_header(kind: &[u8], body: &[u8]) -> Result<((u32, u32), bool), Error> {
+    match kind {
+        b"VP8 " if body.len() >= 10 && body[0] & 1 == 0 && body[3..6] == [0x9d, 1, 0x2a] => {
+            let size = |a, b| u32::from(u16::from_le_bytes([a, b]) & 0x3fff);
+            Ok(((size(body[6], body[7]), size(body[8], body[9])), false))
+        }
+        b"VP8L" if body.len() >= 5 && body[0] == 0x2f && body[4] & 0xe0 == 0 => {
+            let bits = le32(&body[1..5])?;
+            Ok((
+                (1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff)),
+                bits & (1 << 28) != 0,
+            ))
+        }
+        _ => Err(INVALID),
+    }
+}
+
+fn finish_riff(result: &mut [u8]) -> Result<(), Error> {
+    let size = u32::try_from(result.len() - 8).map_err(|_| INVALID)?;
+    result[4..8].copy_from_slice(&size.to_le_bytes());
+    Ok(())
+}
+
+fn write_chunk(result: &mut Vec<u8>, kind: &[u8; 4], bytes: &[u8]) -> Result<(), Error> {
+    let len = u32::try_from(bytes.len()).map_err(|_| INVALID)?;
+    result.extend_from_slice(kind);
+    result.extend_from_slice(&len.to_le_bytes());
+    result.extend_from_slice(bytes);
+    if !len.is_multiple_of(2) {
+        result.push(0);
+    }
+    Ok(())
+}
+
+fn retained_chunk(
+    result: &mut Vec<u8>,
+    chunk: &[u8],
+    strip: bool,
+    exif: Option<&[u8]>,
+) -> Result<(), Error> {
+    match &chunk[..4] {
+        b"VP8X" if strip => {
+            let start = result.len();
+            result.extend_from_slice(chunk);
+            result[start + 8] = (result[start + 8] & !12) | if exif.is_some() { 8 } else { 0 };
+        }
+        b"EXIF" if strip => {
+            if let Some(tiff) = exif {
+                write_chunk(result, b"EXIF", tiff)?;
+            }
+        }
+        b"XMP " if strip => {}
+        _ => result.extend_from_slice(chunk),
+    }
+    Ok(())
+}
+
 impl<'a> Webp<'a> {
     pub fn parse(data: &'a [u8]) -> Result<Self, Error> {
         let (header, mut rest) = data.split_first_chunk::<12>().ok_or(INVALID)?;
@@ -196,13 +284,9 @@ impl<'a> Webp<'a> {
         let mut alpha = false;
         let mut lossless = false;
         while !rest.is_empty() {
-            let (head, _) = rest.split_first_chunk::<8>().ok_or(INVALID)?;
-            let len = le32(&head[4..])? as usize;
-            let size = len.checked_add(8 + len % 2).ok_or(INVALID)?;
-            let (raw, tail) = rest.split_at_checked(size).ok_or(INVALID)?;
-            rest = tail;
-            let body = &raw[8..8 + len];
-            match &head[..4] {
+            let (raw, body) = next_chunk(&mut rest)?;
+            let len = body.len();
+            match &raw[..4] {
                 b"ANIM" | b"ANMF" => return Err(ANIMATION),
                 b"VP8X" => {
                     if !chunks.is_empty()
@@ -226,7 +310,7 @@ impl<'a> Webp<'a> {
                     metadata |= 32;
                 }
                 b"EXIF" | b"XMP " => {
-                    let flag = if &head[..4] == b"EXIF" { 8 } else { 4 };
+                    let flag = if &raw[..4] == b"EXIF" { 8 } else { 4 };
                     if dimensions.is_none() || metadata & flag != 0 {
                         return Err(INVALID);
                     }
@@ -239,29 +323,19 @@ impl<'a> Webp<'a> {
                     alpha = true;
                 }
                 b"VP8 " => {
-                    if dimensions.is_some()
-                        || len < 10
-                        || body[0] & 1 != 0
-                        || body[3..6] != [0x9d, 1, 0x2a]
-                    {
+                    if dimensions.is_some() {
                         return Err(INVALID);
                     }
-                    let size = |a, b| u32::from(u16::from_le_bytes([a, b]) & 0x3fff);
-                    dimensions = Some((size(body[6], body[7]), size(body[8], body[9])));
+                    dimensions = Some(image_header(b"VP8 ", body)?.0);
                 }
                 b"VP8L" => {
-                    if dimensions.is_some()
-                        || alpha
-                        || len < 5
-                        || body[0] != 0x2f
-                        || body[4] & 0xe0 != 0
-                    {
+                    if dimensions.is_some() || alpha {
                         return Err(INVALID);
                     }
-                    let bits = le32(&body[1..5])?;
-                    dimensions = Some((1 + (bits & 0x3fff), 1 + ((bits >> 14) & 0x3fff)));
+                    let (size, has_alpha) = image_header(b"VP8L", body)?;
+                    dimensions = Some(size);
                     lossless = true;
-                    alpha = bits & (1 << 28) != 0;
+                    alpha = has_alpha;
                 }
                 _ => return Err(Error::Auxiliary("unknown WebP chunk")),
             }
@@ -333,35 +407,12 @@ impl<'a> Webp<'a> {
         if self.lossless != encoded.lossless || self.dimensions != encoded.dimensions {
             return Err(INVALID);
         }
-        let exif = if let Some(rewrite) = rewrite
-            && let Some(chunk) = self.chunks.iter().find(|c| &c[..4] == b"EXIF")
-        {
-            let len = le32(&chunk[4..8])? as usize;
-            rewrite(&chunk[8..8 + len])
-        } else {
-            None
-        };
+        let exif = rewrite
+            .zip(self.exif())
+            .and_then(|(rewrite, tiff)| rewrite(tiff));
         let mut result = self.data[..12].to_vec();
         for chunk in &self.chunks {
             match &chunk[..4] {
-                b"VP8X" if rewrite.is_some() => {
-                    let offset = result.len();
-                    result.extend_from_slice(chunk);
-                    result[offset + 8] =
-                        (result[offset + 8] & !12) | if exif.is_some() { 8 } else { 0 };
-                }
-                b"EXIF" if rewrite.is_some() => {
-                    if let Some(tiff) = &exif {
-                        let len = u32::try_from(tiff.len()).map_err(|_| INVALID)?;
-                        result.extend_from_slice(b"EXIF");
-                        result.extend_from_slice(&len.to_le_bytes());
-                        result.extend_from_slice(tiff);
-                        if !len.is_multiple_of(2) {
-                            result.push(0);
-                        }
-                    }
-                }
-                b"XMP " if rewrite.is_some() => {}
                 // libwebp can omit an all-opaque alpha plane. In that case
                 // retain the source ALPH so the original VP8X stays valid.
                 b"ALPH" if !encoded.image_chunks().any(|c| &c[..4] == b"ALPH") => {
@@ -373,11 +424,10 @@ impl<'a> Webp<'a> {
                         result.extend_from_slice(image)
                     }
                 }
-                _ => result.extend_from_slice(chunk),
+                _ => retained_chunk(&mut result, chunk, rewrite.is_some(), exif.as_deref())?,
             }
         }
-        let size = u32::try_from(result.len() - 8).map_err(|_| INVALID)?;
-        result[4..8].copy_from_slice(&size.to_le_bytes());
+        finish_riff(&mut result)?;
         Ok(result)
     }
 

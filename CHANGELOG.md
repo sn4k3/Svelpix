@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Convert between APNG, animated GIF and animated WebP. APNG copies use
+  exact pixels and keep the shown timing. Auto chooses the smallest passing
+  animation copy.
+- Accept animated WebP files with an alpha hint and fully opaque frames.
+- Same-format optimization for animated PNG and WebP. Copies keep the
+  original frame rectangles, timing and loop count.
 - The AppImage contains update information and is published with a `.zsync`
   file, so AppImageUpdate and similar tools can update it by downloading only
   the changed parts.

@@ -15,7 +15,7 @@ pub const IMAGE_EXTENSION_GROUPS: &[(svelpix_core::ImageFormat, &[&str])] = {
     use svelpix_core::ImageFormat::*;
     &[
         (Jpeg, &["jpg", "jpeg", "jpe", "jfif"]),
-        (Png, &["png"]),
+        (Png, &["png", "apng"]),
         (Gif, &["gif"]),
         (Webp, &["webp"]),
         (Tiff, &["tif", "tiff", "dng"]),
@@ -263,8 +263,8 @@ mod tests {
         assert_eq!(
             extensions,
             [
-                "avif", "bmp", "dib", "dng", "gif", "heic", "heif", "jfif", "jpe", "jpeg", "jpg",
-                "jxl", "png", "tif", "tiff", "webp",
+                "apng", "avif", "bmp", "dib", "dng", "gif", "heic", "heif", "jfif", "jpe", "jpeg",
+                "jpg", "jxl", "png", "tif", "tiff", "webp",
             ]
         );
         for extension in extensions {

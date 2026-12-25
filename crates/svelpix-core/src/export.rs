@@ -836,7 +836,29 @@ fn export_raster(
         ..*policy
     };
     let inspection = inspect_for_optimization(data, &scored);
-    let outcome = if let Some(reason) = inspection.capability.reason {
+    let supported = inspection
+        .capability
+        .reason
+        .is_none_or(|reason| reason == ReasonCode::AlreadyOptimized);
+    let animated = supported
+        && match inspection.format {
+            ImageFormat::Png => matches!(
+                svelpix_codecs::lossless::png::Png::parse(data),
+                Err(svelpix_codecs::lossless::Error::Unsupported("animated PNG"))
+            ),
+            ImageFormat::Webp => svelpix_codecs::lossless::webp::has_animation_flag(data),
+            _ => false,
+        };
+    let outcome = if animated {
+        if options.optimize_fallback && options.keeps_geometry() && options.max_bytes.is_some() {
+            skip(
+                ReasonCode::SizeLimitNotMet,
+                "animation exceeds the size limit",
+            )
+        } else {
+            skip(ReasonCode::UnsupportedOperation, "animation resizing")
+        }
+    } else if let Some(reason) = inspection.capability.reason {
         skip(
             reason,
             inspection

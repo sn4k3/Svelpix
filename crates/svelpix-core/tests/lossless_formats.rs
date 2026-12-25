@@ -1,7 +1,10 @@
 use std::borrow::Cow;
 use std::sync::atomic::AtomicBool;
 
-use svelpix_codecs::lossless::{gif::Gif, png::Png};
+use svelpix_codecs::lossless::{
+    gif::Gif,
+    png::{Apng, Png},
+};
 use svelpix_core::{
     CheckStatus, FormatSet, ImageFormat, MinSavings, OptimizationPolicy, OptimizeOutcome, Profile,
     ReasonCode, inspect::inspect_for_optimization, optimize, validate,
@@ -265,13 +268,13 @@ fn png_strips_exif_except_display_orientation() {
 }
 
 #[test]
-fn png_rejects_animation_truncation_and_crc_errors_before_decoding() {
+fn png_rejects_incomplete_animation_truncation_and_crc_errors_before_decoding() {
     let source = png_fixture();
     let mut animated = source.clone();
     animated.splice(33..33, chunk(b"acTL", &[0, 0, 0, 1, 0, 0, 0, 0]));
     assert!(
         matches!(run(&animated, &policy()), OptimizeOutcome::Skipped(s)
-        if s.reason == ReasonCode::UnsupportedOperation && s.detail == "animated PNG")
+        if s.reason == ReasonCode::InvalidContainer)
     );
     let mut corrupt = source.clone();
     let idat = corrupt.windows(4).position(|w| w == b"IDAT").expect("IDAT");
@@ -292,6 +295,517 @@ fn png_rejects_animation_truncation_and_crc_errors_before_decoding() {
     assert!(
         matches!(run(&source, &policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::ResourceLimit)
     );
+}
+
+fn stored_zlib(bytes: &[u8]) -> Vec<u8> {
+    let len = u16::try_from(bytes.len()).expect("one stored deflate block");
+    let mut result = vec![0x78, 0x01, 1];
+    result.extend(len.to_le_bytes());
+    result.extend((!len).to_le_bytes());
+    result.extend(bytes);
+    let (a, b) = bytes.iter().fold((1_u32, 0_u32), |(a, b), &byte| {
+        let a = (a + u32::from(byte)) % 65521;
+        (a, (b + a) % 65521)
+    });
+    result.extend(((b << 16) | a).to_be_bytes());
+    result
+}
+
+fn apng_stream(
+    width: usize,
+    height: usize,
+    pixel: u8,
+    indexed: bool,
+    interlaced: bool,
+    short: bool,
+) -> Vec<u8> {
+    let mut filtered = Vec::new();
+    let passes: &[(usize, usize, usize, usize)] = if interlaced {
+        &[
+            (0, 0, 8, 8),
+            (4, 0, 8, 8),
+            (0, 4, 4, 8),
+            (2, 0, 4, 4),
+            (0, 2, 2, 4),
+            (1, 0, 2, 2),
+            (0, 1, 1, 2),
+        ]
+    } else {
+        &[(0, 0, 1, 1)]
+    };
+    for &(x, y, dx, dy) in passes {
+        let columns = width.saturating_sub(x).div_ceil(dx);
+        if columns == 0 {
+            continue;
+        }
+        let mut row = vec![0];
+        if indexed {
+            row.extend(std::iter::repeat_n(
+                if pixel == 0 { 0 } else { 0xff },
+                columns.div_ceil(8),
+            ));
+        } else {
+            for _ in 0..columns {
+                row.extend([0x12, pixel, 0x45, 0x67, 0x89, 0xab, 0, 0]);
+            }
+        }
+        for _ in (y..height).step_by(dy) {
+            filtered.extend_from_slice(&row);
+        }
+    }
+    if short {
+        filtered.pop();
+    }
+    stored_zlib(&filtered)
+}
+
+fn apng_fixture(hidden: bool, indexed: bool, interlaced: bool, pixel: u8, short: bool) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    let mut header = vec![0, 0, 0, 32, 0, 0, 0, 24];
+    header.extend(if indexed { [1, 3, 0, 0] } else { [16, 6, 0, 0] });
+    header.push(u8::from(interlaced));
+    bytes.extend(chunk(b"IHDR", &header));
+    if indexed {
+        bytes.extend(chunk(b"PLTE", &[1, 2, 3, 4, 5, 6]));
+        bytes.extend(chunk(b"tRNS", &[0, 255]));
+    }
+    bytes.extend(chunk(b"tEXt", b"Comment\0a remark"));
+    bytes.extend(chunk(
+        b"acTL",
+        &[0, 0, 0, if hidden { 2 } else { 3 }, 0, 0, 0, 3],
+    ));
+    let mut sequence = 0u32;
+    for (index, [w, h, x, y]) in [[32_u32, 24, 0, 0], [17, 13, 2, 4], [19, 10, 3, 0]]
+        .into_iter()
+        .enumerate()
+    {
+        if index != 0 || !hidden {
+            let mut control = sequence.to_be_bytes().to_vec();
+            for value in [w, h, x, y] {
+                control.extend(value.to_be_bytes());
+            }
+            control.extend([
+                0,
+                (index as u8 + 1) * 3,
+                0,
+                0,
+                index as u8,
+                u8::from(index == 1),
+            ]);
+            bytes.extend(chunk(b"fcTL", &control));
+            sequence += 1;
+        }
+        let stream = apng_stream(
+            w as usize,
+            h as usize,
+            if index == 1 { pixel } else { 0 },
+            indexed,
+            interlaced,
+            short && index == 2,
+        );
+        if index == 0 {
+            bytes.extend(chunk(b"IDAT", &stream));
+        } else {
+            for segment in stream.chunks(stream.len().div_ceil(8)) {
+                let mut payload = sequence.to_be_bytes().to_vec();
+                payload.extend(segment);
+                bytes.extend(chunk(b"fdAT", &payload));
+                sequence += 1;
+            }
+        }
+    }
+    bytes.extend(chunk(b"IEND", &[]));
+    bytes
+}
+
+fn png_chunk_at(bytes: &[u8], kind: &[u8; 4], occurrence: usize) -> usize {
+    let mut at = 8;
+    let mut matches = 0;
+    loop {
+        let len = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("chunk length"));
+        if &bytes[at + 4..at + 8] == kind {
+            if matches == occurrence {
+                return at;
+            }
+            matches += 1;
+        }
+        at += len as usize + 12;
+    }
+}
+
+fn change_png_chunk(
+    bytes: &mut Vec<u8>,
+    kind: &[u8; 4],
+    occurrence: usize,
+    edit: impl FnOnce(&mut Vec<u8>),
+) {
+    let at = png_chunk_at(bytes, kind, occurrence);
+    let len = u32::from_be_bytes(bytes[at..at + 4].try_into().expect("length")) as usize;
+    let mut payload = bytes[at + 8..at + 8 + len].to_vec();
+    edit(&mut payload);
+    bytes.splice(at..at + 12 + len, chunk(kind, &payload));
+}
+
+#[test]
+fn apng_optimization_keeps_default_image_frame_controls_and_samples() {
+    for (hidden, indexed, interlaced) in [
+        (false, false, false),
+        (true, false, false),
+        (true, true, true),
+        (false, false, true),
+    ] {
+        let source = apng_fixture(hidden, indexed, interlaced, 1, false);
+        let original = Apng::parse(&source).expect("APNG");
+        assert!(Png::parse(&source).is_err());
+        assert_eq!(original.frames, if hidden { 2 } else { 3 });
+        assert_eq!(original.plays, 3);
+        for strip_metadata in [false, true] {
+            let policy = OptimizationPolicy {
+                strip_metadata,
+                ..policy()
+            };
+            let OptimizeOutcome::Optimized(output) = run(&source, &policy) else {
+                panic!("{:?}", run(&source, &policy));
+            };
+            assert!(output.selected.pixel_exact);
+            let copy = Apng::parse(&output.bytes).expect("APNG copy");
+            assert!(copy.last_comment().is_some());
+            assert_eq!(
+                copy.comments().iter().any(|text| text == "a remark"),
+                !strip_metadata
+            );
+            assert_eq!(
+                output
+                    .bytes
+                    .windows(4)
+                    .filter(|tag| *tag == b"fdAT")
+                    .count(),
+                2
+            );
+            assert!(validate(&source, &output.bytes, &policy).passed);
+            assert!(
+                matches!(run(&output.bytes, &policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized)
+            );
+        }
+    }
+}
+
+#[test]
+fn apng_rejects_invalid_structure_and_corrupt_frame_data() {
+    let source = apng_fixture(false, false, false, 1, false);
+    let edits: [(&[u8; 4], usize, usize, u8); 9] = [
+        (b"acTL", 0, 3, 0),
+        (b"acTL", 0, 3, 4),
+        (b"fcTL", 0, 3, 1),
+        (b"fcTL", 0, 7, 31),
+        (b"fcTL", 1, 15, 32),
+        (b"fcTL", 1, 7, 0),
+        (b"fcTL", 1, 24, 3),
+        (b"fcTL", 1, 25, 2),
+        (b"fdAT", 1, 3, 0),
+    ];
+    for (tag, occurrence, byte, value) in edits {
+        let mut bad = source.clone();
+        change_png_chunk(&mut bad, tag, occurrence, |payload| payload[byte] = value);
+        assert!(
+            matches!(
+                Apng::parse(&bad),
+                Err(svelpix_codecs::lossless::Error::Invalid(_))
+            ),
+            "{tag:?} {byte}"
+        );
+    }
+    for (tag, occurrence, size) in [(b"acTL", 0, 7), (b"fcTL", 1, 25), (b"fdAT", 0, 3)] {
+        let mut bad = source.clone();
+        change_png_chunk(&mut bad, tag, occurrence, |payload| payload.truncate(size));
+        assert!(Apng::parse(&bad).is_err());
+    }
+    let mut duplicate = source.clone();
+    let actl = png_chunk_at(&duplicate, b"acTL", 0);
+    duplicate.splice(actl..actl, source[actl..actl + 20].iter().copied());
+    assert!(Apng::parse(&duplicate).is_err());
+    let mut split = source.clone();
+    let at = png_chunk_at(&split, b"fdAT", 1);
+    split.splice(at..at, chunk(b"tEXt", b"Comment\0split"));
+    assert!(matches!(
+        Apng::parse(&split),
+        Err(svelpix_codecs::lossless::Error::Layout(_))
+    ));
+    let short = apng_fixture(false, false, false, 1, true);
+    assert!(
+        matches!(run(&short, &policy()), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::DecodeFailed)
+    );
+}
+
+#[test]
+fn apng_validation_checks_timing_offsets_and_transparent_samples() {
+    let original = apng_fixture(true, false, false, 1, false);
+    let policy = policy();
+    let OptimizeOutcome::Optimized(output) = run(&original, &policy) else {
+        panic!("APNG optimization")
+    };
+    for (field, value) in [(15, 4), (21, 17)] {
+        let mut changed = output.bytes.clone();
+        change_png_chunk(&mut changed, b"fcTL", 0, |control| control[field] = value);
+        assert!(!validate(&original, &changed, &policy).passed);
+    }
+    assert!(
+        !validate(
+            &apng_fixture(true, false, false, 2, false),
+            &output.bytes,
+            &policy
+        )
+        .passed
+    );
+    let mut changed_default = original.clone();
+    change_png_chunk(&mut changed_default, b"IDAT", 0, |stream| {
+        *stream = apng_stream(32, 24, 2, false, false, false);
+    });
+    assert!(!validate(&changed_default, &output.bytes, &policy).passed);
+}
+
+#[test]
+fn apng_canvas_work_limit_precedes_frame_decode() {
+    let mut large = apng_fixture(true, false, false, 1, false);
+    change_png_chunk(&mut large, b"IHDR", 0, |header| {
+        header[..4].copy_from_slice(&24_000_u32.to_be_bytes());
+        header[4..8].copy_from_slice(&24_000_u32.to_be_bytes());
+    });
+    let mut policy = policy();
+    policy.limits.max_pixels = u64::MAX;
+    policy.limits.memory_budget_bytes = u64::MAX;
+    assert!(
+        matches!(run(&large, &policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::ResourceLimit)
+    );
+}
+
+#[test]
+fn apng_hidden_default_and_animation_resizing_are_refused() {
+    use svelpix_core::{ExportFormat, ExportOptions, ExportOutcome, export};
+    let source = apng_fixture(true, false, false, 1, false);
+    for options in [
+        ExportOptions::conversion(ExportFormat::Png),
+        ExportOptions::conversion(ExportFormat::Gif),
+        ExportOptions::conversion(ExportFormat::Webp),
+        ExportOptions::conversion(ExportFormat::Auto),
+        ExportOptions::default(),
+    ] {
+        let result = export(&source, &options, &policy(), &AtomicBool::new(false));
+        assert!(
+            matches!(&result.outcome, ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedOperation),
+            "{result:?}"
+        );
+    }
+}
+
+fn convert_apng(
+    source: &[u8],
+    options: &svelpix_core::ExportOptions,
+    cancel: bool,
+) -> svelpix_core::ExportOutcome {
+    svelpix_core::export(source, options, &policy(), &AtomicBool::new(cancel)).outcome
+}
+
+#[test]
+fn apng_cumulative_rounding_and_loop_limits() {
+    use svelpix_codecs::lossless::animation::WebpFrames;
+    use svelpix_core::{ExportFormat, ExportOptions, ExportOutcome};
+    let mut source = apng_fixture(false, true, true, 1, false);
+    let convert = |bytes: &[u8], format| {
+        let options = ExportOptions {
+            lossless: true,
+            ..ExportOptions::conversion(format)
+        };
+        let outcome = convert_apng(bytes, &options, false);
+        let ExportOutcome::Exported(copy) = outcome else {
+            panic!("{outcome:?}")
+        };
+        assert!(
+            copy.validation
+                .checks
+                .iter()
+                .any(|c| c.id == "decoded_pixels_exact")
+        );
+        copy.bytes
+    };
+    for (i, (num, den)) in [(1u16, 30u16), (1, 24), (3, 0)].into_iter().enumerate() {
+        change_png_chunk(&mut source, b"fcTL", i, |d| {
+            d[20..22].copy_from_slice(&num.to_be_bytes());
+            d[22..24].copy_from_slice(&den.to_be_bytes());
+        });
+    }
+    let webp = convert(&source, ExportFormat::Webp);
+    let webp_reader = WebpFrames::new(&webp, 1 << 20).expect("WebP");
+    assert_eq!(
+        webp_reader.plays,
+        svelpix_codecs::lossless::animation::Plays::Times(3)
+    );
+    let webp_times = webp_reader
+        .map(|f| f.expect("frame").duration)
+        .collect::<Vec<_>>();
+    assert_eq!(webp_times, [33, 42, 30]);
+    let gif = convert(&source, ExportFormat::Gif);
+    let gif = Gif::parse(&gif).expect("GIF");
+    assert_eq!(gif.play_count().expect("plays"), 3);
+    let gif_times = gif
+        .canvases(1 << 20)
+        .expect("canvases")
+        .map(|f| f.expect("frame").duration)
+        .collect::<Vec<_>>();
+    assert_eq!(gif_times, [30, 50, 30]);
+    let exact = 1000.0 / 30.0 + 1000.0 / 24.0 + 30.0;
+    assert!((f64::from(webp_times.iter().sum::<u32>()) - exact).abs() < 1.0);
+    assert!((f64::from(gif_times.iter().sum::<u32>()) - exact).abs() < 10.0);
+
+    for (i, num) in [10u16, 11, 0].into_iter().enumerate() {
+        change_png_chunk(&mut source, b"fcTL", i, |d| {
+            d[20..22].copy_from_slice(&num.to_be_bytes());
+            d[22..24].copy_from_slice(&1000u16.to_be_bytes());
+        });
+    }
+    change_png_chunk(&mut source, b"acTL", 0, |d| d[4..].fill(0));
+    let webp = convert(&source, ExportFormat::Webp);
+    let frames = WebpFrames::new(&webp, 1 << 20).expect("WebP");
+    assert_eq!(
+        frames.plays,
+        svelpix_codecs::lossless::animation::Plays::Forever
+    );
+    assert_eq!(
+        frames
+            .map(|f| f.expect("frame").duration)
+            .collect::<Vec<_>>(),
+        [10, 11, 0]
+    );
+    let gif = convert(&source, ExportFormat::Gif);
+    let gif = Gif::parse(&gif).expect("GIF");
+    assert_eq!(gif.play_count().expect("plays"), 0);
+    assert_eq!(
+        gif.canvases(1 << 20)
+            .expect("GIF frames")
+            .map(|f| f.expect("frame").duration)
+            .collect::<Vec<_>>(),
+        [10, 20, 0],
+    );
+
+    change_png_chunk(&mut source, b"acTL", 0, |d| {
+        d[4..].copy_from_slice(&65_536u32.to_be_bytes())
+    });
+    let gif = convert(&source, ExportFormat::Gif);
+    assert_eq!(
+        Gif::parse(&gif).expect("GIF").play_count().expect("plays"),
+        65_536
+    );
+    for (count, target) in [(65_536u32, ExportFormat::Webp), (65_537, ExportFormat::Gif)] {
+        change_png_chunk(&mut source, b"acTL", 0, |d| {
+            d[4..].copy_from_slice(&count.to_be_bytes())
+        });
+        let result = convert_apng(&source, &ExportOptions::conversion(target), false);
+        assert!(
+            matches!(result, ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedOperation)
+        );
+    }
+}
+
+fn apng_16bit(exact: bool) -> Vec<u8> {
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.extend(chunk(b"IHDR", &[0, 0, 0, 16, 0, 0, 0, 16, 16, 6, 0, 0, 0]));
+    bytes.extend(chunk(b"acTL", &[0, 0, 0, 2, 0, 0, 0, 1]));
+    for (index, r) in [30u8, 120].into_iter().enumerate() {
+        let mut control = Vec::new();
+        for v in [index as u32, 16, 16, 0, 0] {
+            control.extend(v.to_be_bytes());
+        }
+        control.extend([0, 4, 0, 100, 0, 0]);
+        bytes.extend(chunk(b"fcTL", &control));
+        let filtered = [
+            &[0][..],
+            &[r, r + u8::from(!exact), 45, 45, 70, 70, 255, 255].repeat(16),
+        ]
+        .concat()
+        .repeat(16);
+        let mut stream = stored_zlib(&filtered);
+        if index == 0 {
+            bytes.extend(chunk(b"IDAT", &stream));
+        } else {
+            stream.splice(..0, 2u32.to_be_bytes());
+            bytes.extend(chunk(b"fdAT", &stream));
+        }
+    }
+    bytes.extend(chunk(b"IEND", &[]));
+    bytes
+}
+
+#[test]
+fn apng_16bit_requires_reversible_reduction_for_lossless_conversion() {
+    use svelpix_core::{ExportFormat, ExportOptions, ExportOutcome};
+    for format in [ExportFormat::Webp, ExportFormat::Gif] {
+        let lossless = ExportOptions {
+            lossless: true,
+            ..ExportOptions::conversion(format)
+        };
+        let exact = convert_apng(&apng_16bit(true), &lossless, false);
+        assert!(
+            matches!(exact, ExportOutcome::Exported(e) if e.validation.checks.iter().any(|c| c.id == "decoded_pixels_exact"))
+        );
+        let inexact = apng_16bit(false);
+        let skipped = convert_apng(&inexact, &lossless, false);
+        assert!(
+            matches!(skipped, ExportOutcome::Skipped(s) if s.reason == ReasonCode::QualityThresholdNotMet)
+        );
+        let scored = convert_apng(&inexact, &ExportOptions::conversion(format), false);
+        assert!(
+            matches!(scored, ExportOutcome::Exported(e) if e.validation.checks.iter().any(|c| c.id == "perceptual_fidelity"))
+        );
+    }
+}
+
+#[test]
+fn apng_conversion_keeps_geometry_and_obeys_cancellation() {
+    use svelpix_core::{ExportFormat, ExportOptions, ExportOutcome};
+    let source = apng_fixture(false, true, false, 1, false);
+    for options in [
+        ExportOptions::default(),
+        ExportOptions::conversion(ExportFormat::Avif),
+        ExportOptions {
+            max_width: 8,
+            ..ExportOptions::conversion(ExportFormat::Webp)
+        },
+        ExportOptions {
+            background: Some([255; 3]),
+            ..ExportOptions::conversion(ExportFormat::Png)
+        },
+    ] {
+        let skipped = convert_apng(&source, &options, false);
+        assert!(
+            matches!(skipped, ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedOperation)
+        );
+    }
+    let mut hdr = source.clone();
+    let idat = png_chunk_at(&hdr, b"IDAT", 0);
+    hdr.splice(idat..idat, chunk(b"cICP", &[9, 16, 0, 1]));
+    let skipped = convert_apng(&hdr, &ExportOptions::conversion(ExportFormat::Webp), false);
+    assert!(
+        matches!(skipped, ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedHdrVariant)
+    );
+
+    let stopped = convert_apng(
+        &source,
+        &ExportOptions::conversion(ExportFormat::Auto),
+        true,
+    );
+    assert!(matches!(stopped, ExportOutcome::Skipped(s) if s.reason == ReasonCode::Cancelled));
+    let options = ExportOptions::conversion(ExportFormat::Auto);
+    let auto = convert_apng(&source, &options, false);
+    let ExportOutcome::Exported(auto) = auto else {
+        panic!("{auto:?}")
+    };
+    for format in [ExportFormat::Gif, ExportFormat::Webp] {
+        let output = convert_apng(&source, &ExportOptions::conversion(format), false);
+        let ExportOutcome::Exported(output) = output else {
+            panic!("{output:?}")
+        };
+        assert!(auto.output_bytes <= output.output_bytes);
+    }
 }
 
 /// Two noisy 32x32 frames whose index streams are stored in one-byte

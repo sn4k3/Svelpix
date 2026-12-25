@@ -374,20 +374,24 @@ impl<'a> Gif<'a> {
     /// loop extension, forever for a loop count of 0, otherwise the loop
     /// count plus the first play.
     pub fn plays(self) -> Result<Plays, Error> {
+        match self.play_count()? {
+            0 => Ok(Plays::Forever),
+            n => u16::try_from(n)
+                .map(Plays::Times)
+                .map_err(|_| Error::Unsupported("GIF loop count beyond WebP's range")),
+        }
+    }
+
+    /// The full GIF play count, for targets that can keep it.
+    pub fn play_count(self) -> Result<u32, Error> {
         let mut rest = self.body;
         loop {
             match self.block(&mut rest)? {
                 Block::Extension(raw) if raw[1] == 0xff => {
                     let count = u16::from_le_bytes([raw[16], raw[17]]);
-                    return match count {
-                        0 => Ok(Plays::Forever),
-                        n => n
-                            .checked_add(1)
-                            .map(Plays::Times)
-                            .ok_or(Error::Unsupported("GIF loop count beyond WebP's range")),
-                    };
+                    return Ok(if count == 0 { 0 } else { u32::from(count) + 1 });
                 }
-                Block::Image { .. } | Block::Trailer => return Ok(Plays::Times(1)),
+                Block::Image { .. } | Block::Trailer => return Ok(1),
                 _ => {}
             }
         }
@@ -443,6 +447,24 @@ impl<'a> Gif<'a> {
         frames: impl IntoIterator<Item = Result<Canvas, Error>>,
         cancelled: impl Fn() -> bool,
     ) -> Result<Vec<u8>, Error> {
+        let count = match plays {
+            Plays::Forever => 0,
+            Plays::Times(0) => return Err(Error::Invalid("animation play count")),
+            Plays::Times(n) => u32::from(n),
+        };
+        Self::encode_canvases((width, height), count, clears, false, frames, cancelled)
+    }
+
+    /// Encode GIF canvases. APNG conversions preserve shown time on merges
+    /// and keep at most 256 source colours exact when storing changes.
+    pub fn encode_canvases(
+        (width, height): (u16, u16),
+        plays: u32,
+        clears: bool,
+        preserve_canvases: bool,
+        frames: impl IntoIterator<Item = Result<Canvas, Error>>,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
         let (w, h) = (usize::from(width), usize::from(height));
         if w == 0 || h == 0 {
             return Err(INVALID);
@@ -450,12 +472,15 @@ impl<'a> Gif<'a> {
         let encode = |e: gif::EncodingError| Error::Encode(e.to_string());
         let mut encoder = gif::Encoder::new(Vec::new(), width, height, &[]).map_err(encode)?;
         match plays {
-            Plays::Forever => encoder.set_repeat(gif::Repeat::Infinite).map_err(encode)?,
-            Plays::Times(1) => {}
-            Plays::Times(0) => return Err(Error::Invalid("animation play count")),
-            Plays::Times(n) => encoder
-                .set_repeat(gif::Repeat::Finite(n - 1))
-                .map_err(encode)?,
+            0 => encoder.set_repeat(gif::Repeat::Infinite).map_err(encode)?,
+            1 => {}
+            n => {
+                let repeats = u16::try_from(n - 1)
+                    .map_err(|_| Error::Unsupported("play count exceeds the GIF range"))?;
+                encoder
+                    .set_repeat(gif::Repeat::Finite(repeats))
+                    .map_err(encode)?;
+            }
         }
         let mut previous: Option<Vec<u8>> = None;
         let mut pending: Option<Frame<'static>> = None;
@@ -480,6 +505,10 @@ impl<'a> Gif<'a> {
             if let (Some(before), Some(frame)) = (&previous, &mut pending)
                 && *before == canvas.rgba
                 && let Some(longer) = frame.delay.checked_add(delay)
+                && (!preserve_canvases || {
+                    let shown = |n: u16| super::animation::shown_duration(u32::from(n) * 10);
+                    shown(longer) == shown(frame.delay) + shown(delay)
+                })
             {
                 frame.delay = longer;
                 continue;
@@ -500,10 +529,21 @@ impl<'a> Gif<'a> {
                         (0, 0, 1, 1, vec![0; 4])
                     } else {
                         let mut rgba = Vec::with_capacity((x1 - x0 + 1) * (y1 - y0 + 1) * 4);
+                        // A synthetic transparent colour cannot displace one
+                        // of the 256 source colours in an exact frame.
+                        let palette_full = preserve_canvases && {
+                            let mut colors = std::collections::BTreeSet::new();
+                            canvas.rgba.as_chunks::<4>().0.iter().all(|p| {
+                                let color = if p[3] == 0 { [0; 4] } else { *p };
+                                colors.insert(color);
+                                colors.len() <= 256
+                            }) && colors.len() == 256
+                                && !colors.contains(&[0; 4])
+                        };
                         for py in y0..=y1 {
                             for px in x0..=x1 {
                                 let i = py * w + px;
-                                if changed(i) {
+                                if palette_full || changed(i) {
                                     rgba.extend_from_slice(&canvas.rgba[i * 4..i * 4 + 4]);
                                 } else {
                                     rgba.extend([0; 4]);

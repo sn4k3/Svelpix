@@ -96,7 +96,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, static PNG, GIF, static WebP, classic TIFF, supported static AVIF and supported static JPEG XL. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). BMP is inspectable and can be converted, with same-format optimization disabled. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, PNG, GIF, WebP, classic TIFF, supported static AVIF and supported static JPEG XL. PNG and WebP include animations. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). BMP is inspectable and can be converted, with same-format optimization disabled. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -254,7 +254,7 @@ skipped with `SIZE_LIMIT_NOT_MET`.
 `auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
 image to supported formats other than TIFF, BMP and its own format and writes only the smallest
 accepted copy; formats that cannot keep its transparency, metadata or score
-are left out, and with `lossless: true` only PNG, WebP and JPEG XL are tried.
+are left out. For still images with `lossless: true`, Auto tries PNG, WebP and JPEG XL.
 The result's validation adds an `auto_format` check listing each format's
 size or skip reason, and `output_format` gives the chosen one. The legacy
 default `jpeg` retains source-format export unless `convert: true` is set.
@@ -270,9 +270,17 @@ JPEG and the bundled AVIF encoder require opaque pixels.
 HEIC uses scored 8-bit RGB output and skips sources carrying alpha.
 Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
 transparency the selected encoder cannot carry with
-`CONVERSION_ALPHA_UNSUPPORTED`. An animated GIF converts only to WebP and an
-animated WebP only to GIF (`auto` picks them), with timing and looping; other
-animated input is refused.
+`CONVERSION_ALPHA_UNSUPPORTED`. Animated GIF, WebP and APNG convert between
+one another at their original size. The `png` target writes pixel-exact
+`.png` animations. Auto considers the other two formats. From lossy WebP,
+Auto tries APNG only if GIF produced no copy. Lossless also accepts GIF
+when its animation canvases remain exact.
+Optimize and validate support APNG and animated WebP in their own formats.
+They preserve animation controls and keep APNG and VP8L samples exact.
+Scored WebP trials check every displayed canvas and require exact alpha.
+Export reports the cumulative timing rounding from APNG to WebP or GIF.
+APNG sources with a hidden default image and animation resizing are
+skipped with `UNSUPPORTED_OPERATION`.
 GIF keeps at most 256 colours: an image with that few is converted exactly,
 otherwise its single palette encoding must reach the score. GIF transparency
 is fully on or off, so partly transparent sources skip with

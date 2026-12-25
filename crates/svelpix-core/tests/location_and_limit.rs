@@ -199,6 +199,93 @@ fn every_format_loses_its_location_and_nothing_else() {
 }
 
 #[test]
+fn animated_png_and_webp_lose_location_without_flattening() {
+    use svelpix_codecs::lossless::{png::Apng, webp::AnimatedWebp};
+
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 64, 64);
+    encoder.set_compression(png::Compression::NoCompression);
+    encoder.set_animated(2, 3).expect("animation");
+    let mut writer = encoder.write_header().expect("header");
+    writer.write_chunk(png::chunk::eXIf, &exif()).expect("EXIF");
+    for shade in [18, 30] {
+        writer
+            .write_image_data(&vec![shade; 64 * 64])
+            .expect("frame");
+    }
+    writer.finish().expect("end");
+
+    let chunk = |format: &[u8; 4], bytes: &[u8]| {
+        let mut raw = format.to_vec();
+        raw.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+        raw.extend_from_slice(bytes);
+        if !bytes.len().is_multiple_of(2) {
+            raw.push(0);
+        }
+        raw
+    };
+    let mut webp = b"RIFF\0\0\0\0WEBP".to_vec();
+    webp.extend(chunk(b"VP8X", &[14, 0, 0, 0, 63, 0, 0, 63, 0, 0]));
+    webp.extend(chunk(b"ANIM", &[0, 0, 0, 0, 3, 0]));
+    for offset in [0, 3] {
+        let pixels: Vec<_> = (0..4096)
+            .flat_map(|i| {
+                let shade = (i * 13 + i / 7 + offset) as u8;
+                [shade, shade, shade]
+            })
+            .collect();
+        let mut config = webp::WebPConfig::new().expect("configuration");
+        config.lossless = 1;
+        config.method = 0;
+        let encoded = webp::Encoder::from_rgb(&pixels, 64, 64)
+            .encode_advanced(&config)
+            .expect("frame");
+        let mut frame = vec![0; 16];
+        frame[6] = 63;
+        frame[9] = 63;
+        frame[12] = 40;
+        frame[15] = 2;
+        frame.extend_from_slice(&encoded[12..]);
+        webp.extend(chunk(b"ANMF", &frame));
+    }
+    webp.extend(chunk(b"EXIF", &exif()));
+    webp.extend(chunk(b"XMP ", XMP.as_bytes()));
+    let size = (webp.len() - 8) as u32;
+    webp[4..8].copy_from_slice(&size.to_le_bytes());
+
+    for source in [&png, &webp] {
+        assert_eq!(named(source), (true, true));
+        let policy = policy(true);
+        let OptimizeOutcome::Optimized(output) =
+            optimize(source, &policy, &AtomicBool::new(false)).outcome
+        else {
+            panic!("animation optimization");
+        };
+        assert_eq!(named(&output.bytes), (false, true));
+        assert!(
+            output
+                .validation
+                .checks
+                .iter()
+                .any(|c| c.id == "location_removed")
+        );
+        assert!(svelpix_core::validate(source, &output.bytes, &policy).passed);
+        if source.starts_with(b"RIFF") {
+            assert_eq!(
+                AnimatedWebp::parse(&output.bytes)
+                    .expect("animation")
+                    .frames
+                    .len(),
+                2
+            );
+        } else {
+            let copy = Apng::parse(&output.bytes).expect("animation");
+            assert_eq!((copy.frames, copy.plays), (2, 3));
+        }
+    }
+}
+
+#[test]
 fn a_location_that_cannot_be_removed_skips_the_file() {
     // A GPS directory that shares its values with the camera's name.
     let mut damaged = exif();

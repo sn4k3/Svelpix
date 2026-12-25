@@ -33,11 +33,11 @@ ships yet.
 | JPEG with unknown trailing bytes or unknown APPn segments (including QTI debug data that is split, incomplete or out of place) | Yes | Skipped: `UNKNOWN_AUXILIARY_DATA` | |
 | JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
 | Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. |
-| Animated PNG (APNG) | Yes | Skipped with `UNSUPPORTED_OPERATION` | Detail is `animated PNG`. |
+| Animated PNG (APNG, `.png` or `.apng`) | Yes | Lossless copies in all profiles | Every frame and the default image keep their full-depth samples. Frame rectangles, timing, blending, disposal and loop count are preserved. Metadata follows the static PNG rules. |
 | GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing, looping and comments are preserved; strip removes the comments. Plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
 | Static WebP (VP8L) | Yes | Exact RGBA in every profile | Includes RGB under transparent pixels. ICCP is always retained. For both VP8L and VP8, stripping drops XMP and reduces EXIF to a single orientation tag for values 2–8. Otherwise it removes EXIF. |
 | Static WebP (VP8) | Yes | Scored profiles only | JPEG score thresholds and candidate budgets, exact alpha. Lossless skips with `UNSUPPORTED_OPERATION`. |
-| Animated or extended WebP | Detected | Optimization skips animation with `UNSUPPORTED_OPERATION`; it converts to animated GIF, and animated GIFs convert to it | Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
+| Animated WebP | Yes | Exact VP8L frames and scored VP8 frames | VP8 scoring uses every displayed canvas. Alpha, frame rectangles, timing, blending, disposal and loop count are preserved. Lossless keeps VP8 frames as stored and requires at least one VP8L frame. Metadata follows the static WebP rules. Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
 | BMP (`.bmp`, `.dib`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Core, info, V2 to V5 headers; 1-, 4- and 8-bit palettes, RLE4, RLE8, 16-bit (555, 565 or bit fields), 24- and 32-bit (alpha only with an alpha mask); bottom-up or top-down; embedded V5 ICC. Linked profiles, JPEG or PNG compression, out-of-range palette indexes and trailing data are skipped. |
 | Classic TIFF and BigTIFF | Yes | Single-image 8/16-bit unsigned grayscale, RGB, unassociated grayscale alpha, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction; a BigTIFF stays a BigTIFF (LONG8 strip offsets). BigTIFF is also a conversion source; its EXIF is carried as classic TIFF, and 64-bit values in carried tags skip with `UNSUPPORTED_METADATA_LAYOUT`. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
 | Other TIFF layouts | Detected | Multi-page and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets (including LONG8 values of unknown tags), counts beyond 32 bits and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
@@ -110,9 +110,22 @@ preserved, conversion skips the file and reports the affected fields.
 | Conversion target | Copy |
 | --- | --- |
 | TIFF (`.tif`) | Lossless little-endian classic TIFF with Deflate, or BigTIFF when the copy would pass 4 GiB, and optional horizontal prediction. Supports 8- and 16-bit grayscale or RGB with optional unassociated alpha, ICC, EXIF, GPS and XMP. Orientation is set to 1. Excluded from Auto. |
-| Animated WebP (`.webp`) | From animated GIF only, at the GIF's size. Lossless, or lossy frames with exact alpha when the lowest frame SSIMULACRA2 score meets the target. Checked by an independent decoder (`image-webp`): every canvas, its shown duration (browsers show 10 ms or less as 100 ms) and the play count must match. Disposed areas and the GIF background become transparent, as browsers show them. |
-| Animated GIF (`.gif`) | From animated WebP only, at its size. A palette of up to 256 colours per frame, exact when a frame has no more, otherwise every frame must meet the SSIMULACRA2 target. Transparency must be fully on or off (or replaced by a colour). Durations are rounded to 10 ms. EXIF and XMP need metadata stripping; non-sRGB profiles are skipped. Frames store only the changed rectangle unless pixels turn transparent. |
+| Animated WebP (`.webp`) | From GIF or APNG at the original size. The smallest passing copy wins. Lossy copies must keep alpha exact and meet the SSIMULACRA2 target on every canvas. |
+| Animated GIF (`.gif`) | From WebP or APNG at the original size. Up to 256 colours per frame, with exact or scored canvases. Use a background colour for partial transparency. XMP is carried. EXIF requires metadata stripping, and non-sRGB profiles cause a skip. |
+| Animated PNG (`.png`) | From GIF or WebP at the original size. Displays the exact pixels and delays. Uses indexed colour for up to 256 RGBA colours across the animation, then RGB or RGBA. Carries supported ICC, EXIF and XMP. |
 | BMP (`.bmp`) | Lossless 8-bit copy: 24-bit RGB, or 32-bit with an alpha mask (V5 header) for transparency. 16-bit sources are rounded to 8 bits. Non-sRGB ICC profiles are embedded; EXIF and XMP cannot be carried, so they cause a skip unless metadata is stripped. Excluded from Auto. |
+
+APNG sources with a hidden default image are skipped with
+`UNSUPPORTED_OPERATION`. APNG delays are rounded cumulatively to 1 ms for
+WebP and 10 ms for GIF. Rounding keeps delays on the same side of the
+10 ms browser threshold. An unrepresentable play count causes a skip.
+Lossless conversion of a 16-bit APNG requires every composited sample to
+map exactly to 8 bits.
+
+Resizing animations and converting them to other formats are refused with
+`UNSUPPORTED_OPERATION`. Optimization and conversion skip animations over one
+billion pixels across all frame canvases. Lossy WebP search has a limit of
+150 million.
 
 ## Resizing
 

@@ -48,6 +48,13 @@ pub(super) fn run(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> ExportResult {
+    let options = ExportOptions {
+        lossless: options.lossless
+            || (policy.profile == Profile::Lossless
+                && animation::is_animated(ImageFormat::Png, data).unwrap_or(false)),
+        ..*options
+    };
+    let options = &options;
     let policy = OptimizationPolicy {
         profile: Profile::Balanced,
         include_externally_optimized: true,
@@ -133,6 +140,10 @@ fn convert_any(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> Result<Exported, Failure> {
+    if inspection.format == ImageFormat::Png {
+        check_capability(inspection)?;
+        animation::check_apng_default(data)?;
+    }
     if options.format == ExportFormat::Auto {
         auto(data, inspection, options, policy, cancel)
     } else {
@@ -157,23 +168,29 @@ fn auto(
     let mut failure: Option<Failure> = None;
     let mut tried = Vec::new();
     let mut evaluated = 0;
-    // Only GIF and WebP hold animations. A lossless GIF copy is possible when
-    // every frame has at most 256 colours; its conversion checks that.
     let animated = animation::is_animated(inspection.format, data)?;
     let mut targets = if animated {
-        vec![ExportFormat::Gif, ExportFormat::Webp]
+        vec![ExportFormat::Gif, ExportFormat::Webp, ExportFormat::Png]
     } else {
         ExportFormat::Auto.outputs()
     };
     // Formats sure to be larger only run when nothing else gave a copy, so
     // Auto never ends empty-handed where it used to succeed.
+    let lossy_animation = animated
+        && inspection.format == ImageFormat::Webp
+        && animation::has_lossy_webp_frames(data);
     let larger = |target: ExportFormat| {
-        !animated && sure_to_be_larger(target, data, inspection.format, options)
+        if animated {
+            lossy_animation && target == ExportFormat::Png
+        } else {
+            sure_to_be_larger(target, data, inspection.format, options)
+        }
     };
     targets.sort_by_key(|&target| larger(target));
     for target in targets {
         if (options.lossless && !target.supports_lossless() && !animated)
-            || (target.image_format() == inspection.format && options.background.is_none())
+            || (target.image_format() == inspection.format
+                && (animated || options.background.is_none()))
         {
             continue;
         }
@@ -282,13 +299,7 @@ fn convert(
         ));
     }
     let animated = animation::is_animated(inspection.format, data)?;
-    // Inspection refuses animated WebP for optimization; conversion reads it.
-    if !(animated
-        && inspection.format == ImageFormat::Webp
-        && inspection.capability.reason == Some(R::UnsupportedOperation))
-    {
-        check_capability(inspection)?;
-    }
+    check_capability(inspection)?;
     if discard && !matches!(inspection.format, ImageFormat::Jpeg | ImageFormat::Heif) {
         return Err((
             R::UnsupportedHdrVariant,

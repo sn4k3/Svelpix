@@ -804,8 +804,15 @@ fn conversion_refuses_transparency_animation_and_same_format() {
                 .expect("GIF frame");
         }
     }
+    let apng = run(&gif, &conversion_options(ExportFormat::Png), &policy).expect("animated PNG");
+    assert_eq!(
+        svelpix_codecs::lossless::png::Apng::parse(&apng.bytes)
+            .expect("APNG")
+            .frames,
+        2
+    );
     let skipped =
-        run(&gif, &conversion_options(ExportFormat::Png), &policy).expect_err("animated input");
+        run(&gif, &conversion_options(ExportFormat::Avif), &policy).expect_err("animated input");
     assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
     assert!(skipped.detail.contains("animated GIF"));
 
@@ -883,6 +890,19 @@ fn conversion_drops_unknown_webp_chunks_and_jxl_boxes_on_request() {
 
     let animated = animated_webp(false, 0, &[40, 70, 120, 30]);
     drops_unknown_blocks(&with_webp_chunks(&animated, &unknown), ExportFormat::Gif);
+    let mut nested = animated.clone();
+    let frame = nested
+        .windows(4)
+        .position(|tag| tag == b"ANMF")
+        .expect("ANMF");
+    let size = u32::from_le_bytes(nested[frame + 4..frame + 8].try_into().expect("size"));
+    let index = frame + 8 + size as usize;
+    nested.splice(index..index, unknown[0].iter().copied());
+    nested[frame + 4..frame + 8].copy_from_slice(&(size + unknown[0].len() as u32).to_le_bytes());
+    let size = (nested.len() - 8) as u32;
+    nested[4..8].copy_from_slice(&size.to_le_bytes());
+    assert_eq!(webp::without_unknown_chunks(&nested), Some((animated, 1)));
+    drops_unknown_blocks(&nested, ExportFormat::Gif);
 
     // A JPEG XL container around a bare codestream, with an unknown box and
     // an unknown compressed box.
@@ -1688,9 +1708,16 @@ fn animated_gif_converts_to_an_animated_webp_with_the_same_timing() {
     shows_the_gif(&e.bytes);
     assert!(e.score >= 70.0);
 
-    let e = exported(&source, &conversion_options(ExportFormat::Auto));
-    assert_eq!(e.format, Some(ExportFormat::Webp));
-    shows_the_gif(&e.bytes);
+    let apng = exported(&source, &conversion_options(ExportFormat::Png));
+    let auto = exported(&source, &conversion_options(ExportFormat::Auto));
+    assert_eq!(auto.output_bytes, e.output_bytes.min(apng.output_bytes));
+    let round_trip = exported(&apng.bytes, &conversion_options(ExportFormat::Gif));
+    let copy = Gif::parse(&round_trip.bytes).expect("GIF");
+    assert_eq!(copy.plays().expect("plays"), Plays::Forever);
+    assert_exact_animation(
+        gif.canvases(1 << 26).expect("source canvases"),
+        copy.canvases(1 << 26).expect("GIF canvases"),
+    );
 
     let replaced = ExportOptions {
         background: Some([255, 255, 255]),
@@ -1711,13 +1738,13 @@ fn animated_gif_converts_to_an_animated_webp_with_the_same_timing() {
         });
     assert!(opaque);
 
-    for format in [ExportFormat::Png, ExportFormat::Jxl, ExportFormat::Avif] {
+    for format in [ExportFormat::Jxl, ExportFormat::Avif] {
         let skipped = run(
             &source,
             &conversion_options(format),
             &OptimizationPolicy::default(),
         )
-        .expect_err("only WebP holds the animation");
+        .expect_err("target does not hold this animation");
         assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
     }
     let smaller = ExportOptions {
@@ -1909,8 +1936,9 @@ fn animated_webp_converts_to_an_animated_gif() {
     let webp = animated_webp(false, 0, &[40, 70, 120, 30]);
     let e = exported(&webp, &conversion_options(ExportFormat::Gif));
     assert!(check_gif(&webp, &e.bytes, false));
-    let e = exported(&webp, &conversion_options(ExportFormat::Auto));
-    assert_eq!(e.format, Some(ExportFormat::Gif));
+    let apng = exported(&webp, &conversion_options(ExportFormat::Png));
+    let auto = exported(&webp, &conversion_options(ExportFormat::Auto));
+    assert_eq!(auto.output_bytes, e.output_bytes.min(apng.output_bytes));
     assert!(
         e.validation
             .checks
@@ -1921,7 +1949,7 @@ fn animated_webp_converts_to_an_animated_gif() {
         lossless: true,
         ..conversion_options(ExportFormat::Auto)
     };
-    assert_eq!(exported(&webp, &lossless).format, Some(ExportFormat::Gif));
+    assert_eq!(exported(&webp, &lossless).output_bytes, auto.output_bytes);
 
     // Durations off GIF's 10 ms grid are rounded and reported.
     let webp = animated_webp(false, 255, &[33, 33, 34, 1000]);
@@ -1993,13 +2021,35 @@ fn animated_webp_converts_to_an_animated_gif() {
         });
     assert!(opaque);
 
+    let apng = exported(&webp, &conversion_options(ExportFormat::Png));
     let skipped = run(
-        &webp,
-        &conversion_options(ExportFormat::Png),
+        &apng.bytes,
+        &conversion_options(ExportFormat::Gif),
         &OptimizationPolicy::default(),
     )
-    .expect_err("only GIF holds the animation");
-    assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+    .expect_err("APNG partial transparency");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
+    let gif = exported(&apng.bytes, &replaced);
+    assert_exact_animation(
+        Gif::parse(&gif.bytes)
+            .expect("GIF")
+            .canvases(1 << 26)
+            .expect("GIF canvases"),
+        Gif::parse(&e.bytes)
+            .expect("GIF from WebP")
+            .canvases(1 << 26)
+            .expect("GIF canvases"),
+    );
+    let back = exported(
+        &apng.bytes,
+        &ExportOptions {
+            lossless: true,
+            ..conversion_options(ExportFormat::Webp)
+        },
+    );
+    let copy = WebpFrames::new(&back.bytes, 1 << 26).expect("WebP");
+    assert_eq!(copy.plays, Plays::Times(3));
+    assert_exact_animation(WebpFrames::new(&webp, 1 << 26).expect("WebP"), copy);
 }
 
 /// Little-endian 8-bit RGB TIFF, one uncompressed strip, with an
@@ -2441,4 +2491,151 @@ fn auto_tries_lossless_and_palette_copies_of_a_lossy_source_only_as_a_fallback()
     };
     let e = exported(&jpeg, &perfect);
     assert_eq!(e.format, Some(ExportFormat::Png));
+}
+
+fn assert_exact_animation(
+    a: impl IntoIterator<
+        Item = Result<svelpix_codecs::lossless::animation::Canvas, svelpix_codecs::lossless::Error>,
+    >,
+    b: impl IntoIterator<
+        Item = Result<svelpix_codecs::lossless::animation::Canvas, svelpix_codecs::lossless::Error>,
+    >,
+) {
+    use svelpix_codecs::lossless::animation::{same_shown, walk};
+    assert!(
+        walk(a, b, |a, b| {
+            assert!(same_shown(&a.rgba, &b.rgba));
+            Ok(())
+        })
+        .expect("same shown timing")
+    );
+}
+
+#[test]
+fn lossy_webp_auto_defers_apng_until_gif_fails() {
+    use svelpix_codecs::lossless::animation::{Plays, WebpFrames, encode_webp};
+    use svelpix_codecs::lossless::webp::AnimatedWebp;
+    let make = |alpha| {
+        let bytes = animated_webp(false, alpha, &[40, 50, 60]);
+        let frames = WebpFrames::new(&bytes, 1 << 26).expect("fixture");
+        let lossy =
+            encode_webp(96, 64, Plays::Forever, false, 80, frames, || false).expect("lossy WebP");
+        assert!(
+            AnimatedWebp::parse(&lossy)
+                .expect("WebP")
+                .frames
+                .iter()
+                .any(|f| !f.lossless)
+        );
+        lossy
+    };
+    let auto = ExportOptions {
+        always_convert: true,
+        ..conversion_options(ExportFormat::Auto)
+    };
+    let with_gif = exported(&make(255), &auto);
+    assert_eq!(with_gif.format, Some(ExportFormat::Gif));
+    assert!(
+        with_gif
+            .validation
+            .checks
+            .iter()
+            .filter_map(|c| c.detail.as_deref())
+            .any(|d| d.contains(
+                "png not tried (a lossless or palette copy of a lossy source is larger)"
+            ))
+    );
+
+    let webp = make(128);
+    let fallback = exported(&webp, &auto);
+    assert_eq!(fallback.format, Some(ExportFormat::Png));
+    assert!(
+        fallback
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "decoded_pixels_exact")
+    );
+}
+
+#[test]
+fn animated_png_carries_webp_metadata_and_strips_exif_and_xmp() {
+    use svelpix_codecs::color::test_profiles;
+    use svelpix_codecs::lossless::png::Apng;
+    use svelpix_codecs::lossless::{
+        Metadata,
+        animation::{WebpFrames, with_animation_metadata},
+    };
+    let tags = Metadata {
+        icc: Some(test_profiles::display_p3()),
+        exif: Some(EXIF.to_vec()),
+        xmp: Some(b"<x:xmpmeta>animation</x:xmpmeta>".to_vec()),
+    };
+    let webp =
+        with_animation_metadata(animated_webp(false, 0, &[40, 50]), &tags).expect("metadata");
+    for strip in [false, true] {
+        let policy = OptimizationPolicy {
+            strip_metadata: strip,
+            ..OptimizationPolicy::default()
+        };
+        let png = run(&webp, &conversion_options(ExportFormat::Png), &policy).expect("APNG");
+        let parsed = Apng::parse(&png.bytes).expect("APNG");
+        assert!(
+            parsed
+                .last_comment()
+                .expect("comment")
+                .contains("format=webp-png")
+        );
+        let metadata = parsed
+            .conversion_metadata(false, 1 << 20)
+            .expect("metadata");
+        assert_eq!(metadata.icc, tags.icc);
+        assert_eq!(metadata.exif, if strip { None } else { tags.exif.clone() });
+        assert_eq!(metadata.xmp, if strip { None } else { tags.xmp.clone() });
+        let back = run(&png.bytes, &conversion_options(ExportFormat::Webp), &policy).expect("WebP");
+        assert_eq!(
+            WebpFrames::new(&back.bytes, 1 << 26)
+                .expect("WebP")
+                .metadata,
+            metadata
+        );
+    }
+
+    let tagged_srgb = Metadata {
+        icc: Some(test_profiles::srgb()),
+        exif: tags.exif.clone(),
+        xmp: tags.xmp.clone(),
+    };
+    let webp = with_animation_metadata(animated_webp(false, 0, &[40, 50]), &tagged_srgb)
+        .expect("sRGB WebP");
+    let png = exported(&webp, &conversion_options(ExportFormat::Png));
+    let gif = conversion_options(ExportFormat::Gif);
+    let defaults = OptimizationPolicy::default();
+    let skipped = run(&png.bytes, &gif, &defaults).expect_err("GIF cannot carry EXIF");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedMetadataLayout);
+    let strip = OptimizationPolicy {
+        strip_metadata: true,
+        ..defaults
+    };
+    let copy = run(&png.bytes, &gif, &strip).expect("GIF without EXIF and XMP");
+    assert!(
+        Gif::parse(&copy.bytes)
+            .expect("GIF")
+            .xmp()
+            .expect("XMP")
+            .is_none()
+    );
+
+    let tagged_srgb = Metadata {
+        exif: None,
+        ..tagged_srgb
+    };
+    let webp = with_animation_metadata(animated_webp(false, 0, &[40, 50]), &tagged_srgb)
+        .expect("sRGB WebP with XMP");
+    let png = exported(&webp, &conversion_options(ExportFormat::Png));
+    let gif = exported(&png.bytes, &gif);
+    assert_eq!(
+        Gif::parse(&gif.bytes).expect("GIF").xmp().expect("XMP"),
+        tagged_srgb.xmp.as_deref()
+    );
 }

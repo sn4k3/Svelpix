@@ -73,14 +73,17 @@ fn load_one(
     ) {
         info.dimensions
             .ok_or_else(|| info.capability.detail.clone().unwrap_or_default())?;
-        // Animated WebP (a converted GIF) is not optimized, but its first
-        // frame can still be shown.
         if info.format == ImageFormat::Webp
-            && let Ok(mut frames) = svelpix_codecs::lossless::animation::WebpFrames::new(
+            && svelpix_codecs::lossless::webp::has_animation_flag(&data)
+        {
+            if let Some(detail) = info.capability.detail {
+                return Err(detail);
+            }
+            let mut frames = svelpix_codecs::lossless::animation::WebpFrames::new(
                 &data,
                 limits.memory_budget_bytes,
             )
-        {
+            .map_err(|error| error.to_string())?;
             let (width, height) = (frames.width, frames.height);
             let first = frames
                 .next()
@@ -93,8 +96,26 @@ fn load_one(
         if let Some(detail) = info.capability.detail {
             return Err(detail);
         }
-        let format = image::guess_format(&data).map_err(|error| error.to_string())?;
-        let rgba = image::load_from_memory_with_format(&data, format)
+        let default_image = if info.format == ImageFormat::Png {
+            use svelpix_codecs::lossless::png::{Apng, Png};
+            if matches!(
+                Png::parse(&data),
+                Err(svelpix_codecs::lossless::Error::Unsupported("animated PNG"))
+            ) {
+                Some(
+                    Apng::parse(&data)
+                        .and_then(|png| png.default_png())
+                        .map_err(|error| error.to_string())?,
+                )
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let data = default_image.as_deref().unwrap_or(&data);
+        let format = image::guess_format(data).map_err(|error| error.to_string())?;
+        let rgba = image::load_from_memory_with_format(data, format)
             .map_err(|error| error.to_string())?
             .into_rgba8();
         return Ok(Arc::new(prepare_rgba(rgba)));
@@ -653,6 +674,59 @@ mod tests {
         std::fs::write(&path, &copy.bytes).expect("write");
         let shown = load_one(&path, "", "").expect("preview");
         assert_eq!((shown.width, shown.height), (300, 200));
+    }
+
+    #[test]
+    fn animated_webp_source_and_optimized_copy_show_the_first_frame() {
+        use svelpix_codecs::lossless::animation::{Canvas, Plays, encode_webp, with_xmp};
+        use svelpix_core::{OptimizationPolicy, OptimizeOutcome};
+        let frames = [[170, 20, 10, 255], [10, 20, 170, 255]].map(|pixel| {
+            Ok(Canvas {
+                rgba: pixel.repeat(40 * 40),
+                duration: 40,
+            })
+        });
+        let bytes =
+            encode_webp(40, 40, Plays::Times(2), true, 100, frames, || false).expect("animation");
+        let source = with_xmp(bytes, b"<x:xmpmeta>preview fixture</x:xmpmeta>").expect("XMP");
+        let policy = OptimizationPolicy {
+            strip_metadata: true,
+            ..Default::default()
+        };
+        let result =
+            svelpix_core::optimize(&source, &policy, &std::sync::atomic::AtomicBool::new(false));
+        let OptimizeOutcome::Optimized(copy) = result.outcome else {
+            panic!("animation optimization: {:?}", result.outcome);
+        };
+        let dir = tempfile::tempdir().expect("temp dir");
+        let before = dir.path().join("before.webp");
+        let after = dir.path().join("after.webp");
+        std::fs::write(&before, source).expect("write fixture");
+        std::fs::write(&after, copy.bytes).expect("write copy");
+        let apng = svelpix_core::export(
+            &std::fs::read(&before).expect("WebP fixture"),
+            &svelpix_core::ExportOptions::conversion(svelpix_core::ExportFormat::Png),
+            &policy,
+            &std::sync::atomic::AtomicBool::new(false),
+        );
+        let svelpix_core::ExportOutcome::Exported(apng) = apng.outcome else {
+            panic!("APNG conversion: {:?}", apng.outcome);
+        };
+        let png_path = dir.path().join("converted.png");
+        std::fs::write(&png_path, apng.bytes).expect("write APNG copy");
+        let png = load_one(&png_path, "", "").expect("APNG preview");
+        let (before, after) = load_pair(&before, &after, "", "").expect("preview");
+        for preview in [before, after, png] {
+            assert_eq!((preview.width, preview.height), (40, 40));
+            let pixels = preview.tiles[0].full.as_bytes(0).expect("pixels");
+            assert!(
+                pixels
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .all(|pixel| *pixel == [10, 20, 170, 255])
+            );
+        }
     }
 
     #[test]

@@ -7,15 +7,22 @@ mod webp;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use svelpix_codecs::lossless::{
-    Error, ExifRewrite, avif::Avif, gif::Gif, heif::Heif, jxl::Jxl, png::Png, tiff::Tiff,
-    webp::Webp,
+    Error, ExifRewrite,
+    animation::PIXEL_LIMIT,
+    avif::Avif,
+    gif::Gif,
+    heif::Heif,
+    jxl::Jxl,
+    png::{Apng, Png},
+    tiff::Tiff,
+    webp::{AnimatedWebp, Webp},
 };
 
 use svelpix_container::exif;
 
 use crate::inspect::{Capability, ImageFormat, Inspection};
 use crate::policy::{OptimizationPolicy, Profile};
-use crate::validate::{Checks, ValidationOutcome, push_savings, validate};
+use crate::validate::{Checks, ValidationOutcome, push_savings, validate, validate_with_cancel};
 
 use super::{
     Candidate, CandidateSummary, CheckStatus, OptimizeOutcome, Optimized, ReasonCode, check,
@@ -34,8 +41,10 @@ pub(crate) fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
 #[derive(Debug)]
 enum Raster<'a> {
     Png(Png<'a>),
+    Apng(Apng<'a>),
     Gif(Gif<'a>),
     Webp(Webp<'a>),
+    AnimatedWebp(AnimatedWebp<'a>),
     Avif(Box<Avif<'a>>),
     Tiff(Tiff<'a>),
     Jxl(Box<Jxl<'a>>),
@@ -45,10 +54,18 @@ enum Raster<'a> {
 impl<'a> Raster<'a> {
     fn parse(format: ImageFormat, data: &'a [u8], discard_hdr: bool) -> Result<Self, Error> {
         match format {
-            ImageFormat::Png => Png::parse(data).map(Self::Png),
+            ImageFormat::Png => match Png::parse(data) {
+                Err(Error::Unsupported("animated PNG")) => Apng::parse(data).map(Self::Apng),
+                result => result.map(Self::Png),
+            },
             ImageFormat::Gif => Gif::parse(data).map(Self::Gif),
             ImageFormat::Tiff => Tiff::parse(data).map(Self::Tiff),
-            ImageFormat::Webp => Webp::parse(data).map(Self::Webp),
+            ImageFormat::Webp => match Webp::parse(data) {
+                Err(Error::Unsupported("animated WebP")) => {
+                    AnimatedWebp::parse(data).map(Self::AnimatedWebp)
+                }
+                result => result.map(Self::Webp),
+            },
             ImageFormat::Avif => Avif::parse(data).map(Box::new).map(Self::Avif),
             ImageFormat::Jxl => Jxl::parse(data).map(Box::new).map(Self::Jxl),
             ImageFormat::Heif => Heif::parse(data, discard_hdr).map(Box::new).map(Self::Heif),
@@ -59,13 +76,24 @@ impl<'a> Raster<'a> {
     fn dimensions(&self) -> (u32, u32) {
         match self {
             Self::Png(p) => (p.width, p.height),
+            Self::Apng(p) => p.dimensions,
             Self::Tiff(t) => t.dimensions,
             Self::Webp(w) => w.dimensions,
+            Self::AnimatedWebp(w) => w.dimensions,
             Self::Avif(avif) => avif.dimensions,
             Self::Jxl(jxl) => jxl.dimensions,
             Self::Heif(heif) => heif.dimensions,
             Self::Gif(g) => (u32::from(g.width), u32::from(g.height)),
         }
+    }
+
+    fn animation_work(&self, pixels: u64) -> u64 {
+        let frames = match self {
+            Self::Apng(png) => u64::from(png.frames),
+            Self::AnimatedWebp(webp) => webp.frames.len() as u64,
+            _ => 0,
+        };
+        pixels.saturating_mul(frames)
     }
 }
 
@@ -113,6 +141,7 @@ fn inspect_with_probe(
                 // Only PNG and GIF copies carry the optimization comment.
                 let comments: Vec<String> = match &raster {
                     Raster::Png(png) => png.comments(),
+                    Raster::Apng(png) => png.comments(),
                     Raster::Gif(gif) => gif
                         .comments()
                         .map(|all| {
@@ -130,6 +159,11 @@ fn inspect_with_probe(
                     Some((
                         ReasonCode::ResourceLimit,
                         "pixel count exceeds limit".into(),
+                    ))
+                } else if raster.animation_work(pixels) > PIXEL_LIMIT {
+                    Some((
+                        ReasonCode::ResourceLimit,
+                        "animation pixel count exceeds limit".into(),
                     ))
                 } else if Inspection::raster_memory(format, w, h, len) > limits.memory_budget_bytes
                     || matches!(&raster, Raster::Tiff(t) if t.scratch > limits.memory_budget_bytes / 2)
@@ -172,7 +206,9 @@ fn inspect_with_probe(
                         ReasonCode::UnsupportedOperation,
                         "AVIF re-encoding requires a scored profile".into(),
                     ))
-                } else if matches!(&raster, Raster::Webp(webp) if !webp.lossless && policy.profile == Profile::Lossless)
+                } else if policy.profile == Profile::Lossless
+                    && (matches!(&raster, Raster::Webp(webp) if !webp.lossless)
+                        || matches!(&raster, Raster::AnimatedWebp(webp) if webp.frames.iter().all(|frame| !frame.lossless)))
                 {
                     Some((
                         ReasonCode::UnsupportedOperation,
@@ -231,6 +267,12 @@ pub(super) fn optimize(
     {
         return webp::optimize(original, source, policy, cancel);
     }
+    if let Raster::AnimatedWebp(source) = &raster
+        && policy.profile != Profile::Lossless
+        && source.frames.iter().any(|frame| !frame.lossless)
+    {
+        return webp::optimize_animation(original, source, policy, cancel);
+    }
     if let Raster::Avif(source) = &raster {
         return avif::optimize(original, source, policy, cancel);
     }
@@ -243,7 +285,7 @@ pub(super) fn optimize(
     let comment = optimization_comment(policy.profile);
     let stamped = !policy.omit_comment
         && match &raster {
-            Raster::Png(_) => true,
+            Raster::Png(_) | Raster::Apng(_) => true,
             Raster::Gif(gif) => gif.takes_comments(),
             _ => false,
         };
@@ -259,10 +301,21 @@ pub(super) fn optimize(
                     stamp,
                 )
             }
+            Raster::Apng(png) => png.optimize(
+                budget,
+                exif_rewrite(policy.strip_metadata),
+                policy.codecs.png_level,
+                stamp,
+                cancelled,
+            ),
             Raster::Gif(gif) => gif.optimize(budget, policy.strip_metadata, stamp, cancelled),
             Raster::Tiff(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
+            }
+            Raster::AnimatedWebp(webp) => {
+                webp.check_images(cancelled)?;
+                webp.optimize(None, exif_rewrite(policy.strip_metadata), cancelled)
             }
             Raster::Avif(_) | Raster::Jxl(_) | Raster::Heif(_) => {
                 Err(Error::Unsupported("lossless encoder unavailable"))
@@ -276,7 +329,7 @@ pub(super) fn optimize(
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
-    let validation = validate(original, &bytes, policy);
+    let validation = validate_with_cancel(original, &bytes, policy, cancel);
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
@@ -358,6 +411,30 @@ pub(crate) fn checks(
 
     let format = out.original.format;
     let budget = policy.limits.memory_budget_bytes;
+    let cleaned = if policy.strip_location
+        && match format {
+            ImageFormat::Png => matches!(
+                Png::parse(original),
+                Err(Error::Unsupported("animated PNG"))
+            ),
+            ImageFormat::Webp => svelpix_codecs::lossless::webp::has_animation_flag(original),
+            _ => false,
+        } {
+        match crate::location::clean(original, policy) {
+            Ok(cleaned) => cleaned,
+            Err(error) => {
+                let (_, (reason, detail)) = *error;
+                checks.push((
+                    check("location_removed", CheckStatus::Failed, Some(detail)),
+                    reason,
+                ));
+                return checks;
+            }
+        }
+    } else {
+        None
+    };
+    let original = cleaned.as_deref().unwrap_or(original);
     if format == ImageFormat::Heif {
         heif::checks(original, candidate, policy, out, &mut checks, cancel);
         push_savings(policy, out, &mut checks);
@@ -374,7 +451,7 @@ pub(crate) fn checks(
         return checks;
     }
     if format == ImageFormat::Webp {
-        webp::validate(original, candidate, policy, out, &mut checks);
+        webp::validate(original, candidate, policy, out, &mut checks, cancel);
         push_savings(policy, out, &mut checks);
         return checks;
     }
@@ -398,10 +475,22 @@ pub(crate) fn checks(
                 .filter(|text| text.starts_with(&prefix))
                 .filter(|text| a.retained_chunks_equal(b, rewrite, Some(text)));
             let metadata = stamp.is_some() || a.retained_chunks_equal(b, rewrite, None);
+            Ok((Some(exact), metadata, stamp))
+        }
+        (Raster::Apng(a), Raster::Apng(b)) => {
+            let rewrite = exif_rewrite(policy.strip_metadata);
+            let stamp = b
+                .last_comment()
+                .filter(|text| text.starts_with(&prefix))
+                .filter(|text| a.retained_chunks_equal(&b, rewrite, Some(text)));
+            let metadata = stamp.is_some() || a.retained_chunks_equal(&b, rewrite, None);
+            let exact = metadata
+                .then(|| a.samples_equal(&b, budget, || cancel.load(Ordering::Relaxed)))
+                .transpose()?;
             Ok((exact, metadata, stamp))
         }
         (Raster::Tiff(a), Raster::Tiff(b)) => Ok((
-            a.dimensions == b.dimensions && a.decode(budget)? == b.decode(budget)?,
+            Some(a.dimensions == b.dimensions && a.decode(budget)? == b.decode(budget)?),
             a.metadata_equal(&b, policy.strip_metadata),
             None,
         )),
@@ -425,7 +514,7 @@ pub(crate) fn checks(
                 a.xmp()?
             };
             let metadata = (stamp.is_some() || comments == kept) && b.xmp()? == xmp;
-            Ok((a.frames_equal(b, budget)?, metadata, stamp))
+            Ok((Some(a.frames_equal(b, budget)?), metadata, stamp))
         }
         _ => Err(Error::Invalid("candidate")),
     };
@@ -438,19 +527,21 @@ pub(crate) fn checks(
             };
             // A GIF control mismatch prevents proving equality of its display
             // frames, even if an individual frame's samples were unchanged.
-            out.pixel_exact = (exact || format != ImageFormat::Gif).then_some(exact);
-            checks.push((
-                check(
-                    check_id,
-                    if exact {
-                        CheckStatus::Passed
-                    } else {
-                        CheckStatus::Failed
-                    },
-                    None,
-                ),
-                ReasonCode::QualityThresholdNotMet,
-            ));
+            if let Some(exact) = exact {
+                out.pixel_exact = (exact || format != ImageFormat::Gif).then_some(exact);
+                checks.push((
+                    check(
+                        check_id,
+                        if exact {
+                            CheckStatus::Passed
+                        } else {
+                            CheckStatus::Failed
+                        },
+                        None,
+                    ),
+                    ReasonCode::QualityThresholdNotMet,
+                ));
+            }
             if let Some(stamp) = stamp {
                 checks.push((
                     check("optimization_comment", CheckStatus::Passed, Some(stamp)),

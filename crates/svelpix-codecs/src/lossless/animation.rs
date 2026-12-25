@@ -10,6 +10,13 @@ use image_webp::{LoopCount, WebPDecoder};
 
 use super::{Error, Metadata};
 
+pub use super::webp::{encode_webp_frames, with_animation_metadata};
+
+/// Total canvas pixels visited across all frames of one animation.
+pub const PIXEL_LIMIT: u64 = 1_000_000_000;
+/// Total canvas pixels allowed per trial of a lossy animation search.
+pub const SEARCH_PIXEL_LIMIT: u64 = 150_000_000;
+
 /// One displayed state of an animation: 8-bit RGBA, row by row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Canvas {
@@ -245,21 +252,45 @@ impl Iterator for WebpFrames<'_> {
 /// [`shown_duration`]) and call `visit` once for every pair of canvases
 /// shown at the same moment. Returns `false` when one animation ends before
 /// the other. Identical consecutive canvases may be merged on either side.
-pub fn walk<E>(
-    source: impl IntoIterator<Item = Result<Canvas, E>>,
-    output: impl IntoIterator<Item = Result<Canvas, E>>,
-    mut visit: impl FnMut(&Canvas, &Canvas) -> Result<(), E>,
+pub fn walk<E, A: Timed, B: Timed>(
+    source: impl IntoIterator<Item = Result<A, E>>,
+    output: impl IntoIterator<Item = Result<B, E>>,
+    visit: impl FnMut(&A, &B) -> Result<(), E>,
+) -> Result<bool, E> {
+    walk_timing(source, output, shown_duration, visit)
+}
+
+pub trait Timed {
+    fn duration(&self) -> u32;
+}
+
+impl Timed for Canvas {
+    fn duration(&self) -> u32 {
+        self.duration
+    }
+}
+
+fn next_timed<E, T: Timed>(
+    frames: &mut impl Iterator<Item = Result<T, E>>,
+    duration: &impl Fn(u32) -> u32,
+) -> Result<Option<(u32, T)>, E> {
+    frames
+        .next()
+        .transpose()
+        .map(|frame| frame.map(|f| (duration(f.duration()), f)))
+}
+
+/// Walk a timeline using the supplied interpretation of each stored duration.
+pub fn walk_timing<E, A: Timed, B: Timed>(
+    source: impl IntoIterator<Item = Result<A, E>>,
+    output: impl IntoIterator<Item = Result<B, E>>,
+    duration: impl Fn(u32) -> u32,
+    mut visit: impl FnMut(&A, &B) -> Result<(), E>,
 ) -> Result<bool, E> {
     let mut source = source.into_iter();
     let mut output = output.into_iter();
-    let next = |frames: &mut dyn Iterator<Item = Result<Canvas, E>>| {
-        frames
-            .next()
-            .transpose()
-            .map(|frame| frame.map(|f| (shown_duration(f.duration), f)))
-    };
-    let mut a = next(&mut source)?;
-    let mut b = next(&mut output)?;
+    let mut a = next_timed(&mut source, &duration)?;
+    let mut b = next_timed(&mut output, &duration)?;
     loop {
         let (Some((left_a, canvas_a)), Some((left_b, canvas_b))) = (&mut a, &mut b) else {
             return Ok(a.is_none() && b.is_none());
@@ -270,10 +301,10 @@ pub fn walk<E>(
         *left_b -= step;
         let (done_a, done_b) = (*left_a == 0, *left_b == 0);
         if done_a {
-            a = next(&mut source)?;
+            a = next_timed(&mut source, &duration)?;
         }
         if done_b {
-            b = next(&mut output)?;
+            b = next_timed(&mut output, &duration)?;
         }
     }
 }
@@ -302,6 +333,41 @@ mod tests {
 
     fn frames(list: &[(u8, u32)]) -> Vec<Result<Canvas, Error>> {
         list.iter().map(|&(v, d)| Ok(canvas(v, d))).collect()
+    }
+
+    #[test]
+    fn webp_alpha_hint_may_be_set_for_opaque_frames() {
+        use crate::lossless::webp::AnimatedWebp;
+        let frames = |alpha| {
+            (0..2).map(move |i| {
+                Ok(Canvas {
+                    rgba: [i * 100, 40, 50, alpha].repeat(4),
+                    duration: 40,
+                })
+            })
+        };
+        let encode = |alpha| {
+            encode_webp(2, 2, Plays::Forever, true, 100, frames(alpha), || false).expect("encode")
+        };
+        let mut opaque = encode(255);
+        assert_eq!(opaque[20] & 16, 0);
+        opaque[20] |= 16;
+        let parsed = AnimatedWebp::parse(&opaque).expect("opaque animation with alpha hint");
+        let optimized = parsed.optimize(None, None, || false).expect("optimize");
+        assert_eq!(optimized[20], opaque[20]);
+        assert!(
+            WebpFrames::new(&optimized, 1 << 20)
+                .expect("decode")
+                .all(|frame| frame.is_ok())
+        );
+
+        let mut transparent = encode(128);
+        assert_ne!(transparent[20] & 16, 0);
+        transparent[20] &= !16;
+        assert!(matches!(
+            AnimatedWebp::parse(&transparent),
+            Err(Error::Invalid(_))
+        ));
     }
 
     #[test]

@@ -121,9 +121,9 @@ first rule is to do no harm:
 | Other HDR gain-map JPEGs | Detected and **skipped** |
 | CMYK, 12-bit, arithmetic-coded, lossless or hierarchical JPEG | Detected and skipped |
 | Static PNG | Lossless copies in every profile, with full-depth pixel verification and retained chunks copied byte-for-byte |
-| Animated PNG (APNG) | Detected and skipped |
+| Animated PNG (APNG) | Lossless optimization keeps exact samples and animation controls. Convert between APNG, GIF and animated WebP. |
 | GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays, looping and comments preserved. Unrecognized or unsupported extensions are skipped. |
-| Static WebP | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animated files are not optimized; they convert to animated GIF, and animated GIFs convert to animated WebP. |
+| WebP (still or animated) | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animation optimization preserves frame rectangles and timing and scores every displayed canvas. Animated WebP converts to GIF or exact APNG. |
 | TIFF and BigTIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
 | BMP | Inspect and convert still BMP files. The optimization queue skips them. |
 | Static AVIF | Same-format optimization for supported SDR images under scored profiles |

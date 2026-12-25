@@ -200,7 +200,12 @@ pub fn edit_metadata(
     const RAW: &[u8] = b"Raw profile type ";
     let mut out = SIGNATURE.to_vec();
     let mut changed = false;
-    for chunk in Png::parse(data)?.chunks() {
+    let chunks: Vec<_> = match Png::parse(data) {
+        Ok(png) => png.chunks().collect(),
+        Err(Error::Unsupported("animated PNG")) => Apng::parse(data)?.chunks,
+        Err(error) => return Err(error),
+    };
+    for chunk in chunks {
         let body = &chunk.raw[8..chunk.raw.len() - 4];
         let text = matches!(&chunk.kind, b"tEXt" | b"zTXt" | b"iTXt");
         let keyword = body.split(|&b| b == 0).next().unwrap_or_default();
@@ -281,7 +286,7 @@ impl<'a> Png<'a> {
             let chunk = next_chunk(&mut rest)?;
             match &chunk.kind {
                 b"IHDR" => return Err(INVALID),
-                b"acTL" => animated = true,
+                b"acTL" | b"fcTL" | b"fdAT" => animated = true,
                 b"IDAT" => {
                     if idat_start.is_some() && start != idat_end {
                         return Err(INVALID);
@@ -352,16 +357,27 @@ impl<'a> Png<'a> {
     }
 
     pub fn decode(self, budget: u64) -> Result<(png::OutputInfo, Vec<u8>), Error> {
+        self.decode_with(budget, png::Transformations::EXPAND)
+    }
+
+    fn decode_with(
+        self,
+        budget: u64,
+        transformations: png::Transformations,
+    ) -> Result<(png::OutputInfo, Vec<u8>), Error> {
         let limits = png::Limits {
             bytes: usize::try_from(budget).unwrap_or(usize::MAX),
         };
         let mut decoder = png::Decoder::new_with_limits(Cursor::new(self.data), limits);
         decoder.set_ignore_text_chunk(true);
         decoder.set_ignore_iccp_chunk(true);
-        decoder.set_transformations(png::Transformations::EXPAND);
+        decoder.set_transformations(transformations);
         let decode_err = |e: png::DecodingError| Error::Decode(e.to_string());
         let mut reader = decoder.read_info().map_err(decode_err)?;
         let len = reader.output_buffer_size().ok_or(INVALID)?;
+        if len as u64 > budget {
+            return Err(Error::Resource("PNG image buffer"));
+        }
         let mut pixels = vec![0; len];
         let info = reader.next_frame(&mut pixels).map_err(decode_err)?;
         pixels.truncate(info.buffer_size());
@@ -377,47 +393,7 @@ impl<'a> Png<'a> {
     }
 
     pub fn conversion_metadata(self, strip: bool, budget: u64) -> Result<Metadata, Error> {
-        let mut metadata = Metadata {
-            exif: self.exif().map(<[u8]>::to_vec),
-            ..Metadata::default()
-        };
-        for chunk in self.chunks() {
-            let body = &chunk.raw[8..chunk.raw.len() - 4];
-            match &chunk.kind {
-                b"mDCV" | b"cLLI" => return Err(Error::Hdr("PNG HDR metadata")),
-                b"cICP" if matches!(body.get(1), Some(16 | 18)) => {
-                    return Err(Error::Hdr("PNG HDR transfer function"));
-                }
-                b"iCCP" => {
-                    let compressed = after_nul(body)?;
-                    let compressed = compressed.strip_prefix(&[0]).ok_or(INVALID)?;
-                    if metadata
-                        .icc
-                        .replace(inflate_metadata(compressed, budget)?)
-                        .is_some()
-                    {
-                        return Err(Error::Layout("multiple PNG ICC profiles"));
-                    }
-                }
-                b"iTXt" if !strip => {
-                    let Some(rest) = body.strip_prefix(XMP) else {
-                        continue;
-                    };
-                    let (flags, fields) = rest.split_first_chunk::<2>().ok_or(INVALID)?;
-                    let text = after_nul(after_nul(fields)?)?;
-                    let xmp = match flags {
-                        [0, 0] => text.to_vec(),
-                        [1, 0] => inflate_metadata(text, budget)?,
-                        _ => return Err(INVALID),
-                    };
-                    if metadata.xmp.replace(xmp).is_some() {
-                        return Err(Error::Layout("multiple PNG XMP packets"));
-                    }
-                }
-                _ => {}
-            }
-        }
-        Ok(metadata)
+        conversion_metadata(self.chunks(), strip, budget)
     }
 
     /// Decoded samples on the 16-bit scale and the stored depth (8 or 16).
@@ -551,6 +527,66 @@ pub fn encode(
     let mut chunks = png.chunks();
     let mut output = SIGNATURE.to_vec();
     output.extend_from_slice(chunks.next().ok_or(INVALID)?.raw);
+    write_conversion_metadata(&mut output, metadata)?;
+    let stamp = comment.map(comment_chunk).transpose()?;
+    for chunk in chunks {
+        if chunk.kind == *b"IEND"
+            && let Some(stamp) = &stamp
+        {
+            output.extend_from_slice(stamp);
+        }
+        output.extend_from_slice(chunk.raw);
+    }
+    Ok(output)
+}
+
+fn conversion_metadata<'a>(
+    chunks: impl Iterator<Item = Chunk<'a>>,
+    strip: bool,
+    budget: u64,
+) -> Result<Metadata, Error> {
+    let mut metadata = Metadata::default();
+    for chunk in chunks {
+        let body = &chunk.raw[8..chunk.raw.len() - 4];
+        match &chunk.kind {
+            b"mDCV" | b"cLLI" => return Err(Error::Hdr("PNG HDR metadata")),
+            b"cICP" if matches!(body.get(1), Some(16 | 18)) => {
+                return Err(Error::Hdr("PNG HDR transfer function"));
+            }
+            b"eXIf" if metadata.exif.is_none() => metadata.exif = Some(body.to_vec()),
+            b"iCCP" => {
+                let compressed = after_nul(body)?;
+                let compressed = compressed.strip_prefix(&[0]).ok_or(INVALID)?;
+                if metadata
+                    .icc
+                    .replace(inflate_metadata(compressed, budget)?)
+                    .is_some()
+                {
+                    return Err(Error::Layout("multiple PNG ICC profiles"));
+                }
+            }
+            b"iTXt" if !strip => {
+                let Some(rest) = body.strip_prefix(XMP) else {
+                    continue;
+                };
+                let (flags, fields) = rest.split_first_chunk::<2>().ok_or(INVALID)?;
+                let text = after_nul(after_nul(fields)?)?;
+                let xmp = match flags {
+                    [0, 0] => text.to_vec(),
+                    [1, 0] => inflate_metadata(text, budget)?,
+                    _ => return Err(INVALID),
+                };
+                if metadata.xmp.replace(xmp).is_some() {
+                    return Err(Error::Layout("multiple PNG XMP packets"));
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(metadata)
+}
+
+fn write_conversion_metadata(output: &mut Vec<u8>, metadata: &Metadata) -> Result<(), Error> {
     if let Some(icc) = &metadata.icc {
         let mut zlib = ZlibEncoder::new(b"ICC\0\0".to_vec(), Compression::default());
         let body = zlib
@@ -566,16 +602,7 @@ pub fn encode(
         std::str::from_utf8(xmp).map_err(|_| Error::Layout("PNG XMP must be UTF-8"))?;
         output.extend_from_slice(&chunk_bytes(b"iTXt", &[XMP, b"\0\0\0\0", xmp].concat())?);
     }
-    let stamp = comment.map(comment_chunk).transpose()?;
-    for chunk in chunks {
-        if chunk.kind == *b"IEND"
-            && let Some(stamp) = &stamp
-        {
-            output.extend_from_slice(stamp);
-        }
-        output.extend_from_slice(chunk.raw);
-    }
-    Ok(output)
+    Ok(())
 }
 
 impl Png<'_> {
@@ -607,6 +634,7 @@ impl Png<'_> {
             palette_reduction: false,
             grayscale_reduction: false,
             optimize_alpha: false,
+            interlace: None,
             ..oxipng::Options::from_preset(level.min(6))
         };
         let recompressed = oxipng::optimize_from_memory(&coding, &options)
@@ -664,3 +692,6 @@ mod tests {
         assert!(comment_chunk("a\0b").is_err());
     }
 }
+#[path = "apng.rs"]
+mod apng;
+pub use apng::{Apng, ApngCanvas, ApngFrames, encode as encode_animation};

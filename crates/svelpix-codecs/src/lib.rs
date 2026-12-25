@@ -492,6 +492,53 @@ impl MetricReference {
     }
 }
 
+/// Score two unassociated RGBA canvases at full sample precision. Completely
+/// transparent pixels have no visible colour. Callers verify alpha separately.
+pub fn score_rgba16(
+    (width, height): (u32, u32),
+    source: &[u16],
+    candidate: &[u8],
+    profile: Option<&ColorProfile>,
+) -> Result<f64, CodecError> {
+    let (width, height) = (width as usize, height as usize);
+    let len = width.checked_mul(height).and_then(|n| n.checked_mul(4));
+    if len != Some(source.len()) || len != Some(candidate.len()) || width == 0 || height == 0 {
+        return Err(CodecError::Metric("dimension mismatch".into()));
+    }
+    let profile = profile.filter(|p| !p.is_srgb_equivalent());
+    let linear = |pixel: [u16; 4]| {
+        let rgb = if pixel[3] == 0 {
+            [0; 3]
+        } else {
+            [pixel[0], pixel[1], pixel[2]]
+        };
+        color::linear_rgb16(rgb, profile).map(|v| v as f32)
+    };
+    let rows = |y: usize, n: usize| {
+        Ok(source[y * width * 4..(y + n) * width * 4]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .copied()
+            .map(linear)
+            .collect())
+    };
+    let reference = metric::Reference::new(&rows, width, height)?;
+    let score = reference.score(&|y, n| {
+        Ok(candidate[y * width * 4..(y + n) * width * 4]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|p| linear(p.map(resize::from8)))
+            .collect())
+    })?;
+    if score.is_finite() {
+        Ok(score)
+    } else {
+        Err(CodecError::Metric("non-finite score".into()))
+    }
+}
+
 /// Deterministic synthetic test images (gradients, edges, texture).
 /// Used by tests across the workspace; not part of the product surface.
 pub mod synthetic {

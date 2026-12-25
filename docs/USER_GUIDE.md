@@ -203,12 +203,18 @@ while you compare.
 
 | Profile | What it does |
 | --- | --- |
-| Lossless | Optimizes eligible JPEG, PNG, GIF, TIFF, lossless WebP and lossless JPEG XL without changing pixels. It skips AVIF, HEIC, lossy WebP and lossy JPEG XL. |
+| Lossless | Optimizes eligible JPEG, PNG, GIF, TIFF, VP8L WebP and lossless JPEG XL without changing pixels. It skips AVIF, HEIC, WebP without VP8L, and lossy JPEG XL. |
 | Maximum Quality | Keeps only results that are visually indistinguishable in normal viewing (SSIMULACRA2 ≥ 95). |
 | Balanced | High fidelity with practical savings (≥ 90). Recommended. |
 | High Compression | Noticeably smaller files that still look close to the original (≥ 85). |
 | Maximum Compression | Smaller files with a more aggressive trade-off (≥ 80). |
 | Custom | Encodes once with your chosen settings, or searches adaptively within your quality range. Skips the photo if it falls short of the quality or savings requirements. |
+
+Optimize keeps animation timing, loop count and frame rectangles in APNG and
+WebP. APNG keeps the exact samples of every frame and its default image. For
+animated WebP, Lossless recompresses VP8L frames and keeps VP8 frames as
+stored. Scored profiles also compress VP8 frames and check every displayed
+canvas. Resize refuses APNG and animated WebP.
 
 ### Saving a custom profile
 
@@ -287,6 +293,8 @@ an email that refuses larger files. Choose one of the sizes from 100 KB to
   a lossy copy: the limit comes first.
 - HDR and motion photos over the limit are skipped, because they cannot be
   encoded again this way.
+- APNG and animated WebP copies over the limit are skipped with
+  `SIZE_LIMIT_NOT_MET` after their normal optimization.
 - The limit applies to copies, not to replaced originals.
 
 ### Naming copies
@@ -397,8 +405,8 @@ shrink the copies in the same operation. The original files stay unchanged.
 **Auto (smallest)**, the first target format, tries compatible formats and
 saves only the smallest copy. It takes longer than a single format. Choose
 TIFF or BMP directly. Auto skips the source format unless it
-replaces transparency with a background. With lossless conversion, Auto
-tries only PNG, WebP and JPEG XL. For a lossy source (JPEG, HEIC, AVIF, lossy
+replaces transparency with a background. For lossless still image conversion, Auto
+tries PNG, WebP and JPEG XL. For a lossy source (JPEG, HEIC, AVIF, lossy
 WebP or lossy JPEG XL), Auto tries PNG and GIF only when no other format gave
 a copy: a lossless or palette copy of a lossy photo is always the larger one.
 The copy gets the chosen format's extension.
@@ -407,24 +415,25 @@ PNG, TIFF and BMP always use lossless coding. TIFF writes `.tif` copies with 8- 
 grayscale or RGB, optional alpha, and supported ICC, EXIF, GPS and XMP. A copy
 larger than 4 GiB is written as BigTIFF automatically.
 
-An animated GIF converts only to WebP, as an animated WebP at its own size;
-Auto picks WebP for it. Every frame is shown for as long as in the GIF and
-the animation plays as many times. The Lossless profile keeps every pixel.
-Other profiles also try lossy frames and keep the smaller copy, as long as
-the frame with the lowest SSIMULACRA2 score still meets the profile's
-minimum; transparency stays exact. Very long animations (over 150 million
-pixels across all frames) get a lossless copy only, and animations over a
-billion pixels are skipped with `RESOURCE_LIMIT`.
+Convert supports GIF, animated WebP and APNG at the original size. Auto
+tries the other two formats and keeps the smallest passing copy. For a
+lossy WebP, Auto tries APNG only if GIF produced no copy. Select PNG to
+write a pixel-exact APNG with a `.png` extension from GIF or WebP.
 
-An animated WebP converts only to GIF, and Auto picks GIF for it. Each frame
-gets its own palette of up to 256 colours: frames with no more colours stay
-exact, others must reach the profile's SSIMULACRA2 minimum on every frame
-(noisy photos rarely do; **Always convert** keeps them anyway). GIF
-transparency is fully on or off, so partly transparent animations need
-**Replace transparency with a colour**. Durations are rounded to GIF's 10 ms
-steps, and the result reports it. EXIF and XMP need **Remove metadata**, and
-a colour profile other than sRGB is skipped. Other targets and resizing skip
-animations with `UNSUPPORTED_OPERATION`.
+WebP keeps exact alpha. With a scored profile, the smallest copy wins if
+every canvas meets the SSIMULACRA2 target. GIF uses up to 256 colours per
+frame. It keeps XMP, requires **Remove metadata** for EXIF, and skips
+non-sRGB profiles. Use **Replace transparency with a colour** for partial
+transparency in GIF. APNG and WebP can carry ICC, EXIF and XMP.
+
+APNG delays are rounded cumulatively to milliseconds for WebP and to
+10 ms steps for GIF. The result reports the rounding. APNG files with a
+hidden default image are skipped. The Lossless profile needs every
+16-bit APNG sample on its displayed canvases to map exactly to 8 bits.
+Lossy WebP search is limited to 150 million canvas pixels across all
+frames. Animations above a billion canvas pixels are skipped with
+`RESOURCE_LIMIT`.
+
 BMP files can be opened in Convert, including when Auto chooses the output format. The optimization queue skips BMP files. BMP output uses uncompressed RGB, expands grayscale to RGB, rounds 16-bit samples
 to 8 bits per channel and embeds non-sRGB ICC profiles. If the source has
 EXIF or XMP, turn on **Remove metadata** to convert it to BMP. TIFF and BMP
@@ -435,8 +444,8 @@ can preserve transparency. To get an opaque copy in any format, enable
 **Replace transparency with a colour** and pick a background. The default
 colour is white. Blending uses linear-light sRGB. With the switch off,
 inputs with unsupported transparency are skipped. A file already in the
-target format can be converted when the switch is on and the file has an
-alpha channel.
+target format can be converted when it is a still image with an alpha
+channel and the switch is on.
 
 GIF keeps up to 256 colours. An image with that few converts exactly;
 others must reach the quality target with a single palette, which photos
@@ -448,8 +457,8 @@ profile is converted to sRGB.
 Enable **Convert HDR to SDR** to use the SDR base of a supported Ultra HDR
 JPEG or Apple HEIF gain-map image. The output drops the gain map and the
 list shows **HDR → SDR**. The switch is off by default. HDR without a safe
-SDR path, including PQ and HLG sources, is skipped. Motion Photos and
-animated images other than GIF and WebP are always skipped. A photo whose gain map another tool
+SDR path, including PQ and HLG sources, is skipped. Convert skips Motion
+Photos. A photo whose gain map another tool
 already removed, leaving only its metadata, is converted as SDR when the
 switch is on.
 

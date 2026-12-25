@@ -290,6 +290,50 @@ fn uncompressed_png(width: u32, height: u32) -> Vec<u8> {
     bytes
 }
 
+#[test]
+fn apng_batch_keeps_extension_and_enforces_maximum_bytes() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let input = dir.path().join("input");
+    std::fs::create_dir(&input).expect("input directory");
+    let source = input.join("photo.APNG");
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 80, 80);
+    encoder.set_compression(png::Compression::NoCompression);
+    encoder.set_animated(2, 3).expect("animation");
+    let mut writer = encoder.write_header().expect("header");
+    for shade in [42, 17] {
+        writer.write_image_data(&[shade; 80 * 80]).expect("frame");
+    }
+    writer.finish().expect("end");
+    std::fs::write(&source, &bytes).expect("source");
+
+    for (limit, expected) in [(1_000, FileStatus::Optimized), (16, FileStatus::Skipped)] {
+        let out = dir.path().join(format!("limit-{limit}"));
+        let mut batch = request(vec![input.clone()], &out, false);
+        batch.operation = Operation::Export(ExportOptions::optimize_to_fit(90.0, limit));
+        let result = Mutex::new(None);
+        run_batch(&batch, &BatchControl::default(), &|event| {
+            if let BatchEvent::Finished(file) = event {
+                *result.lock().expect("result lock") = Some(file);
+            }
+        });
+        let result = result
+            .into_inner()
+            .expect("result lock")
+            .expect("discovered APNG");
+        assert_eq!(result.status, expected, "{result:?}");
+        if let Some(output) = result.output_path {
+            assert_eq!(output.extension(), source.extension());
+            let copy = std::fs::read(output).expect("copy");
+            let parsed = svelpix_codecs::lossless::png::Apng::parse(&copy).expect("APNG");
+            assert_eq!((parsed.frames, parsed.plays), (2, 3));
+        } else {
+            assert_eq!(result.reason, Some(ReasonCode::SizeLimitNotMet));
+        }
+        assert_eq!(std::fs::read(&source).expect("original"), bytes);
+    }
+}
+
 /// Replacement is not limited to JPEG: a PNG is replaced in place with a
 /// verified backup.
 #[test]

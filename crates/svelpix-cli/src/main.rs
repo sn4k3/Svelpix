@@ -1142,7 +1142,7 @@ struct ExportArgs {
     /// Convert to a target format. Without this option, keep the source format.
     #[arg(long, value_enum)]
     format: Option<FormatArg>,
-    /// Require lossless conversion (PNG, WebP, JPEG XL, TIFF or BMP).
+    /// Require exact conversion, including GIF from an animated source.
     #[arg(long, requires = "format")]
     lossless: bool,
     /// Maximum width in pixels (0 = unlimited). Never upscales.

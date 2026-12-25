@@ -372,7 +372,7 @@ convert-heic-unavailable = Voor HEIC zijn HEIF-afbeeldingsextensies en HEVC-vide
 settings-format-heic = HEIC
 settings-format-auto = Automatisch (kleinste)
 convert-auto-hint = Probeert compatibele indelingen die de afbeelding en de transparantie behouden en bewaart de kleinste kopie. Automatisch kiezen duurt langer dan één indeling kiezen.
-convert-gif-hint = GIF bewaart tot 256 kleuren en transparantie die volledig aan of uit is. Foto's halen het kwaliteitsdoel zelden. GIF kan geen EXIF of XMP bevatten, dus zet ‘{ settings-strip-metadata }’ aan voor foto's die die hebben.
+convert-gif-hint = GIF bewaart tot 256 kleuren per frame en ondersteunt transparante of dekkende pixels. Gedeeltelijke transparantie vereist een achtergrondkleur. GIF bewaart XMP. Zet ‘{ settings-strip-metadata }’ aan voor bestanden met EXIF.
 convert-target-format = Doelformaat
 convert-target-format-hint =
     Het bestandstype van de kopieën. Waar elk goed voor is:
@@ -385,11 +385,11 @@ convert-target-format-hint =
     JPEG XL: de beste kwaliteit voor de grootte; nog weinig apps openen het.
     PNG: schermafbeeldingen, logo’s en transparantie, zonder verlies.
     TIFF: afdrukken, bewerken en archiveren, zonder verlies.
-    WebP: webpagina’s, met transparantie; behoudt GIF-animaties.
+    WebP: Voor webpagina’s met transparantie en GIF- of APNG-animaties.
 convert-profile = Profiel
 convert-profile-hint = Dezelfde profielen als bij ‘{ nav-queue }’, ook je eigen profielen. Elke kopie krijgt het kleinste bestand dat de minimale SSIMULACRA2-score van het profiel nog haalt: vanaf ongeveer 90 is het verschil moeilijk te zien, 70 ziet er op normale grootte goed uit. Een eigen profiel bepaalt ook de kwaliteit, of het bereik dat het doorzoekt, en de JPEG-instellingen gelden voor JPEG-kopieën. Verliesvrij behoudt elke pixel, bij indelingen die dat kunnen.
 convert-quality-range = Adaptieve kwaliteit · { $low }–{ $high }
-convert-png-lossless = PNG is altijd verliesvrij.
+convert-png-lossless = PNG is altijd verliesvrij. GIF- en WebP-animaties worden APNG-kopieën met dezelfde pixels en afmetingen.
 convert-tiff-lossless = TIFF is altijd verliesvrij.
 convert-bmp-lossless = BMP gebruikt ongecomprimeerd 8-bits RGB en kan transparantie behouden.
 convert-alpha-hint = Afbeeldingen met transparantie worden overgeslagen.

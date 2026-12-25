@@ -1,5 +1,9 @@
 use std::sync::atomic::AtomicBool;
-use svelpix_codecs::lossless::{tiff::Tiff, webp::Webp};
+use svelpix_codecs::lossless::{
+    animation::WebpFrames,
+    tiff::Tiff,
+    webp::{AnimatedWebp, Webp},
+};
 use svelpix_core::{
     ImageFormat, MinSavings, OptimizationPolicy, OptimizeOutcome, Profile, ReasonCode, inspect,
     optimize, validate,
@@ -233,11 +237,11 @@ fn vp8_uses_scored_profile_and_preserves_alpha() {
 }
 
 #[test]
-fn webp_rejects_animation_unknown_chunks_and_corrupt_streams() {
+fn webp_rejects_misplaced_animation_unknown_chunks_and_corrupt_streams() {
     let original = webp_fixture(true);
     for (tag, reason) in [
-        (b"ANIM", ReasonCode::UnsupportedOperation),
-        (b"ANMF", ReasonCode::UnsupportedOperation),
+        (b"ANIM", ReasonCode::InvalidContainer),
+        (b"ANMF", ReasonCode::InvalidContainer),
         (b"abcd", ReasonCode::UnknownAuxiliaryData),
     ] {
         let mut data = original.clone();
@@ -257,6 +261,230 @@ fn webp_rejects_animation_unknown_chunks_and_corrupt_streams() {
         .expect("image");
     corrupt[index + 8] = 0;
     skipped(&corrupt, &policy(), ReasonCode::InvalidContainer);
+}
+
+fn animated_webp_fixture(coding: [bool; 3], changed: bool) -> Vec<u8> {
+    let mut result = b"RIFF\0\0\0\0WEBP".to_vec();
+    result.extend(chunk(b"VP8X", &[30, 0, 0, 0, 127, 0, 0, 127, 0, 0]));
+    result.extend(chunk(b"ANIM", &[0, 0, 0, 0, 2, 0]));
+    for (index, lossless) in coding.into_iter().enumerate() {
+        let edge = if index == 0 { 128 } else { 96 };
+        let mut pixels = Vec::new();
+        for y in 0..edge {
+            for x in 0..edge {
+                let gray = ((x * 7 + y * 13 + x * y / 9) % 256) as u8;
+                let gray = if changed && index == 1 {
+                    255 - gray
+                } else {
+                    gray
+                };
+                let alpha = if x < 8 { 0 } else { (x * 3 + y) as u8 };
+                pixels.extend([gray, gray, gray, alpha]);
+            }
+        }
+        let mut config = webp::WebPConfig::new().expect("config");
+        config.quality = 100.;
+        config.lossless = i32::from(lossless);
+        config.exact = 1;
+        config.method = 0;
+        let encoded = webp::Encoder::from_rgba(&pixels, edge, edge)
+            .encode_advanced(&config)
+            .expect("encode");
+        let mut frame = vec![0; 16];
+        frame[0] = index as u8 * 2;
+        frame[3] = index as u8 * 3;
+        frame[6] = (edge - 1) as u8;
+        frame[9] = (edge - 1) as u8;
+        frame[12] = 40 + index as u8 * 20;
+        frame[15] = [2, 1, 0][index];
+        let start = if &encoded[12..16] == b"VP8X" { 30 } else { 12 };
+        frame.extend(&encoded[start..]);
+        result.extend(chunk(b"ANMF", &frame));
+    }
+    result.extend(chunk(b"EXIF", b"Exif\0\0orientation"));
+    result.extend(chunk(b"XMP ", b"packet"));
+    finish_riff(&mut result);
+    result
+}
+
+fn riff_chunk_at(bytes: &[u8], tag: &[u8; 4], occurrence: usize) -> usize {
+    let mut at = 12;
+    let mut matches = 0;
+    loop {
+        let len = little_long(&bytes[at + 4..]);
+        if &bytes[at..at + 4] == tag {
+            if matches == occurrence {
+                return at;
+            }
+            matches += 1;
+        }
+        at += 8 + len + len % 2;
+    }
+}
+
+#[test]
+fn animated_webp_recompresses_exact_frames_and_keeps_lossy_frames_in_lossless_profile() {
+    for coding in [[true; 3], [false, true, false]] {
+        let source = animated_webp_fixture(coding, false);
+        assert!(Webp::parse(&source).is_err());
+        let frames = AnimatedWebp::parse(&source).expect("animation");
+        let canvases = |bytes| {
+            WebpFrames::new(bytes, 1 << 24)
+                .expect("canvases")
+                .collect::<Result<Vec<_>, _>>()
+                .expect("canvases")
+        };
+        let lossless = OptimizationPolicy {
+            profile: Profile::Lossless,
+            strip_metadata: true,
+            ..policy()
+        };
+        let copy = accepted(&source, &lossless);
+        assert!(copy.selected.candidate.is_lossless());
+        assert!(copy.selected.pixel_exact);
+        assert_eq!(canvases(&source), canvases(&copy.bytes));
+        assert_eq!(copy.bytes[20], 18);
+        assert!(
+            !copy
+                .bytes
+                .windows(4)
+                .any(|tag| tag == b"EXIF" || tag == b"XMP ")
+        );
+        let back = AnimatedWebp::parse(&copy.bytes).expect("copy");
+        for (frame, other) in frames.frames.iter().zip(&back.frames) {
+            assert_eq!(
+                frame.decode().expect("frame"),
+                other.decode().expect("frame")
+            );
+            if !frame.lossless {
+                assert!(frame.image_equal(other));
+            }
+        }
+        let scored = accepted(&source, &policy());
+        if coding.contains(&false) {
+            assert!(scored.selected.score.is_some());
+        } else {
+            assert!(scored.selected.pixel_exact);
+        }
+    }
+}
+
+#[test]
+fn animated_webp_search_scores_canvases_with_exact_alpha() {
+    use svelpix_core::{Candidate, CustomProfile};
+    let mut source = animated_webp_fixture([false; 3], false);
+    let icc = svelpix_codecs::color::test_profiles::srgb();
+    source[20] |= 32;
+    source.splice(30..30, chunk(b"ICCP", &icc));
+    finish_riff(&mut source);
+    skipped(
+        &source,
+        &OptimizationPolicy {
+            profile: Profile::Lossless,
+            ..policy()
+        },
+        ReasonCode::UnsupportedOperation,
+    );
+    let profile = Profile::Custom(CustomProfile {
+        adaptive: true,
+        min_quality: 50,
+        quality: 95,
+        min_score: 80,
+        ..CustomProfile::default()
+    });
+    let policy = OptimizationPolicy {
+        profile,
+        ..policy()
+    };
+    let output = accepted(&source, &policy);
+    assert!(matches!(
+        output.selected.candidate,
+        Candidate::WebpReencode { quality: 50..=95 }
+    ));
+    assert!(output.evaluated.len() <= profile.candidate_budget());
+    assert!(output.selected.score.expect("canvas score") >= 80.);
+    assert!(
+        output
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "alpha_exact")
+    );
+    assert_eq!(
+        validate(&source, &output.bytes, &policy).score,
+        output.selected.score
+    );
+    assert_eq!(
+        AnimatedWebp::parse(&output.bytes).expect("animation").icc,
+        Some(icc.as_slice())
+    );
+    let resized = svelpix_core::export(
+        &source,
+        &svelpix_core::ExportOptions::default(),
+        &policy,
+        &AtomicBool::new(false),
+    );
+    assert!(
+        matches!(resized.outcome, svelpix_core::ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedOperation)
+    );
+}
+
+#[test]
+fn animated_webp_work_limits_precede_frame_decode() {
+    let mut source = animated_webp_fixture([false; 3], false);
+    let mut policy = policy();
+    policy.limits.max_pixels = u64::MAX;
+    policy.limits.memory_budget_bytes = u64::MAX;
+    for edge in [8000_u32, 20000] {
+        let size = (edge - 1).to_le_bytes();
+        source[24..27].copy_from_slice(&size[..3]);
+        source[27..30].copy_from_slice(&size[..3]);
+        skipped(&source, &policy, ReasonCode::ResourceLimit);
+    }
+}
+
+#[test]
+fn animated_webp_validation_rejects_changed_duration_loop_and_pixels() {
+    let source = animated_webp_fixture([true; 3], false);
+    let output = accepted(&source, &policy());
+    for (tag, offset) in [(b"ANIM", 4), (b"ANMF", 12)] {
+        let mut edited = output.bytes.clone();
+        let at = riff_chunk_at(&edited, tag, 0);
+        edited[at + 8 + offset] ^= 1;
+        assert!(!validate(&source, &edited, &policy()).passed);
+    }
+    let changed = animated_webp_fixture([true; 3], true);
+    assert!(!validate(&changed, &output.bytes, &policy()).passed);
+}
+
+#[test]
+fn animated_webp_rejects_malformed_riff_and_frames() {
+    let source = animated_webp_fixture([true; 3], false);
+    let anim = riff_chunk_at(&source, b"ANIM", 0);
+    let first = riff_chunk_at(&source, b"ANMF", 0);
+    let second = riff_chunk_at(&source, b"ANMF", 1);
+    for (at, value, reason) in [
+        (20, 28, ReasonCode::InvalidContainer),
+        (20, 14, ReasonCode::InvalidContainer),
+        (21, 1, ReasonCode::InvalidContainer),
+        (anim, b'Z', ReasonCode::UnknownAuxiliaryData),
+        (anim + 4, 5, ReasonCode::InvalidContainer),
+        (first + 8 + 6, 126, ReasonCode::InvalidContainer),
+        (first + 8 + 15, 128, ReasonCode::InvalidContainer),
+        (second + 8, 24, ReasonCode::InvalidContainer),
+        (second + 24, b'Z', ReasonCode::UnknownAuxiliaryData),
+    ] {
+        let mut bad = source.clone();
+        bad[at] = value;
+        skipped(&bad, &policy(), reason);
+    }
+    let mut duplicate = source.clone();
+    duplicate.splice(anim..anim, source[anim..anim + 14].iter().copied());
+    finish_riff(&mut duplicate);
+    skipped(&duplicate, &policy(), ReasonCode::InvalidContainer);
+    let mut trailing = source;
+    trailing.push(0);
+    skipped(&trailing, &policy(), ReasonCode::InvalidContainer);
 }
 
 // Build classic TIFF directly so test inputs are independent of the writer.

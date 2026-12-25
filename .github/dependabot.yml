@@ -22,6 +22,14 @@ updates:
         versions: ['>=0.63']
       - dependency-name: windows-core
         versions: ['>=0.63']
+      # `webp` needs libwebp-sys 0.9; a newer one links a second libwebp.
+      # Remove when `webp` moves on.
+      - dependency-name: libwebp-sys
+        versions: ['>=0.10']
+      # jxl-oxide and jxl-jbr need brotli-decompressor 5; a newer one ships a
+      # second copy. Remove when they move on.
+      - dependency-name: brotli-decompressor
+        versions: ['>=6']
   - package-ecosystem: github-actions
     directory: /
     schedule:

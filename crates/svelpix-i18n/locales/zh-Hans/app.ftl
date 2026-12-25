@@ -340,7 +340,7 @@ convert-heic-unavailable = 使用 HEIC 时，Windows 需要 HEIF 图像扩展和
 settings-format-heic = HEIC
 settings-format-auto = 自动（最小）
 convert-auto-hint = 尝试能保留图像及其透明度的兼容格式，并保存最小的副本。自动选择比指定单一格式更耗时。
-convert-gif-hint = GIF 最多保留 256 种颜色，透明度只能是完全透明或完全不透明。照片很少能达到质量目标。GIF 无法包含 EXIF 或 XMP，因此对含有这些数据的照片请开启“{ settings-strip-metadata }”。
+convert-gif-hint = GIF 每帧最多保留 256 种颜色，支持完全透明或完全不透明的像素。半透明需要背景色。GIF 会保留 XMP。转换含 EXIF 的文件时请开启“{ settings-strip-metadata }”。
 convert-target-format = 目标格式
 convert-target-format-hint =
     副本的文件类型。各格式的用途：
@@ -353,11 +353,11 @@ convert-target-format-hint =
     JPEG XL：同等大小下画质最佳；目前支持的应用较少。
     PNG：截图、标志和透明背景，无损。
     TIFF：打印、编辑和存档，无损。
-    WebP：网页，支持透明和 GIF 动画。
+    WebP：适合网页，支持透明和 GIF 或 APNG 动画。
 convert-profile = 配置文件
 convert-profile-hint = 与“{ nav-queue }”相同的配置文件，包括自定义配置文件。每个副本都会取仍能达到该配置文件最低 SSIMULACRA2 分数的最小文件：约 90 及以上很难看出差别，70 在正常尺寸下效果良好。自定义配置文件还会设定质量（或搜索范围），其 JPEG 设置用于 JPEG 副本。无损会在支持的格式中保留每个像素。
 convert-quality-range = 自适应质量 · { $low }–{ $high }
-convert-png-lossless = PNG 始终使用无损压缩。
+convert-png-lossless = PNG 始终使用无损压缩。GIF 和 WebP 动画可按原尺寸转换为像素完全一致的 APNG。
 convert-tiff-lossless = TIFF 始终使用无损压缩。
 convert-bmp-lossless = BMP 使用未压缩的 8 位 RGB，可保留透明度。
 convert-alpha-hint = 含透明区域的图像将被跳过。

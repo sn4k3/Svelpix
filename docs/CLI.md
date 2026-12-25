@@ -99,25 +99,30 @@ D:\in\sub\b.jpg: skipped: Savings would be too small to be worth it. [INSUFFICIE
 Saved 33.0 KiB of 68.2 KiB (48.4%).
 ```
 
-Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`,
+Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`, `apng`,
 `webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`, `bmp`, `dib`).
-The file content determines the format. BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. Static PNG, supported GIF, TIFF and VP8L WebP
+The file content determines the format. BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. PNG, APNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
 uses the same threshold and budget with rav1e speed 8 by default. AVIF decodes
 on one thread per job and encodes images from about 0.5 megapixels in up to 16
 tiles in parallel, on threads all jobs share (4:2:2 sources are not tiled). The
 file does not depend on the number of threads. JPEG XL uses exact modular encoding or scored
-VarDCT distance search with exact alpha. Lossless skips VP8, AVIF and lossy
-JPEG XL or HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
+VarDCT distance search with exact alpha. Lossless skips WebP without VP8L,
+AVIF, lossy JPEG XL and HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
 HEIC uses the system codecs: WIC with Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, and libheif with its libde265 and x265 plugins on Linux.
 It scores supported stills and tile grids as composed images. Use `--discard-hdr`
 to allow dropping a supported Apple gain map. The original SDR base is scored.
-In-place replacement and resizing work for every enabled format. Resized copies
-keep the source format (see [COMPATIBILITY.md](COMPATIBILITY.md#resizing)).
+In-place replacement works for supported inputs. Resized copies keep the
+source format (see [COMPATIBILITY.md](COMPATIBILITY.md#resizing) for supported inputs).
 Disabled formats report
 `FORMAT_DISABLED`. Enabled HEIC reports `CODEC_UNAVAILABLE` when the required
 Windows codecs are unavailable or the platform is macOS or Linux.
+
+`optimize` keeps each frame rectangle, delay and loop count in APNG and
+animated WebP. APNG is always lossless. For animated WebP, Lossless keeps
+VP8 frames as stored. Scored profiles check every displayed canvas and
+require exact alpha. Animation copies that still exceed `--max-size` are skipped.
 
 ### Result fields (`schema_version` "1.0")
 
@@ -174,7 +179,7 @@ conversion defaults to the original dimensions.
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
 | `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff` or `bmp`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
-| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF or BMP. PNG, TIFF and BMP always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. With `auto`, lossless conversion tries PNG, WebP and JPEG XL. |
+| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF or BMP. PNG, TIFF and BMP always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. For still images, `auto` tries PNG, WebP and JPEG XL in lossless mode. GIF is also available for exact animation conversion. |
 | `--max-size <SIZE>` | Largest copy to write, as for `optimize`. The quality drops below `--min-score` if necessary, never under 50. Lossless copies over the limit are skipped with `SIZE_LIMIT_NOT_MET`. |
 | `--name <PATTERN>` | Suffix or whole name of the copies, as for `optimize`. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
@@ -187,10 +192,10 @@ To convert a folder to lossless WebP at its original dimensions, run
 `svelpix export Trip -o Trip-webp --format webp --lossless`. Conversion
 skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
 JPEG and the bundled AVIF encoder require opaque pixels
-(`CONVERSION_ALPHA_UNSUPPORTED`). An animated GIF converts only to
-`--format webp` and an animated WebP only to `--format gif` (`auto` picks
-them), keeping timing and looping; other animated sources and targets are
-skipped with `UNSUPPORTED_OPERATION`. Use `--min-score` to set the SSIMULACRA2
+(`CONVERSION_ALPHA_UNSUPPORTED`). Animated GIF, WebP and APNG convert
+between one another at the original size. Select `--format png` for a
+pixel-exact `.png` animation. Auto tries the other two formats. For lossy
+WebP, it tries APNG only if GIF produced no copy. Use `--min-score` to set the SSIMULACRA2
 threshold for lossy conversions. GIF keeps at most 256 colours: an image with that few is converted exactly,
 otherwise its single palette encoding must reach the score. GIF transparency
 is fully on or off, so partly transparent sources skip with
@@ -198,6 +203,11 @@ is fully on or off, so partly transparent sources skip with
 profile: sources with EXIF skip with `UNSUPPORTED_METADATA_LAYOUT` unless
 `--strip-metadata` is set, and an opaque image with a wide-gamut profile is
 rendered to sRGB.
+
+APNG conversion rounds cumulative delays to 1 ms for WebP and 10 ms for
+GIF. A 16-bit APNG needs reversible 8-bit samples with `--lossless`.
+Hidden default images, unrepresentable loop counts and animation resizing
+are skipped with `UNSUPPORTED_OPERATION`.
 
 Status `exported` (or `would_export` with `--dry-run`); human output shows
 the new dimensions. HDR gain-map photos, motion photos, files with unknown

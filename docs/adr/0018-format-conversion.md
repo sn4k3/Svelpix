@@ -12,8 +12,8 @@ the target format is skipped with `CONVERSION_SAME_FORMAT` unless replacing
 its alpha channel with a background colour. By default the
 desktop Convert page changes the extension beside the source. It can also
 append a user-defined suffix or write to another folder. Unsupported
-auxiliary data, animations and Motion Photos are refused, except animated
-GIF to animated WebP (below).
+auxiliary data and Motion Photos are refused. Animation conversion is
+limited to GIF, WebP and APNG (below).
 
 HDR is refused by default. Conversion honors `OptimizationPolicy::discard_hdr`
 using the same verified JPEG gain-map removal and Apple HEIF SDR base paths
@@ -164,12 +164,11 @@ reason is reported. For a lossy-coded source (JPEG, HEIC, AVIF, lossy WebP,
 XYB JPEG XL) outside lossless mode, PNG and GIF run last and only when no
 other format gave a copy, since an exact or palette copy keeps the source's
 coding noise at full cost; `auto_format` lists them as not tried. Animated
-sources try only GIF and WebP.
+sources try GIF, WebP and APNG, omitting the input format.
 
 ### Animated GIF to animated WebP
 
-An animated GIF converts only to WebP (Auto picks it) and only at its own
-size. The GIF is composed into whole RGBA canvases as browsers show them:
+An animated GIF converts to WebP at its own size. The GIF is composed into whole RGBA canvases as browsers show them:
 transparent pixels keep what is below, the background colour is ignored
 (cleared areas become transparent) and each disposal applies before the next
 frame. Every index stream is first checked, end code included, by the frame
@@ -186,9 +185,7 @@ every shown canvas to match; other profiles also binary-search a lossy
 quality, scored by the lowest per-canvas SSIMULACRA2 with exact alpha, and
 keep the smaller of the two copies. Above 150 million pixels across all
 frames only the lossless copy is tried; above a billion the file is skipped
-with `RESOURCE_LIMIT`. GIF metadata blocks other than comments are already
-refused when parsed, and WebP takes no export comment, so nothing else is
-carried.
+with `RESOURCE_LIMIT`. WebP carries GIF XMP when metadata stripping is off.
 
 The reverse, animated WebP to animated GIF, reads the WebP with `image-webp`
 after refusing unknown chunks and trailing data. Each frame gets its own
@@ -202,8 +199,34 @@ nearest 10 ms (kept above 10 ms when the source is, so browsers do not show
 turns transparent between frames, every frame is a whole canvas restored to
 the background. The copy is reparsed and composed with the same GIF code used
 for sources, and it gets the export comment unless comments are omitted.
-EXIF, XMP and non-sRGB profiles cannot be carried and skip as for still GIF.
+GIF carries XMP. EXIF requires metadata stripping, and non-sRGB profiles
+cause a skip.
 
 Core tests exercise the target encoders, decoded fidelity, metadata and skip
 rules. The batch test checks target extensions, collision handling and
 original byte identity.
+
+### Animated PNG
+
+GIF, WebP and APNG share the animation conversion path. APNG decoding
+streams one frame at a time and applies the frame's blend and disposal.
+The visible canvas is composited at 16 bits for 16-bit sources. Lossless
+conversion requires a reversible 8-bit reduction. Scored conversion uses
+the full-depth reference and checks alpha exactly.
+
+APNG delays use rational seconds. WebP and GIF copies use the difference
+between consecutive rounded cumulative times. A delay remains on the
+same side of the 10 ms browser threshold. The check walks the source with
+the intended rounded durations. An unrepresentable play count or hidden
+default image causes a skip.
+
+APNG output is exact and 8-bit. The writer merges equal adjacent canvases
+only when shown time stays the same. It compresses the changed rectangle
+with oxipng and uses source or over blending. It uses a shared palette for
+up to 256 RGBA colours, and RGB or RGBA beyond that. The first frame fills
+the canvas and uses IDAT. The copy is reparsed, decoded and checked for
+pixels, timing, plays and metadata. It carries supported ICC, EXIF and XMP
+under the static PNG rules.
+
+Auto tries the other animation formats and keeps the smallest passing copy.
+It defers APNG for WebP sources with lossy frames until GIF has failed.

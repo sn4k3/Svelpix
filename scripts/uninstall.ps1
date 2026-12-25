@@ -129,7 +129,7 @@ function Remove-ExplorerMenu {
         if ($program -and (Test-Path -LiteralPath $program)) { return }
         $classes = 'HKCU:\Software\Classes'
         $keys = @("$classes\CLSID\{7E1C5B0A-3F0D-4C8E-A1B6-52D94E0F7C31}")
-        $keys += @('Directory') + @('jpg', 'jpeg', 'jpe', 'jfif', 'png', 'gif', 'webp', 'tif', 'tiff', 'dng', 'bmp', 'dib', 'avif', 'jxl', 'heic', 'heif' |
+        $keys += @('Directory') + @('jpg', 'jpeg', 'jpe', 'jfif', 'png', 'apng', 'gif', 'webp', 'tif', 'tiff', 'dng', 'bmp', 'dib', 'avif', 'jxl', 'heic', 'heif' |
                 ForEach-Object { "SystemFileAssociations\.$_" }) |
             ForEach-Object { "$classes\$_\shellex\ContextMenuHandlers\$ApplicationSlug" }
         $keys | Where-Object { Test-Path -LiteralPath $_ } | Remove-Item -Recurse -Force

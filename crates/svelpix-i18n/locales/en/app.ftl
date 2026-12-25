@@ -372,7 +372,7 @@ convert-heic-unavailable = HEIC requires HEIF Image Extensions and HEVC Video Ex
 settings-format-heic = HEIC
 settings-format-auto = Auto (smallest)
 convert-auto-hint = Tries compatible formats that can preserve the image, including its transparency, and saves the smallest copy. Auto takes longer than choosing a single format.
-convert-gif-hint = GIF keeps up to 256 colours and transparency that is fully on or off. Photos rarely reach the quality target. GIF cannot carry EXIF or XMP, so turn on “{ settings-strip-metadata }” for photos that have them.
+convert-gif-hint = GIF keeps up to 256 colours per frame and supports fully transparent or opaque pixels. A background is needed for partial transparency. GIF keeps XMP. Turn on “{ settings-strip-metadata }” for files with EXIF.
 convert-target-format = Target format
 convert-target-format-hint =
     The file type of the copies. What each one is good for:
@@ -385,11 +385,11 @@ convert-target-format-hint =
     JPEG XL: the best quality for the size; few apps open it yet.
     PNG: screenshots, logos and transparency, without loss.
     TIFF: printing, editing and archiving, without loss.
-    WebP: web pages, with transparency; keeps GIF animations.
+    WebP: Web pages, transparency and GIF or APNG animations.
 convert-profile = Profile
 convert-profile-hint = The same profiles as “{ nav-queue }”, including your custom ones. Each copy gets the smallest file that still reaches the profile’s minimum SSIMULACRA2 score: around 90 and above is hard to tell apart, 70 looks good at normal size. A custom profile also sets the quality, or the range it searches, and its JPEG settings apply to JPEG copies. Lossless keeps every pixel, for formats that can be lossless.
 convert-quality-range = Adaptive quality · { $low }–{ $high }
-convert-png-lossless = PNG is always lossless.
+convert-png-lossless = PNG is always lossless. GIF or animated WebP converts to pixel-exact APNG at the original size.
 convert-tiff-lossless = TIFF is always lossless.
 convert-bmp-lossless = BMP uses uncompressed 8-bit RGB and can keep transparency.
 convert-alpha-hint = Images with transparency will be skipped.

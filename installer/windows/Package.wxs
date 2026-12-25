@@ -56,7 +56,7 @@
         <RegistryValue Root="HKCU" Key="Software\$(var.Slug)\Installer" Name="explorerdll" Type="integer" Value="1" KeyPath="yes" />
         <RemoveRegistryKey Root="HKCU" Key="Software\Classes\CLSID\{7E1C5B0A-3F0D-4C8E-A1B6-52D94E0F7C31}" Action="removeOnUninstall" />
         <RemoveRegistryKey Root="HKCU" Key="Software\Classes\Directory\shellex\ContextMenuHandlers\svelpix" Action="removeOnUninstall" />
-        <?foreach Extension in jpg;jpeg;jpe;jfif;png;gif;webp;tif;tiff;dng;bmp;dib;avif;jxl;heic;heif?>
+        <?foreach Extension in jpg;jpeg;jpe;jfif;png;apng;gif;webp;tif;tiff;dng;bmp;dib;avif;jxl;heic;heif?>
         <RemoveRegistryKey Root="HKCU" Key="Software\Classes\SystemFileAssociations\.$(var.Extension)\shellex\ContextMenuHandlers\svelpix" Action="removeOnUninstall" />
         <?endforeach?>
       </Component>

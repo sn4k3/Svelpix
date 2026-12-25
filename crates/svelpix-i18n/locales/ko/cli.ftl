@@ -155,7 +155,7 @@ cli-help-export-arg-paths = 파일 및/또는 폴더.
 cli-help-export-arg-output = 출력 폴더(필수). 상대 폴더 구조가 유지됩니다.
 cli-help-export-arg-preset = 내보내기 프리셋: web(2560 px), email(1600 px), original-size 또는 custom.
 cli-help-export-arg-format = JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF 또는 BMP로 변환합니다. auto는 TIFF와 BMP를 제외한 형식 중 가장 작은 사본을 저장합니다. 생략하면 원본 형식을 유지합니다.
-cli-help-export-arg-lossless = 무손실 변환을 사용합니다. PNG, WebP, JPEG XL, TIFF, BMP에서 사용할 수 있습니다. auto에서는 PNG, WebP, JPEG XL만 시도합니다.
+cli-help-export-arg-lossless = 무손실 변환을 사용합니다. PNG, WebP, JPEG XL, TIFF, BMP에서 사용할 수 있습니다. 정지 이미지의 경우 auto에서는 PNG, WebP, JPEG XL만 시도합니다. 픽셀을 그대로 유지할 수 있으면 GIF 애니메이션으로도 변환합니다.
 cli-help-export-arg-max_width = 최대 너비(픽셀, 0 = 제한 없음). 확대하지 않습니다.
 cli-help-export-arg-max_height = 최대 높이(픽셀, 0 = 제한 없음). 확대하지 않습니다.
 cli-help-export-arg-min_score = 크기를 조정한 이미지 대비 인코딩 결과의 최소 SSIMULACRA2 점수(50–100).

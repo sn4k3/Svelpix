@@ -6,7 +6,7 @@ its result, or a recorded manual check. Version 0.1.0 shipped on 2026-12-18
 with Gates A to C. Version 1.0.0, dated 2026-12-23, adds multi-format
 optimization, HEIC through the system codecs and format conversion. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-23.
+Last updated: 2026-12-24.
 
 ## 1.0.0 release evidence (local, Windows 11 x64, Rust 1.100.1, 2026-12-21)
 
@@ -129,10 +129,32 @@ Last updated: 2026-12-23.
 - The File Explorer menu in the first level of the Windows 11 right-click menu
   (it is under Show more options). That needs a signed package identity
   ([0019](adr/0019-explorer-context-menu.md)).
-- Optimizing animated WebP in place (it converts to and from animated GIF),
-  multi-page TIFF, AVIF with alpha or HDR, and RAW stay out of scope for now. AVIF alpha needs an exact alpha plane
-  ([0018](adr/0018-format-conversion.md)), and rav1e 0.8.1 has no lossless
-  mode.
+- Multi-page TIFF, HDR AVIF and RAW stay out of scope for now.
+
+### Planned features
+
+Ideas accepted for later releases, not started and in no fixed order.
+
+- **Watched folders in the desktop app.** The CLI already has `watch`. In the
+  app, with a tray icon, screenshots and phone imports would shrink on their
+  own.
+- **Web export.** Several widths in AVIF, WebP and JPEG, with ready-to-paste
+  `<picture>` code.
+- **Compare formats.** One image shown in every format, with size, score and
+  preview side by side.
+- **Folder analysis.** Find which folders and formats waste the most space.
+- **Duplicate finder.** Exact and near-identical photos. Report only:
+  originals are never deleted.
+- **CI use.** A GitHub Action that fails when a repository contains images
+  that could be much smaller.
+
+### Planned format support
+
+- **Animated WebP and APNG optimization.** Implemented. Same-format optimization
+  preserves frame rectangles, timing and loop count.
+- **AVIF with transparency.** Useful for web work. It needs an exact alpha
+  plane ([0018](adr/0018-format-conversion.md)), and rav1e 0.8.1 has no
+  lossless mode.
 
 ## Owner-side items
 

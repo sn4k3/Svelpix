@@ -340,7 +340,7 @@ convert-heic-unavailable = HEIC には、Windows では HEIF 画像拡張機能�
 settings-format-heic = HEIC
 settings-format-auto = 自動（最小）
 convert-auto-hint = 画像と透明度を保持できる互換形式を試し、最小のコピーを保存します。自動選択は単一の形式を選ぶより時間がかかります。
-convert-gif-hint = GIF は最大 256 色と、完全に透明か不透明かのどちらかの透明度のみを保持します。写真が品質目標に達することはまれです。GIF は EXIF や XMP を保持できないため、これらを含む写真では「{ settings-strip-metadata }」をオンにしてください。
+convert-gif-hint = GIF はフレームごとに最大 256 色で、完全に透明または不透明なピクセルに対応します。半透明には背景色が必要です。XMP は保持されます。EXIF を含むファイルでは「{ settings-strip-metadata }」をオンにしてください。
 convert-target-format = 変換先の形式
 convert-target-format-hint =
     コピーのファイル形式です。それぞれの用途:
@@ -353,11 +353,11 @@ convert-target-format-hint =
     JPEG XL: サイズあたりの画質が最も高い。対応アプリはまだ少ない。
     PNG: スクリーンショット、ロゴ、透明部分を劣化なしで。
     TIFF: 印刷、編集、保存用。劣化なし。
-    WebP: Web ページ向け。透明部分と GIF アニメーションに対応。
+    WebP: Web ページ向け。透明部分と GIF・APNG アニメーションに対応。
 convert-profile = プロファイル
 convert-profile-hint = 「{ nav-queue }」と同じプロファイル（カスタムを含む）です。各コピーは、プロファイルの SSIMULACRA2 下限を満たす最小のファイルになります。約 90 以上は見分けが難しく、70 は通常サイズで十分きれいです。カスタム プロファイルでは画質（または探索範囲）も決まり、JPEG 設定は JPEG のコピーに適用されます。可逆は対応形式ですべてのピクセルを保ちます。
 convert-quality-range = 適応画質 · { $low }–{ $high }
-convert-png-lossless = PNG は常に可逆圧縮です。
+convert-png-lossless = PNG は常に可逆圧縮です。GIF や WebP のアニメーションは元のサイズとピクセルを保ったまま APNG に変換できます。
 convert-tiff-lossless = TIFF は常に可逆圧縮です。
 convert-bmp-lossless = BMP は非圧縮の 8 ビット RGB を使用し、透明度を保持できます。
 convert-alpha-hint = 透過部分のある画像はスキップされます。

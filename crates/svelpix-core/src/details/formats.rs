@@ -140,7 +140,7 @@ pub fn png(data: &[u8], found: &mut Found) -> Option<()> {
     }
     found.coded = Some(coded as u64);
     found.alpha = Some(transparent);
-    if found.frames.is_some() && delays > 0. {
+    if found.frames.is_some() {
         found.seconds = Some(delays);
     }
     found.image.extend(pixels);

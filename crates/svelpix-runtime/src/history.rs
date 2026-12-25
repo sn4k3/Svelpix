@@ -420,7 +420,7 @@ impl History {
                 tx.execute_batch(
                     "ALTER TABLE files ADD COLUMN output_format TEXT;
                      WITH extensions(suffix, id) AS (
-                         VALUES ('.jpg', 'jpeg'), ('.jpeg', 'jpeg'), ('.png', 'png'),
+                         VALUES ('.jpg', 'jpeg'), ('.jpeg', 'jpeg'), ('.png', 'png'), ('.apng', 'png'),
                                 ('.gif', 'gif'), ('.webp', 'webp'), ('.tif', 'tiff'),
                                 ('.tiff', 'tiff'), ('.avif', 'avif'), ('.jxl', 'jxl'),
                                 ('.heic', 'heif'), ('.heif', 'heif')
@@ -455,7 +455,7 @@ impl History {
                      WHEN method = 'jxl_reencode' THEN 'jxl'
                      WHEN method = 'heif_reencode' THEN 'heif'
                      WHEN lower(source_path) LIKE '%.jpg' OR lower(source_path) LIKE '%.jpeg' THEN 'jpeg'
-                     WHEN lower(source_path) LIKE '%.png' THEN 'png'
+                     WHEN lower(source_path) LIKE '%.png' OR lower(source_path) LIKE '%.apng' THEN 'png'
                      WHEN lower(source_path) LIKE '%.gif' THEN 'gif'
                      WHEN lower(source_path) LIKE '%.webp' THEN 'webp'
                      WHEN lower(source_path) LIKE '%.tif' OR lower(source_path) LIKE '%.tiff' THEN 'tiff'

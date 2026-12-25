@@ -344,7 +344,7 @@ convert-heic-unavailable = HEIC richiede le Estensioni di immagine HEIF e le Est
 settings-format-heic = HEIC
 settings-format-auto = Automatico (il più piccolo)
 convert-auto-hint = Prova i formati compatibili che preservano l’immagine, trasparenza inclusa, e salva la copia più piccola. La modalità automatica richiede più tempo della scelta di un singolo formato.
-convert-gif-hint = Il GIF conserva fino a 256 colori e una trasparenza totale o assente. Le foto raggiungono raramente l’obiettivo di qualità. Il GIF non può contenere EXIF né XMP, quindi attiva «{ settings-strip-metadata }» per le foto che li hanno.
+convert-gif-hint = Il GIF conserva fino a 256 colori per fotogramma e supporta pixel trasparenti o opachi. La trasparenza parziale richiede uno sfondo. Il GIF conserva XMP. Attiva «{ settings-strip-metadata }» per i file con EXIF.
 convert-target-format = Formato di destinazione
 convert-target-format-hint =
     Il tipo di file delle copie. A cosa serve ciascuno:
@@ -357,11 +357,11 @@ convert-target-format-hint =
     JPEG XL: la qualità migliore per le dimensioni; ancora poche app lo aprono.
     PNG: screenshot, loghi e trasparenza, senza perdita.
     TIFF: stampa, modifica e archiviazione, senza perdita.
-    WebP: pagine web, con trasparenza; mantiene le animazioni GIF.
+    WebP: Per pagine web, con trasparenza e animazioni GIF o APNG.
 convert-profile = Profilo
 convert-profile-hint = Gli stessi profili di “{ nav-queue }”, inclusi quelli personalizzati. Ogni copia ottiene il file più piccolo che raggiunge ancora il punteggio SSIMULACRA2 minimo del profilo: da circa 90 in su la differenza è difficile da notare, 70 sta bene a dimensione normale. Un profilo personalizzato imposta anche la qualità, o l’intervallo che esplora, e le sue impostazioni JPEG valgono per le copie JPEG. Senza perdita mantiene ogni pixel, nei formati che lo consentono.
 convert-quality-range = Qualità adattiva · { $low }–{ $high }
-convert-png-lossless = Il PNG è sempre senza perdita.
+convert-png-lossless = Il PNG è sempre senza perdita. Le animazioni GIF e WebP diventano APNG con gli stessi pixel e le dimensioni originali.
 convert-tiff-lossless = Il TIFF è sempre senza perdita.
 convert-bmp-lossless = BMP usa RGB a 8 bit non compresso e può mantenere la trasparenza.
 convert-alpha-hint = Le immagini con trasparenza verranno saltate.

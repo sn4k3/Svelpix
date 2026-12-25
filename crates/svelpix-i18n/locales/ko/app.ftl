@@ -363,7 +363,7 @@ convert-heic-unavailable = HEIC를 사용하려면 Windows에서는 HEIF 이미�
 settings-format-heic = HEIC
 settings-format-auto = 자동(가장 작게)
 convert-auto-hint = 이미지와 투명도를 유지할 수 있는 호환 형식을 시도해 가장 작은 사본을 저장합니다. 자동 선택은 단일 형식을 선택할 때보다 시간이 더 걸립니다.
-convert-gif-hint = GIF는 최대 256색과 완전히 투명하거나 불투명한 투명도만 유지합니다. 사진은 품질 목표에 거의 도달하지 못합니다. GIF는 EXIF나 XMP를 담을 수 없으므로, 이를 포함한 사진에는 ‘{ settings-strip-metadata }’을(를) 켜세요.
+convert-gif-hint = GIF는 프레임당 최대 256색이며 완전히 투명하거나 불투명한 픽셀을 지원합니다. 반투명에는 배경색이 필요합니다. XMP는 유지됩니다. EXIF가 있는 파일에는 ‘{ settings-strip-metadata }’을(를) 켜세요.
 convert-target-format = 대상 형식
 convert-target-format-hint =
     복사본의 파일 형식입니다. 형식별 용도:
@@ -376,11 +376,11 @@ convert-target-format-hint =
     JPEG XL: 크기 대비 최고 화질. 아직 지원하는 앱이 적습니다.
     PNG: 스크린샷, 로고, 투명도를 손실 없이.
     TIFF: 인쇄, 편집, 보관용. 손실 없음.
-    WebP: 웹 페이지용. 투명도와 GIF 애니메이션 지원.
+    WebP: 웹 페이지용. 투명도와 GIF 및 APNG 애니메이션을 지원합니다.
 convert-profile = 프로필
 convert-profile-hint = ‘{ nav-queue }’에서와 같은 프로필이며 사용자 지정 프로필도 포함됩니다. 각 사본은 프로필의 최소 SSIMULACRA2 점수를 넘는 가장 작은 파일로 저장됩니다. 약 90점 이상은 차이를 알아보기 어렵고, 70점은 보통 크기에서 보기 좋습니다. 사용자 지정 프로필은 품질(또는 탐색 범위)도 정하며, JPEG 설정은 JPEG 사본에 적용됩니다. 무손실은 지원하는 형식에서 모든 픽셀을 유지합니다.
 convert-quality-range = 적응형 품질 · { $low }–{ $high }
-convert-png-lossless = PNG는 항상 무손실입니다.
+convert-png-lossless = PNG는 항상 무손실입니다. GIF와 WebP 애니메이션을 원래 크기와 픽셀 그대로 APNG로 변환합니다.
 convert-tiff-lossless = TIFF는 항상 무손실입니다.
 convert-bmp-lossless = BMP는 압축하지 않은 8비트 RGB를 사용하며 투명도를 유지할 수 있습니다.
 convert-alpha-hint = 투명 영역이 있는 이미지는 건너뜁니다.
