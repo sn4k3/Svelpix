@@ -11,12 +11,51 @@ impl SvelpixApp {
         self.running.is_some() || self.updates.in_progress()
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn with_initial_window_size(mut self, size: gpui_kit::Size<Pixels>) -> Self {
+        self.last_windowed_size = size;
+        self
+    }
+
+    pub(super) fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.should_close(window, cx) {
+            window.remove_window();
+        }
+    }
+
+    pub(super) fn save_window_size(&mut self, window: &Window) {
+        if !self.settings.restore_window_size {
+            return;
+        }
+        let bounds = window.window_bounds();
+        let size = bounds.get_bounds().size;
+        // X11 returns the current bounds even when maximized.
+        #[cfg(target_os = "linux")]
+        let size = if matches!(bounds, gpui_kit::WindowBounds::Windowed(_)) {
+            size
+        } else {
+            self.last_windowed_size
+        };
+        self.settings.saved_window_size = Some((
+            f32::from(size.width).round() as u32,
+            f32::from(size.height).round() as u32,
+            matches!(bounds, gpui_kit::WindowBounds::Maximized(_))
+                && self.preview_window == PreviewWindow::Unchanged,
+        ));
+        if let Some(store) = &self.store
+            && let Err(error) = store.save(&self.settings)
+        {
+            log::warn!("saving window size: {error}");
+        }
+    }
+
     /// Window close request. Returns whether the window may close now.
     pub(super) fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.closing {
             return false;
         }
         if !self.work_in_progress() {
+            self.save_window_size(window);
             return true;
         }
         if !self.close_dialog {
@@ -40,6 +79,7 @@ impl SvelpixApp {
     fn confirm_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_dialog = false;
         if !self.work_in_progress() {
+            self.save_window_size(window);
             window.remove_window();
             return;
         }
@@ -57,6 +97,7 @@ impl SvelpixApp {
                 let closed = this.update_in(cx, |this, window, _| {
                     let idle = !this.work_in_progress();
                     if idle {
+                        this.save_window_size(window);
                         window.remove_window();
                     }
                     idle

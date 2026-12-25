@@ -101,6 +101,33 @@ fn main() -> std::io::Result<()> {
     application.run(move |cx| {
         gpui_kit::init(cx);
         cx.bind_keys(app::key_bindings());
+        let visible = cx.primary_display().map(|display| display.visible_bounds());
+        let minimum = size(px(880.), px(600.));
+        let (width, height, was_maximized) = settings
+            .saved_window_size
+            .filter(|_| settings.restore_window_size)
+            .unwrap_or((1100, 840, false));
+        let requested = size(
+            px(width as f32).max(minimum.width),
+            px(height as f32).max(minimum.height),
+        );
+        let bounds = visible.map_or_else(
+            || Bounds::centered(None, requested, cx),
+            |area| {
+                let opening = size(
+                    requested.width.min(area.size.width),
+                    requested.height.min(area.size.height),
+                );
+                Bounds {
+                    origin: area.origin
+                        + gpui_kit::point(
+                            (area.size.width - opening.width) / 2.,
+                            (area.size.height - opening.height) / 2.,
+                        ),
+                    size: opening,
+                }
+            },
+        );
         let options = WindowOptions {
             app_id: Some(svelpix_core::identity::app_id().to_owned()),
             #[cfg(target_os = "linux")]
@@ -109,12 +136,12 @@ fn main() -> std::io::Result<()> {
                     .expect("generated icon")
                     .into_rgba8(),
             )),
-            window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-                None,
-                size(px(1100.), px(760.)),
-                cx,
-            ))),
-            window_min_size: Some(size(px(880.), px(600.))),
+            window_bounds: Some(if settings.start_maximized || was_maximized {
+                WindowBounds::Maximized(bounds)
+            } else {
+                WindowBounds::Windowed(bounds)
+            }),
+            window_min_size: Some(minimum),
             titlebar: Some(TitlebarOptions {
                 title: Some(identity().window_title().into()),
                 ..TitleBar::title_bar_options()
@@ -123,7 +150,11 @@ fn main() -> std::io::Result<()> {
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| {
-                app::SvelpixApp::new(settings, store, recovered, launch, requests, window, cx)
+                let app =
+                    app::SvelpixApp::new(settings, store, recovered, launch, requests, window, cx);
+                #[cfg(target_os = "linux")]
+                let app = app.with_initial_window_size(bounds.size);
+                app
             })
         })
         .detach_and_log_err(cx);

@@ -138,16 +138,8 @@ fn link(label: &SharedString, icon: Symbol, url: &Option<String>) -> PopupMenuIt
 }
 
 impl SvelpixApp {
-    /// Show About: the last section of Settings.
     fn show_about(&mut self, cx: &mut Context<Self>) {
-        if self.editor.is_some() {
-            return;
-        }
-        if self.page != Page::Settings {
-            self.navigate(Page::Settings, cx);
-        }
-        self.settings_scroll.scroll_to_bottom();
-        cx.notify();
+        self.open_settings_group(settings::Group::About, cx);
     }
 
     /// Open the bug report form with the version, platform and the
@@ -260,8 +252,10 @@ impl SvelpixApp {
                         PopupMenuItem::new(l.updates.clone())
                             .icon(Icon::new(Symbol::Download))
                             .on_click(move |_, _, cx| {
-                                _ = update_app
-                                    .update(cx, |this, cx| this.check_for_updates(true, cx));
+                                _ = update_app.update(cx, |this, cx| {
+                                    this.open_settings_group(settings::Group::Updates, cx);
+                                    this.check_for_updates(true, cx);
+                                });
                             }),
                     )
                     .separator()

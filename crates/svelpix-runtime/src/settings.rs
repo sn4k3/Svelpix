@@ -385,6 +385,15 @@ pub struct Settings {
     /// Maximize the window while comparing and restore it afterwards. On by
     /// default.
     pub preview_maximize: bool,
+    /// Keep the main window's restored size and maximized state on this device.
+    pub restore_window_size: bool,
+    /// Open the main window maximized.
+    pub start_maximized: bool,
+    /// Show optimization profiles in a dropdown in the queue panel.
+    pub profile_dropdown: bool,
+    /// Device-local restored window size in logical pixels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub saved_window_size: Option<(u32, u32, bool)>,
     /// Windows Explorer menu, chosen by the user on this computer; `None`
     /// follows the installer. Not taken from an imported file.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -441,6 +450,10 @@ impl Default for Settings {
             restore_queue: true,
             preview_slider: false,
             preview_maximize: true,
+            restore_window_size: false,
+            start_maximized: false,
+            profile_dropdown: false,
+            saved_window_size: None,
             explorer_menu: None,
             updates: UpdateSettings::default(),
             convert: ConvertSettings::default(),
@@ -451,6 +464,9 @@ impl Default for Settings {
 impl Settings {
     /// Clamp values a hand-edited or imported file may have out of range.
     pub fn sanitize(&mut self) {
+        self.saved_window_size = self.saved_window_size.filter(|&(width, height, _)| {
+            width > 0 && height > 0 && width <= 16_384 && height <= 16_384
+        });
         self.codecs.sanitize();
         self.ui_scale = self.ui_scale.clamp(UI_SCALE_RANGE.0, UI_SCALE_RANGE.1);
         self.max_workers = self.max_workers.min(64);
@@ -535,6 +551,10 @@ impl Settings {
         self.ui_scale = d.ui_scale;
         self.high_contrast = d.high_contrast;
         self.reduced_motion = d.reduced_motion;
+        self.restore_window_size = d.restore_window_size;
+        self.start_maximized = d.start_maximized;
+        self.profile_dropdown = d.profile_dropdown;
+        self.saved_window_size = d.saved_window_size;
     }
 
     /// Reset everything except the onboarding flag (and therefore never
@@ -551,6 +571,7 @@ impl Settings {
     /// imported, folders that do not exist on this computer are dropped and
     /// out-of-range values are clamped.
     pub fn for_import(mut self) -> Self {
+        self.saved_window_size = None;
         self.replace_originals = false;
         self.auto_replace = false;
         // Automatic deletion of backups is never turned on by an import.
@@ -1003,6 +1024,48 @@ mod tests {
         assert!(!s.resize_profiles.contains_key("Bad"));
         assert!(s.resize_profiles.contains_key("Blog"));
         assert_eq!(parse("profile = 'balanced'").0.active_resize, None);
+    }
+
+    #[test]
+    fn history_retention_defaults_to_forever_and_keeps_saved_values() {
+        assert_eq!(
+            parse("[history]\nenabled = true").0.history.retention_days,
+            0
+        );
+        assert_eq!(
+            parse("[history]\nretention_days = 365")
+                .0
+                .history
+                .retention_days,
+            365
+        );
+    }
+
+    #[test]
+    fn window_preferences_round_trip_reset_and_stay_device_local() {
+        let mut settings = Settings {
+            restore_window_size: true,
+            start_maximized: true,
+            profile_dropdown: true,
+            saved_window_size: Some((1100, 840, true)),
+            ..Settings::default()
+        };
+        let encoded = toml::to_string(&settings).expect("serialize");
+        let loaded: Settings = toml::from_str(&encoded).expect("deserialize");
+        assert_eq!(loaded.restore_window_size, settings.restore_window_size);
+        assert_eq!(loaded.start_maximized, settings.start_maximized);
+        assert_eq!(loaded.profile_dropdown, settings.profile_dropdown);
+        assert_eq!(loaded.saved_window_size, Some((1100, 840, true)));
+        assert_eq!(loaded.clone().for_import().saved_window_size, None);
+
+        settings.saved_window_size = Some((0, 1, false));
+        settings.sanitize();
+        assert_eq!(settings.saved_window_size, None);
+        settings.reset_appearance();
+        assert!(!settings.restore_window_size);
+        assert!(!settings.start_maximized);
+        assert!(!settings.profile_dropdown);
+        assert_eq!(settings.saved_window_size, None);
     }
 
     #[test]

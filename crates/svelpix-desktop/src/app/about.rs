@@ -381,6 +381,7 @@ impl SvelpixApp {
                         .child(
                             h_flex()
                                 .gap_2()
+                                .flex_wrap()
                                 .child(
                                     div()
                                         .text_lg()
@@ -450,7 +451,9 @@ impl SvelpixApp {
                 .map(|(title, facts)| {
                     v_flex()
                         .flex_1()
-                        .min_w(rems(18.))
+                        .min_w_0()
+                        .flex_basis(rems(18.))
+                        .max_w_full()
                         .gap_2()
                         .p_3()
                         .rounded_md()
@@ -482,6 +485,7 @@ impl SvelpixApp {
             .map(Path::to_path_buf);
         let actions = h_flex()
             .gap_2()
+            .flex_wrap()
             .child(
                 Button::new("about-copy")
                     .small()

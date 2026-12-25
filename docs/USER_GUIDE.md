@@ -89,7 +89,7 @@ decision is missing, such as the output folder, the app opens with the files
 and says so.
 
 The installed version turns the menu on by default; the portable ZIP does not.
-Change it in **Settings → Explorer integration** with **Show in the
+Change it in **Settings → Integrations → Explorer integration** with **Show in the
 right-click menu**. Turn it off before you delete a portable folder. After an
 update, the menu returns when the app starts.
 
@@ -106,6 +106,7 @@ focused one (on a row, it selects it).
 | Ctrl+Enter | Optimize, or save and use the profile being edited |
 | Ctrl+I | Inspect the selected files, or choose files to inspect |
 | Ctrl+, | Open or close Settings |
+| Ctrl+Q | Quit |
 | Ctrl+= / Ctrl+- | Make the interface larger or smaller |
 | Ctrl+0 | Reset the interface size to 100% |
 | Ctrl+A | Select every visible row in the queue or the Convert list |
@@ -616,7 +617,8 @@ Svelpix keeps a local history of processed files so it can recognize its own
 outputs and report totals. It never leaves your computer and never contains
 image contents. In the app, the **History** section of **Settings** turns it
 on or off, switches *privacy mode* (no file paths are stored) and sets how long
-entries are kept (30, 90 or 365 days, or forever). The **History** tab shows
+entries are kept. The default is forever. You can also choose 30, 90 or 365
+days. The **History** tab shows
 the totals and the newest entries (local time, result, file name, and the
 size change or the reason a file was skipped). Search for part of a source
 or output file name or path, ignoring case. Entries without stored paths
@@ -639,7 +641,7 @@ change and the most frequent source-to-target pairs. Same-format resized exports
 are excluded. The current session panel also shows totals from the **Convert**
 tab, including runs made while history was disabled. The same
 options are under `[history]` in `settings.toml` (`enabled`,
-`privacy_mode`, `retention_days`, default 365). From the command line,
+`privacy_mode`, `retention_days`, default 0 for forever). From the command line,
 `svelpix history list` shows recent entries in local time. JSON output and
 stored timestamps remain in UTC. `svelpix history stats` shows totals and
 `svelpix history clear` deletes the history. See [PRIVACY.md](PRIVACY.md).
@@ -648,12 +650,12 @@ stored timestamps remain in UTC. `svelpix history stats` shows totals and
 
 The title bar holds the **Optimize**, **Convert**, **Statistics** and **History** tabs. On its
 right, the gear button opens **Settings** (or press Ctrl+, / Cmd+,); press it
-again or Esc to go back. On Windows, the pin button next to it keeps the
-window above other windows.
+again or Esc to go back. Choose a group in the sidebar. On Windows, the pin
+button next to the gear keeps the window above other windows.
 
 The **?** button beside the gear opens the Help menu:
 
-- **About** jumps to the About section at the end of Settings.
+- **About** opens the About group in Settings.
 - **Website (GitHub)** and **Donate** (GitHub Sponsors, PayPal).
 - **User guide** (also F1), **What's new** (the changelog) and **Check for
   updates** (see [Updates](#updates)).
@@ -675,7 +677,10 @@ shown disabled.
 - **Appearance**: **Language** shows the resolved system language and all
   twelve available languages. **Theme**: *System* follows the system light/dark
   mode while the app runs; *Light* and *Dark* override it. Changes apply
-  immediately.
+  immediately. **Save and restore window size** remembers the main window's
+  last size and whether it was maximized. **Start maximized** always opens it
+  maximized. **Show profiles in a dropdown** changes the profile selector in
+  Optimize. These three options are off by default.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and three opt-in output
   options, all off by default and applied to copies and replaced originals
@@ -717,19 +722,21 @@ shown disabled.
   setting (high contrast: Windows; reduced motion: Windows, macOS and Linux
   desktops with the XDG portal); *On* and *Off* override it.
 - **Processing**: **Computer use** (*Quiet* keeps the computer responsive,
-  *Balanced*, or *Maximum* uses every processor), **Most photos at once**,
-  the minimum saving a copy must reach (percent and size), **Skip files
+  *Balanced*, or *Maximum* uses every processor), **Most photos at once**
+  (Auto or a limit, with choices based on the computer), the minimum saving a copy must reach (percent and size), **Skip files
   matching** (patterns such as `*.tmp, Raw/**`; `*` matches within a name,
   `**` across folders, `?` one character) and **Restore unfinished items
   after a restart**.
-- **Integrations**: a ready-to-paste MCP client configuration for this
-  installation (see [MCP.md](MCP.md)); replace each `<folder>` with a folder
-  the assistant may read or write.
+- **Integrations**: on Windows, turn the Explorer menu on or off, or add or
+  remove the installed command line program's folder in your user PATH.
+  Open a new terminal to use the updated PATH. Under **MCP**, choose read
+  and write folders and copy the generated configuration into your client.
+  Copy it again after changing the folders or permissions. See [MCP.md](MCP.md).
 - **Maintenance**: **Import settings…** and **Export settings…** (a TOML
-  file), **Reset appearance** (language, theme and accessibility) and
+  file), **Reset appearance** (language, theme, window and profile display options, and accessibility) and
   **Reset all settings** (click twice). Imported settings never turn on
-  replacing originals, and folders that don't exist on this computer are
-  cleared.
+  replacing originals. Import clears the saved window size and any folders
+  that don't exist on this computer.
 - **Updates**: **Check for updates automatically** (on by default; see
   [Updates](#updates)), **Include prerelease versions**, the result of the
   last check and **Check for updates**.

@@ -47,7 +47,7 @@ not be required for optimization to work.
   anyway and the problem is reported (stderr in the CLI, a notice in the
   app, ignored in MCP jobs).
 - Settings gain `[history] enabled = true, privacy_mode = false,
-  retention_days = 365` (`0` keeps entries forever). Pruning runs after each
+  retention_days = 0` (the default keeps entries forever). Pruning runs after each
   recorded batch. `svelpix history clear` deletes every entry and compacts the
   file. The schema version of the settings file is unchanged: missing keys
   take their defaults.

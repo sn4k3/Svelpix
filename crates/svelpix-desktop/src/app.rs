@@ -15,6 +15,7 @@ mod estimate;
 mod hardware;
 mod help_menu;
 mod history;
+mod integrations;
 mod paste;
 mod preferences;
 mod profiles;
@@ -212,6 +213,16 @@ enum Page {
     Settings,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum PreviewWindow {
+    #[default]
+    Unchanged,
+    Maximizing,
+    Maximized,
+    RestoreAfterMaximize,
+    Restoring,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Worklist {
     Queue,
@@ -334,8 +345,11 @@ pub struct SvelpixApp {
     /// First click on "Reset all settings" arms it.
     confirm_reset: bool,
     system_high_contrast: bool,
-    /// Settings page scroll position; About scrolls it to the end.
+    settings_group: settings::Group,
+    integrations: integrations::Integrations,
     settings_scroll: gpui_kit::ScrollHandle,
+    settings_nav_scroll: gpui_kit::ScrollHandle,
+    settings_nav_focus: [FocusHandle; settings::Group::ALL.len()],
     /// Queue list scroll position, shared with its scrollbar.
     queue_scroll: gpui_kit::UniformListScrollHandle,
     convert_scroll: gpui_kit::UniformListScrollHandle,
@@ -346,8 +360,9 @@ pub struct SvelpixApp {
     double_ctrl: quick_toggles::DoubleCtrl,
     /// The General on/off options popup over the queue.
     quick_toggles: bool,
-    /// The comparison maximized the window, so closing it restores it.
-    preview_restore: bool,
+    preview_window: PreviewWindow,
+    #[cfg(target_os = "linux")]
+    last_windowed_size: gpui_kit::Size<Pixels>,
     /// The "close while busy" question is shown.
     close_dialog: bool,
     /// The list whose selection the "remove from list" question is about.
@@ -365,6 +380,7 @@ gpui_kit::actions!(
         PasteFiles,
         Optimize,
         ToggleSettings,
+        Quit,
         GoBack,
         ZoomIn,
         ZoomOut,
@@ -419,6 +435,7 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new(primary!("v"), PasteFiles, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("enter"), Optimize, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!(","), ToggleSettings, Some(KEY_CONTEXT)),
+        KeyBinding::new(primary!("q"), Quit, Some(KEY_CONTEXT)),
         KeyBinding::new("escape", GoBack, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("="), ZoomIn, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("+"), ZoomIn, Some(KEY_CONTEXT)),
@@ -468,6 +485,23 @@ impl SvelpixApp {
             &identity().display_name,
         );
         let notice = settings_recovered.then(|| l10n.t("notice-settings-recovered").into());
+        let bounds_changed = cx.observe_window_bounds(window, |this, window, _| {
+            #[cfg(target_os = "linux")]
+            if let gpui_kit::WindowBounds::Windowed(bounds) = window.window_bounds() {
+                this.last_windowed_size = bounds.size;
+            }
+            this.preview_window = match (this.preview_window, window.is_maximized()) {
+                (PreviewWindow::Maximizing, true) => PreviewWindow::Maximized,
+                (PreviewWindow::Maximized | PreviewWindow::Restoring, false) => {
+                    PreviewWindow::Unchanged
+                }
+                (PreviewWindow::RestoreAfterMaximize, true) => {
+                    title_bar::restore_window(window);
+                    PreviewWindow::Restoring
+                }
+                (state, _) => state,
+            };
+        });
         let appearance = cx.observe_window_appearance(window, |this, window, cx| {
             this.system_high_contrast = crate::theme::system_high_contrast();
             this.apply_theme(window, cx);
@@ -554,6 +588,19 @@ impl SvelpixApp {
                 }
             }
         });
+        let settings_nav_scroll = gpui_kit::ScrollHandle::new();
+        let settings_nav_focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        let settings_nav_events: Vec<_> = settings_nav_focus
+            .iter()
+            .enumerate()
+            .map(|(index, focus)| {
+                cx.on_focus(focus, window, move |this, _, cx| {
+                    this.settings_nav_scroll.scroll_to_item(index);
+                    cx.notify();
+                })
+            })
+            .collect();
+
         let mut app = Self {
             editor: None,
             _launches: launches,
@@ -617,18 +664,25 @@ impl SvelpixApp {
             confirm_reset: false,
             system_high_contrast: crate::theme::system_high_contrast(),
             settings_scroll: gpui_kit::ScrollHandle::new(),
+            settings_group: settings::Group::Appearance,
+            settings_nav_scroll,
+            settings_nav_focus,
+            integrations: Default::default(),
             queue_scroll: gpui_kit::UniformListScrollHandle::new(),
             convert_scroll: gpui_kit::UniformListScrollHandle::new(),
             divider_focus: cx.focus_handle().tab_stop(true),
             preview_focus: cx.focus_handle(),
             double_ctrl: Default::default(),
             quick_toggles: false,
-            preview_restore: false,
+            preview_window: PreviewWindow::Unchanged,
+            #[cfg(target_os = "linux")]
+            last_windowed_size: window.window_bounds().get_bounds().size,
             close_dialog: false,
             remove_dialog: None,
             closing: false,
             _subscriptions: vec![
                 appearance,
+                bounds_changed,
                 activation,
                 language_events,
                 convert_background_events,
@@ -638,6 +692,7 @@ impl SvelpixApp {
                 backup_retention_events,
             ],
         };
+        app._subscriptions.extend(settings_nav_events);
         app._subscriptions.extend(queue_copies_events);
         app._subscriptions.extend(convert_copies_events);
         let view = cx.weak_entity();
@@ -645,6 +700,14 @@ impl SvelpixApp {
             view.update(cx, |this, cx| this.should_close(window, cx))
                 .unwrap_or(true)
         });
+        let main_window = window.window_handle();
+        let view = cx.weak_entity();
+        app._subscriptions.push(App::on_app_quit(cx, move |cx| {
+            let _ = main_window.update(cx, |_, window, cx| {
+                let _ = view.update(cx, |this, _| this.save_window_size(window));
+            });
+            std::future::ready(())
+        }));
         app.apply_theme(window, cx);
         app.apply_motion(cx);
         app.focus_handle.focus(window, cx);
@@ -1294,6 +1357,14 @@ impl SvelpixApp {
         self.page = page;
         self.confirm_clear_history = false;
         self.quick_toggles = false;
+        if page == Page::Settings {
+            self.settings_scroll = gpui_kit::ScrollHandle::new();
+            self.settings_nav_scroll
+                .scroll_to_item(self.settings_group as usize);
+            if self.settings_group == settings::Group::Integrations {
+                self.open_integrations(cx);
+            }
+        }
         if matches!(page, Page::History | Page::Statistics) {
             self.refresh_history_stats(cx);
         }
@@ -1532,7 +1603,12 @@ impl SvelpixApp {
                                     })),
                             ),
                     )
-                    .child(profiles)
+                    .when(self.settings.profile_dropdown, |panel| {
+                        panel.child(self.profile_dropdown(cx))
+                    })
+                    .when(!self.settings.profile_dropdown, |panel| {
+                        panel.child(profiles)
+                    })
                     .children(self.custom_buttons(cx))
                     .child(
                         div()
@@ -1893,10 +1969,16 @@ impl SvelpixApp {
         let original_bytes = row.original_bytes;
         let output_bytes = row.output_bytes.unwrap_or(original_bytes);
         // Switching photos keeps the window as it is.
-        let restore = std::mem::take(&mut self.preview_restore);
+        let preview_window = std::mem::take(&mut self.preview_window);
         self.close_preview(window, cx);
-        self.preview_restore =
-            restore || (self.settings.preview_maximize && title_bar::maximize_window(window));
+        self.preview_window = if preview_window == PreviewWindow::Unchanged
+            && self.settings.preview_maximize
+            && title_bar::maximize_window(window)
+        {
+            PreviewWindow::Maximizing
+        } else {
+            preview_window
+        };
         window.focus(&self.preview_focus, cx);
         let heif_layout = self.l10n.t("reason-unsupported-operation");
         let codec_unavailable = self.l10n.t("reason-codec-unavailable");
@@ -1950,9 +2032,15 @@ impl SvelpixApp {
             before.release(window);
             after.release(window);
         }
-        if std::mem::take(&mut self.preview_restore) {
-            title_bar::restore_window(window);
-        }
+        self.preview_window = match self.preview_window {
+            PreviewWindow::Maximizing | PreviewWindow::Maximized if window.is_maximized() => {
+                title_bar::restore_window(window);
+                PreviewWindow::Restoring
+            }
+            PreviewWindow::Maximizing => PreviewWindow::RestoreAfterMaximize,
+            PreviewWindow::Maximized => PreviewWindow::Unchanged,
+            state => state,
+        };
         cx.notify();
     }
 
@@ -2800,6 +2888,7 @@ impl Render for SvelpixApp {
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_close(window, cx)))
             .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.step_scale(1, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_scale(-1, cx)))
@@ -2881,23 +2970,7 @@ impl Render for SvelpixApp {
         }
         let compact = window.viewport_size().height < window.rem_size() * 43.;
         if self.page == Page::Settings {
-            // The scrollbar sits on a fixed parent: on the scrolled element
-            // itself it would scroll away with the content.
-            return root.child(
-                div()
-                    .relative()
-                    .flex_1()
-                    .min_h_0()
-                    .child(
-                        panel
-                            .id("settings-scroll")
-                            .size_full()
-                            .overflow_y_scroll()
-                            .track_scroll(&self.settings_scroll)
-                            .child(self.render_settings(compact, window, cx)),
-                    )
-                    .vertical_scrollbar(&self.settings_scroll),
-            );
+            return root.child(self.render_settings_page(compact, window, cx));
         }
         if let Some(p) = self.active_preview() {
             return root.child(panel.child(self.render_preview(p, cx)));
@@ -2940,6 +3013,6 @@ mod tests {
     /// list here catches that before the app starts.
     #[test]
     fn key_bindings_parse() {
-        assert_eq!(key_bindings().len(), 34);
+        assert_eq!(key_bindings().len(), 35);
     }
 }

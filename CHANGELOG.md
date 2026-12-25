@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Settings opens with a sidebar for its ten groups. The main window opens at
+  1100 × 840 where space allows. Appearance can remember its size, open it
+  maximized or show Optimize profiles in a dropdown.
+- Integrations offers Explorer and user PATH controls on Windows. The MCP
+  configuration includes folder pickers and optional read and replacement
+  permissions, and can use the command name once it is in PATH.
+- New history keeps entries forever by default. Existing `retention_days`
+  values remain unchanged.
+- **Most photos at once** now offers 12 and 16 workers when the computer
+  supports them.
 - **Web & Sharing profile** (`web_sharing`, CLI `web-sharing`): SSIMULACRA2
   ≥ 70, below Maximum Compression (80), in the app, the Explorer menu, CLI and
   MCP. For copies to send or publish; fine detail can be lost, so keep the

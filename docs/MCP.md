@@ -32,6 +32,20 @@ connection is needed.
 
 ## Client configuration
 
+In the desktop app, open **Settings → Integrations → MCP** to choose read and
+write folders and copy the configuration. Replace any remaining `<folder>`
+placeholders. Copy the configuration into your client again after changing
+the folders or permissions. The generator keeps those choices only while
+the app is running.
+
+**Allow reading any file** uses `--allow-read-all` in place of `--allow-read`.
+**Allow replacing originals** adds `--allow-replace`. If you enable it and
+leave the write folder blank, the generated configuration permits no copies.
+Use both permissions together only for a client you trust.
+On Windows, **Use the command name instead of the full path** writes
+`svelpix.exe` as the command. It is available while the program's folder is
+in your user PATH.
+
 Common JSON format (use your real absolute paths):
 
 ```json

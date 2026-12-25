@@ -283,7 +283,7 @@ impl SvelpixApp {
         &self,
         profile: Profile,
         name: SharedString,
-        button: Button,
+        trigger: impl IntoElement,
     ) -> HoverCard {
         let (id, description, style) = match profile {
             Profile::Custom(_) => (
@@ -347,7 +347,7 @@ impl SvelpixApp {
                     .role(Role::Group)
                     .aria_description(accessible)
                     .w_full()
-                    .child(button),
+                    .child(trigger),
             )
             .w(rems(22.))
             // Leave room for the inspector inset and the integrated title bar.
@@ -391,6 +391,86 @@ impl SvelpixApp {
             })
     }
 
+    pub(super) fn profile_dropdown(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+        use svelpix_runtime::request::ProfileChoice;
+
+        let selected = self.settings.active_custom.as_ref().map_or_else(
+            || ProfileChoice::Builtin(self.settings.profile),
+            |name| ProfileChoice::Custom(name.clone()),
+        );
+        let options: Vec<_> = self
+            .settings
+            .profile_choices()
+            .into_iter()
+            .map(|(choice, profile)| {
+                let name = match &choice {
+                    ProfileChoice::Builtin(profile) => {
+                        self.t(&format!("profile-{}", profile.id().replace('_', "-")))
+                    }
+                    ProfileChoice::Custom(name) => name.clone().into(),
+                };
+                (choice, profile, name)
+            })
+            .collect();
+        let label = options
+            .iter()
+            .find(|(choice, _, _)| *choice == selected)
+            .map(|(_, _, name)| name.clone())
+            .unwrap_or_default();
+        let view = cx.weak_entity();
+        Button::new("optimize-profile-dropdown")
+            .outline()
+            .w_full()
+            .accessibility_label(format!("{}: {label}", self.t("label-profile")))
+            .child(
+                h_flex()
+                    .w_full()
+                    .gap_2()
+                    .child(div().min_w_0().flex_1().truncate().child(label))
+                    .child(Icon::new(IconName::ChevronDown).small()),
+            )
+            .dropdown_menu(move |mut menu, _, _| {
+                menu = menu.scrollable(true).max_h(px(420.));
+                for (choice, profile, name) in &options {
+                    let checked = *choice == selected;
+                    let select = choice.clone();
+                    let view = view.clone();
+                    let tooltip_view = view.clone();
+                    let name = name.clone();
+                    let profile = *profile;
+                    menu = menu.item(
+                        PopupMenuItem::element({
+                            let name = name.clone();
+                            move |_, cx| {
+                                let label = div().min_w_0().child(name.clone());
+                                if let Some(app) = tooltip_view.upgrade() {
+                                    app.read(cx)
+                                        .profile_tooltip(profile, name.clone(), label)
+                                        .into_any_element()
+                                } else {
+                                    label.into_any_element()
+                                }
+                            }
+                        })
+                        .accessibility_label(name)
+                        .checked(checked)
+                        .on_click(move |_, _, cx| {
+                            let _ = view.update(cx, |this, cx| match &select {
+                                ProfileChoice::Builtin(profile) => this.set_profile(*profile, cx),
+                                ProfileChoice::Custom(name) => {
+                                    this.settings.active_custom = Some(name.clone());
+                                    this.save();
+                                    cx.notify();
+                                }
+                            });
+                        }),
+                    );
+                }
+                menu
+            })
+    }
+
     pub(super) fn custom_buttons(&self, cx: &Context<Self>) -> Vec<gpui_kit::Div> {
         self.settings
             .custom_profiles
@@ -401,37 +481,55 @@ impl SvelpixApp {
                 let select = name.clone();
                 h_flex()
                     .gap_1()
-                    .child(
-                        self.profile_tooltip(
-                            Profile::Custom(params),
-                            name.clone().into(),
-                            Button::new(ElementId::from(format!("custom-{name}")))
-                                .ghost()
-                                .w_full()
+                    .when(self.settings.profile_dropdown, |row| {
+                        row.child(
+                            div()
+                                .flex_1()
                                 .min_w_0()
-                                .selected(selected)
-                                .toggled(selected)
-                                .accessibility_label(name.clone())
-                                .child(
-                                    h_flex()
-                                        .w_full()
-                                        .gap_2()
-                                        .when(selected, |row| row.text_color(cx.theme().primary))
-                                        .child(Icon::new(IconName::Settings2).small())
-                                        .child(
-                                            div().flex_1().min_w_0().truncate().child(name.clone()),
-                                        )
-                                        .when(selected, |row| {
-                                            row.child(Icon::new(IconName::Check).small())
-                                        }),
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.settings.active_custom = Some(select.clone());
-                                    this.save();
-                                    cx.notify();
-                                })),
-                        ),
-                    )
+                                .truncate()
+                                .text_sm()
+                                .child(name.clone()),
+                        )
+                    })
+                    .when(!self.settings.profile_dropdown, |row| {
+                        row.child(
+                            self.profile_tooltip(
+                                Profile::Custom(params),
+                                name.clone().into(),
+                                Button::new(ElementId::from(format!("custom-{name}")))
+                                    .ghost()
+                                    .w_full()
+                                    .min_w_0()
+                                    .selected(selected)
+                                    .toggled(selected)
+                                    .accessibility_label(name.clone())
+                                    .child(
+                                        h_flex()
+                                            .w_full()
+                                            .gap_2()
+                                            .when(selected, |row| {
+                                                row.text_color(cx.theme().primary)
+                                            })
+                                            .child(Icon::new(IconName::Settings2).small())
+                                            .child(
+                                                div()
+                                                    .flex_1()
+                                                    .min_w_0()
+                                                    .truncate()
+                                                    .child(name.clone()),
+                                            )
+                                            .when(selected, |row| {
+                                                row.child(Icon::new(IconName::Check).small())
+                                            }),
+                                    )
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.settings.active_custom = Some(select.clone());
+                                        this.save();
+                                        cx.notify();
+                                    })),
+                            ),
+                        )
+                    })
                     .child(
                         Button::new(ElementId::from(format!("edit-{name}")))
                             .small()

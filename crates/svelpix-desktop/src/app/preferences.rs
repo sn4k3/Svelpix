@@ -1,8 +1,9 @@
 //! Accessibility, processing, integrations and maintenance preferences.
+use super::settings::Group;
 use super::*;
+use gpui_kit::AppContext as _;
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
 use gpui_kit::component::input::{Input, InputEvent};
-use gpui_kit::{AppContext as _, ClipboardItem};
 use svelpix_runtime::ResourceMode;
 use svelpix_runtime::settings::{AccessibilityPref, export_settings, import_settings};
 
@@ -36,27 +37,6 @@ fn parse_patterns(text: &str) -> Vec<String> {
         .filter(|p| !p.is_empty())
         .map(str::to_owned)
         .collect()
-}
-
-/// The MCP client configuration for this installation.
-fn mcp_config() -> String {
-    let slug = &identity().slug;
-    let exe = std::env::current_exe()
-        .ok()
-        .and_then(|p| {
-            p.parent()
-                .map(|d| d.join(format!("{slug}{}", std::env::consts::EXE_SUFFIX)))
-        })
-        .map_or_else(|| slug.clone(), |p| p.display().to_string());
-    let config = serde_json::json!({
-        "mcpServers": {
-            slug.as_str(): {
-                "command": exe,
-                "args": ["mcp", "serve", "--stdio", "--allow-read", "<folder>", "--allow-write", "<folder>"]
-            }
-        }
-    });
-    serde_json::to_string_pretty(&config).unwrap_or_default()
 }
 
 impl SvelpixApp {
@@ -229,7 +209,7 @@ impl SvelpixApp {
         set: fn(&mut Settings, AccessibilityPref),
         cx: &Context<Self>,
     ) -> impl IntoElement {
-        h_flex().gap_1().children(
+        h_flex().gap_1().flex_wrap().children(
             [
                 (AccessibilityPref::System, "settings-follow-system"),
                 (AccessibilityPref::On, "settings-on"),
@@ -254,12 +234,12 @@ impl SvelpixApp {
         )
     }
 
-    /// The sections added below General in Settings.
-    pub(super) fn render_preferences(
+    pub(super) fn render_preference_group(
         &self,
+        group: Group,
         compact: bool,
         cx: &Context<Self>,
-    ) -> Vec<gpui_kit::Div> {
+    ) -> gpui_kit::Div {
         let theme = cx.theme();
         let section = |key, icon| self.section(self.t(key), Icon::new(icon), compact, cx);
         let row = |key: &str| {
@@ -267,14 +247,14 @@ impl SvelpixApp {
                 .gap_3()
                 .text_sm()
                 .flex_wrap()
-                .child(div().min_w_0().flex_1().child(self.t(key)))
+                .child(div().min_w(rems(10.)).flex_1().child(self.t(key)))
         };
         let info_row = |key: &'static str| {
             h_flex()
                 .gap_3()
                 .text_sm()
                 .flex_wrap()
-                .child(self.info_label(key))
+                .child(self.info_label(key).min_w(rems(10.)))
         };
         let note = |text: SharedString| {
             div()
@@ -283,305 +263,283 @@ impl SvelpixApp {
                 .child(text)
         };
 
-        let scale = h_flex()
-            .gap_1()
-            .flex_wrap()
-            .children(SCALE_STEPS.into_iter().map(|s| {
-                Button::new(("ui-scale", usize::from(s)))
-                    .small()
-                    .label(self.l10n.percent(f64::from(s) / 100.))
-                    .selected(self.settings.ui_scale == s)
-                    .toggled(self.settings.ui_scale == s)
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_scale(s, cx)))
-            }));
-        let accessibility = section("settings-section-accessibility", IconName::ALargeSmall)
-            .child(info_row("settings-ui-scale").child(scale))
-            .child(
-                row("settings-high-contrast").child(self.accessibility_choices(
-                    "high-contrast",
-                    self.settings.high_contrast,
-                    |s, p| s.high_contrast = p,
-                    cx,
-                )),
-            )
-            .child(
-                row("settings-reduced-motion").child(self.accessibility_choices(
-                    "reduced-motion",
-                    self.settings.reduced_motion,
-                    |s, p| s.reduced_motion = p,
-                    cx,
-                )),
-            );
-
-        let modes = h_flex()
-            .gap_1()
-            .children(ResourceMode::ALL.into_iter().map(|m| {
-                let key = format!("resource-mode-{}", m.id());
-                Button::new(ElementId::from(key.clone()))
-                    .small()
-                    .label(self.t(&key))
-                    .selected(self.settings.resource_mode == m)
-                    .toggled(self.settings.resource_mode == m)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.resource_mode = m;
-                        this.save();
-                        cx.notify();
-                    }))
-            }));
-        let workers = h_flex()
-            .gap_1()
-            .children([0usize, 1, 2, 4, 8].into_iter().map(|n| {
-                let label = if n == 0 {
-                    self.t("settings-workers-auto")
-                } else {
-                    SharedString::from(n.to_string())
-                };
-                Button::new(("max-workers", n))
-                    .small()
-                    .label(label)
-                    .selected(self.settings.max_workers == n)
-                    .toggled(self.settings.max_workers == n)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.max_workers = n;
-                        this.save();
-                        cx.notify();
-                    }))
-            }));
-        let percents = h_flex()
-            .gap_1()
-            .children(
-                [0.5f64, 1., 2., 5.]
-                    .into_iter()
-                    .enumerate()
-                    .map(|(i, pct)| {
-                        let current =
-                            (self.settings.min_savings.percent - pct).abs() < f64::EPSILON;
-                        Button::new(("min-savings-percent", i))
+        match group {
+            Group::Accessibility => {
+                let scale = h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .children(SCALE_STEPS.into_iter().map(|s| {
+                        Button::new(("ui-scale", usize::from(s)))
                             .small()
-                            .label(self.l10n.percent(pct / 100.))
+                            .label(self.l10n.percent(f64::from(s) / 100.))
+                            .selected(self.settings.ui_scale == s)
+                            .toggled(self.settings.ui_scale == s)
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_scale(s, cx)))
+                    }));
+                section("settings-section-accessibility", IconName::ALargeSmall)
+                    .child(info_row("settings-ui-scale").child(scale))
+                    .child(
+                        row("settings-high-contrast").child(self.accessibility_choices(
+                            "high-contrast",
+                            self.settings.high_contrast,
+                            |s, p| s.high_contrast = p,
+                            cx,
+                        )),
+                    )
+                    .child(
+                        row("settings-reduced-motion").child(self.accessibility_choices(
+                            "reduced-motion",
+                            self.settings.reduced_motion,
+                            |s, p| s.reduced_motion = p,
+                            cx,
+                        )),
+                    )
+            }
+            Group::Processing => {
+                let modes =
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .children(ResourceMode::ALL.into_iter().map(|m| {
+                            let key = format!("resource-mode-{}", m.id());
+                            Button::new(ElementId::from(key.clone()))
+                                .small()
+                                .label(self.t(&key))
+                                .selected(self.settings.resource_mode == m)
+                                .toggled(self.settings.resource_mode == m)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.settings.resource_mode = m;
+                                    this.save();
+                                    cx.notify();
+                                }))
+                        }));
+                let maximum = ResourceMode::Maximum.workers(0);
+                let selected = self.settings.max_workers;
+                let mut choices = vec![0, 1, 2, 4, 8, 12, 16];
+                if !choices.contains(&selected) {
+                    choices.push(selected);
+                    choices.sort_unstable();
+                }
+                let workers = h_flex().gap_1().flex_wrap().children(
+                    choices
+                        .into_iter()
+                        .filter(|&n| n <= maximum || n == selected)
+                        .map(|n| {
+                            let label = if n == 0 {
+                                self.t("settings-workers-auto")
+                            } else {
+                                SharedString::from(n.to_string())
+                            };
+                            Button::new(("max-workers", n))
+                                .small()
+                                .label(label)
+                                .selected(self.settings.max_workers == n)
+                                .toggled(self.settings.max_workers == n)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.settings.max_workers = n;
+                                    this.save();
+                                    cx.notify();
+                                }))
+                        }),
+                );
+                let percents =
+                    h_flex()
+                        .gap_1()
+                        .children(
+                            [0.5f64, 1., 2., 5.]
+                                .into_iter()
+                                .enumerate()
+                                .map(|(i, pct)| {
+                                    let current = (self.settings.min_savings.percent - pct).abs()
+                                        < f64::EPSILON;
+                                    Button::new(("min-savings-percent", i))
+                                        .small()
+                                        .label(self.l10n.percent(pct / 100.))
+                                        .selected(current)
+                                        .toggled(current)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            this.settings.min_savings.percent = pct;
+                                            this.save();
+                                            cx.notify();
+                                        }))
+                                }),
+                        );
+                let kib = h_flex()
+                    .gap_1()
+                    .flex_wrap()
+                    .children([0u64, 4, 16, 64].into_iter().map(|k| {
+                        let bytes = k * 1024;
+                        let current = self.settings.min_savings.bytes == bytes;
+                        Button::new(("min-savings-bytes", k as usize))
+                            .small()
+                            .label(if k == 0 {
+                                self.t("settings-min-savings-none")
+                            } else {
+                                self.l10n.bytes(bytes).into()
+                            })
                             .selected(current)
                             .toggled(current)
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                this.settings.min_savings.percent = pct;
+                                this.settings.min_savings.bytes = bytes;
                                 this.save();
                                 cx.notify();
                             }))
-                    }),
-            );
-        let kib = h_flex()
-            .gap_1()
-            .children([0u64, 4, 16, 64].into_iter().map(|k| {
-                let bytes = k * 1024;
-                let current = self.settings.min_savings.bytes == bytes;
-                Button::new(("min-savings-bytes", k as usize))
-                    .small()
-                    .label(if k == 0 {
-                        self.t("settings-min-savings-none")
-                    } else {
-                        self.l10n.bytes(bytes).into()
-                    })
-                    .selected(current)
-                    .toggled(current)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.min_savings.bytes = bytes;
-                        this.save();
-                        cx.notify();
-                    }))
-            }));
-        let processing = section("settings-section-processing", IconName::Cpu)
-            .child(info_row("settings-resource-mode").child(modes))
-            .child(info_row("settings-max-workers").child(workers))
-            .child(info_row("settings-min-savings-percent").child(percents))
-            .child(row("settings-min-savings-size").child(kib))
-            .child(
-                v_flex()
-                    .gap_1()
-                    .text_sm()
-                    .child(self.t("settings-exclude"))
+                    }));
+                section("settings-section-processing", IconName::Cpu)
+                    .child(info_row("settings-resource-mode").child(modes))
+                    .child(info_row("settings-max-workers").child(workers))
+                    .child(info_row("settings-min-savings-percent").child(percents))
+                    .child(row("settings-min-savings-size").child(kib))
                     .child(
-                        Input::new(&self.exclude_input)
-                            .small()
-                            .aria_label(self.t("settings-exclude")),
-                    )
-                    .child(note(self.t("settings-exclude-hint"))),
-            )
-            .child(switch_row(
-                self.t("settings-restore-queue"),
-                Switch::new("restore-queue")
-                    .checked(self.settings.restore_queue)
-                    .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                        this.settings.restore_queue = *checked;
-                        this.save();
-                        this.persist_queue();
-                        cx.notify();
-                    })),
-            ));
-
-        let formats = self
-            .section(
-                self.info_label("settings-section-formats"),
-                Icon::new(IconName::File),
-                compact,
-                cx,
-            )
-            .children(alphabetical_formats().map(|format| {
-                let enabled = self.settings.formats.enabled(format);
-                let toggle = self.info_switch_row(
-                    &format!("settings-format-{}", format.id()),
-                    Switch::new(ElementId::from(format!("format-{}", format.id())))
-                        .checked(enabled)
-                        .on_change(cx.listener(move |this, checked: &bool, _, cx| {
-                            this.settings.formats.set(format, *checked);
-                            this.save();
-                            cx.notify();
-                        })),
-                );
-                use svelpix_core::ImageFormat::{Avif, Jxl, Png};
-                let (key, selected, presets) = match format {
-                    Png => (
-                        "settings-png-level",
-                        Some(self.settings.codecs.png_level),
-                        [Some(0), Some(2), Some(6)],
-                    ),
-                    Avif => (
-                        "settings-avif-speed",
-                        Some(self.settings.codecs.avif_speed),
-                        [Some(10), Some(8), Some(6)],
-                    ),
-                    Jxl => (
-                        "settings-jxl-effort",
-                        self.settings.codecs.jxl_effort,
-                        [Some(5), None, Some(10)],
-                    ),
-                    _ => return v_flex().child(toggle),
-                };
-                let choices = [
-                    ("settings-codec-faster", presets[0]),
-                    ("settings-codec-default", presets[1]),
-                    ("settings-codec-higher", presets[2]),
-                ];
-                v_flex().gap_1().child(toggle).child(
-                    info_row(key).pl_4().child(
-                        h_flex()
+                        v_flex()
                             .gap_1()
-                            .flex_wrap()
-                            .when(!presets.contains(&selected), |row| {
-                                row.child(selected.unwrap_or_default().to_string())
-                            })
-                            .children(choices.map(|(label, value)| {
-                                Button::new(ElementId::from(format!("{key}-{label}")))
+                            .text_sm()
+                            .child(self.t("settings-exclude"))
+                            .child(
+                                Input::new(&self.exclude_input)
                                     .small()
-                                    .label(self.t(label))
-                                    .disabled(!enabled)
-                                    .selected(value == selected)
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        match format {
-                                            Png => {
-                                                this.settings.codecs.png_level = value.unwrap_or(2)
-                                            }
-                                            Avif => {
-                                                this.settings.codecs.avif_speed = value.unwrap_or(8)
-                                            }
-                                            Jxl => this.settings.codecs.jxl_effort = value,
-                                            _ => return,
-                                        }
-                                        this.save();
-                                        cx.notify();
-                                    }))
+                                    .aria_label(self.t("settings-exclude")),
+                            )
+                            .child(note(self.t("settings-exclude-hint"))),
+                    )
+                    .child(switch_row(
+                        self.t("settings-restore-queue"),
+                        Switch::new("restore-queue")
+                            .checked(self.settings.restore_queue)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.restore_queue = *checked;
+                                this.save();
+                                this.persist_queue();
+                                cx.notify();
                             })),
-                    ),
+                    ))
+            }
+            Group::Formats => self
+                .section(
+                    self.info_label("settings-section-formats"),
+                    Icon::new(IconName::File),
+                    compact,
+                    cx,
                 )
-            }));
-
-        let config = mcp_config();
-        let integrations = section("settings-section-integrations", IconName::SquareTerminal)
-            .child(
-                div()
-                    .text_sm()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(self.t("settings-mcp-title")),
-            )
-            .child(note(self.t("settings-mcp-hint")))
-            .child(
-                div()
-                    .p_2()
-                    .rounded_md()
-                    .bg(theme.background)
-                    .border_1()
-                    .border_color(theme.border)
-                    .font_family("monospace")
-                    .text_xs()
-                    .child(config.clone()),
-            )
-            .child(
-                h_flex().child(
-                    Button::new("copy-mcp-config")
-                        .small()
-                        .icon(IconName::Copy)
-                        .label(self.t("action-copy-config"))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(config.clone()));
-                            this.notice = Some(this.t("notice-config-copied"));
-                            cx.notify();
-                        })),
-                ),
-            );
-
-        let maintenance = section("settings-section-maintenance", IconName::Undo2)
-            .child(
-                h_flex()
-                    .gap_2()
-                    .flex_wrap()
-                    .child(
-                        Button::new("settings-import")
-                            .small()
-                            .icon(IconName::ArrowDown)
-                            .label(self.t("action-import-settings"))
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.import_settings_file(window, cx)
+                .children(alphabetical_formats().map(|format| {
+                    let enabled = self.settings.formats.enabled(format);
+                    let toggle = self.info_switch_row(
+                        &format!("settings-format-{}", format.id()),
+                        Switch::new(ElementId::from(format!("format-{}", format.id())))
+                            .checked(enabled)
+                            .on_change(cx.listener(move |this, checked: &bool, _, cx| {
+                                this.settings.formats.set(format, *checked);
+                                this.save();
+                                cx.notify();
                             })),
+                    );
+                    use svelpix_core::ImageFormat::{Avif, Jxl, Png};
+                    let (key, selected, presets) = match format {
+                        Png => (
+                            "settings-png-level",
+                            Some(self.settings.codecs.png_level),
+                            [Some(0), Some(2), Some(6)],
+                        ),
+                        Avif => (
+                            "settings-avif-speed",
+                            Some(self.settings.codecs.avif_speed),
+                            [Some(10), Some(8), Some(6)],
+                        ),
+                        Jxl => (
+                            "settings-jxl-effort",
+                            self.settings.codecs.jxl_effort,
+                            [Some(5), None, Some(10)],
+                        ),
+                        _ => return v_flex().child(toggle),
+                    };
+                    let choices = [
+                        ("settings-codec-faster", presets[0]),
+                        ("settings-codec-default", presets[1]),
+                        ("settings-codec-higher", presets[2]),
+                    ];
+                    v_flex().gap_1().child(toggle).child(
+                        info_row(key).pl_4().child(
+                            h_flex()
+                                .gap_1()
+                                .flex_wrap()
+                                .when(!presets.contains(&selected), |row| {
+                                    row.child(selected.unwrap_or_default().to_string())
+                                })
+                                .children(choices.map(|(label, value)| {
+                                    Button::new(ElementId::from(format!("{key}-{label}")))
+                                        .small()
+                                        .label(self.t(label))
+                                        .disabled(!enabled)
+                                        .selected(value == selected)
+                                        .on_click(cx.listener(move |this, _, _, cx| {
+                                            match format {
+                                                Png => {
+                                                    this.settings.codecs.png_level =
+                                                        value.unwrap_or(2)
+                                                }
+                                                Avif => {
+                                                    this.settings.codecs.avif_speed =
+                                                        value.unwrap_or(8)
+                                                }
+                                                Jxl => this.settings.codecs.jxl_effort = value,
+                                                _ => return,
+                                            }
+                                            this.save();
+                                            cx.notify();
+                                        }))
+                                })),
+                        ),
                     )
-                    .child(
-                        Button::new("settings-export")
-                            .small()
-                            .icon(IconName::ArrowUp)
-                            .label(self.t("action-export-settings"))
-                            .on_click(cx.listener(|this, _, _, cx| this.export_settings_file(cx))),
-                    )
-                    .child(
-                        Button::new("settings-reset-appearance")
-                            .small()
-                            .label(self.t("action-reset-appearance"))
-                            .on_click(
-                                cx.listener(|this, _, window, cx| {
+                })),
+            Group::Maintenance => section("settings-section-maintenance", IconName::Undo2)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            Button::new("settings-import")
+                                .small()
+                                .icon(IconName::ArrowDown)
+                                .label(self.t("action-import-settings"))
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.import_settings_file(window, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("settings-export")
+                                .small()
+                                .icon(IconName::ArrowUp)
+                                .label(self.t("action-export-settings"))
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.export_settings_file(cx)),
+                                ),
+                        )
+                        .child(
+                            Button::new("settings-reset-appearance")
+                                .small()
+                                .label(self.t("action-reset-appearance"))
+                                .on_click(cx.listener(|this, _, window, cx| {
                                     this.reset_appearance(window, cx)
-                                }),
-                            ),
-                    )
-                    .child(
-                        Button::new("settings-reset-all")
-                            .small()
-                            .label(self.t(if self.confirm_reset {
-                                "action-reset-all-confirm"
-                            } else {
-                                "action-reset-all"
-                            }))
-                            .selected(self.confirm_reset)
-                            .disabled(self.running.is_some())
-                            .on_click(
-                                cx.listener(|this, _, window, cx| this.reset_all(window, cx)),
-                            ),
-                    ),
-            )
-            .child(note(self.t("settings-import-hint")));
-
-        vec![
-            accessibility,
-            processing,
-            formats,
-            integrations,
-            maintenance,
-        ]
+                                })),
+                        )
+                        .child(
+                            Button::new("settings-reset-all")
+                                .small()
+                                .label(self.t(if self.confirm_reset {
+                                    "action-reset-all-confirm"
+                                } else {
+                                    "action-reset-all"
+                                }))
+                                .selected(self.confirm_reset)
+                                .disabled(self.running.is_some())
+                                .on_click(
+                                    cx.listener(|this, _, window, cx| this.reset_all(window, cx)),
+                                ),
+                        ),
+                )
+                .child(note(self.t("settings-import-hint"))),
+            _ => unreachable!("not a preference group"),
+        }
     }
 }
 
@@ -617,6 +575,5 @@ mod tests {
             parse_patterns(" *.tmp, raw/**\n\n,thumb?.jpg "),
             ["*.tmp", "raw/**", "thumb?.jpg"]
         );
-        assert!(mcp_config().contains("\"mcp\""));
     }
 }

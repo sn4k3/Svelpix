@@ -312,7 +312,8 @@ failed, `2` usage error. See [docs/CLI.md](docs/CLI.md).
 The server denies access by default. Use `--allow-read` for input folders
 or `--allow-read-all` for unrestricted inputs. Copies require `--allow-write`.
 Replacement requires `--allow-replace` and an explicit request, and MCP always
-keeps verified backups. See [docs/MCP.md](docs/MCP.md).
+keeps verified backups. In the desktop app, **Settings → Integrations → MCP**
+builds a configuration you can copy into your client. See [docs/MCP.md](docs/MCP.md).
 
 ## Language, theme and settings
 

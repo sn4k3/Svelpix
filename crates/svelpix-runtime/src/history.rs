@@ -90,7 +90,7 @@ impl Default for HistorySettings {
         Self {
             enabled: true,
             privacy_mode: false,
-            retention_days: 365,
+            retention_days: 0,
         }
     }
 }

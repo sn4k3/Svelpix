@@ -34,9 +34,9 @@ are processed locally. HEIC uses the codecs installed on the system. See
   score, sizes and the validation report. Never pixels, thumbnails or
   metadata values. Dry runs are not recorded. *Privacy mode*
   (`privacy_mode = true` under `[history]`) keeps fingerprints and
-  results but no paths and no detail text. Entries older than
-  `retention_days` (default 365; `0` = forever) are deleted after each
-  batch. `svelpix history clear` or **History → Clear history** in the app
+  results but no paths and no detail text. The default `retention_days = 0`
+  keeps entries forever. With a positive value, older entries are deleted
+  after each batch. `svelpix history clear` or **History → Clear history** in the app
   deletes everything; `enabled = false` stops
   recording and reading it. `svelpix optimize --no-history` skips it for one
   run.
@@ -57,11 +57,14 @@ are processed locally. HEIC uses the codecs installed on the system. See
   [user guide](USER_GUIDE.md#settings)). **Remove location** drops only where
   the photo was taken and keeps the rest; it does not check captions, keywords
   or a camera maker's private notes. The strip setting applies to the copy and also removes GIF comments.
-- **MCP.** An agent connected to the server can only read inside the folders
-  you grant with `--allow-read` and write copies inside `--allow-write`.
-  Responses contain paths inside those folders, sizes, reason codes and
-  scores, never metadata values or pixels. Whatever the agent receives is then subject to
-  that agent's own privacy terms.
+- **MCP.** The server reads from folders you grant with `--allow-read`, or
+  from any path accessible to it if you enable `--allow-read-all`. Copies need
+  `--allow-write`. Replacing an authorized original also requires
+  `--allow-replace` and an explicit request. The app builds the configuration
+  locally and keeps its folder and permission choices in memory. It applies
+  when you copy it into your MCP client. Responses contain paths, sizes,
+  reason codes and scores. The agent's own privacy terms apply to what it
+  receives.
 - **Map links.** In the Inspect window, choosing a map site opens it in your
   browser with the photo's coordinates in the link, so that site receives
   them. Nothing is sent until you choose one.

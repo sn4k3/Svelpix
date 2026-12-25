@@ -8,6 +8,50 @@ use gpui_kit::component::{
 };
 use gpui_kit::{Anchor, AppContext as _, Entity};
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Group {
+    Appearance,
+    Accessibility,
+    Optimization,
+    Formats,
+    Processing,
+    History,
+    Integrations,
+    Updates,
+    Maintenance,
+    About,
+}
+
+impl Group {
+    pub(super) const ALL: [Self; 10] = [
+        Self::Appearance,
+        Self::Accessibility,
+        Self::Optimization,
+        Self::Formats,
+        Self::Processing,
+        Self::History,
+        Self::Integrations,
+        Self::Updates,
+        Self::Maintenance,
+        Self::About,
+    ];
+
+    fn presentation(self) -> (&'static str, IconName) {
+        match self {
+            Self::Appearance => ("settings-section-appearance", IconName::Palette),
+            Self::Accessibility => ("settings-section-accessibility", IconName::ALargeSmall),
+            Self::Optimization => ("settings-section-queue", IconName::Settings2),
+            Self::Formats => ("settings-section-formats", IconName::File),
+            Self::Processing => ("settings-section-processing", IconName::Cpu),
+            Self::History => ("settings-section-history", IconName::Calendar),
+            Self::Integrations => ("settings-section-integrations", IconName::SquareTerminal),
+            Self::Updates => ("settings-section-updates", IconName::RefreshCw),
+            Self::Maintenance => ("settings-section-maintenance", IconName::Undo2),
+            Self::About => ("settings-section-about", IconName::Info),
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(super) struct Language {
     pref: LanguagePref,
@@ -236,7 +280,7 @@ impl SvelpixApp {
 
     fn theme_choices(&self, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
-        h_flex().gap_2().children(
+        h_flex().gap_2().flex_wrap().children(
             [
                 (ThemePref::System, "theme-system"),
                 (ThemePref::Light, "theme-light"),
@@ -303,187 +347,294 @@ impl SvelpixApp {
             )
     }
 
-    pub(super) fn render_settings(
+    pub(super) fn open_settings_group(&mut self, group: Group, cx: &mut Context<Self>) {
+        if self.editor.is_some() {
+            return;
+        }
+        let changed = self.settings_group != group;
+        self.settings_group = group;
+        if self.page != Page::Settings {
+            self.navigate(Page::Settings, cx);
+        } else {
+            self.settings_scroll = gpui_kit::ScrollHandle::new();
+            self.settings_nav_scroll.scroll_to_item(group as usize);
+            if changed {
+                self.confirm_reset = false;
+            }
+            if changed && group == Group::Integrations {
+                self.open_integrations(cx);
+            }
+            cx.notify();
+        }
+    }
+
+    pub(super) fn render_settings_page(
         &self,
         compact: bool,
         window: &Window,
         cx: &Context<Self>,
     ) -> impl IntoElement {
         let theme = cx.theme();
-        let retention_buttons = h_flex()
+        let navigation = v_flex()
+            .id("settings-navigation")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.settings_nav_scroll)
+            .p_2()
             .gap_1()
-            .children([30u32, 90, 365, 0].into_iter().map(|days| {
-                let label = if days == 0 {
-                    self.t("settings-history-forever")
-                } else {
-                    self.t_args(
-                        "settings-history-days",
-                        &[("days", Arg::from(u64::from(days)))],
+            .children(Group::ALL.into_iter().map(|group| {
+                let (key, icon) = group.presentation();
+                let label = self.t(key);
+                let selected = self.settings_group == group;
+                Button::new(key)
+                    .ghost()
+                    .w_full()
+                    .h_auto()
+                    .flex_shrink_0()
+                    .track_focus(&self.settings_nav_focus[group as usize])
+                    .py_2()
+                    .selected(selected)
+                    .toggled(selected)
+                    .accessibility_label(label.clone())
+                    .child(
+                        h_flex()
+                            .w_full()
+                            .gap_2()
+                            .child(div().flex_shrink_0().child(Icon::new(icon).small()))
+                            .child(div().min_w_0().flex_1().whitespace_normal().child(label)),
                     )
-                };
-                Button::new(("retention", days as usize))
-                    .small()
-                    .label(label)
-                    .selected(self.settings.history.retention_days == days)
-                    .toggled(self.settings.history.retention_days == days)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.settings.history.retention_days = days;
-                        this.save();
-                        cx.notify();
-                    }))
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.open_settings_group(group, cx)),
+                    )
             }));
+        h_flex()
+            .items_stretch()
+            .flex_1()
+            .min_h_0()
+            .child(
+                div()
+                    .relative()
+                    .w((window.viewport_size().width * 0.36).min(window.rem_size() * 14.))
+                    .flex_shrink_0()
+                    .min_h_0()
+                    .border_r_1()
+                    .border_color(theme.border)
+                    .bg(theme.group_box)
+                    .child(navigation)
+                    .vertical_scrollbar(&self.settings_nav_scroll),
+            )
+            .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        v_flex()
+                            .id("settings-scroll")
+                            .size_full()
+                            .p_4()
+                            .when(compact, |panel| panel.p_2())
+                            .overflow_y_scroll()
+                            .track_scroll(&self.settings_scroll)
+                            .child(
+                                div()
+                                    .w_full()
+                                    .max_w(rems(58.))
+                                    .mx_auto()
+                                    .flex_shrink_0()
+                                    .child(self.render_settings_group(compact, window, cx)),
+                            ),
+                    )
+                    .vertical_scrollbar(&self.settings_scroll),
+            )
+    }
+
+    fn render_settings_group(
+        &self,
+        compact: bool,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui_kit::AnyElement {
+        let theme = cx.theme();
+        let retention_buttons =
+            h_flex()
+                .gap_1()
+                .flex_wrap()
+                .children([30u32, 90, 365, 0].into_iter().map(|days| {
+                    let label = if days == 0 {
+                        self.t("settings-history-forever")
+                    } else {
+                        self.t_args(
+                            "settings-history-days",
+                            &[("days", Arg::from(u64::from(days)))],
+                        )
+                    };
+                    Button::new(("retention", days as usize))
+                        .small()
+                        .label(label)
+                        .selected(self.settings.history.retention_days == days)
+                        .toggled(self.settings.history.retention_days == days)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.history.retention_days = days;
+                            this.save();
+                            cx.notify();
+                        }))
+                }));
 
         let section = |key, icon| self.section(self.t(key), Icon::new(icon), compact, cx);
         let row = |key| {
             h_flex()
                 .gap_3()
+                .flex_wrap()
                 .text_sm()
-                .child(div().min_w_0().flex_1().child(self.t(key)))
+                .child(div().min_w(rems(10.)).flex_1().child(self.t(key)))
         };
         let toggle = |key, switch| switch_row(self.t(key), switch);
         let output = self.settings.output_dir.as_ref().map_or_else(
             || self.t("label-output-not-set"),
             |p| p.display().to_string().into(),
         );
-        let page = v_flex()
-            .w_full()
-            .max_w(rems(58.))
-            .mx_auto()
-            .flex_shrink_0()
-            .gap_3()
-            .when(!compact, |page| {
-                page.child(
-                    div()
-                        .text_xl()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.t("settings-title")),
+        match self.settings_group {
+            Group::Appearance => section("settings-section-appearance", IconName::Palette)
+                .child(
+                    h_flex()
+                        .items_start()
+                        .gap_4()
+                        .flex_wrap()
+                        .child(
+                            v_flex()
+                                .flex_1()
+                                .min_w(rems(12.))
+                                .gap_2()
+                                .child(
+                                    h_flex()
+                                        .gap_2()
+                                        .text_sm()
+                                        .child(Icon::new(IconName::Globe).small())
+                                        .child(self.t("settings-language")),
+                                )
+                                .child(
+                                    Combobox::new(&self.language).w_full().menu_max_h(rems(20.)),
+                                ),
+                        )
+                        .child(
+                            v_flex()
+                                .gap_2()
+                                .min_w_0()
+                                .max_w_full()
+                                .child(div().text_sm().child(self.t("settings-theme")))
+                                .child(self.theme_choices(cx)),
+                        ),
                 )
-            })
-            .child(
-                section("settings-section-appearance", IconName::Palette)
-                    .child(
-                        h_flex()
-                            .items_start()
-                            .gap_4()
-                            .child(
-                                v_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .gap_2()
-                                    .child(
-                                        h_flex()
-                                            .gap_2()
-                                            .text_sm()
-                                            .child(Icon::new(IconName::Globe).small())
-                                            .child(self.t("settings-language")),
-                                    )
-                                    .child(
-                                        Combobox::new(&self.language)
-                                            .w_full()
-                                            .menu_max_h(rems(20.)),
-                                    ),
-                            )
-                            .child(
-                                v_flex()
-                                    .gap_2()
-                                    .child(div().text_sm().child(self.t("settings-theme")))
-                                    .child(self.theme_choices(cx)),
-                            ),
-                    )
-                    .child(switch_row(
-                        self.t("settings-preview-maximize"),
-                        Switch::new("preview-maximize")
-                            .checked(self.settings.preview_maximize)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.preview_maximize = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    )),
-            )
-            .child(
-                section("settings-section-queue", IconName::Settings2)
-                    .child(
-                        h_flex()
-                            .gap_3()
-                            .text_sm()
-                            .child(self.t("settings-output"))
-                            .child(
-                                div()
-                                    .id("settings-destination")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .truncate()
-                                    .text_right()
-                                    .text_color(theme.muted_foreground)
-                                    .child(output.clone())
-                                    .tooltip(move |window, cx| {
-                                        gpui_kit::component::tooltip::Tooltip::new(output.clone())
-                                            .build(window, cx)
-                                    }),
-                            )
-                            .child(
-                                Button::new("settings-choose-output")
-                                    .small()
-                                    .icon(IconName::FolderOpen)
-                                    .label(self.t(if self.settings.output_dir.is_some() {
-                                        "action-change-output"
-                                    } else {
-                                        "action-choose-output"
-                                    }))
-                                    .on_click(cx.listener(|this, _, _, cx| this.choose_output(cx))),
-                            ),
-                    )
-                    .children(self.general_switches(cx))
-                    .child(self.backup_retention_control()),
-            )
-            .child(
-                section("settings-section-history", IconName::Calendar)
-                    .child(toggle(
-                        "settings-history-enabled",
-                        Switch::new("history-enabled")
-                            .checked(self.settings.history.enabled)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.history.enabled = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
-                    .child(toggle(
-                        "settings-history-privacy",
-                        Switch::new("history-privacy")
-                            .checked(self.settings.history.privacy_mode)
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.history.privacy_mode = *checked;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
-                    .child(row("settings-history-retention").child(retention_buttons)),
-            )
-            .children(self.render_preferences(compact, cx));
-        #[cfg(windows)]
-        let page = page.child(
-            section("settings-section-explorer", IconName::Folder)
+                .children(
+                    [
+                        (
+                            "settings-start-maximized",
+                            self.settings.start_maximized,
+                            (|s: &mut Settings, value| s.start_maximized = value)
+                                as fn(&mut Settings, bool),
+                        ),
+                        (
+                            "settings-restore-window-size",
+                            self.settings.restore_window_size,
+                            |s, value| {
+                                s.restore_window_size = value;
+                                if !value {
+                                    s.saved_window_size = None;
+                                }
+                            },
+                        ),
+                        (
+                            "settings-profile-dropdown",
+                            self.settings.profile_dropdown,
+                            |s, value| s.profile_dropdown = value,
+                        ),
+                        (
+                            "settings-preview-maximize",
+                            self.settings.preview_maximize,
+                            |s, value| s.preview_maximize = value,
+                        ),
+                    ]
+                    .into_iter()
+                    .map(|(key, checked, set)| {
+                        toggle(
+                            key,
+                            Switch::new(key).checked(checked).on_change(cx.listener(
+                                move |this, checked: &bool, _, cx| {
+                                    set(&mut this.settings, *checked);
+                                    this.save();
+                                    cx.notify();
+                                },
+                            )),
+                        )
+                    }),
+                )
+                .into_any_element(),
+            Group::Optimization => section("settings-section-queue", IconName::Settings2)
+                .child(
+                    h_flex()
+                        .gap_3()
+                        .text_sm()
+                        .child(div().min_w_0().child(self.t("settings-output")))
+                        .child(
+                            div()
+                                .id("settings-destination")
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_right()
+                                .text_color(theme.muted_foreground)
+                                .child(output.clone())
+                                .tooltip(move |window, cx| {
+                                    gpui_kit::component::tooltip::Tooltip::new(output.clone())
+                                        .build(window, cx)
+                                }),
+                        )
+                        .child(
+                            Button::new("settings-choose-output")
+                                .small()
+                                .icon(IconName::FolderOpen)
+                                .label(self.t(if self.settings.output_dir.is_some() {
+                                    "action-change-output"
+                                } else {
+                                    "action-choose-output"
+                                }))
+                                .on_click(cx.listener(|this, _, _, cx| this.choose_output(cx))),
+                        ),
+                )
+                .children(self.general_switches(cx))
+                .child(self.backup_retention_control())
+                .into_any_element(),
+            Group::History => section("settings-section-history", IconName::Calendar)
                 .child(toggle(
-                    "settings-explorer-menu",
-                    Switch::new("explorer-menu")
-                        .checked(crate::explorer_menu::wanted(&self.settings))
+                    "settings-history-enabled",
+                    Switch::new("history-enabled")
+                        .checked(self.settings.history.enabled)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.settings.explorer_menu = Some(*checked);
+                            this.settings.history.enabled = *checked;
                             this.save();
                             cx.notify();
                         })),
                 ))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.muted_foreground)
-                        .child(self.t("settings-explorer-menu-hint")),
-                ),
-        );
-        page.child(self.render_updates_section(compact, cx))
-            .child(self.render_about(compact, window, cx))
+                .child(toggle(
+                    "settings-history-privacy",
+                    Switch::new("history-privacy")
+                        .checked(self.settings.history.privacy_mode)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.settings.history.privacy_mode = *checked;
+                            this.save();
+                            cx.notify();
+                        })),
+                ))
+                .child(row("settings-history-retention").child(retention_buttons))
+                .into_any_element(),
+            Group::Updates => self.render_updates_section(compact, cx).into_any_element(),
+            Group::About => self.render_about(compact, window, cx).into_any_element(),
+            Group::Integrations => self.render_integrations(compact, cx).into_any_element(),
+            group => self
+                .render_preference_group(group, compact, cx)
+                .into_any_element(),
+        }
     }
 }
 

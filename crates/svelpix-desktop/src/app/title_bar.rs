@@ -17,13 +17,15 @@ impl SvelpixApp {
         // Settings lives beside the window controls, so no tab is selected there.
         let selected = pages.iter().position(|(page, ..)| *page == self.page);
         let compact = window.viewport_size().width < window.rem_size() * 62.;
+        let narrow = window.viewport_size().width < window.rem_size() * 48.;
         let tabs = TabBar::new("workspace-tabs")
             .underline()
             .large()
             .when_some(selected, |bar, ix| bar.selected_index(ix))
             .children(pages.iter().map(|(_, key, icon)| {
                 Tab::new()
-                    .label(self.t(key))
+                    .aria_label(self.t(key))
+                    .when(!narrow, |tab| tab.label(self.t(key)))
                     .prefix(Icon::new(*icon).small())
                     .disabled(self.editor.is_some())
             }))
@@ -40,25 +42,28 @@ impl SvelpixApp {
             .child(
                 h_flex()
                     .gap_2()
-                    .min_w(rems(12.))
+                    .when(!narrow, |brand| brand.min_w(rems(12.)))
                     .flex_shrink_0()
                     .child(
                         img(self.logo.clone())
                             .size_8()
                             .object_fit(ObjectFit::Contain),
                     )
-                    .child(
-                        div()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(id.display_name.clone()),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(svelpix_core::identity::ENGINE_VERSION),
-                    )
+                    .when(!narrow, |brand| {
+                        brand
+                            .child(
+                                div()
+                                    .text_sm()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(id.display_name.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(svelpix_core::identity::ENGINE_VERSION),
+                            )
+                    })
                     .when(id.provisional && !compact, |el| {
                         el.child(
                             div()
@@ -122,7 +127,8 @@ impl SvelpixApp {
                 )
                 .child(div().w(px(1.)).h_5().bg(theme.border))
         };
-        bar.child(controls)
+        bar.on_close_window(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
+            .child(controls)
     }
 }
 

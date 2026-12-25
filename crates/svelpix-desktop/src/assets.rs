@@ -13,6 +13,7 @@ icon_assets!(
     Extra,
     [
         ArrowRightLeft,
+        Bot,
         Bug,
         Camera,
         ChartColumn,
