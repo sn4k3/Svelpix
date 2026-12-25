@@ -15,7 +15,7 @@ use svelpix_codecs::lossless::{
 };
 use svelpix_codecs::{
     ChromaSampling, DecodedImage, JpegEncodeParams, PixelLayout, QuantTables, Samples, decode_jpeg,
-    encode_jpeg, resize_samples,
+    resize_samples,
 };
 use svelpix_container::{
     exif,
@@ -28,7 +28,7 @@ use super::raster::{
 };
 use super::{
     ExportFormat, ExportOptions, ExportOutcome, ExportResult, Exported, check, check_limit,
-    fidelity, plan_geometry, skip, turns_axes,
+    encode_repacked, fidelity, plan_geometry, skip, turns_axes,
 };
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationReport};
@@ -614,6 +614,10 @@ fn convert(
             ExportFormat::Jpeg => jpeg_encode(
                 &resized.metric_image().map_err(metric)?,
                 jpeg_params(custom, quality, resized.channels <= 2, half_chroma),
+                // A custom profile chooses between baseline and progressive.
+                custom.map_or(&[false, true], |p| {
+                    if p.progressive { &[true] } else { &[false] }
+                }),
                 &metadata,
                 comment.as_deref(),
             ),
@@ -1260,7 +1264,7 @@ fn custom_range(custom: Option<CustomProfile>, (low, high): (u8, u8)) -> (u8, u8
 }
 
 /// JPEG encoder options: a custom profile's, or full or halved
-/// (`half_chroma`) colour resolution, Robidoux tables and progressive coding.
+/// (`half_chroma`) colour resolution with Robidoux tables.
 /// Converted copies have no source subsampling to keep, so "source" in a
 /// custom profile means full resolution.
 fn jpeg_params(
@@ -1297,10 +1301,11 @@ fn jpeg_params(
 fn jpeg_encode(
     image: &DecodedImage,
     params: JpegEncodeParams,
+    modes: &[bool],
     metadata: &Metadata,
     comment: Option<&str>,
 ) -> Result<Vec<u8>, Failure> {
-    let encoded = encode_jpeg(image, &params).map_err(codec)?;
+    let encoded = encode_repacked(image, &params, modes).map_err(codec)?;
     let inv = JpegInventory::parse(&encoded).map_err(|e| (R::InvalidContainer, e.to_string()))?;
     let (prefix, rest) = encoded.split_at(inv.metadata_prefix_end());
     let mut output = prefix.to_vec();

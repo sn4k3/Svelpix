@@ -226,7 +226,7 @@ fn conversion_follows_a_custom_profile() {
         ..ExportOptions::conversion(ExportFormat::Jpeg)
     };
     let default = exported(&png, &options(None));
-    assert_eq!(jpeg_frame(&default.bytes), (true, 0x11));
+    assert_eq!(jpeg_frame(&default.bytes).1, 0x11);
 
     let fixed = CustomProfile {
         quality: 60,
@@ -292,7 +292,11 @@ fn jpeg_conversion_keeps_the_smaller_chroma_sampling() {
         half.output_bytes < full.output_bytes,
         "fixture favours 4:2:0"
     );
-    assert_eq!(jpeg_frame(&chosen.bytes), (true, 0x22));
+    // Baseline is smaller here, but the custom profile asked for progressive.
+    assert_eq!(jpeg_frame(&chosen.bytes), (false, 0x22));
+    assert_eq!(jpeg_frame(&half.bytes), (true, 0x22));
+    assert_eq!(chosen.progressive(), Some(false));
+    assert_eq!(half.progressive(), Some(true));
     assert!(chosen.output_bytes < full.output_bytes);
     assert!(chosen.score >= 70.0);
     assert!(chosen.candidates_evaluated > full.candidates_evaluated);
@@ -313,7 +317,7 @@ fn jpeg_conversion_keeps_the_smaller_chroma_sampling() {
         ..conversion_options(ExportFormat::Jpeg)
     };
     let copy = exported(&stripes, &options);
-    assert_eq!(jpeg_frame(&copy.bytes), (true, 0x11));
+    assert_eq!(jpeg_frame(&copy.bytes).1, 0x11);
 }
 
 #[test]

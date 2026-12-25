@@ -74,7 +74,9 @@ the format's quality search (the nearest end when they do not overlap), and
 its sampling, tables and progressive coding set the JPEG encoder. Its
 `format_qualities` replace the quality for single formats, because every
 encoder has its own quality scale. Without a custom profile, JPEG copies use
-Robidoux tables and progressive coding. Conversion first finds the lowest
+Robidoux tables. Every resized or converted JPEG is repacked losslessly
+([ADR 0008](0008-lossless-transcode.md)) as baseline and progressive, or only
+as the custom profile says, and the smallest file is kept. Conversion first finds the lowest
 quality at full colour resolution (4:4:4), then searches 4:2:0 from that
 quality upwards and keeps the smaller copy that meets the score. Photos whose
 colour detail does not survive 4:2:0 cost one extra trial. The Lossless

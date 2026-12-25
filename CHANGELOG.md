@@ -88,6 +88,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Resized copies, and copies converted to JPEG, could be larger than needed:
+  a cropped black and white photo was larger than the uncropped copy at the
+  same quality. They are now repacked losslessly and the smaller file is kept.
 - `svelpix validate` and `validate_image` rejected JPEG copies whose camera
   debug data was removed, which is the default when optimizing.
 - The before/after preview was empty for some JPEG XL copies, mostly of

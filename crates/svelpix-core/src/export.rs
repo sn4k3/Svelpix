@@ -21,10 +21,10 @@ use std::sync::atomic::AtomicBool;
 
 use serde::{Deserialize, Serialize};
 use svelpix_codecs::{
-    ChromaSampling, ColorProfile, JpegEncodeParams, MetricReference, QuantTables, Rect,
-    decode_jpeg, encode_jpeg, fit_within, resize,
+    ChromaSampling, CodecError, ColorProfile, DecodedImage, JpegEncodeParams, MetricReference,
+    QuantTables, Rect, decode_jpeg, encode_jpeg, fit_within, resize, transcode_lossless,
 };
-use svelpix_container::jpeg::JpegInventory;
+use svelpix_container::jpeg::{FrameCoding, JpegInventory};
 use svelpix_container::splice_with_comment;
 
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization, inspect_with_stamp_check};
@@ -658,6 +658,15 @@ pub struct Exported {
     pub format: Option<ExportFormat>,
 }
 
+impl Exported {
+    /// Whether a JPEG copy uses progressive scans; `None` for other formats.
+    pub fn progressive(&self) -> Option<bool> {
+        JpegInventory::parse(&self.bytes)
+            .ok()
+            .map(|inv| inv.frame.coding == FrameCoding::Progressive)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize)]
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum ExportOutcome {
@@ -894,6 +903,26 @@ fn export_raster(
     }
 }
 
+/// Encode `image`, then rebuild only the entropy coding in each of `modes`
+/// (`true` = progressive) and keep the smallest file. The encoder shares its
+/// Huffman tables between progressive scans, which can cost more than 10%.
+/// The pixels do not change; a failed repack leaves the encoded file.
+fn encode_repacked(
+    image: &DecodedImage,
+    params: &JpegEncodeParams,
+    modes: &[bool],
+) -> Result<Vec<u8>, CodecError> {
+    let mut best = encode_jpeg(image, params)?;
+    for &progressive in modes {
+        if let Ok(repacked) = transcode_lossless(&best, progressive)
+            && repacked.len() < best.len()
+        {
+            best = repacked;
+        }
+    }
+    Ok(best)
+}
+
 fn run(
     data: &[u8],
     options: &ExportOptions,
@@ -1006,7 +1035,7 @@ fn run(
             tables: QuantTables::Robidoux,
             progressive: true,
         };
-        let encoded = encode_jpeg(&resized, &params)
+        let encoded = encode_repacked(&resized, &params, &[false, true])
             .map_err(|e| (ReasonCode::EncodeFailed, e.to_string()))?;
         let full = splice_with_comment(data, &inv, &encoded, &[], &comment)
             .map_err(|e| (ReasonCode::MetadataIntegrityFailed, e.to_string()))?;
@@ -1264,6 +1293,56 @@ mod tests {
         let d = decode_jpeg(&e.bytes).expect("decode");
         assert_eq!((d.width, d.height), (200, 200));
         assert!(e.validation.all_required_passed());
+    }
+
+    #[test]
+    fn repacks_resized_jpegs_without_changing_pixels() {
+        // Black and white stored as RGB: the empty chroma scans made the
+        // progressive copy larger than the uncropped file.
+        let mut image = photo_like(640, 480);
+        for pixel in image.pixels.as_chunks_mut::<3>().0 {
+            *pixel = [pixel[1]; 3];
+        }
+        let params = |quality, progressive| JpegEncodeParams {
+            quality,
+            sampling: ChromaSampling { h: 2, v: 2 },
+            tables: QuantTables::Robidoux,
+            progressive,
+        };
+        let src = encode_jpeg(&image, &params(95, false)).expect("encode");
+        let opts = rules(ResizeRules {
+            aspect: Some(AspectRatio::new(1, 1)),
+            ..Default::default()
+        });
+        let r = export(
+            &src,
+            &opts,
+            &OptimizationPolicy::default(),
+            &AtomicBool::new(false),
+        );
+        let ExportOutcome::Exported(e) = r.outcome else {
+            panic!("{:?}", r.outcome);
+        };
+        let cropped = decode_jpeg(&src)
+            .expect("decode")
+            .crop(Rect {
+                x: 80,
+                y: 0,
+                width: 480,
+                height: 480,
+            })
+            .expect("crop");
+        let pixels = decode_jpeg(&e.bytes).expect("decode").pixels;
+        for progressive in [false, true] {
+            let plain = encode_jpeg(&cropped, &params(e.quality, progressive)).expect("encode");
+            assert!(
+                e.bytes.len() < plain.len(),
+                "progressive={progressive}: {} >= {}",
+                e.bytes.len(),
+                plain.len()
+            );
+            assert!(pixels == decode_jpeg(&plain).expect("decode").pixels);
+        }
     }
 
     #[test]

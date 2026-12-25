@@ -1331,7 +1331,7 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     } else {
         r.format
     };
-    r.progressive = (output_format == ImageFormat::Jpeg).then_some(true);
+    r.progressive = e.progressive();
     r.candidates_evaluated = e.candidates_evaluated;
     r.validation = Some(e.validation);
     r.output_hash = Some(blake3::hash(&e.bytes).to_hex().to_string());
