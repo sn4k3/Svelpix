@@ -229,6 +229,8 @@ rendition, Motion Photo video and minimum savings. Each check is `passed`,
 as passed). Butteraugli is reported as an informational secondary metric and
 never decides the result. Exit code 3 when validation fails.
 
+A copy may lack the original's recognized camera debug data, which optimizing
+removes by default.
 Pass `--strip-metadata` when validating a copy optimized with metadata stripping.
 Validation checks the expected removals and retained orientation and colour data.
 PNG validation also checks full-depth samples.

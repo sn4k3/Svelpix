@@ -300,6 +300,16 @@ fn convert(
     }
     let animated = animation::is_animated(inspection.format, data)?;
     check_capability(inspection)?;
+    // Optimizing keeps a verified camera album; another format cannot.
+    if inspection.format == ImageFormat::Jpeg
+        && !discard
+        && JpegInventory::parse(data).is_ok_and(|inv| !inv.trailing.is_empty())
+    {
+        return Err((
+            R::UnknownAuxiliaryData,
+            "data after the image cannot be carried by a converted copy".into(),
+        ));
+    }
     if discard && !matches!(inspection.format, ImageFormat::Jpeg | ImageFormat::Heif) {
         return Err((
             R::UnsupportedHdrVariant,

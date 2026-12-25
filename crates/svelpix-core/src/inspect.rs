@@ -428,15 +428,24 @@ fn decide(
         }
     }
     let motion_ok = motion.is_some();
-    if s.trailing_bytes > 0 && !motion_ok && !gain_map_ok {
+    // The verified vivo camera layout of a photo without a gain map keeps
+    // its records and album byte-exact, like the Ultra HDR one.
+    let camera = if s.hdr_detected() || motion_ok {
+        None
+    } else {
+        svelpix_container::vivo::standalone(data, inv)
+    };
+    if s.trailing_bytes > 0 && !motion_ok && !gain_map_ok && camera.is_none() {
         return Some((
             R::UnknownAuxiliaryData,
             format!("{} bytes after end of image", s.trailing_bytes),
         ));
     }
     // Only the complete vivo layout accounts for every private marker
-    // and a verified camera album following the gain map.
-    let accounted = ultra_hdr.as_ref().map_or(0, |u| u.camera_segments);
+    // and a verified camera album following the image or gain map.
+    let accounted = ultra_hdr
+        .as_ref()
+        .map_or(camera.unwrap_or(0), |u| u.camera_segments);
     // The verified vivo layout counts its QTI chunks among its own records.
     let vendor = inv
         .segments

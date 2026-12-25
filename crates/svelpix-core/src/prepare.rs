@@ -8,6 +8,7 @@ use std::borrow::Cow;
 use svelpix_container::exif;
 use svelpix_container::gainmap;
 use svelpix_container::jpeg::{JpegInventory, SegmentKind};
+use svelpix_container::vivo;
 
 use crate::inspect::Inspection;
 use crate::policy::OptimizationPolicy;
@@ -84,6 +85,9 @@ pub(crate) fn prepare<'a>(
     let keep_hdr = ultra.is_some() && !discard;
     // The verified camera layout only parses with its own records in place.
     let camera = keep_hdr && ultra.as_ref().is_some_and(|u| u.camera_segments > 0);
+    // Without a gain map nothing needs them: the debug data follows its own
+    // setting, and removing metadata drops the settings and album together.
+    let standalone = !inspection.hdr_detected && !motion && vivo::standalone(data, &inv).is_some();
     let drop_debug = (strip || !policy.keep_debug_data) && has_debug && !camera;
     if !(discard || strip || drop_debug) {
         return Ok(unchanged());
@@ -112,9 +116,11 @@ pub(crate) fn prepare<'a>(
             // XMP carries the gain-map and Motion Photo directories.
             K::Xmp | K::ExtendedXmp if strip => keep(keep_hdr || motion),
             K::Xmp | K::ExtendedXmp => keep(!(discard && hdr_xmp)),
-            K::UnknownApp | K::CameraSettings => {
-                keep(camera || (!strip && !discard && kind == K::CameraSettings))
-            }
+            K::UnknownApp | K::CameraSettings => keep(
+                camera
+                    || (!strip && standalone)
+                    || (!strip && !discard && kind == K::CameraSettings),
+            ),
             K::Exif if strip => {
                 if std::mem::replace(&mut exif_seen, true) {
                     Action::Drop
@@ -170,7 +176,7 @@ pub(crate) fn prepare<'a>(
         pos = r.end;
     }
     out.extend_from_slice(&data[pos..inv.eoi_end]);
-    if !discard {
+    if !discard && !(standalone && strip) {
         out.extend_from_slice(&data[inv.trailing.clone()]);
     }
     if let Some(u) = ultra.as_ref().filter(|_| keep_hdr) {

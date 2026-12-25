@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Convert between APNG, animated GIF and animated WebP. APNG copies use
   exact pixels and keep the shown timing. Auto chooses the smallest passing
   animation copy.
+- vivo X200 Ultra photos without a gain map, such as 200 MP shots, are
+  optimized. The camera settings and the album data after the image are kept
+  byte for byte; **Remove camera debug data** and **Remove metadata** apply as
+  usual. Resize and Convert still skip these photos.
 - Accept animated WebP files with an alpha hint and fully opaque frames.
 - Same-format optimization for animated PNG and WebP. Copies keep the
   original frame rectangles, timing and loop count.
@@ -50,6 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `svelpix validate` and `validate_image` rejected JPEG copies whose camera
+  debug data was removed, which is the default when optimizing.
 - The before/after preview was empty for some JPEG XL copies, mostly of
   screenshots and other images with repeated shapes, and for PNG and GIF files
   that Svelpix had already optimized.

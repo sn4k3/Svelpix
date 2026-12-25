@@ -1,6 +1,10 @@
 //! vivo X200 Ultra, camera album v2200. Recognize this as a complete
 //! layout only. None of these markers is safe to whitelist in isolation.
-use crate::jpeg::{JpegInventory, SegmentKind};
+//!
+//! HDR shots carry these records around a gain map and are recognized by
+//! [`crate::gainmap::parse`]. [`standalone`] recognizes shots without one
+//! (such as the 200 MP mode).
+use crate::jpeg::{JpegInventory, Segment, SegmentKind};
 use std::ops::Range;
 
 const QTI: &[u8] = b"QTI Debug Metadata\0";
@@ -42,17 +46,7 @@ pub(crate) fn recognize(
     {
         return None;
     }
-    let text = std::str::from_utf8(data.get(settings.payload.clone())?).ok()?;
-    if !(text.starts_with("niceRunStatus: ") || text.starts_with("hdrForward: "))
-        || !text.ends_with(';')
-        || !text.bytes().all(|b| (32..=126).contains(&b) || b == b'\n')
-        || !["ModuleId: ", "sceneMode: ", "cameraType: ", "zeissColor: "]
-            .iter()
-            .all(|key| {
-                text.split(';')
-                    .any(|field| field.trim_start().starts_with(key))
-            })
-    {
+    if !camera_settings(data.get(settings.payload.clone())?) {
         return None;
     }
     // The camera writes a primary size short by APP6 plus 462–513 bytes
@@ -62,19 +56,7 @@ pub(crate) fn recognize(
     if short != 0 && !matches!(short.checked_sub(settings.range.len()), Some(448..=528)) {
         return None;
     }
-    // Six consecutive APP4 chunks, each with a repeated identifier. The
-    // little-endian length counts that identifier only once.
-    let mut total = QTI.len();
-    let chunks = rest.get(..6)?;
-    for (i, chunk) in chunks.iter().enumerate() {
-        let body = data.get(chunk.payload.clone())?;
-        if chunk.marker != 0xe4 || body.len() != if i == 5 { 32467 } else { 65533 } {
-            return None;
-        }
-        total += body.strip_prefix(QTI)?.len();
-    }
-    let start = chunks.first()?.payload.start + QTI.len();
-    if u32::from_le_bytes(data.get(start..start + 4)?.try_into().ok()?) as usize != total {
+    if !debug_chunks(data, rest.get(..6)?) {
         return None;
     }
     let credential = match rest.get(6)? {
@@ -90,7 +72,7 @@ pub(crate) fn recognize(
     // Never let an additional unknown segment hitch a ride on this exception.
     // The six QTI chunks may also be recognized on their own (VendorDebug).
     let camera_segments = 7 + usize::from(credential.is_some());
-    let private = |s: &&crate::jpeg::Segment| matches!(s.kind, UnknownApp | VendorDebug);
+    let private = |s: &&Segment| matches!(s.kind, UnknownApp | VendorDebug);
     if segments.iter().filter(private).count() != camera_segments {
         return None;
     }
@@ -98,6 +80,72 @@ pub(crate) fn recognize(
         camera_segments,
         credential,
     })
+}
+
+/// The same camera records around a plain SDR photo: EXIF, the APP6 settings,
+/// one ICC segment, the six QTI chunks and the short album after the image.
+/// The chunks may all be absent (removed as camera debug data), never some.
+/// Returns how many private segments the layout accounts for.
+///
+/// Only a comment (the optimization marker) may accompany them. A gain map,
+/// XMP, an MPF index, a credential or any other record is not this layout.
+pub fn standalone(data: &[u8], inv: &JpegInventory) -> Option<usize> {
+    use SegmentKind::*;
+    let mut metadata = inv.segments.iter().filter(|s| s.kind.is_metadata());
+    let [exif, settings, icc] = [metadata.next()?, metadata.next()?, metadata.next()?];
+    let rest: Vec<_> = metadata.cloned().collect();
+    let count = rest.iter().take_while(|s| s.marker == 0xe4).count();
+    let (chunks, others) = rest.split_at(count);
+    let known = inv.metadata_is_leading()
+        && exif.kind == Exif
+        && settings.marker == 0xe6
+        && icc.kind
+            == Icc {
+                sequence: 1,
+                count: 1,
+            }
+        && others.iter().all(|s| s.kind == Comment)
+        && camera_settings(data.get(settings.payload.clone())?)
+        && (chunks.is_empty() || debug_chunks(data, chunks))
+        && short_album(data.get(inv.trailing.clone())?);
+    known.then_some(1 + chunks.len())
+}
+
+/// The printable APP6 key/value list of the camera app.
+fn camera_settings(body: &[u8]) -> bool {
+    let Ok(text) = std::str::from_utf8(body) else {
+        return false;
+    };
+    (text.starts_with("niceRunStatus: ") || text.starts_with("hdrForward: "))
+        && text.ends_with(';')
+        && text.bytes().all(|b| (32..=126).contains(&b) || b == b'\n')
+        && ["ModuleId: ", "sceneMode: ", "cameraType: ", "zeissColor: "]
+            .iter()
+            .all(|key| {
+                text.split(';')
+                    .any(|field| field.trim_start().starts_with(key))
+            })
+}
+
+/// Six consecutive APP4 chunks, each with a repeated identifier. The
+/// little-endian length counts that identifier only once.
+fn debug_chunks(data: &[u8], chunks: &[Segment]) -> bool {
+    let mut total = QTI.len();
+    for (i, chunk) in chunks.iter().enumerate() {
+        let Some(body) = data
+            .get(chunk.payload.clone())
+            .filter(|b| chunk.marker == 0xe4 && b.len() == if i == 5 { 32467 } else { 65533 })
+            .and_then(|b| b.strip_prefix(QTI))
+        else {
+            return false;
+        };
+        total += body.len();
+    }
+    chunks.len() == 6
+        && data
+            .get(chunks[0].payload.start + QTI.len()..)
+            .and_then(|b| b.first_chunk::<4>())
+            .is_some_and(|b| u32::from_le_bytes(*b) as usize == total)
 }
 
 fn album(tail: &[u8]) -> bool {

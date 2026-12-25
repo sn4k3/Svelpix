@@ -16,6 +16,7 @@ use svelpix_codecs::{
 use svelpix_container::gainmap;
 use svelpix_container::jpeg::{JpegInventory, SegmentKind};
 use svelpix_container::motion;
+use svelpix_container::vivo;
 
 use crate::inspect::{Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationCheck, ValidationReport, hdr_reference};
@@ -79,12 +80,14 @@ fn preserved_segments<'a>(
     data: &'a [u8],
     inv: &JpegInventory,
     unsigned: bool,
+    debug: bool,
 ) -> Vec<(u8, &'a [u8])> {
     inv.segments
         .iter()
         .filter(|s| s.kind.is_metadata())
         .filter(|s| !matches!(s.kind, SegmentKind::Comment | SegmentKind::Mpf))
         .filter(|s| !(unsigned && s.marker == APP11))
+        .filter(|s| debug || s.kind != SegmentKind::VendorDebug)
         .map(|s| (s.marker, data.get(s.payload.clone()).unwrap_or_default()))
         .collect()
 }
@@ -260,13 +263,28 @@ fn run_checks(
 
     // 3. Metadata: every preserved segment, in order, byte for byte.
     let unsigned = policy.unsigned_copies;
-    let want = preserved_segments(original, &orig_inv, unsigned);
-    let mut have = preserved_segments(candidate, &cand_inv, unsigned);
+    let mut have = preserved_segments(candidate, &cand_inv, unsigned, true);
+    // The optimizer removes camera debug data by default, all of it or none,
+    // except where a verified gain-map layout depends on it.
+    let has_debug = |inv: &JpegInventory| {
+        inv.segments
+            .iter()
+            .any(|s| s.kind == SegmentKind::VendorDebug)
+    };
+    let debug_removed = !policy.keep_debug_data
+        && has_debug(&orig_inv)
+        && !has_debug(&cand_inv)
+        && !gainmap::parse(original, &orig_inv).is_ok_and(|u| u.camera_segments > 0);
+    let want = preserved_segments(original, &orig_inv, unsigned, !debug_removed);
     // An encoder-added JFIF header is harmless when the source had none.
     if !want.iter().any(|(m, _)| *m == 0xE0) {
         have.retain(|(m, p)| !(*m == 0xE0 && p.starts_with(b"JFIF\0")));
     }
-    let meta_ok = want == have;
+    // A verified camera album after an SDR photo is metadata too.
+    let album_ok = out.original.hdr_detected
+        || vivo::standalone(original, &orig_inv).is_none()
+        || original.get(orig_inv.trailing.clone()) == candidate.get(cand_inv.trailing.clone());
+    let meta_ok = want == have && album_ok;
     checks.push((
         check(
             "metadata_preserved",
@@ -276,13 +294,23 @@ fn run_checks(
                 CheckStatus::Failed
             },
             Some(format!(
-                "{} of {} preserved segments identical{}",
+                "{} of {} preserved segments identical{}{}{}",
                 want.iter().zip(&have).filter(|(a, b)| a == b).count(),
                 want.len(),
                 if unsigned {
                     "; APP11 credentials ignored (unsigned copy)"
                 } else {
                     ""
+                },
+                if debug_removed {
+                    "; camera debug data removed"
+                } else {
+                    ""
+                },
+                if album_ok {
+                    ""
+                } else {
+                    "; camera album after the image missing or changed"
                 }
             )),
         ),

@@ -129,6 +129,9 @@ fn qualcomm_debug_data_is_removed_by_default_and_kept_on_request() {
     assert!(!lean.bytes.windows(9).any(|w| w == b"QTI Debug"));
     let ids: Vec<_> = lean.validation.checks.iter().map(|c| c.id).collect();
     assert!(ids.contains(&"debug_data_removed") && !ids.contains(&"metadata_removed"));
+    // Independent validation expects that removal, unless it was opted out.
+    let validate = crate::validate::validate;
+    assert!(validate(&src, &lean.bytes, &Default::default()).passed);
 
     // Opting out keeps it byte for byte.
     let keep = OptimizationPolicy {
@@ -140,6 +143,11 @@ fn qualcomm_debug_data_is_removed_by_default_and_kept_on_request() {
         .expect("JPEG")
         .metadata_prefix_end();
     assert_eq!(src[..end], kept.bytes[..end], "kept byte for byte");
+    assert!(validate(&src, &kept.bytes, &keep).passed);
+    assert_eq!(
+        validate(&src, &lean.bytes, &keep).reason,
+        Some(ReasonCode::MetadataIntegrityFailed)
+    );
 
     // Removing metadata removes it even when keeping is asked for.
     let stripped = optimized(run_with(

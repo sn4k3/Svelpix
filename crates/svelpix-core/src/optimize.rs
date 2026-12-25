@@ -26,6 +26,7 @@ use svelpix_codecs::{
 use svelpix_container::gainmap::{self, UltraHdr};
 use svelpix_container::jpeg::JpegInventory;
 use svelpix_container::motion::{self, MotionPhoto};
+use svelpix_container::vivo;
 use svelpix_container::{splice_with_comment, verify_with_comment};
 
 #[cfg(test)]
@@ -774,9 +775,11 @@ fn run(
         None
     };
     // Inspection admitted other trailing bytes only for a verified Motion
-    // Photo, which may follow a gain map (Ultra HDR motion photo).
+    // Photo, which may follow a gain map (Ultra HDR motion photo), or a
+    // verified camera album, which the splice keeps byte for byte.
     let motion = if original_inv.trailing.is_empty()
-        || (ultra_hdr.is_some() && !inspection.motion_detected)
+        || (!inspection.motion_detected
+            && (ultra_hdr.is_some() || vivo::standalone(data, &original_inv).is_some()))
     {
         None
     } else {

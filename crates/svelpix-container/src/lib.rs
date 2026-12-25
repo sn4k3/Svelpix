@@ -18,7 +18,7 @@ pub mod motion;
 pub mod optimizers;
 mod qti;
 pub mod quant;
-mod vivo;
+pub mod vivo;
 mod xmp;
 
 use std::ops::Range;

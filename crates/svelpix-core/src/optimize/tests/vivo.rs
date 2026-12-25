@@ -57,6 +57,20 @@ fn portrait_album() -> Vec<u8> {
     data
 }
 
+/// Six QTI chunks whose first one declares the length of the whole record.
+fn debug_chunks() -> Vec<u8> {
+    let mut data = Vec::new();
+    for n in 0..6 {
+        let mut chunk = b"QTI Debug Metadata\0".to_vec();
+        if n == 0 {
+            chunk.extend(360037u32.to_le_bytes());
+        }
+        chunk.resize(if n == 5 { 32467 } else { 65533 }, 0);
+        data.extend(marker(0xe4, &chunk));
+    }
+    data
+}
+
 fn camera_file_with(signed: bool, album: &[u8]) -> Vec<u8> {
     let base = source_jpeg(100);
     let exif = JpegInventory::parse(&base).expect("JPEG").segments[0]
@@ -84,14 +98,7 @@ fn camera_file_with(signed: bool, album: &[u8]) -> Vec<u8> {
         &icc[2..],
     ]
     .concat();
-    for n in 0..6 {
-        let mut chunk = b"QTI Debug Metadata\0".to_vec();
-        if n == 0 {
-            chunk.extend(360037u32.to_le_bytes());
-        }
-        chunk.resize(if n == 5 { 32467 } else { 65533 }, 0);
-        data.extend(marker(0xe4, &chunk));
-    }
+    data.extend(debug_chunks());
     if signed {
         let mut envelope = b"JP\0\x01\0\0\0\x01\0\0\x3e\x74jumb\0\0\0\x1ejumdc2pa\0\x11\0\x10\x80\0\0\xaa\0\x38\x9b\x71\x03c2pa\0".to_vec();
         envelope.resize(15996, 0);
@@ -348,4 +355,185 @@ fn removing_metadata_keeps_the_camera_layout_and_discarding_hdr_drops_it() {
             .all(|s| !matches!(s.kind, SegmentKind::UnknownApp | SegmentKind::Mpf))
     );
     assert!(!inspect(&result.bytes, &Default::default()).hdr_detected);
+}
+
+/// A photo without a gain map (such as the 200 MP mode): EXIF, settings, ICC
+/// and the QTI chunks, then `extra` segments, the image and `album`.
+fn sdr_file(extra: &[u8], album: &[u8]) -> Vec<u8> {
+    sdr_file_with(&debug_chunks(), extra, album)
+}
+
+fn sdr_file_with(chunks: &[u8], extra: &[u8], album: &[u8]) -> Vec<u8> {
+    let base = source_jpeg(100);
+    let inv = JpegInventory::parse(&base).expect("JPEG");
+    let exif = inv.segments[0].range.clone();
+    let icc = with_icc(&base[..2], &svelpix_codecs::color::test_profiles::srgb());
+    [
+        &base[..exif.end],
+        &marker(
+            0xe6,
+            b"niceRunStatus: 2; hdrForward: 0;\nModuleId: scenery;sceneMode: SCENE_RESULT_NICEHDR;cameraType: Tele3P5x; zeissColor: bright;",
+        ),
+        &icc[2..],
+        chunks,
+        extra,
+        // The camera writes no JFIF header; the test encoder does.
+        &base[inv.metadata_prefix_end()..],
+        album,
+    ]
+    .concat()
+}
+
+fn reason(data: &[u8]) -> Option<ReasonCode> {
+    inspect(data, &Default::default()).capability.reason
+}
+
+#[test]
+fn photo_without_gain_map_keeps_its_records_and_follows_the_debug_data_setting() {
+    let data = sdr_file(&[], &photo_album());
+    let inv = JpegInventory::parse(&data).expect("JPEG");
+    let found = inspect(&data, &Default::default());
+    assert!(!found.hdr_detected && !found.motion_detected);
+    let max = OptimizationPolicy {
+        profile: Profile::MaximumCompression,
+        ..Default::default()
+    };
+    let keep = OptimizationPolicy {
+        keep_debug_data: true,
+        ..Default::default()
+    };
+    let lean = sdr_file_with(&[], &[], &photo_album());
+    for policy in [OptimizationPolicy::default(), max, keep] {
+        // Only the debug data goes; everything else stays byte for byte.
+        let kept = if policy.keep_debug_data { &data } else { &lean };
+        let result = optimized(optimize(&data, &policy, &AtomicBool::new(false)).outcome);
+        let out = JpegInventory::parse(&result.bytes).expect("JPEG");
+        let lead = JpegInventory::parse(kept)
+            .expect("JPEG")
+            .metadata_prefix_end();
+        assert_eq!(kept[..lead], result.bytes[..lead]);
+        assert_eq!(
+            data[inv.trailing.clone()],
+            result.bytes[out.trailing.clone()]
+        );
+        let removed = result
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "debug_data_removed");
+        assert_eq!(removed, !policy.keep_debug_data);
+        assert_eq!(reason(&result.bytes), Some(ReasonCode::AlreadyOptimized));
+
+        // The independent validation notices a lost or changed album.
+        let check = |copy: &[u8]| crate::validate::validate(&data, copy, &policy);
+        assert!(check(&result.bytes).passed);
+        assert_eq!(
+            check(&result.bytes[..out.eoi_end]).reason,
+            Some(ReasonCode::MetadataIntegrityFailed)
+        );
+        let mut changed = result.bytes.clone();
+        changed[out.trailing.start + 20] ^= 1;
+        assert_eq!(
+            check(&changed).reason,
+            Some(ReasonCode::MetadataIntegrityFailed)
+        );
+    }
+}
+
+#[test]
+fn anything_but_the_complete_layout_without_gain_map_is_skipped() {
+    let album = photo_album();
+    let mut data = sdr_file(&[], &album);
+    assert_eq!(reason(&data), None);
+    let inv = JpegInventory::parse(&data).expect("JPEG");
+    for pos in [
+        inv.segments[1].payload.start,
+        inv.segments[1].payload.end - 1,
+        inv.segments[3].payload.start,
+        inv.segments[3].payload.start + 19,
+        inv.segments[8].payload.start,
+        inv.trailing.start,
+        inv.trailing.start + 16,
+        inv.trailing.start + 120,
+        data.len() - 43,
+        data.len() - 1,
+    ] {
+        data[pos] ^= 1;
+        assert_eq!(
+            reason(&data),
+            Some(ReasonCode::UnknownAuxiliaryData),
+            "byte {pos}"
+        );
+        data[pos] ^= 1;
+    }
+    data.push(0);
+    assert_eq!(reason(&sdr_file_with(&[], &[], &album)), None);
+    let chunks = debug_chunks();
+    let xmp = marker(0xe1, b"http://ns.adobe.com/xap/1.0/\0<x:xmpmeta/>");
+    for bad in [
+        data,
+        sdr_file(&[], &[]),
+        // Some of the debug chunks: the first five, or the last one.
+        sdr_file_with(&chunks[..5 * 65537], &[], &album),
+        sdr_file_with(&chunks[5 * 65537..], &[], &album),
+        sdr_file(&[], &portrait_album()),
+        sdr_file(&marker(0xe9, b"private"), &album),
+        sdr_file(&marker(0xeb, b"JP\0\x01"), &album),
+        sdr_file(&debug_chunks(), &album),
+        sdr_file(&xmp, &album),
+    ] {
+        assert_eq!(reason(&bad), Some(ReasonCode::UnknownAuxiliaryData));
+    }
+    // The album alone, without the camera records, is still unknown data.
+    let plain = [source_jpeg(100), album].concat();
+    assert_eq!(reason(&plain), Some(ReasonCode::UnknownAuxiliaryData));
+}
+
+#[test]
+fn removing_metadata_without_gain_map_drops_records_and_album() {
+    let strip = OptimizationPolicy {
+        strip_metadata: true,
+        ..Default::default()
+    };
+    let data = sdr_file(&[], &photo_album());
+    let result = optimized(optimize(&data, &strip, &AtomicBool::new(false)).outcome);
+    let out = JpegInventory::parse(&result.bytes).expect("JPEG");
+    assert!(out.trailing.is_empty());
+    assert!(
+        out.segments
+            .iter()
+            .all(|s| !matches!(s.kind, SegmentKind::UnknownApp | SegmentKind::VendorDebug))
+    );
+    assert!(!result.bytes.windows(4).any(|w| w == b"vivo"));
+}
+
+/// Neither a resized nor a converted copy can keep the album, so both skip.
+#[test]
+fn exports_never_drop_the_camera_album() {
+    use crate::export::{ExportFormat, ExportOptions, ExportOutcome, ExportPreset, export};
+    let data = sdr_file(&[], &photo_album());
+    for base in [
+        ExportPreset::Web.options(),
+        ExportOptions::conversion(ExportFormat::Png),
+        ExportOptions::conversion(ExportFormat::Webp),
+    ] {
+        for drop_unknown_metadata in [false, true] {
+            let options = ExportOptions {
+                drop_unknown_metadata,
+                ..base
+            };
+            let result = export(
+                &data,
+                &options,
+                &Default::default(),
+                &AtomicBool::new(false),
+            );
+            assert!(
+                matches!(&result.outcome, ExportOutcome::Skipped(s) if s.reason == ReasonCode::UnknownAuxiliaryData),
+                "{:?} {:?}",
+                base.format,
+                result.outcome
+            );
+        }
+    }
 }

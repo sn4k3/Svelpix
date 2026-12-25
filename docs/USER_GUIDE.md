@@ -512,6 +512,10 @@ Skips are a safety feature, not errors. Common reasons:
   plus RGB maps with per-channel ISO parameters. The tested vivo X200 Ultra
   layout keeps its RGB gain map, camera settings, QTI records and camera
   album trailer. The app corrects the MPF image size and offset on the copy.
+  Photos from that camera without a gain map (such as 200 MP shots) keep the
+  camera settings and album too, and **Remove camera debug data** applies to
+  their QTI records. Resize and Convert skip them because they cannot keep
+  the album.
   An HDR scene label alone does not establish
   that a JPEG contains a gain map.
 - **Motion photo**: motion photos in the standard Motion Photo 1.0 layout,
