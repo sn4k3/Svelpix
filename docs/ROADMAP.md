@@ -103,7 +103,6 @@ Last updated: 2026-12-24.
   auxiliary gain-map image is still skipped.
 - Wide-gamut threshold calibration; LUT-based RGB profiles are still
   unsupported.
-- A measured 200 MP photograph.
 - Re-evaluate Jpegli on a real-photo corpus, with a binding that fits the
   static CRT and returns errors.
 

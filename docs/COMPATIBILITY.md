@@ -161,6 +161,7 @@ modes or settings may differ and stay skipped until tested.
 | vivo X200 Ultra (project PD2454) | Camera album metadata version 2200, and the portrait-mode album that keeps the depth data and the unblurred original for re-editing the blur (kept byte for byte); EXIF has no Software tag | 22 Ultra HDR photos with a C2PA manifest | Skipped by default: `CONTENT_CREDENTIALS` (recompression would invalidate the camera's signature). `--unsigned-copies` or the matching setting allows optimized copies without it; `--replace --unsigned-in-place` or the separate replacement setting allows replacing the original without it. |
 | | | 3 Ultra HDR photos without C2PA | Optimized, 9.5–14.9 % smaller. RGB gain map (1.1–2.0 MB) and the 511-byte camera trailer byte-identical; MPF primary size (written about 1,160 bytes short by the camera) corrected in the output. Independent Python/Pillow check: gain map starts at the new end of image, both images decode. |
 | | | 1 panorama (13 MB, already processed by JPEGmini, camera APP6 text record) | Optimized, 5.2 % smaller; camera record kept byte-for-byte. |
+| | High-resolution modes | 7 photos of 200.5 MP and 2 of 50.3 MP without a gain map (2026-12-25 captures) | Dry run only (2026-12-25): all would be optimized, 4.7–10.9 % smaller with a lossless transcode. No copies were written. See [BENCHMARKS](BENCHMARKS.md#real-200-mp-photos-2026-12-25). |
 
 Originals were hash-checked before and after and are unchanged. No Motion
 Photos were in the sample set. Pixel, Samsung and iPhone files have not been

@@ -1,11 +1,12 @@
 # Benchmarks
 
-Status: **one developer machine, synthetic images only.** A reproducible
+Status: **one developer machine, mostly synthetic images.** A reproducible
 runner and a deterministic synthetic corpus exist (see below); there is no
-corpus of real photographs yet. The numbers are sanity checks, not
-performance claims. For current timings see
+corpus of real photographs yet, only a small set of
+[real 200 MP photos](#real-200-mp-photos-2026-12-25). The numbers are sanity
+checks, not performance claims. For current timings see that section and
 [Runner results after the speed-up](#runner-results-after-the-speed-up-2026-12-24);
-the dated sections before it, and the memory tables after it, were measured
+the dated sections before it, and the other memory tables, were measured
 with older, slower builds.
 
 ## Method used so far
@@ -274,7 +275,8 @@ reserves an estimate before decoding: 40 B/px when candidates are scored,
 `--memory-budget-mib`). Large photos then run with fewer files in parallel,
 and a photo whose estimate exceeds the whole budget is skipped with
 `RESOURCE_LIMIT`. At the default budget a scored photo fits up to roughly
-200 MP (estimate for 200 MP: about 7.6 GiB).
+200 MP (estimate for 200 MP: about 7.6 GiB). Real 200 MP photos confirm this
+(see [below](#real-200-mp-photos-2026-12-25)).
 
 Whole corpus, 8 workers, dry run (streamed metric):
 
@@ -283,6 +285,52 @@ Whole corpus, 8 workers, dry run (streamed metric):
 | 8 GiB (default) | 735 MiB | 7.9 s | 8 optimized |
 | 700 MiB | 413 MiB | 9.9 s | 8 optimized (the 12 MP file ran mostly alone) |
 | 400 MiB | 286 MiB | 4.9 s | 7 optimized, 12 MP file skipped (`RESOURCE_LIMIT`) |
+
+## Real 200 MP photos (2026-12-25)
+
+Nine vivo X200 Ultra photos supplied by the owner, used locally only (not
+committed, not published): seven of 200.5 MP (16320×12288 or 12288×16320) and two of
+50.3 MP (8192×6144 or 6144×8192). All are baseline 4:2:0 JPEGs with
+standard tables at an estimated quality of 95, without a gain map.
+
+i9-13900K (32 logical cores, 64 GiB), Windows 11 (10.0.26300), rustc 1.100.1,
+Svelpix 1.0.0 at commit `4f6ab94`, release build. `svelpix optimize --dry-run
+--workers 1`, one process per photo, **one run per photo and profile**. Peak
+working set sampled every 20 ms (a lower bound). Lossless and Balanced
+selected the same lossless transcode for every photo, so they share a column.
+
+| Photo | MP | Before (B) | Lossless and Balanced (B) | Lossless s | Balanced s | Maximum compression (B) | Score | Maximum compression s |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 200.5 | 34,761,656 | 32,207,590 (−7.3 %) | 13.2 | 23.4 | q87, 13,367,121 (−61.5 %) | 80.09 | 34.7 |
+| 2 | 200.5 | 54,927,576 | 52,146,482 (−5.1 %) | 18.6 | 26.1 | q93, 42,486,090 (−22.7 %) | 81.25 | 48.4 |
+| 3 | 200.5 | 53,235,711 | 50,600,757 (−4.9 %) | 17.7 | 24.9 | q90, 31,499,012 (−40.8 %) | 81.44 | 40.7 |
+| 4 | 200.5 | 63,016,562 | 58,733,231 (−6.8 %) | 13.8 | 27.1 | q92, 44,700,031 (−29.1 %) | 80.05 | 52.5 |
+| 5 | 200.5 | 43,506,582 | 39,480,579 (−9.3 %) | 9.3 | 22.8 | q81, 13,681,873 (−68.6 %) | 80.01 | 26.2 |
+| 6 | 200.5 | 46,898,011 | 42,304,961 (−9.8 %) | 12.3 | 29.0 | q77, 15,626,292 (−66.7 %) | 80.12 | 41.6 |
+| 7 | 200.5 | 46,989,482 | 44,791,215 (−4.7 %) | 17.5 | 24.0 | q92, 31,869,249 (−32.2 %) | 80.40 | 45.5 |
+| 8 | 50.3 | 11,036,867 | 9,932,851 (−10.0 %) | 3.5 | 5.9 | q86, 5,292,710 (−52.0 %) | 80.54 | 11.7 |
+| 9 | 50.3 | 12,838,976 | 11,444,410 (−10.9 %) | 3.9 | 6.0 | q85, 6,138,425 (−52.2 %) | 80.04 | 13.7 |
+
+| Profile | Photos | Saved | Candidates | Median time (range) | Peak working set | B/px |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Lossless | 200.5 MP (7) | 6.7 % | 2 | 13.8 s (9.3 to 18.6) | 1,893 to 2,025 MiB | 9.9 to 10.6 |
+| Lossless | 50.3 MP (2) | 10.5 % | 2 | 3.7 s (3.5 to 3.9) | 494 to 502 MiB | 10.3 to 10.5 |
+| Balanced | 200.5 MP (7) | 6.7 % | 4 to 5 | 24.9 s (22.8 to 29.0) | 5,886 to 6,023 MiB | 30.8 to 31.5 |
+| Balanced | 50.3 MP (2) | 10.5 % | 4 | 6.0 s (5.9 to 6.0) | 1,507 to 1,519 MiB | 31.4 to 31.6 |
+| Maximum compression | 200.5 MP (7) | 43.7 % | 5 to 8 | 41.6 s (26.2 to 52.5) | 5,852 to 6,539 MiB | 30.6 to 34.2 |
+| Maximum compression | 50.3 MP (2) | 52.1 % | 8 to 9 | 12.7 s (11.7 to 13.7) | 1,638 to 1,650 MiB | 34.1 to 34.4 |
+
+- Every 200 MP photo fits the default 8 GiB budget. The job estimate for them
+  is 7,740 to 7,794 MiB when candidates are scored, above every measured peak.
+  Only one such photo fits the budget at a time.
+- Balanced scored candidates for each photo but kept the lossless transcode,
+  so on these photos it saved nothing more than Lossless and took longer.
+- Timings are approximate. Photo 1 was also run three more times with
+  Balanced: 38.3 s on the very first run, before the table was recorded, then
+  22.0 and 21.1 s after it. Size and candidates were the same in all four runs.
+- Nine photos from one camera are not a corpus, and nothing was written to
+  disk in these runs.
+
 ## Ultra HDR memory (2026-12-14, release, Balanced, 1 worker)
 
 Synthetic photo-like images at quality 95 (4:2:0), each as a plain JPEG and
@@ -311,7 +359,5 @@ at the Balanced threshold) and much slower encoding in this build.
 
 - A corpus of real photographs with recorded provenance and licenses (see
   [tests/fixtures/README.md](../tests/fixtures/README.md)).
-- A real 200 MP photograph (the 200 MP figure is extrapolated from the 50
-  and 100 MP measurements).
 - Comparison against the source file only. No comparisons against other
   products without reproducible settings.
