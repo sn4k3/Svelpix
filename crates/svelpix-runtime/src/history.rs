@@ -12,16 +12,17 @@
 //! callers must keep optimizing when it is unavailable.
 
 use std::collections::{HashMap, HashSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rusqlite::functions::FunctionFlags;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use svelpix_core::{EngineInfo, ImageFormat, Profile};
+use svelpix_core::{EngineInfo, ImageFormat, Profile, optimize::is_stronger_record};
 use thiserror::Error;
 
 use crate::batch::{FileResult, FileStatus};
+use crate::originals::{KnownSource, KnownSources};
 
 /// File name of the history database inside the settings folder.
 pub const HISTORY_FILE_NAME: &str = "history.sqlite3";
@@ -400,7 +401,30 @@ impl History {
         }
         Self::add_format_column(&conn)?;
         Self::add_output_format_column(&conn)?;
+        Self::add_profile_settings_column(&conn)?;
         Ok(Self { conn })
+    }
+
+    /// The settings of custom profiles, added in place like the other optional
+    /// columns. Earlier rows, and those of older versions, stay empty.
+    fn add_profile_settings_column(conn: &Connection) -> Result<(), HistoryError> {
+        let present = || {
+            conn.prepare(
+                "SELECT 1 FROM pragma_table_info('files') WHERE name = 'profile_settings'",
+            )?
+            .exists([])
+        };
+        if !present()? {
+            let tx = rusqlite::Transaction::new_unchecked(
+                conn,
+                rusqlite::TransactionBehavior::Immediate,
+            )?;
+            if !present()? {
+                tx.execute_batch("ALTER TABLE files ADD COLUMN profile_settings TEXT")?;
+            }
+            tx.commit()?;
+        }
+        Ok(())
     }
 
     /// Keep schema version 1 readable by older versions, which omit this column.
@@ -486,9 +510,9 @@ impl History {
                 "INSERT INTO files (recorded_at, interface, profile, engine, source_path,
                      output_path, source_hash, output_hash, status, reason, detail, method,
                      quality, score, original_bytes, output_bytes, saved_bytes, validation,
-                     format, output_format)
+                     format, output_format, profile_settings)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                     ?16, ?17, ?18, ?19, ?20)",
+                     ?16, ?17, ?18, ?19, ?20, ?21)",
             )?;
             for r in results.iter().filter(|r| {
                 !matches!(
@@ -505,10 +529,20 @@ impl History {
                     .validation
                     .as_ref()
                     .and_then(|v| serde_json::to_string(v).ok());
+                // Only optimized copies are compared with later profiles.
+                let made_with =
+                    (r.status == FileStatus::Optimized).then(|| r.compression_record(ctx.profile));
+                let (profile, settings) = match made_with.as_deref() {
+                    Some(text) => match text.split_once(' ') {
+                        Some((id, _)) => (id, Some(text)),
+                        None => (text, None),
+                    },
+                    None => (ctx.profile.id(), None),
+                };
                 stmt.execute(params![
                     now,
                     ctx.interface,
-                    ctx.profile.id(),
+                    profile,
                     engine,
                     path(Some(&r.source_path)),
                     path(r.output_path.as_deref()),
@@ -536,6 +570,7 @@ impl History {
                     validation,
                     (r.format != ImageFormat::Unknown).then(|| r.format.id()),
                     r.output_format.map(ImageFormat::id),
+                    settings,
                 ])?;
                 added += 1;
             }
@@ -556,14 +591,50 @@ impl History {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// Hashes of every output that was actually written.
-    pub fn known_outputs(&self) -> Result<HashSet<String>, HistoryError> {
+    /// Hashes of written optimized outputs and their strongest recorded profiles.
+    pub fn known_outputs(&self) -> Result<HashMap<String, String>, HistoryError> {
         let mut stmt = self.conn.prepare(
-            "SELECT DISTINCT output_hash FROM files
+            "SELECT DISTINCT output_hash, COALESCE(profile_settings, profile) FROM files
              WHERE status = 'optimized' AND output_hash IS NOT NULL",
         )?;
-        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        let rows = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut known = HashMap::<String, String>::new();
+        for row in rows {
+            let (hash, profile) = row?;
+            let strongest = known.entry(hash).or_insert_with(|| profile.clone());
+            if is_stronger_record(&profile, strongest) {
+                *strongest = profile;
+            }
+        }
+        Ok(known)
+    }
+
+    /// Recorded sources of every written optimized output, the newest first.
+    pub fn known_sources(&self) -> Result<KnownSources, HistoryError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT output_hash, source_hash, source_path FROM files
+             WHERE status = 'optimized' AND output_hash IS NOT NULL
+                 AND source_hash IS NOT NULL
+             ORDER BY id DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                KnownSource {
+                    hash: r.get(1)?,
+                    path: r.get::<_, Option<String>>(2)?.map(PathBuf::from),
+                },
+            ))
+        })?;
+        let mut known = KnownSources::new();
+        for row in rows {
+            let (output, source) = row?;
+            let sources = known.entry(output).or_default();
+            if !sources.contains(&source) {
+                sources.push(source);
+            }
+        }
+        Ok(known)
     }
 
     /// Aggregate statistics.
@@ -862,11 +933,13 @@ mod tests {
             duration_ms: 5,
             source_hash: Some("src".into()),
             output_hash: out_hash.map(str::to_owned),
+            recorded_profile: None,
             replaced_original: false,
             backup_path: None,
             export_size: None,
             output_format: None,
             not_resized: None,
+            compressed_from: None,
         }
     }
 
@@ -1011,6 +1084,59 @@ mod tests {
     }
 
     #[test]
+    fn known_outputs_keep_the_strongest_recorded_profile() {
+        let mut h = History::open_in_memory().expect("history");
+        let mut copy = result(FileStatus::Optimized, Some("same"));
+        let context = RunContext {
+            interface: "test",
+            profile: Profile::MaximumQuality,
+            privacy_mode: false,
+        };
+        copy.recorded_profile = Some("high_compression".into());
+        h.record(&context, &[copy.clone()], 1).expect("record");
+        copy.recorded_profile = None;
+        h.record(&context, &[copy], 2).expect("record");
+        let known = h.known_outputs().expect("outputs");
+        assert_eq!(known["same"], "high_compression");
+    }
+
+    #[test]
+    fn custom_profile_settings_are_kept_and_old_rows_stay_unknown() {
+        let mut h = History::open_in_memory().expect("history");
+        let context = RunContext {
+            interface: "test",
+            profile: Profile::Custom(svelpix_core::CustomProfile::default()),
+            privacy_mode: true,
+        };
+        let row = |hash| result(FileStatus::Optimized, Some(hash));
+        h.record(&context, &[row("old")], 1).expect("record");
+        // A database written before the column existed.
+        h.conn
+            .execute_batch("ALTER TABLE files DROP COLUMN profile_settings")
+            .expect("old schema");
+        let mut h = History::init(h.conn).expect("reopen");
+        h.record(&context, &[row("new")], 2).expect("record");
+        let known = h.known_outputs().expect("outputs");
+        assert_eq!(known["old"], "custom");
+        assert!(
+            known["new"].starts_with("custom quality=90 min_score=80 "),
+            "{known:?}"
+        );
+        let ids: i64 = h
+            .conn
+            .query_row(
+                "SELECT COUNT(*) FROM files WHERE profile = 'custom'",
+                [],
+                |r| r.get(0),
+            )
+            .expect("profile IDs");
+        assert_eq!(ids, 2);
+        // The same bytes made again have known settings from then on.
+        h.record(&context, &[row("old")], 3).expect("record");
+        assert_eq!(h.known_outputs().expect("outputs")["old"], known["new"]);
+    }
+
+    #[test]
     fn records_stats_known_outputs_and_skips_dry_runs() {
         let mut h = History::open_in_memory().expect("open");
         let rows = [
@@ -1020,7 +1146,7 @@ mod tests {
         ];
         assert_eq!(h.record(&ctx(false), &rows, 1_000).expect("record"), 2);
         let known = h.known_outputs().expect("known");
-        assert_eq!(known, HashSet::from(["out1".to_owned()]));
+        assert_eq!(known, HashMap::from([("out1".into(), "balanced".into())]));
         assert!(h.is_known_output("out1").expect("lookup"));
         assert!(!h.is_known_output("dry").expect("lookup"));
         let s = h.stats().expect("stats");

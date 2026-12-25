@@ -5,6 +5,7 @@ use std::sync::atomic::AtomicBool;
 
 use svelpix_codecs::{ChromaSampling, JpegEncodeParams, QuantTables, encode_jpeg, synthetic};
 use svelpix_core::details::{describe, facts};
+use svelpix_core::optimize::CopyOptimization;
 use svelpix_core::{
     ExportFormat, ExportOptions, ExportOutcome, ExportPreset, Exported, MIN_FITTED_SCORE,
     MinSavings, OptimizationPolicy, OptimizeOutcome, ReasonCode, Skipped, export, optimize,
@@ -378,5 +379,48 @@ fn name_facts_give_the_shown_size_and_the_camera_date() {
     assert_eq!(facts(b"no image"), Default::default());
     for cut in (0..source.len()).step_by(7) {
         let _ = facts(&source[..cut]);
+    }
+}
+
+#[test]
+fn compressing_a_copy_from_its_original_does_not_restore_the_location() {
+    let cancel = AtomicBool::new(false);
+    for format in [ExportFormat::Jpeg, ExportFormat::Webp] {
+        let original = if format == ExportFormat::Jpeg {
+            photo(98)
+        } else {
+            let source = photo(98);
+            let options = ExportOptions {
+                min_score: 90.0,
+                ..options_for(&source, format)
+            };
+            convert(&source, &options, &policy(false))
+                .expect("source")
+                .bytes
+        };
+        let made = |policy: &OptimizationPolicy, data: &[u8]| match optimize(data, policy, &cancel)
+            .outcome
+        {
+            OptimizeOutcome::Optimized(o) => o.bytes,
+            OptimizeOutcome::Skipped(s) => panic!("{format:?}: {s:?}"),
+        };
+        let mut again = policy(false);
+        again.reoptimize_copies = true;
+        again.profile = svelpix_core::Profile::MaximumCompression;
+        for strip in [true, false] {
+            let first = OptimizationPolicy {
+                profile: svelpix_core::Profile::HighCompression,
+                ..policy(strip)
+            };
+            let copy = made(&first, &original);
+            let found = CopyOptimization::new(&copy, &again, Some("high_compression"))
+                .original_policy(&original, false, &cancel)
+                .unwrap_or_else(|| panic!("{format:?} is the original"));
+            assert_eq!(found.strip_location, strip, "{format:?}");
+            assert!(!found.strip_metadata, "{format:?}");
+            let output = made(&found, &original);
+            let city = output.windows(6).any(|w| w == b"Lisboa");
+            assert_eq!(city, !strip, "{format:?}");
+        }
     }
 }

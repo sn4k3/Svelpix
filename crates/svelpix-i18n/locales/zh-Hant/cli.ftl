@@ -191,6 +191,7 @@ cli-help-export-arg-fixed_orientation = 依原樣套用 --aspect 與尺寸框，
 cli-help-common-arg-strip_metadata = 從輸出中移除中繼資料（EXIF、XMP、IPTC、註解）；保留 ICC 描述檔、方向，以及 HDR 增益圖或動態相片的結構。
 cli-help-common-arg-strip_location = 僅移除拍攝地點（GPS 與地點欄位）。無法移除位置的檔案會被略過。
 cli-help-common-arg-keep_debug_data = 保留相機偵錯資料（例如 Qualcomm 偵錯記錄），預設會移除；與 --strip-metadata 同時使用時忽略。 ({ settings-jpeg-only })
+cli-help-common-arg-reoptimize_copies = 可以進一步壓縮、移除 HDR 或中繼資料，或調整尺寸時，重新最佳化 { $app } 建立的副本。預設關閉。
 cli-help-common-arg-include_externally_optimized = 同時處理已由其他最佳化工具（JPEGmini、jpeg-recompress）壓縮的相片；預設會略過。 ({ settings-jpeg-only })
 cli-help-common-arg-no_comment = 不在 JPEG、PNG 和 GIF 副本中加入最佳化註解（{ $app }、版本與設定檔）。
 cli-help-common-arg-discard_hdr = 從 Ultra HDR JPEG 和 Apple HEIC 副本中移除支援的增益圖。HDR 動態相片會略過。

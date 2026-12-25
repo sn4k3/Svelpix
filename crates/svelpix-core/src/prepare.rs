@@ -21,6 +21,7 @@ pub(crate) struct Prepared<'a> {
     pub debug_removed: bool,
     pub hdr_discarded: bool,
     pub credential_omitted: bool,
+    pub removed_metadata: bool,
 }
 
 impl Prepared<'_> {
@@ -37,6 +38,16 @@ pub(crate) fn prepare<'a>(
     inspection: &Inspection,
     policy: &OptimizationPolicy,
 ) -> Result<Prepared<'a>, (ReasonCode, String)> {
+    prepare_jpeg(data, inspection, policy, false, false)
+}
+
+pub(crate) fn prepare_jpeg<'a>(
+    data: &'a [u8],
+    inspection: &Inspection,
+    policy: &OptimizationPolicy,
+    drop_stamp: bool,
+    probe: bool,
+) -> Result<Prepared<'a>, (ReasonCode, String)> {
     let discard = policy.discard_hdr && inspection.hdr_detected;
     let unchanged = || Prepared {
         data: Cow::Borrowed(data),
@@ -44,8 +55,9 @@ pub(crate) fn prepare<'a>(
         debug_removed: false,
         hdr_discarded: false,
         credential_omitted: false,
+        removed_metadata: false,
     };
-    let requested = discard || policy.strip_metadata || !policy.keep_debug_data;
+    let requested = discard || policy.strip_metadata || !policy.keep_debug_data || drop_stamp;
     if !inspection.capability.optimize_same_format || !requested {
         return Ok(unchanged());
     }
@@ -63,7 +75,7 @@ pub(crate) fn prepare<'a>(
         .iter()
         .any(|s| s.kind == SegmentKind::VendorDebug);
     // Debug removal (the default) leaves files without debug data untouched.
-    if !(discard || policy.strip_metadata || has_debug) {
+    if !(discard || policy.strip_metadata || has_debug || drop_stamp) {
         return Ok(unchanged());
     }
     let ultra = if inspection.hdr_detected {
@@ -89,7 +101,7 @@ pub(crate) fn prepare<'a>(
     // setting, and removing metadata drops the settings and album together.
     let standalone = !inspection.hdr_detected && !motion && vivo::standalone(data, &inv).is_some();
     let drop_debug = (strip || !policy.keep_debug_data) && has_debug && !camera;
-    if !(discard || strip || drop_debug) {
+    if !(discard || strip || drop_debug || drop_stamp) {
         return Ok(unchanged());
     }
     let credential = ultra.as_ref().and_then(|u| u.credential.clone());
@@ -136,6 +148,9 @@ pub(crate) fn prepare<'a>(
     };
 
     let prefix_end = inv.metadata_prefix_end();
+    let stamp_prefix =
+        ((probe && strip) || drop_stamp).then(crate::optimize::optimization_comment_prefix);
+    let mut removed_metadata = standalone && strip;
     let mut out = vec![0xFF, 0xD8];
     let mut late_drops = Vec::new();
     for seg in inv
@@ -143,11 +158,25 @@ pub(crate) fn prepare<'a>(
         .iter()
         .filter(|s| s.kind.is_metadata() && s.range.end <= inv.eoi_end)
     {
-        let act = if credential.as_ref() == Some(&seg.range) {
+        let own_stamp = seg.kind == SegmentKind::Comment
+            && stamp_prefix
+                .as_ref()
+                .is_some_and(|prefix| data[seg.payload.clone()].starts_with(prefix.as_bytes()));
+        let act = if credential.as_ref() == Some(&seg.range) || (drop_stamp && own_stamp) {
             Action::Drop
         } else {
             action(seg.kind)
         };
+        if probe {
+            removed_metadata |= match act {
+                Action::Drop => !own_stamp,
+                Action::Orientation => {
+                    data[seg.payload.clone()] != exif::orientation_only(orientation)
+                }
+                Action::Keep => false,
+            };
+            continue;
+        }
         let leading = seg.range.start < prefix_end;
         match act {
             Action::Keep if leading => out.extend_from_slice(&data[seg.range.clone()]),
@@ -170,6 +199,13 @@ pub(crate) fn prepare<'a>(
             }
         }
     }
+    if probe {
+        return Ok(Prepared {
+            removed_metadata,
+            hdr_discarded: discard,
+            ..unchanged()
+        });
+    }
     let mut pos = prefix_end;
     for r in &late_drops {
         out.extend_from_slice(&data[pos..r.start]);
@@ -190,6 +226,7 @@ pub(crate) fn prepare<'a>(
         debug_removed: drop_debug,
         hdr_discarded: discard,
         credential_omitted: credential.is_some(),
+        removed_metadata,
         data: Cow::Owned(out),
     })
 }

@@ -74,6 +74,8 @@ profile-high-compression = Hoge compressie
 profile-high-compression-desc = Merkbaar kleinere bestanden die nog dicht bij het origineel liggen.
 profile-maximum-compression = Maximale compressie
 profile-maximum-compression-desc = Geeft voorrang aan kleinere bestanden. Er kan wat fijn detail verloren gaan.
+profile-web-sharing = Web en delen
+profile-web-sharing-desc = Veel kleinere bestanden om te delen. Fijn detail kan verloren gaan, dus bewaar de originelen.
 profile-tip-custom-desc = Gebruikt je instellingen, met één codering of een adaptieve zoektocht.
 
 summary-original = Originele grootte

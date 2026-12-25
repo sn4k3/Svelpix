@@ -29,9 +29,11 @@ use svelpix_container::motion::{self, MotionPhoto};
 use svelpix_container::vivo;
 use svelpix_container::{splice_with_comment, verify_with_comment};
 
+use crate::inspect::Inspection;
 #[cfg(test)]
 use crate::inspect::inspect;
-use crate::inspect::{Inspection, inspect_for_optimization};
+#[cfg(test)]
+use crate::inspect::inspect_for_optimization;
 use crate::location;
 use crate::policy::{OptimizationPolicy, Profile, Sampling};
 use crate::prepare;
@@ -255,8 +257,31 @@ fn strength(id: &str) -> Option<u8> {
         Profile::Balanced => Some(2),
         Profile::HighCompression => Some(3),
         Profile::MaximumCompression => Some(4),
+        Profile::WebSharing => Some(5),
         Profile::Custom(_) => None,
     }
+}
+
+pub(crate) fn jpeg_comments<'a>(
+    data: &'a [u8],
+    inv: &'a JpegInventory,
+) -> impl Iterator<Item = &'a str> {
+    inv.segments
+        .iter()
+        .filter(|s| s.kind == svelpix_container::jpeg::SegmentKind::Comment)
+        .filter_map(|s| std::str::from_utf8(data.get(s.payload.clone())?).ok())
+}
+
+fn last_own_stamp<'a>(comments: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let prefix = optimization_comment_prefix();
+    comments
+        .into_iter()
+        .filter(|text| text.starts_with(&prefix))
+        .last()
+}
+
+fn profile_text(stamp: &str) -> Option<&str> {
+    Some(stamp.split_once(" | profile=")?.1)
 }
 
 /// The detail for `ALREADY_OPTIMIZED` when the last of `comments` written by
@@ -267,31 +292,37 @@ pub(crate) fn already_optimized<'a>(
     comments: impl IntoIterator<Item = &'a str>,
     profile: Profile,
 ) -> Option<String> {
-    let prefix = optimization_comment_prefix();
-    let stamp = comments
-        .into_iter()
-        .filter(|text| text.starts_with(&prefix))
-        .last()?;
-    let recorded = stamp.split_once(" | profile=")?.1;
+    let stamp = last_own_stamp(comments)?;
+    stamp_covers(profile_text(stamp)?, profile).then(|| format!("marked \"{stamp}\""))
+}
+
+fn stamp_covers(recorded: &str, profile: Profile) -> bool {
     let current = optimization_comment(profile);
-    let wanted = current.split_once(" | profile=")?.1;
+    let wanted = profile_text(&current).unwrap_or_default();
     fn id(settings: &str) -> &str {
         settings.split(' ').next().unwrap_or_default()
     }
-    let covered = match (strength(id(recorded)), strength(id(wanted))) {
+    match (strength(id(recorded)), strength(id(wanted))) {
         (Some(recorded), Some(wanted)) => recorded >= wanted,
         _ => recorded == wanted,
-    };
-    covered.then(|| format!("marked \"{stamp}\""))
+    }
 }
 
-fn optimization_comment(profile: Profile) -> String {
-    let mut text = format!(
+fn output_comment(profile: Profile, recorded: Option<&str>) -> String {
+    recorded.map_or_else(|| optimization_comment(profile), comment_with_profile)
+}
+
+fn comment_with_profile(profile: &str) -> String {
+    format!(
         "{}{} | profile={}",
         optimization_comment_prefix(),
         crate::identity::ENGINE_VERSION,
-        profile.id()
-    );
+        profile
+    )
+}
+
+fn optimization_comment(profile: Profile) -> String {
+    let mut text = comment_with_profile(profile.id());
     if let Profile::Custom(p) = profile {
         text.push_str(&format!(
             " quality={} min_score={} sampling={:?} tables={:?} progressive={} adaptive={}",
@@ -592,7 +623,23 @@ fn guided_search(
 /// `cancel` is checked between candidate evaluations; a cancelled search
 /// never returns an output.
 pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -> OptimizeResult {
-    let cleaned = match location::clean(data, policy) {
+    CopyOptimization::new(data, policy, None).optimize(cancel)
+}
+
+mod copies;
+mod original;
+pub use copies::{CopyOptimization, is_stronger_record, recorded_profile};
+
+impl CopyOptimization<'_> {
+    /// Optimize with the decision made from the original file and its history.
+    pub fn optimize(&self, cancel: &AtomicBool) -> OptimizeResult {
+        optimize_copy(self, cancel)
+    }
+}
+
+fn optimize_copy(copy: &CopyOptimization<'_>, cancel: &AtomicBool) -> OptimizeResult {
+    let (data, policy) = (copy.data, copy.policy);
+    let cleaned = match location::clean(data, policy, || copy.inspect()) {
         Ok(cleaned) => cleaned,
         Err(refused) => {
             let (inspection, (reason, detail)) = *refused;
@@ -603,7 +650,7 @@ pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -
         }
     };
     let source = cleaned.as_deref().unwrap_or(data);
-    let mut result = optimize_source(source, policy, cancel);
+    let mut result = optimize_source(source, copy, cancel);
     if policy.strip_location
         && let OptimizeOutcome::Optimized(o) = &mut result.outcome
     {
@@ -626,20 +673,20 @@ pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -
 
 fn optimize_source(
     data: &[u8],
-    policy: &OptimizationPolicy,
+    copy: &CopyOptimization<'_>,
     cancel: &AtomicBool,
 ) -> OptimizeResult {
-    let inspection = inspect_for_optimization(data, policy);
-    let policy = &policy.for_format(inspection.format);
+    let inspection = copy.inspect_source(data, copy.policy);
+    let policy = &copy.policy.for_format(inspection.format);
     let outcome = match inspection.format {
-        crate::ImageFormat::Jpeg => optimize_jpeg(data, policy, cancel, &inspection),
+        crate::ImageFormat::Jpeg => optimize_jpeg(data, policy, cancel, &inspection, copy),
         crate::ImageFormat::Png
         | crate::ImageFormat::Gif
         | crate::ImageFormat::Webp
         | crate::ImageFormat::Tiff
         | crate::ImageFormat::Avif
         | crate::ImageFormat::Heif
-        | crate::ImageFormat::Jxl => lossless::optimize(data, policy, cancel, &inspection),
+        | crate::ImageFormat::Jxl => lossless::optimize(data, policy, cancel, &inspection, copy),
         _ => skip(
             inspection
                 .capability
@@ -662,14 +709,21 @@ fn optimize_jpeg(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
     inspection: &Inspection,
+    copy: &CopyOptimization<'_>,
 ) -> OptimizeOutcome {
-    match prepare::prepare(data, inspection, policy) {
+    let recorded = copy.recorded_profile();
+    let mut effective = *policy;
+    if recorded.is_some() {
+        effective.profile = Profile::Lossless;
+    }
+    let policy = &effective;
+    match prepare::prepare_jpeg(data, inspection, policy, copy.drop_stamp(), false) {
         Err((reason, detail)) => skip(reason, detail, Vec::new()),
-        Ok(p) if !p.changed() => run(data, policy, cancel, inspection, data.len()),
+        Ok(p) if !p.changed() => run(data, policy, cancel, inspection, data.len(), recorded),
         Ok(p) => {
             // The prepared source passes the same gates as any other file.
-            let inner = inspect_for_optimization(&p.data, policy);
-            let mut outcome = run(&p.data, policy, cancel, &inner, data.len());
+            let inner = copy.inspect_source(&p.data, policy);
+            let mut outcome = run(&p.data, policy, cancel, &inner, data.len(), recorded);
             if let OptimizeOutcome::Optimized(o) = &mut outcome {
                 note_preparation(&mut o.validation, &p);
             }
@@ -726,6 +780,7 @@ fn run(
     cancel: &AtomicBool,
     inspection: &Inspection,
     source_len: usize,
+    recorded_profile: Option<&str>,
 ) -> OptimizeOutcome {
     if !inspection.capability.optimize_same_format {
         return skip(
@@ -883,7 +938,7 @@ fn run(
         comment: if policy.omit_comment {
             String::new()
         } else {
-            optimization_comment(policy.profile)
+            output_comment(policy.profile, recorded_profile)
         },
         original: data,
         moved: match &ultra_hdr {
@@ -947,6 +1002,7 @@ fn run(
         // Probe near the expected boundary instead of scoring every higher
         // quality first.
         let start = match policy.profile {
+            Profile::WebSharing => 66,
             Profile::MaximumCompression => 80,
             Profile::HighCompression => 86,
             Profile::Balanced => 92,
@@ -1239,6 +1295,8 @@ mod tests {
             (Profile::Balanced, Profile::HighCompression, false),
             (Profile::MaximumCompression, Profile::HighCompression, true),
             (Profile::HighCompression, Profile::MaximumCompression, false),
+            (Profile::WebSharing, Profile::MaximumCompression, true),
+            (Profile::MaximumCompression, Profile::WebSharing, false),
             (Profile::Lossless, Profile::MaximumQuality, false),
         ] {
             assert_eq!(

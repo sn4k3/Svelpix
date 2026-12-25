@@ -522,6 +522,7 @@ mod tests {
             method: None,
             source_hash: None,
             output_hash: None,
+            recorded_profile: None,
             replaced_original: false,
             backup_path: None,
             score: None,
@@ -532,6 +533,7 @@ mod tests {
             export_size: None,
             output_format: None,
             not_resized: None,
+            compressed_from: None,
             duration_ms: 0,
         }
     }

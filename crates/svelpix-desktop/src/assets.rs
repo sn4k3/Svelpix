@@ -31,6 +31,7 @@ icon_assets!(
         RefreshCw,
         Scaling,
         ScanSearch,
+        Share2,
         PinOff,
         ShieldAlert,
         ShieldCheck,
@@ -89,7 +90,7 @@ mod tests {
     fn icon_path(name: &str) -> String {
         let mut kebab = String::new();
         for (i, c) in name.chars().enumerate() {
-            if c.is_ascii_uppercase() && i > 0 {
+            if (c.is_ascii_uppercase() || c.is_ascii_digit()) && i > 0 {
                 kebab.push('-');
             }
             kebab.push(c.to_ascii_lowercase());

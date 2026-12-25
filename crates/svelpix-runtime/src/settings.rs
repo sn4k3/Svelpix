@@ -355,6 +355,8 @@ pub struct Settings {
     /// Skip photos that another optimizer already compressed (recognized by
     /// its signature comment). On by default.
     pub skip_externally_optimized: bool,
+    /// Optimize the application's own copies again when there is a benefit.
+    pub reoptimize_copies: bool,
     /// Add the "Optimized by" comment to JPEG, PNG and GIF copies. On by
     /// default; files saved before this setting existed keep it on.
     pub optimization_comment: bool,
@@ -423,6 +425,7 @@ impl Default for Settings {
             strip_location: false,
             strip_debug_data: true,
             skip_externally_optimized: true,
+            reoptimize_copies: false,
             optimization_comment: true,
             discard_hdr: false,
             recursive: true,
@@ -591,7 +594,8 @@ impl Settings {
                 95.. => Profile::MaximumQuality,
                 90.. => Profile::Balanced,
                 85.. => Profile::HighCompression,
-                _ => Profile::MaximumCompression,
+                80.. => Profile::MaximumCompression,
+                _ => Profile::WebSharing,
             };
         }
         if convert
@@ -914,6 +918,12 @@ mod tests {
         settings.sanitize();
         assert_eq!(settings.convert.active_custom, None);
         assert_eq!(settings.convert_profile(), Profile::Balanced);
+        for (min_score, expected) in [(80, Profile::MaximumCompression), (70, Profile::WebSharing)]
+        {
+            settings.convert.profile = Profile::Custom(CustomProfile { min_score, ..saved });
+            settings.sanitize();
+            assert_eq!(settings.convert_profile(), expected);
+        }
     }
 
     #[test]
@@ -935,6 +945,7 @@ mod tests {
             language: LanguagePref::Explicit("pt-PT".into()),
             theme: ThemePref::Dark,
             unsigned_copies: true,
+            reoptimize_copies: true,
             custom_profiles: BTreeMap::from([("Web 4:4:4".into(), CustomProfile::default())]),
             active_custom: Some("Web 4:4:4".into()),
             output_dir: Some(PathBuf::from("C:/Photos/Optimized")),
@@ -954,6 +965,7 @@ mod tests {
         );
         assert_eq!(store.load(), (s, None));
         assert!(!parse("profile = 'balanced'").0.unsigned_copies);
+        assert!(!parse("profile = 'balanced'").0.reoptimize_copies);
     }
 
     #[test]

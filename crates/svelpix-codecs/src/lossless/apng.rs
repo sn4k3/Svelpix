@@ -193,6 +193,16 @@ impl<'a> Apng<'a> {
             .collect()
     }
 
+    pub fn has_removable_metadata(&self, rewrite: ExifRewrite, prefix: &str) -> bool {
+        self.chunks
+            .iter()
+            .any(|chunk| chunk.has_removable_metadata(rewrite, prefix))
+    }
+
+    pub fn without_comments(&self, prefix: &str) -> Vec<u8> {
+        super::without_comments(self.chunks.iter().copied(), prefix)
+    }
+
     pub fn last_comment(&self) -> Option<String> {
         let [.., last, _] = self.chunks.as_slice() else {
             return None;

@@ -1,6 +1,6 @@
 //! Bounded batch runner shared by the CLI, desktop app and (later) MCP.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -11,16 +11,18 @@ use std::time::{Duration, Instant, SystemTime};
 use serde::Deserialize;
 use serde::Serialize;
 use svelpix_core::{
-    ExportFormat, ExportOptions, ExportOutcome, ImageFormat, OptimizationPolicy, OptimizeOutcome,
-    ReasonCode, ValidationReport, estimate_job_memory, export, inspect::inspect_for_optimization,
-    optimize, sniff_format,
+    ExportFormat, ExportOptions, ExportOutcome, ImageFormat, Inspection, OptimizationPolicy,
+    OptimizeOutcome, Profile, ReasonCode, ValidationReport, estimate_job_memory, export,
+    optimize::CopyOptimization, sniff_format,
 };
 
 use crate::discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
-use crate::naming::{self, NameValues};
+use crate::history::{History, HistoryError};
+use crate::naming::{self, CopyName, NameValues};
+use crate::originals::{self, Candidate, KnownSources};
 use crate::paths::resolve;
 use crate::replace::{InPlace, replace_in_place};
-use crate::writer::{CollisionPolicy, WriteFailure, Written, write_output};
+use crate::writer::{CollisionPolicy, WriteFailure, Written, write_next_copy, write_output};
 
 /// Per-file terminal status. Serialized names are a stable machine contract.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -66,6 +68,10 @@ pub struct FileResult {
     pub source_hash: Option<String>,
     /// BLAKE3 of the output bytes (hex) for optimized or would-optimize files.
     pub output_hash: Option<String>,
+    /// The recorded profile to keep when reprocessing left the compression
+    /// unchanged; see [`Self::compression_record`].
+    #[serde(skip)]
+    pub recorded_profile: Option<String>,
     /// True when the original was replaced in place (`output_path` is then
     /// the source path).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -83,9 +89,21 @@ pub struct FileResult {
     /// instead (see `ExportOptions::optimize_fallback`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub not_resized: Option<ReasonCode>,
+    /// The original this copy of a copy was compressed from, instead of from
+    /// the copy at `source_path`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compressed_from: Option<PathBuf>,
 }
 
 impl FileResult {
+    /// The profile, with its custom settings, that made this output in a run
+    /// with `profile`, as the history and optimization comments record it.
+    pub fn compression_record(&self, profile: Profile) -> String {
+        self.recorded_profile
+            .clone()
+            .unwrap_or_else(|| svelpix_core::optimize::recorded_profile(profile, self.format))
+    }
+
     /// Record a commit. A name already holding exactly these bytes means an
     /// earlier run made this copy: nothing was written, so it is a skip.
     fn set_written(&mut self, w: Written, done: FileStatus) {
@@ -116,6 +134,7 @@ impl FileResult {
         self.output_bytes = None;
         self.output_hash = None;
         self.saved_bytes = 0;
+        self.compressed_from = None;
     }
     fn bare(
         job_id: u64,
@@ -146,11 +165,13 @@ impl FileResult {
             duration_ms: 0,
             source_hash: None,
             output_hash: None,
+            recorded_profile: None,
             replaced_original: false,
             backup_path: None,
             export_size: None,
             output_format: None,
             not_resized: None,
+            compressed_from: None,
         }
     }
 }
@@ -308,7 +329,10 @@ pub struct BatchRequest {
     pub output_dir: Option<PathBuf>,
     /// Write each copy next to its source as `<stem><suffix>.<ext>` instead
     /// of under `output_dir`. Sources whose stem already ends with the suffix
-    /// are earlier copies and are not discovered. Ignored for in-place runs.
+    /// (or with it and a number) are earlier copies and are not discovered, unless
+    /// `policy.reoptimize_copies` is set and they are named in `roots` or
+    /// their source is gone. Such a source gets the next number instead of a
+    /// second suffix. Ignored for in-place runs.
     /// An empty suffix is accepted only for conversions that change the extension.
     pub copy_suffix: Option<String>,
     /// Suffix or whole name of copies (see [`crate::naming`]), used instead
@@ -320,9 +344,17 @@ pub struct BatchRequest {
     pub collision: CollisionPolicy,
     /// Worker threads; `0` = automatic.
     pub workers: usize,
-    /// BLAKE3 hashes (hex) of outputs written earlier (local history). A
-    /// source with one of these hashes is skipped as `ALREADY_OPTIMIZED`.
-    pub known_outputs: Arc<HashSet<String>>,
+    /// BLAKE3 hashes (hex) of outputs written earlier (local history), with
+    /// the strongest profile recorded for each. A source with one of these
+    /// hashes is skipped as `ALREADY_OPTIMIZED`, unless
+    /// `policy.reoptimize_copies` is set and there is something to gain.
+    pub known_outputs: Arc<HashMap<String, String>>,
+    /// Recorded sources of earlier outputs (local history). With
+    /// `policy.reoptimize_copies`, compressing a copy further starts from its
+    /// original when that is still there, unchanged.
+    pub known_sources: Arc<KnownSources>,
+    /// Folders an original may be read from, resolved. `None` allows any.
+    pub original_roots: Option<Vec<PathBuf>>,
     /// Replace originals in place (explicit opt-in). `output_dir` is then
     /// ignored. Only enabled after explicit authorization.
     pub in_place: Option<Arc<InPlace>>,
@@ -338,6 +370,17 @@ pub struct BatchRequest {
     /// (explicit opt-in). Without it, `policy.unsigned_copies` only applies
     /// to separate copies and signed originals are skipped in place.
     pub unsigned_in_place: bool,
+}
+
+impl BatchRequest {
+    /// Load what the local history knows about earlier outputs.
+    pub fn load_known(&mut self, history: &History) -> Result<(), HistoryError> {
+        self.known_outputs = Arc::new(history.known_outputs()?);
+        if self.policy.reoptimize_copies {
+            self.known_sources = Arc::new(history.known_sources()?);
+        }
+        Ok(())
+    }
 }
 
 /// The policy one file runs with: omitting camera credentials needs
@@ -523,6 +566,7 @@ pub fn run_batch(
         }
         // Discovery runs on this thread and applies backpressure via the
         // bounded channel.
+        let mut series = CopySeries::default();
         let mut emit = |d: Discovery| {
             if control.cancel.load(Ordering::Relaxed) {
                 return false;
@@ -541,10 +585,15 @@ pub fn run_batch(
             {
                 return true;
             }
-            // Same-folder copies land next to their sources; never feed them back.
+            // Same-folder copies land next to their sources; never feed them
+            // back unless asked to, and then from a folder only without a
+            // better source. A numbered name alone does not prove a copy.
             if let (None, Some(suffix), Discovery::File(file)) =
                 (&req.in_place, &req.copy_suffix, &d)
-                && is_suffixed_copy(&file.path, suffix)
+                && let Some(copy) = CopyName::parse(&file.path, suffix)
+                && ((copy.number == 0 && !req.policy.reoptimize_copies)
+                    || (!req.roots.contains(&file.path)
+                        && series.has_better_source(&file.path, &copy, suffix)))
             {
                 return true;
             }
@@ -740,40 +789,39 @@ fn process_inner(
         _ => None,
     };
     let over = |bytes: u64| limit.is_some_and(|limit| bytes > limit);
-    if req.known_outputs.contains(&source_hash)
-        && !matches!(req.operation, Operation::Export(options) if options.is_conversion())
-        && !over(data.len() as u64)
-    {
+    let conversion = matches!(req.operation, Operation::Export(options) if options.is_conversion());
+    let history_profile = req.known_outputs.get(&source_hash).filter(|_| !conversion);
+    let duplicate = || {
         let mut r = fail(
             FileStatus::Skipped,
             ReasonCode::AlreadyOptimized,
             "identical to an output recorded in local history".into(),
         );
         r.original_bytes = data.len() as u64;
-        r.source_hash = Some(source_hash);
-        return r;
+        r.source_hash = Some(source_hash.clone());
+        r
+    };
+    if history_profile.is_some() && !req.policy.reoptimize_copies && !over(data.len() as u64) {
+        return duplicate();
+    }
+
+    let mut policy = file_policy(req);
+    policy.reoptimize_copies &= !conversion;
+    let copy = CopyOptimization::new(&data, &policy, history_profile.map(String::as_str));
+    let resize = policy.reoptimize_copies
+        && matches!(req.operation, Operation::Export(options)
+            if !options.is_conversion()
+                && !options.keeps_geometry()
+                && svelpix_core::planned_geometry(&data, &options, &policy)
+                    .is_some_and(|(g, w, h)| !g.is_unchanged(w, h)));
+    if history_profile.is_some() && copy.is_duplicate() && !resize && !over(data.len() as u64) {
+        return duplicate();
     }
 
     // Reserve working memory from the header dimensions before decoding.
-    let policy = file_policy(req);
-    let header = inspect_for_optimization(&data, &policy);
-    let (width, height) = header
-        .jpeg
-        .as_ref()
-        .map(|j| (u32::from(j.width), u32::from(j.height)))
-        .or(header.dimensions)
-        .unwrap_or_default();
-    let need = if header.dimensions.is_some() {
-        svelpix_core::Inspection::raster_memory(header.format, width, height, data.len() as u64)
-    } else {
-        estimate_job_memory(
-            width,
-            height,
-            data.len() as u64,
-            req.policy.profile,
-            header.hdr_detected && header.capability.optimize_same_format,
-        )
-    };
+    let header = copy.inspect();
+    let (width, height) = pixel_size(&header);
+    let need = working_memory(&header, data.len() as u64, req.policy.profile, resize);
     let need = match req.operation {
         Operation::Export(options) if options.is_conversion() => {
             let (w, h) = svelpix_core::planned_geometry(&data, &options, &policy)
@@ -812,6 +860,17 @@ fn process_inner(
         r.source_hash = Some(source_hash);
         return r;
     }
+    // Compressing a copy further loses less when it starts from the original.
+    let mut candidates = Vec::new();
+    if policy.reoptimize_copies && (resize || over(data.len() as u64) || copy.may_lose_quality()) {
+        candidates = originals::candidates(path, &data, &source_hash, req);
+    }
+    let memory = |c: &Candidate| {
+        working_memory(&c.inspection, c.data.len() as u64, req.policy.profile, true)
+            .saturating_add(data.len() as u64)
+    };
+    candidates.retain(|c| pixel_size(&c.inspection) == (width, height) && memory(c) <= total);
+    let need = candidates.iter().map(memory).fold(need, u64::max);
     let Some(_reservation) = budget.reserve(need, cancel) else {
         let mut r = fail(
             FileStatus::Cancelled,
@@ -822,6 +881,18 @@ fn process_inner(
         return r;
     };
 
+    let original = candidates.into_iter().find_map(|c| {
+        let policy = copy.original_policy(&c.data, c.recorded, cancel)?;
+        Some((c, policy))
+    });
+    let from_original = original.as_ref().and_then(|(c, policy)| {
+        let recorded = req.known_outputs.get(&c.hash).map(String::as_str);
+        let work = CopyOptimization::new(&c.data, policy, recorded);
+        // An earlier copy itself, already as small as the profile makes it.
+        (resize || over(data.len() as u64) || !work.is_duplicate()).then_some((c, policy, work))
+    });
+    let compressed_from = from_original.as_ref().map(|(c, ..)| c.path.clone());
+
     // With `optimize_fallback`, a photo the rules leave as it is, or one that
     // cannot be resized safely (HDR gain map, motion photo, camera
     // credentials, data after the image), is optimized as usual instead.
@@ -831,6 +902,9 @@ fn process_inner(
             file,
             req,
             data: &data,
+            from_original: from_original
+                .as_ref()
+                .map(|(c, policy, _)| (c.path.as_path(), c.data.as_slice(), *policy)),
             before: &before,
             source_hash: source_hash.clone(),
             options,
@@ -858,7 +932,16 @@ fn process_inner(
             format!("not resized: {}", r.detail.unwrap_or_default()),
         ));
     }
-    let res = optimize(&data, &policy, cancel);
+    if history_profile.is_some() && copy.is_duplicate() && !over(data.len() as u64) {
+        return duplicate();
+    }
+    // A copy that is only being resized or made to fit is not optimized again.
+    let work = match &from_original {
+        Some((_, _, work)) if !copy.is_duplicate() => work,
+        _ => &copy,
+    };
+    let compressed_from = compressed_from.filter(|_| !copy.is_duplicate());
+    let res = work.optimize(cancel);
     // Still over the size limit: encode again at a lower quality, or leave
     // the file alone when the export already refused it.
     let too_big = match &res.outcome {
@@ -908,6 +991,25 @@ fn process_inner(
         )
     };
     match res.outcome {
+        // The new copy has to be smaller than the copy it is made for, not
+        // only smaller than the original.
+        OptimizeOutcome::Optimized(o)
+            if compressed_from.is_some()
+                && !over(data.len() as u64)
+                && !req
+                    .policy
+                    .min_savings
+                    .is_met(data.len() as u64, o.output_bytes) =>
+        {
+            r.reason = Some(ReasonCode::InsufficientSavings);
+            r.detail = Some(format!(
+                "{} bytes from the original; this copy has {}",
+                o.output_bytes,
+                data.len()
+            ));
+            r.candidates_evaluated = o.evaluated.len();
+            r
+        }
         OptimizeOutcome::Skipped(s) => {
             r.status = match s.reason {
                 ReasonCode::Cancelled => FileStatus::Cancelled,
@@ -936,7 +1038,7 @@ fn process_inner(
                 r.detail = Some(detail);
             }
             r.output_bytes = Some(o.output_bytes);
-            r.saved_bytes = o.original_bytes - o.output_bytes;
+            r.saved_bytes = (data.len() as u64).saturating_sub(o.output_bytes);
             r.method = Some(o.selected.candidate.method_id());
             r.score = o.selected.score;
             r.quality = o.selected.candidate.quality();
@@ -945,6 +1047,8 @@ fn process_inner(
             r.candidates_evaluated = o.evaluated.len();
             r.validation = Some(o.validation);
             r.output_hash = Some(blake3::hash(&o.bytes).to_hex().to_string());
+            r.recorded_profile = work.recorded_profile().map(str::to_owned);
+            r.compressed_from = compressed_from;
             if req.dry_run {
                 r.status = FileStatus::WouldOptimize;
                 return r;
@@ -978,6 +1082,33 @@ fn process_inner(
             r
         }
     }
+}
+
+fn pixel_size(header: &Inspection) -> (u32, u32) {
+    header
+        .jpeg
+        .as_ref()
+        .map(|j| (u32::from(j.width), u32::from(j.height)))
+        .or(header.dimensions)
+        .unwrap_or_default()
+}
+
+/// Working memory to reserve for a file of `bytes`. `again` also counts the
+/// HDR rendition of an earlier copy that is processed anyway.
+fn working_memory(header: &Inspection, bytes: u64, profile: Profile, again: bool) -> u64 {
+    let (width, height) = pixel_size(header);
+    if header.dimensions.is_some() {
+        return Inspection::raster_memory(header.format, width, height, bytes);
+    }
+    let processed = header.capability.optimize_same_format
+        || (again && header.capability.reason == Some(ReasonCode::AlreadyOptimized));
+    estimate_job_memory(
+        width,
+        height,
+        bytes,
+        profile,
+        header.hdr_detected && processed,
+    )
 }
 
 /// Pre-commit check: not cancelled and the source is unchanged since it was
@@ -1033,6 +1164,16 @@ impl Copy<'_> {
             reason,
             detail: detail.into(),
         };
+        // A copy of a copy gets a number instead of a second suffix.
+        if let (Some(suffix), None, None) = (
+            &self.req.copy_suffix,
+            &self.req.name_pattern,
+            self.converted,
+        ) && let Some(copy) = CopyName::parse(path, suffix)
+            && let Some(folder) = path.parent()
+        {
+            return write_next_copy(folder, &copy, suffix, self.bytes, precommit);
+        }
         let (dir, relative) = if self.req.copy_suffix.is_some() {
             (path.parent(), path.file_name().map(Path::new))
         } else {
@@ -1106,6 +1247,9 @@ struct ExportJob<'a> {
     file: &'a DiscoveredFile,
     req: &'a BatchRequest,
     data: &'a [u8],
+    /// Where the pixels come from when it is not `data`: the original of this
+    /// copy, its bytes and the policy to use with it.
+    from_original: Option<(&'a Path, &'a [u8], &'a OptimizationPolicy)>,
     before: &'a SourceSnapshot,
     source_hash: String,
     options: &'a ExportOptions,
@@ -1115,7 +1259,10 @@ struct ExportJob<'a> {
 /// Export one file into the output folder (explicit export operation).
 fn export_inner(j: ExportJob<'_>) -> FileResult {
     let path = &j.file.path;
-    let res = export(j.data, j.options, &j.req.policy, j.cancel);
+    let (pixels, policy) = j
+        .from_original
+        .map_or((j.data, &j.req.policy), |(_, data, policy)| (data, policy));
+    let res = export(pixels, j.options, policy, j.cancel);
     let mut r = FileResult {
         format: res.inspection.format,
         original_bytes: j.data.len() as u64,
@@ -1146,7 +1293,8 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     r.reason = None;
     r.detail = None;
     r.output_bytes = Some(e.output_bytes);
-    r.saved_bytes = e.original_bytes.saturating_sub(e.output_bytes);
+    r.saved_bytes = (j.data.len() as u64).saturating_sub(e.output_bytes);
+    r.compressed_from = j.from_original.map(|(path, ..)| path.to_path_buf());
     r.method = Some("export");
     r.score = Some(e.score);
     r.quality = Some(e.quality);
@@ -1198,19 +1346,42 @@ fn export_inner(j: ExportJob<'_>) -> FileResult {
     r
 }
 
-/// Whether `path` looks like a same-folder copy made with `suffix`
-/// (also after a collision rename such as `photo-x (1).jpg`).
-fn is_suffixed_copy(path: &Path, suffix: &str) -> bool {
-    let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-        return false;
-    };
-    let stem = stem.to_lowercase();
-    let suffix = suffix.to_lowercase();
-    let base = match stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
-        Some((base, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => base,
-        _ => stem.as_str(),
-    };
-    !suffix.is_empty() && base.ends_with(&suffix)
+/// The lowest copy number of every series in the folder read last, by lower
+/// case source name.
+#[derive(Default)]
+struct CopySeries {
+    folder: PathBuf,
+    lowest: HashMap<String, u64>,
+}
+
+impl CopySeries {
+    /// Whether the source of `copy`, or a lower-numbered copy of it, is still
+    /// in the folder. Either gives a better result than `copy`.
+    fn has_better_source(&mut self, path: &Path, copy: &CopyName<'_>, suffix: &str) -> bool {
+        if path.with_file_name(copy.source()).exists() {
+            return true;
+        }
+        let Some(folder) = path.parent().filter(|_| copy.number > 0) else {
+            return false;
+        };
+        if self.folder != folder {
+            self.folder = folder.to_path_buf();
+            self.lowest.clear();
+            // An unreadable folder was reported by discovery already.
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                if let Some(found) = CopyName::parse(&entry.path(), suffix) {
+                    let lowest = self
+                        .lowest
+                        .entry(found.source().to_lowercase())
+                        .or_insert(found.number);
+                    *lowest = found.number.min(*lowest);
+                }
+            }
+        }
+        self.lowest
+            .get(&copy.source().to_lowercase())
+            .is_some_and(|&lowest| lowest < copy.number)
+    }
 }
 
 #[cfg(test)]
@@ -1266,13 +1437,52 @@ mod copy_name_tests {
             name("a.jpg", "-svelpix", Some("-q{quality}"), None).as_deref(),
             Some("a-q80.jpg")
         );
-        assert!(is_suffixed_copy(Path::new("x/IMG-Svelpix.jpg"), "-svelpix"));
-        assert!(is_suffixed_copy(
-            Path::new("x/IMG-svelpix (2).jpg"),
-            "-svelpix"
-        ));
-        assert!(!is_suffixed_copy(Path::new("x/IMG.jpg"), "-svelpix"));
-        assert!(!is_suffixed_copy(Path::new("x/IMG (2).jpg"), "-svelpix"));
+        let parse = |path: &str, suffix| {
+            CopyName::parse(Path::new(path), suffix)
+                .map(|copy| (copy.source(), copy.number, copy.numbered(7, copy.digits)))
+        };
+        let copy = |source: &str, number, next: &str| Some((source.into(), number, next.into()));
+        for (path, suffix, expected) in [
+            (
+                "x/IMG-Svelpix.jpg",
+                "-svelpix",
+                copy("IMG.jpg", 0, "IMG-Svelpix007.jpg"),
+            ),
+            (
+                "x/IMG-svelpix (12).JPG",
+                "-svelpix",
+                copy("IMG.JPG", 0, "IMG-svelpix007.JPG"),
+            ),
+            (
+                "x/IMG-svelpix100.jpg",
+                "-svelpix",
+                copy("IMG.jpg", 100, "IMG-svelpix007.jpg"),
+            ),
+            (
+                "x/IMG-svelpix3 (1).jpg",
+                "-svelpix",
+                copy("IMG.jpg", 3, "IMG-svelpix007.jpg"),
+            ),
+            (
+                "x/IMG-svelpix0002.jpg",
+                "-svelpix",
+                copy("IMG.jpg", 2, "IMG-svelpix0007.jpg"),
+            ),
+            ("x/Olá-É2.jpg", "-é", copy("Olá.jpg", 2, "Olá-É007.jpg")),
+            (
+                "x/IMG-svelpix",
+                "-svelpix",
+                copy("IMG", 0, "IMG-svelpix007"),
+            ),
+            ("x/IMG.jpg", "-svelpix", None),
+            ("x/IMG (2).jpg", "-svelpix", None),
+            ("x/IMG.jpg", "", None),
+            // Camera numbers and too long ones are not copy numbers.
+            ("x/IMG_1234.jpg", "_", None),
+            ("x/IMG-svelpix99999999999999999999.jpg", "-svelpix", None),
+        ] {
+            assert_eq!(parse(path, suffix), expected, "{path}");
+        }
     }
 }
 

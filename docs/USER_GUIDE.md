@@ -208,6 +208,7 @@ while you compare.
 | Balanced | High fidelity with practical savings (≥ 90). Recommended. |
 | High Compression | Noticeably smaller files that still look close to the original (≥ 85). |
 | Maximum Compression | Smaller files with a more aggressive trade-off (≥ 80). |
+| Web & Sharing | Much smaller files to send or publish (≥ 70). They look good at normal size, but fine grain and detail can be lost, and smooth gradients can show blocks up close. Not for archiving: keep the originals. |
 | Custom | Encodes once with your chosen settings, or searches adaptively within your quality range. Skips the photo if it falls short of the quality or savings requirements. |
 
 Optimize keeps animation timing, loop count and frame rectangles in APNG and
@@ -324,7 +325,14 @@ For example, `-{size}` gives `IMG_1234-2560x1707.jpg`. The extension is added
 for you. A name cannot contain folders, and one that is taken gets a number.
 
 With a plain suffix, earlier copies in the same folder are left out when the
-folder is added again. Copies named with placeholders are not recognized by
+folder is added again. With **Optimize Svelpix copies again** on, copies you
+add yourself are considered, and so are copies in a folder whose original is
+no longer next to them. A copy of a copy gets a number instead of a second
+suffix, always after the highest one there: with `photo-svelpix.jpg` and
+`photo-svelpix100.jpg` in the folder, the next is `photo-svelpix101.jpg`.
+Numbers have at least three digits (`001`), so the copies sort in order; a
+folder that already uses more digits keeps them.
+Suffixes that end in a digit or a separator are repeated instead. Copies named with placeholders are not recognized by
 name: the history or the optimization comment can still skip them
 (`ALREADY_OPTIMIZED`), but another folder is the safer choice for them.
 
@@ -551,13 +559,29 @@ Skips are a safety feature, not errors. Common reasons:
   The Lossless profile needs far less memory.
 - **Size limit** (`SIZE_LIMIT_NOT_MET`): no copy of acceptable quality fits
   the [largest file size](#largest-file-size) you chose.
-- **Already optimized** (`ALREADY_OPTIMIZED`): the file is an optimized copy
-  that Svelpix made earlier, so it is not compressed again. Svelpix recognizes
-  it by its content in the local history, or by its optimization comment in
-  JPEG, PNG and GIF files. The comment records the profile: a copy made with
-  Balanced is skipped by Balanced, Maximum quality and Lossless, but
-  processed again by Maximum compression. A custom profile skips only copies
-  made with exactly the same settings.
+- **Already optimized** (`ALREADY_OPTIMIZED`): Svelpix recognizes an earlier
+  copy by its content in local history or by the optimization comment in
+  JPEG, PNG and GIF. By default, a history match skips the copy. Without a
+  history match, the comment allows a stronger profile to process it again.
+  Custom profile comments are compared by their exact settings.
+  Turn on **Optimize Svelpix copies again** to allow stronger compression,
+  HDR or metadata removal, or a resize that changes the picture. A custom
+  profile counts as stronger than another when its minimum score and lowest
+  quality are no higher and at least one is lower; with a fixed quality, that
+  quality must be lower. JPEG cleanup
+  alone keeps the decoded pixels intact.
+
+  Stronger compression and resizing of a JPEG, WebP, AVIF, HEIC or JPEG XL
+  copy start from its original, so quality is lost only once. Svelpix looks
+  for the original by name next to the copy (`photo.jpg` for
+  `photo-svelpix.jpg`), then where the history recorded it. The history
+  compares fingerprints, so an original that changed since is not used.
+  Without a history entry, the file must have the same format, size and
+  metadata, and look the same within the limits of the profile that made the
+  copy. What the copy had removed, such as its location, stays removed. The
+  new file must still be smaller than the copy. If no original qualifies,
+  the copy itself is compressed again and loses a little more quality.
+  Backups of replaced originals are not searched.
 - **Format disabled** (`FORMAT_DISABLED`). The switches in **Settings → Formats**
   start on, including JPEG. Turn a format off to skip those source files before
   checking whether they can be processed.

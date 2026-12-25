@@ -52,7 +52,7 @@ including the marker inventory summary and `capability`) or `error`.
 | Option | Meaning |
 | --- | --- |
 | `-o, --output <DIR>` | Output folder. Required unless `--dry-run` or `--replace`. The input layout is mirrored under it, starting with each input folder's name. |
-| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `high-compression`, `maximum-compression`. |
+| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `high-compression`, `maximum-compression`, `web-sharing`. |
 | `--recursive` / `--no-recursive` | Recurse into subfolders (default: recursive). Links and junctions are never followed. |
 | `--dry-run` | Run the full search in memory; write nothing. Status `would_optimize`. |
 | `--no-clobber-fail` | If the output name exists, fail with `OUTPUT_COLLISION` instead of adding ` (1)` before the source extension. Either way, an existing file with exactly the same bytes is reused: the file is skipped with `IDENTICAL_OUTPUT_EXISTS` and `output_path` points to it. |
@@ -70,6 +70,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, or `bmp`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--no-comment` | Leave out the "Optimized by" comment (application, version and profile) that JPEG, PNG and GIF89a copies otherwise carry. |
 | `--include-externally-optimized` | JPEG only. Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
+| `--reoptimize-copies` | Reprocess copies already made by Svelpix when the profile compresses more, HDR or metadata can be removed, or the resize rules change their dimensions. Starts from the original when it is still next to the copy or where the history recorded it. Off by default. |
 | `--keep-debug-data` | JPEG only. Keep recognized camera debug data (Qualcomm `QTI Debug Metadata`) byte for byte. By default it is removed and all other metadata is kept byte for byte (results add the `debug_data_removed` check). Ignored with `--strip-metadata`. Debug records that a verified camera layout depends on are always kept. |
 | `--discard-hdr` | Drop supported gain maps from Ultra HDR JPEG and Apple HEIC copies. JPEG export can then resize the SDR image. HDR Motion Photos are skipped with `UNSUPPORTED_OPERATION`. Results add the `hdr_discarded` check. |
 | `--min-savings-percent <P>` / `--min-savings-kib <K>` | For every optimized format, keep a result only when it saves at least this much (defaults 1 % and 0 KiB, any size); otherwise `INSUFFICIENT_SAVINGS`. |
@@ -142,7 +143,9 @@ kept); both are omitted otherwise. Successful and dry-run exports add
 `output_format` (for example, `"webp"`) alongside `export_size` (`[width, height]`).
 `format` remains the source format. `output_format` is omitted when unavailable.
 A batch that falls back from resizing to optimization (desktop resize rules)
-adds `not_resized` with the export's reason code.
+adds `not_resized` with the export's reason code. With `--reoptimize-copies`,
+`compressed_from` names the original used in place of the copy at
+`source_path`; the sizes and `source_hash` stay those of the copy.
 
 Summary: `discovered`, `processed`, `optimized`, `skipped`, `failed`,
 `cancelled`, `hdr_detected`, `motion_detected`, `original_bytes`,

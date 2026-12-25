@@ -630,6 +630,22 @@ impl<'a> Gif<'a> {
         }
     }
 
+    pub fn without_comments(self, prefix: &str) -> Result<Vec<u8>, Error> {
+        let mut output = self.header.to_vec();
+        let mut rest = self.body;
+        loop {
+            let before = rest;
+            match self.block(&mut rest)? {
+                Block::Comment(raw) if comment_text(raw)?.starts_with(prefix.as_bytes()) => {}
+                Block::Trailer => {
+                    output.extend_from_slice(before);
+                    return Ok(output);
+                }
+                _ => output.extend_from_slice(&before[..before.len() - rest.len()]),
+            }
+        }
+    }
+
     /// The packet of the XMP application extension, if there is one.
     pub fn xmp(self) -> Result<Option<&'a [u8]>, Error> {
         let mut rest = self.body;

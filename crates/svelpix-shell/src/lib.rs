@@ -42,6 +42,7 @@ pub enum Icon {
     HighCompression = 7,
     MaximumCompression = 8,
     Inspect = 9,
+    WebSharing = 10,
 }
 
 /// One line of the menu: a submenu when it has children, else a command.

@@ -74,6 +74,8 @@ profile-high-compression = 高壓縮
 profile-high-compression-desc = 檔案明顯更小，觀感仍接近原圖。
 profile-maximum-compression = 最大壓縮
 profile-maximum-compression-desc = 優先縮小檔案，可能會損失部分細節。
+profile-web-sharing = 網頁與分享
+profile-web-sharing-desc = 檔案小得多，適合分享。可能會損失細節，請保留原圖。
 profile-tip-custom-desc = 使用您選擇的設定，編碼一次或進行自適應搜尋。
 
 summary-original = 原始大小

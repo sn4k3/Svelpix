@@ -7,6 +7,7 @@
 
 use std::borrow::Cow;
 use std::ffi::{OsStr, OsString};
+use std::path::Path;
 use std::time::SystemTime;
 
 use svelpix_core::details::Facts;
@@ -73,6 +74,85 @@ pub fn is_valid_pattern(pattern: &str) -> bool {
                 !text.contains(['{', '}']) && !text.chars().any(crate::settings::is_unsafe_in_name)
             })
         })
+}
+
+/// Digits of a copy number, unless the folder already uses more.
+const COPY_DIGITS: usize = 3;
+/// More digits than this are not taken over from an existing name.
+const MAX_COPY_DIGITS: usize = 10;
+
+/// The parts of a file name that marks a copy: `photo-x`, or `photo-x002` for a
+/// copy of a copy, also after a collision rename such as `photo-x (1)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct CopyName<'a> {
+    /// The name of the source, before the suffix.
+    pub base: &'a str,
+    /// The name up to and including the suffix, as written.
+    pub marked: &'a str,
+    /// Zero without a number.
+    pub number: u64,
+    /// Digits to write a number with, at least [`COPY_DIGITS`]. Leading zeros
+    /// keep the copies in order where names are sorted as plain text.
+    pub digits: usize,
+    pub extension: Option<&'a str>,
+}
+
+impl<'a> CopyName<'a> {
+    /// `None` when `path` does not have the name of a copy made with
+    /// `suffix`. Ignores case.
+    pub fn parse(path: &'a Path, suffix: &str) -> Option<Self> {
+        let stem = path.file_stem()?.to_str()?;
+        let extension = path
+            .extension()
+            .map(|e| e.to_str())
+            .map_or(Some(None), |e| e.map(Some))?;
+        let stem = match stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
+            Some((stem, n)) if !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()) => stem,
+            _ => stem,
+        };
+        let suffix = suffix.to_lowercase();
+        let split = |marked: &'a str, number, digits: usize| {
+            let (at, _) = marked
+                .char_indices()
+                .find(|&(at, _)| marked[at..].to_lowercase() == suffix)?;
+            Some(Self {
+                base: &marked[..at],
+                marked,
+                number,
+                digits: digits.clamp(COPY_DIGITS, MAX_COPY_DIGITS),
+                extension,
+            })
+        };
+        if let Some(copy) = split(stem, 0, 0) {
+            return Some(copy);
+        }
+        // After a separator or a digit a number is not clearly ours: cameras
+        // write names such as `IMG_1234`.
+        if !suffix.ends_with(|c: char| c.is_alphabetic() || matches!(c, ')' | ']')) {
+            return None;
+        }
+        let marked = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+        let number = &stem[marked.len()..];
+        split(marked, number.parse().ok()?, number.len())
+    }
+
+    pub fn is_same_series(&self, other: &Self) -> bool {
+        let lower = |e: Option<&str>| e.map(str::to_lowercase);
+        self.base.to_lowercase() == other.base.to_lowercase()
+            && lower(self.extension) == lower(other.extension)
+    }
+
+    /// The file name of copy `number` in this series, with leading zeros.
+    pub fn numbered(&self, number: u64, digits: usize) -> String {
+        let extension = self.extension.map(|e| format!(".{e}")).unwrap_or_default();
+        format!("{}{number:0digits$}{extension}", self.marked)
+    }
+
+    /// The file name of the source.
+    pub fn source(&self) -> String {
+        let extension = self.extension.map(|e| format!(".{e}")).unwrap_or_default();
+        format!("{}{extension}", self.base)
+    }
 }
 
 /// What the placeholders of one copy stand for.

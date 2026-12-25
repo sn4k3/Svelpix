@@ -27,7 +27,7 @@ use svelpix_codecs::{
 use svelpix_container::jpeg::JpegInventory;
 use svelpix_container::splice_with_comment;
 
-use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
+use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization, inspect_with_stamp_check};
 use crate::location;
 use crate::optimize::{CheckStatus, Skipped, ValidationCheck, ValidationReport};
 use crate::policy::OptimizationPolicy;
@@ -739,7 +739,13 @@ pub fn export(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> ExportResult {
-    let cleaned = match location::clean(data, policy) {
+    let resizing_copy = policy.reoptimize_copies
+        && !options.is_conversion()
+        && !options.keeps_geometry()
+        && planned_geometry(data, options, policy).is_some_and(|(g, w, h)| !g.is_unchanged(w, h));
+    let cleaned = match location::clean(data, policy, || {
+        inspect_with_stamp_check(data, policy, !resizing_copy)
+    }) {
         Ok(cleaned) => cleaned,
         Err(refused) => {
             let (inspection, (reason, detail)) = *refused;
@@ -750,7 +756,7 @@ pub fn export(
         }
     };
     let source = cleaned.as_deref().unwrap_or(data);
-    let mut result = export_source(source, options, policy, cancel);
+    let mut result = export_source(source, options, policy, cancel, !resizing_copy);
     if let ExportOutcome::Exported(image) = &mut result.outcome {
         image.original_bytes = data.len() as u64;
         let mut checked = check_limit(image, options);
@@ -769,12 +775,13 @@ fn export_source(
     options: &ExportOptions,
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
+    check_stamp: bool,
 ) -> ExportResult {
     if options.is_conversion() {
         return conversion::run(data, options, policy, cancel);
     }
     if crate::inspect::sniff_format(data) != ImageFormat::Jpeg {
-        return export_raster(data, options, policy, cancel);
+        return export_raster(data, options, policy, cancel, check_stamp);
     }
     // An export keeps the metadata prefix byte for byte, so a camera
     // credential can only go when preparation removes it.
@@ -782,7 +789,7 @@ fn export_source(
         unsigned_copies: (policy.discard_hdr || policy.strip_metadata) && policy.unsigned_copies,
         ..*policy
     };
-    let inspection = inspect_for_optimization(data, &policy);
+    let inspection = inspect_with_stamp_check(data, &policy, check_stamp);
     if inspection.format != ImageFormat::Jpeg {
         let outcome = skip(
             inspection
@@ -804,7 +811,7 @@ fn export_source(
         Err((reason, detail)) => skip(reason, detail),
         Ok(p) if !p.changed() => run(data, options, &inspection, cancel),
         Ok(p) => {
-            let inner = inspect_for_optimization(&p.data, &policy);
+            let inner = inspect_with_stamp_check(&p.data, &policy, check_stamp);
             let mut outcome = run(&p.data, options, &inner, cancel);
             if let ExportOutcome::Exported(e) = &mut outcome {
                 e.original_bytes = data.len() as u64;
@@ -826,6 +833,7 @@ fn export_raster(
     options: &ExportOptions,
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
+    check_stamp: bool,
 ) -> ExportResult {
     let scored = OptimizationPolicy {
         profile: if policy.profile == crate::policy::Profile::Lossless {
@@ -835,7 +843,7 @@ fn export_raster(
         },
         ..*policy
     };
-    let inspection = inspect_for_optimization(data, &scored);
+    let inspection = inspect_with_stamp_check(data, &scored, check_stamp);
     let supported = inspection
         .capability
         .reason

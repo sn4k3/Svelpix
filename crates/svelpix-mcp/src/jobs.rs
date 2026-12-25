@@ -53,10 +53,13 @@ impl JobState {
 pub struct JobSpec {
     pub replacement_store: Option<svelpix_runtime::SettingsStore>,
     pub roots: Vec<PathBuf>,
+    /// Folders the original of a copy may be read from; `None` allows any.
+    pub original_roots: Option<Vec<PathBuf>>,
     pub recursive: bool,
     /// Leave out the "Optimized by" comment in JPEG, PNG and GIF copies.
     pub omit_comment: bool,
     pub strip_location: bool,
+    pub reoptimize_copies: bool,
     /// Validated by the caller.
     pub name_pattern: Option<String>,
     pub output_dir: Option<PathBuf>,
@@ -311,6 +314,7 @@ impl JobManager {
                 codecs: spec.codecs,
                 omit_comment: spec.omit_comment,
                 strip_location: spec.strip_location,
+                reoptimize_copies: spec.reoptimize_copies,
                 ..Default::default()
             },
             name_pattern: spec.name_pattern,
@@ -318,7 +322,7 @@ impl JobManager {
             // Never overwrite: an existing output name gets " (n)".
             collision: CollisionPolicy::Rename,
             workers: 0,
-            known_outputs: Default::default(),
+            original_roots: spec.original_roots,
             in_place,
             operation: spec.operation,
             ..Default::default()
@@ -331,9 +335,7 @@ impl JobManager {
                 // History is advisory: failures never affect the job.
                 let mut opened = history.and_then(|(path, hs)| {
                     let h = History::open(&path).ok()?;
-                    if let Ok(known) = h.known_outputs() {
-                        request.known_outputs = Arc::new(known);
-                    }
+                    let _ = request.load_known(&h);
                     Some((h, hs))
                 });
                 let summary = run_batch(&request, &worker.control, &|e| worker.on_event(e));
@@ -495,6 +497,9 @@ pub struct McpFileResult {
     pub validation: Option<String>,
     pub checks: Vec<McpCheck>,
     pub duration_ms: u64,
+    /// The original an earlier copy was compressed from again, when it was
+    /// still there. `original_bytes` is the size of the copy.
+    pub compressed_from: Option<String>,
 }
 
 fn enum_str<T: Serialize>(v: &T) -> String {
@@ -544,6 +549,10 @@ impl From<&FileResult> for McpFileResult {
             validation,
             checks,
             duration_ms: r.duration_ms,
+            compressed_from: r
+                .compressed_from
+                .as_deref()
+                .map(|p| simplify(p).display().to_string()),
         }
     }
 }

@@ -160,17 +160,20 @@ pub enum Profile {
     /// Between Balanced and Maximum Compression.
     HighCompression,
     MaximumCompression,
+    /// Copies to send or publish, not to archive.
+    WebSharing,
     Custom(CustomProfile),
 }
 
 impl Profile {
     /// Built-in profiles available by ID. Custom profiles require parameters.
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 6] = [
         Self::Lossless,
         Self::MaximumQuality,
         Self::Balanced,
         Self::HighCompression,
         Self::MaximumCompression,
+        Self::WebSharing,
     ];
 
     /// Stable identifier (`balanced`, ...).
@@ -181,6 +184,7 @@ impl Profile {
             Self::Balanced => "balanced",
             Self::HighCompression => "high_compression",
             Self::MaximumCompression => "maximum_compression",
+            Self::WebSharing => "web_sharing",
             Self::Custom(_) => "custom",
         }
     }
@@ -207,6 +211,7 @@ impl Profile {
             Self::Balanced => Some(90.0),
             Self::HighCompression => Some(85.0),
             Self::MaximumCompression => Some(80.0),
+            Self::WebSharing => Some(70.0),
             Self::Custom(p) => Some(f64::from(p.min_score)),
         }
     }
@@ -219,7 +224,7 @@ impl Profile {
             Self::MaximumQuality => 14,
             Self::Balanced => 12,
             Self::HighCompression => 13,
-            Self::MaximumCompression => 14,
+            Self::MaximumCompression | Self::WebSharing => 14,
             Self::Custom(p) if p.adaptive => 12,
             Self::Custom(_) => 1,
         }
@@ -455,6 +460,9 @@ pub struct OptimizationPolicy {
     /// are skipped with `OPTIMIZED_BY_OTHER_TOOL`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_externally_optimized: bool,
+    /// Optimize an earlier copy again when the new request can improve it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reoptimize_copies: bool,
     /// Leave out the "Optimized by" comment that JPEG, PNG and GIF89a copies
     /// otherwise carry (application, engine version and profile).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

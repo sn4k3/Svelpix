@@ -228,6 +228,7 @@ cli-help-export-arg-fixed_orientation = Past --aspect en het formaatkader toe zo
 cli-help-common-arg-strip_metadata = Verwijdert metadata uit de uitvoer (EXIF, XMP, IPTC, opmerkingen); ICC-profiel, oriëntatie en de structuur van HDR-gain-map of Motion Photo blijven behouden.
 cli-help-common-arg-strip_location = Alleen verwijderen waar de foto is gemaakt (gps en plaatsvelden). Bestanden waarvan de locatie niet kan worden verwijderd, worden overgeslagen.
 cli-help-common-arg-keep_debug_data = Behoudt camera-debuggegevens (zoals Qualcomm-debugrecords), die standaard worden verwijderd; genegeerd met --strip-metadata. ({ settings-jpeg-only })
+cli-help-common-arg-reoptimize_copies = Optimaliseert kopieën van { $app } opnieuw als sterker comprimeren, HDR of metagegevens verwijderen, of de afmetingen aanpassen mogelijk is. Standaard uitgeschakeld.
 cli-help-common-arg-include_externally_optimized = Verwerkt ook foto’s die een andere optimizer (JPEGmini, jpeg-recompress) al heeft gecomprimeerd; standaard worden ze overgeslagen. ({ settings-jpeg-only })
 cli-help-common-arg-no_comment = Voegt geen optimalisatieopmerking ({ $app }, versie en profiel) toe aan JPEG-, PNG- en GIF-kopieën.
 cli-help-common-arg-discard_hdr = Verwijdert ondersteunde versterkingskaarten uit Ultra HDR JPEG- en Apple HEIC-kopieën. HDR-bewegingsfoto’s worden overgeslagen.

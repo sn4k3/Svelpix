@@ -23,7 +23,7 @@
 param(
     [Parameter(Mandatory)] [string] $Corpus,
     [string] $Exe,
-    [ValidateSet('lossless', 'maximum-quality', 'balanced', 'maximum-compression')]
+    [ValidateSet('lossless', 'maximum-quality', 'balanced', 'maximum-compression', 'web-sharing')]
     [string] $Profile = 'balanced',
     [ValidateRange(1, 50)] [int] $Runs = 3,
     [ValidateRange(0, 64)] [int] $Workers = 1,

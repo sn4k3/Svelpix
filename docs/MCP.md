@@ -136,7 +136,7 @@ enabled format.
 ```
 
 `profile`: `lossless`, `maximum_quality`, `balanced` (default),
-`high_compression`, `maximum_compression`. Results have status `would_optimize` or `skipped`, with
+`high_compression`, `maximum_compression`, `web_sharing`. Results have status `would_optimize` or `skipped`, with
 **measured** sizes and scores (the real candidates are built and validated;
 nothing is estimated).
 
@@ -177,6 +177,11 @@ The default is to create copies.
   necessary but never under 50, and never with fewer pixels. A file that
   cannot fit is skipped with `SIZE_LIMIT_NOT_MET`. A `lossless` job can
   therefore write a lossy copy.
+- `reoptimize_copies` (default `false`): reprocess earlier copies when the
+  profile compresses more or there is HDR or metadata to remove. When the
+  original of a copy is recorded in the history, unchanged and inside an
+  allowed read root, compression starts from it and the result names it in
+  `compressed_from`.
 - `strip_location` (default `false`): remove where the photo was taken (EXIF
   GPS and the place fields of XMP and IPTC) and keep the other metadata. A
   file whose location cannot be removed is skipped.

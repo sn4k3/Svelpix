@@ -26,6 +26,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             (7, "assets/fold-vertical.svg"),
             (8, "assets/minimize.svg"),
             (9, "assets/scan-search.svg"),
+            (10, "assets/share-2.svg"),
         ] {
             println!("cargo:rerun-if-changed={file}");
             let tree = usvg::Tree::from_data(

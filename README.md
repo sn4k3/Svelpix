@@ -154,7 +154,8 @@ The full matrix, including every skip reason, is in
 | Maximum quality | Lossless, or SSIMULACRA2 ≥ 95 | Visually lossless archives |
 | Balanced (default) | Lossless, or SSIMULACRA2 ≥ 90 | Everyday photos |
 | High compression | Lossless, or SSIMULACRA2 ≥ 85 | Online albums and storage |
-| Maximum compression | Lossless, or SSIMULACRA2 ≥ 80 | Sharing and the web |
+| Maximum compression | Lossless, or SSIMULACRA2 ≥ 80 | Large collections where space matters most |
+| Web & Sharing | Lossless, or SSIMULACRA2 ≥ 70 | Copies to send or publish, not archives |
 
 Lossless candidates rebuild only the JPEG's entropy coding (optimized Huffman
 tables, progressive scans); the image data is untouched. The lossy profiles

@@ -173,7 +173,9 @@ tested.
 | Lossless (2 transcodes; output must decode to bit-identical pixels) | Implemented |
 | Maximum quality (lossless candidates + SSIMULACRA2 ≥ 95, up to 14 re-encodes) | Implemented |
 | Balanced (lossless candidates + ≥ 90, up to 12 re-encodes) | Implemented, default |
+| High compression (lossless candidates + ≥ 85, up to 13 re-encodes) | Implemented |
 | Maximum compression (lossless candidates + ≥ 80, up to 14 re-encodes) | Implemented |
+| Web & Sharing (lossless candidates + ≥ 70, up to 14 re-encodes) | Implemented |
 
 Lossy candidates must also pass the regional check: the worst of up to six
 representative 256×256 regions must score at least the threshold minus 10.

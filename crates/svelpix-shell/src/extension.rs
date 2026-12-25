@@ -497,6 +497,7 @@ mod tests {
             Icon::HighCompression,
             Icon::MaximumCompression,
             Icon::Inspect,
+            Icon::WebSharing,
         ] {
             assert!(bitmaps.get(icon).is_some(), "{icon:?}");
         }

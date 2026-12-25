@@ -329,4 +329,239 @@ fn hdr_motion_photos_are_not_split() {
         run_with(&src, &policy(false, true)),
         OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedOperation
     ));
+    let copy = optimized(run_default(&src));
+    let discard = OptimizationPolicy {
+        reoptimize_copies: true,
+        ..policy(false, true)
+    };
+    assert!(matches!(
+        run_with(&copy.bytes, &discard),
+        OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized
+    ));
+}
+
+#[test]
+fn stronger_comment_profile_takes_precedence_over_history() {
+    let copy = optimized(run_default(&source_jpeg(100)));
+    let cancel = AtomicBool::new(false);
+    for (profile, duplicate) in [
+        (Profile::Lossless, true),
+        (Profile::MaximumQuality, true),
+        (Profile::Balanced, true),
+        (Profile::MaximumCompression, false),
+    ] {
+        let policy = OptimizationPolicy {
+            profile,
+            reoptimize_copies: true,
+            ..Default::default()
+        };
+        let result = CopyOptimization::new(&copy.bytes, &policy, Some("maximum_compression"))
+            .optimize(&cancel)
+            .outcome;
+        if duplicate {
+            assert!(
+                matches!(result, OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized)
+            );
+        } else {
+            let out = optimized(result);
+            assert!(matches!(run_with(&out.bytes, &policy),
+                OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized));
+        }
+    }
+}
+
+#[test]
+fn reoptimizing_an_hdr_copy_at_the_same_profile_keeps_the_primary_pixels() {
+    let src = ultra_hdr();
+    for omit_comment in [false, true] {
+        let earlier = OptimizationPolicy {
+            omit_comment,
+            ..Default::default()
+        };
+        let copy = optimized(run_with(&src, &earlier));
+        let discard = OptimizationPolicy {
+            discard_hdr: true,
+            reoptimize_copies: true,
+            ..earlier
+        };
+        let history = omit_comment.then_some(earlier.profile.id());
+        let cancel = AtomicBool::new(false);
+        let out = optimized(
+            CopyOptimization::new(&copy.bytes, &discard, history)
+                .optimize(&cancel)
+                .outcome,
+        );
+        assert!(out.selected.pixel_exact);
+        assert!(
+            decode_jpeg(&out.bytes).expect("SDR") == decode_jpeg(&copy.bytes).expect("HDR primary")
+        );
+        let inv = JpegInventory::parse(&out.bytes).expect("JPEG");
+        assert!(inv.trailing.is_empty());
+        assert!(!inspect(&out.bytes, &Default::default()).hdr_detected);
+        assert_eq!(
+            last_own_stamp(jpeg_comments(&out.bytes, &inv)).and_then(profile_text),
+            (!omit_comment).then_some("balanced")
+        );
+        assert!(matches!(
+            CopyOptimization::new(&out.bytes, &discard, history).optimize(&cancel).outcome,
+            OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized
+        ));
+    }
+}
+
+#[test]
+fn reoptimizing_to_strip_metadata_keeps_the_stronger_profile() {
+    let copy = optimized(run_default(&tagged_photo()));
+    let strip = OptimizationPolicy {
+        profile: Profile::MaximumQuality,
+        reoptimize_copies: true,
+        min_savings: crate::MinSavings {
+            percent: 0.0,
+            bytes: 0,
+        },
+        ..policy(true, false)
+    };
+    let out = optimized(run_with(&copy.bytes, &strip));
+    assert!(out.selected.pixel_exact);
+    assert!(!kinds(&out.bytes).contains(&SegmentKind::Iptc));
+    let inv = JpegInventory::parse(&out.bytes).expect("JPEG");
+    let comments: Vec<_> = jpeg_comments(&out.bytes, &inv).collect();
+    assert_eq!(comments.len(), 1);
+    assert_eq!(profile_text(comments[0]), Some("balanced"));
+    assert!(matches!(
+        run_with(&out.bytes, &strip),
+        OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized
+    ));
+}
+
+#[test]
+fn history_derived_stamp_keeps_the_history_comparison() {
+    let copy = optimized(run_with(
+        &tagged_photo(),
+        &OptimizationPolicy {
+            omit_comment: true,
+            ..Default::default()
+        },
+    ));
+    let strip = OptimizationPolicy {
+        profile: Profile::Custom(crate::CustomProfile {
+            min_score: 95,
+            ..Default::default()
+        }),
+        reoptimize_copies: true,
+        min_savings: crate::MinSavings {
+            percent: 0.0,
+            bytes: 0,
+        },
+        ..policy(true, false)
+    };
+    let cancel = AtomicBool::new(false);
+    for history in ["balanced", "custom"] {
+        let out = optimized(
+            CopyOptimization::new(&copy.bytes, &strip, Some(history))
+                .optimize(&cancel)
+                .outcome,
+        );
+        assert!(out.selected.pixel_exact);
+        let inv = JpegInventory::parse(&out.bytes).expect("JPEG");
+        assert_eq!(
+            last_own_stamp(jpeg_comments(&out.bytes, &inv)).and_then(profile_text),
+            Some(history)
+        );
+        assert!(matches!(
+            run_with(&out.bytes, &strip),
+            OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized
+        ));
+    }
+}
+
+/// The policy to use with `original` in place of `copy`.
+fn from_original(copy: &[u8], original: &[u8], recorded: bool) -> Option<OptimizationPolicy> {
+    let policy = OptimizationPolicy {
+        reoptimize_copies: true,
+        profile: Profile::MaximumCompression,
+        ..Default::default()
+    };
+    CopyOptimization::new(copy, &policy, None).original_policy(
+        original,
+        recorded,
+        &AtomicBool::new(false),
+    )
+}
+
+#[test]
+fn only_the_original_of_a_copy_replaces_it() {
+    let photo = tagged_photo();
+    let copy = optimized(run_with(&photo, &policy(false, false))).bytes;
+    let plain = from_original(&copy, &photo, false).expect("original");
+    assert!(!plain.strip_metadata && !plain.strip_location && !plain.discard_hdr);
+
+    // The same metadata around another picture of the same size.
+    let shifted = {
+        let mut image = decode_jpeg(&photo).expect("decode");
+        image.pixels.rotate_left(300);
+        let other = encode_jpeg(
+            &image,
+            &JpegEncodeParams {
+                quality: 100,
+                sampling: ChromaSampling { h: 2, v: 2 },
+                tables: QuantTables::AnnexK,
+                progressive: false,
+            },
+        )
+        .expect("encode");
+        let tags = JpegInventory::parse(&photo).expect("JPEG");
+        let start = JpegInventory::parse(&other)
+            .expect("JPEG")
+            .metadata_prefix_end();
+        [&photo[..tags.metadata_prefix_end()], &other[start..]].concat()
+    };
+    assert!(from_original(&copy, &shifted, false).is_none());
+    // Other metadata, such as a changed comment, means an edited file.
+    let mut edited = photo.clone();
+    let at = edited
+        .windows(5)
+        .position(|w| w == b"38.7N")
+        .expect("comment");
+    edited[at] = b'4';
+    assert!(from_original(&copy, &edited, true).is_none());
+    // Lossless copies have nothing to win back. Without a comment the
+    // history tells how a copy was made.
+    let unmarked = OptimizationPolicy {
+        omit_comment: true,
+        ..Default::default()
+    };
+    let copy = optimized(run_with(&photo, &unmarked)).bytes;
+    for (made_with, used) in [("balanced", true), ("lossless", false)] {
+        let work = CopyOptimization::new(&copy, &unmarked, Some(made_with));
+        let found = work.original_policy(&photo, true, &AtomicBool::new(false));
+        assert_eq!(found.is_some(), used, "{made_with}");
+    }
+    assert!(from_original(b"\xFF\xD8\xFF", &photo, true).is_none());
+}
+
+#[test]
+fn an_original_does_not_bring_back_what_its_copy_had_removed() {
+    let photo = tagged_photo();
+    let copy = optimized(run_with(&photo, &policy(true, false))).bytes;
+    let found = from_original(&copy, &photo, false).expect("original");
+    assert!(found.strip_metadata);
+    let again = optimized(run_with(&photo, &found)).bytes;
+    assert!(!kinds(&again).contains(&SegmentKind::Xmp));
+    assert!(!again.windows(5).any(|w| w == b"38.7N"));
+
+    // Only the comment is gone: nothing else tells the two apart.
+    let base = source_jpeg(100);
+    let noted = [&base[..2], &app(0xFE, b"private note"), &base[2..]].concat();
+    let copy = optimized(run_with(&base, &policy(false, false))).bytes;
+    let found = from_original(&copy, &noted, false);
+    assert!(found.is_none_or(|p| p.strip_metadata), "{found:?}");
+
+    let hdr = ultra_hdr();
+    let copy = optimized(run_with(&hdr, &policy(false, true))).bytes;
+    let found = from_original(&copy, &hdr, false).expect("original");
+    assert!(found.discard_hdr && !found.strip_metadata);
+    let kept = optimized(run_with(&hdr, &policy(false, false))).bytes;
+    let found = from_original(&kept, &hdr, false).expect("original");
+    assert!(!found.discard_hdr);
 }

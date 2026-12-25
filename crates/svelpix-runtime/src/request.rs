@@ -14,12 +14,13 @@ use crate::settings::{
 use crate::{BatchRequest, CollisionPolicy, DiscoveryFilter, Operation};
 
 /// The built-in profiles in the order every list shows them.
-pub const BUILTIN_PROFILES: [Profile; 5] = [
+pub const BUILTIN_PROFILES: [Profile; 6] = [
     Profile::Lossless,
     Profile::MaximumQuality,
     Profile::Balanced,
     Profile::HighCompression,
     Profile::MaximumCompression,
+    Profile::WebSharing,
 ];
 
 /// A profile by reference: built in, or a saved custom one by name.
@@ -188,6 +189,7 @@ impl Settings {
                 strip_location: self.strip_location,
                 keep_debug_data: !self.strip_debug_data,
                 include_externally_optimized: !self.skip_externally_optimized,
+                reoptimize_copies: self.reoptimize_copies,
                 omit_comment: !self.optimization_comment,
                 discard_hdr: self.discard_hdr,
                 ..Default::default()
@@ -377,10 +379,12 @@ mod tests {
 
     #[test]
     fn copies_carry_the_size_limit_name_and_location_choices() {
+        assert!(!Settings::default().reoptimize_copies);
         let mut s = Settings {
             max_copy_bytes: Some(500_000),
             name_pattern: "{date}_{name}".into(),
             strip_location: true,
+            reoptimize_copies: true,
             ..Settings::default()
         };
         s.convert.max_copy_bytes = Some(2_000_000);
@@ -394,6 +398,7 @@ mod tests {
         assert_eq!(limit(&req), Some(500_000));
         assert_eq!(req.name_pattern.as_deref(), Some("{date}_{name}"));
         assert!(req.policy.strip_location);
+        assert!(req.policy.reoptimize_copies);
         // The limit also holds for resized copies.
         s.active_resize = Some(crate::ResizeChoice::Preset("web".into()));
         assert_eq!(limit(&optimize(&s).expect("request")), Some(500_000));
@@ -404,6 +409,7 @@ mod tests {
         assert_eq!(limit(&req), Some(2_000_000));
         assert_eq!(req.name_pattern.as_deref(), Some("{name}-{width}w"));
         assert!(!req.policy.strip_location, "Convert has its own choice");
+        assert!(!req.policy.reoptimize_copies);
 
         s.name_pattern = "{camera}".into();
         assert_eq!(optimize(&s).err(), Some(RequestError::InvalidName));

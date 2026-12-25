@@ -119,6 +119,16 @@ pub(crate) fn validate_with_cancel(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> ValidationOutcome {
+    validate_with_source_size(original, candidate, policy, cancel, original.len() as u64)
+}
+
+pub(crate) fn validate_with_source_size(
+    original: &[u8],
+    candidate: &[u8],
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+    source_bytes: u64,
+) -> ValidationOutcome {
     // Validation asks whether the files are sound, not whether they need
     // optimizing: an optimization comment is expected on the candidate.
     let orig_insp = without_own_stamp(inspect_for_optimization(original, policy));
@@ -148,9 +158,9 @@ pub(crate) fn validate_with_cancel(
         passed: false,
         reason: None,
         profile: policy.profile.id(),
-        original_bytes: original.len() as u64,
+        original_bytes: source_bytes,
         candidate_bytes: candidate.len() as u64,
-        saved_bytes: (original.len() as u64).saturating_sub(candidate.len() as u64),
+        saved_bytes: source_bytes.saturating_sub(candidate.len() as u64),
         score: None,
         threshold,
         worst_region_score: None,

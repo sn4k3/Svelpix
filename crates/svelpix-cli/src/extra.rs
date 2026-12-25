@@ -338,7 +338,17 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
         .as_ref()
         .and_then(|(h, _)| h.known_outputs().ok())
         .unwrap_or_default();
-    let known = Arc::new(known);
+    // Let the new run consider earlier copies even if watch previously skipped them.
+    if args.batch.reoptimize_copies {
+        processed.retain(|hash| !known.contains_key(hash));
+    }
+    let mut known = Arc::new(known);
+    let known_sources = history
+        .as_ref()
+        .filter(|_| args.batch.reoptimize_copies)
+        .and_then(|(h, _)| h.known_sources().ok())
+        .unwrap_or_default();
+    let known_sources = Arc::new(known_sources);
     let cfg = WatchConfig {
         roots: args.paths.clone(),
         recursive: !args.no_recursive,
@@ -393,6 +403,7 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
                 collision: CollisionPolicy::Rename,
                 workers: args.batch.workers(),
                 known_outputs: Arc::clone(&known),
+                known_sources: Arc::clone(&known_sources),
                 filter: args.batch.filter(),
                 ..Default::default()
             };
@@ -426,6 +437,18 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
                     )
                 {
                     processed.insert(h.clone());
+                }
+                if args.batch.reoptimize_copies
+                    && r.status == svelpix_runtime::FileStatus::Optimized
+                    && let Some(hash) = &r.output_hash
+                {
+                    let recorded = r.compression_record(profile);
+                    let previous = Arc::make_mut(&mut known)
+                        .entry(hash.clone())
+                        .or_insert_with(|| recorded.clone());
+                    if svelpix_core::optimize::is_stronger_record(&recorded, previous) {
+                        *previous = recorded;
+                    }
                 }
             }
             if let Some((h, hs)) = history.as_mut() {

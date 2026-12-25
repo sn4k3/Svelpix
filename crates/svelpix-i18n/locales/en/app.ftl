@@ -74,6 +74,8 @@ profile-high-compression = High Compression
 profile-high-compression-desc = Noticeably smaller files that still look close to the original.
 profile-maximum-compression = Maximum Compression
 profile-maximum-compression-desc = Prioritizes smaller files. Some fine detail may be lost.
+profile-web-sharing = Web & Sharing
+profile-web-sharing-desc = Much smaller files for sharing. Fine detail may be lost, so keep the originals.
 profile-tip-custom-desc = Uses your chosen settings, with one encode or an adaptive search.
 
 summary-original = Original size

@@ -7,7 +7,7 @@
 use svelpix_codecs::lossless::{Block, Error, avif::Avif, gif, heif::Heif, jxl, png, webp};
 use svelpix_container::location;
 
-use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization, sniff_format};
+use crate::inspect::{ImageFormat, Inspection, sniff_format};
 use crate::optimize::{CheckStatus, ValidationCheck, ValidationReport, lossless::reason};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
@@ -31,12 +31,13 @@ fn edit(block: Block, bytes: &mut [u8]) -> Result<bool, &'static str> {
 pub(crate) fn clean(
     data: &[u8],
     policy: &OptimizationPolicy,
+    inspect: impl FnOnce() -> Inspection,
 ) -> Result<Option<Vec<u8>>, Box<(Inspection, Failure)>> {
     if !policy.strip_location {
         return Ok(None);
     }
     remove(data).map_err(|failure| {
-        let inspection = inspect_for_optimization(data, policy);
+        let inspection = inspect();
         let capability = &inspection.capability;
         let failure = match capability.reason {
             Some(reason) => (reason, capability.detail.clone().unwrap_or_default()),
@@ -47,7 +48,7 @@ pub(crate) fn clean(
 }
 
 /// `data` without its location, or `None` when it has none.
-fn remove(data: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
+pub(crate) fn remove(data: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
     let layout =
         |e: location::LocationError| (ReasonCode::UnsupportedMetadataLayout, e.to_string());
     let coded = |r: Result<Option<Vec<u8>>, Error>| {

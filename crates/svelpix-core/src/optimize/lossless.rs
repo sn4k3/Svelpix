@@ -22,11 +22,13 @@ use svelpix_container::exif;
 
 use crate::inspect::{Capability, ImageFormat, Inspection};
 use crate::policy::{OptimizationPolicy, Profile};
-use crate::validate::{Checks, ValidationOutcome, push_savings, validate, validate_with_cancel};
+use crate::validate::{
+    Checks, ValidationOutcome, push_savings, validate, validate_with_source_size,
+};
 
 use super::{
     Candidate, CandidateSummary, CheckStatus, OptimizeOutcome, Optimized, ReasonCode, check,
-    optimization_comment, optimization_comment_prefix, skip,
+    optimization_comment_prefix, skip,
 };
 
 pub(crate) fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
@@ -39,7 +41,7 @@ pub(crate) fn exif_rewrite(strip: bool) -> Option<ExifRewrite> {
 }
 
 #[derive(Debug)]
-enum Raster<'a> {
+pub(super) enum Raster<'a> {
     Png(Png<'a>),
     Apng(Apng<'a>),
     Gif(Gif<'a>),
@@ -52,7 +54,11 @@ enum Raster<'a> {
 }
 
 impl<'a> Raster<'a> {
-    fn parse(format: ImageFormat, data: &'a [u8], discard_hdr: bool) -> Result<Self, Error> {
+    pub(super) fn parse(
+        format: ImageFormat,
+        data: &'a [u8],
+        discard_hdr: bool,
+    ) -> Result<Self, Error> {
         match format {
             ImageFormat::Png => match Png::parse(data) {
                 Err(Error::Unsupported("animated PNG")) => Apng::parse(data).map(Self::Apng),
@@ -70,6 +76,20 @@ impl<'a> Raster<'a> {
             ImageFormat::Jxl => Jxl::parse(data).map(Box::new).map(Self::Jxl),
             ImageFormat::Heif => Heif::parse(data, discard_hdr).map(Box::new).map(Self::Heif),
             _ => Err(Error::Unsupported("same-format lossless codec unavailable")),
+        }
+    }
+
+    pub(super) fn comments(&self) -> Vec<String> {
+        match self {
+            Self::Png(png) => png.comments(),
+            Self::Apng(png) => png.comments(),
+            Self::Gif(gif) => gif
+                .comments()
+                .unwrap_or_default()
+                .into_iter()
+                .filter_map(|text| String::from_utf8(text).ok())
+                .collect(),
+            _ => Vec::new(),
         }
     }
 
@@ -112,8 +132,13 @@ pub(crate) fn reason(error: &Error) -> ReasonCode {
     }
 }
 
-pub(crate) fn inspect(format: ImageFormat, data: &[u8], policy: &OptimizationPolicy) -> Inspection {
-    inspect_with_probe(format, data, policy, || {
+pub(crate) fn inspect(
+    format: ImageFormat,
+    data: &[u8],
+    policy: &OptimizationPolicy,
+    check_stamp: bool,
+) -> Inspection {
+    inspect_with_probe(format, data, policy, check_stamp, || {
         svelpix_codecs::lossless::heif::availability().map_err(|e| e.to_string())
     })
 }
@@ -122,6 +147,7 @@ fn inspect_with_probe(
     format: ImageFormat,
     data: &[u8],
     policy: &OptimizationPolicy,
+    check_stamp: bool,
     probe: impl FnOnce() -> Result<(), String>,
 ) -> Inspection {
     let limits = &policy.limits;
@@ -138,23 +164,6 @@ fn inspect_with_probe(
                 dimensions = Some((w, h));
                 hdr_detected = matches!(&raster, Raster::Heif(heif) if heif.hdr_discarded);
                 let pixels = u64::from(w) * u64::from(h);
-                // Only PNG and GIF copies carry the optimization comment.
-                let comments: Vec<String> = match &raster {
-                    Raster::Png(png) => png.comments(),
-                    Raster::Apng(png) => png.comments(),
-                    Raster::Gif(gif) => gif
-                        .comments()
-                        .map(|all| {
-                            all.into_iter()
-                                .filter_map(|text| String::from_utf8(text).ok())
-                                .collect()
-                        })
-                        .unwrap_or_default(),
-                    _ => Vec::new(),
-                };
-                let stamped =
-                    super::already_optimized(comments.iter().map(String::as_str), policy.profile);
-                let stamped = stamped.map(|detail| (ReasonCode::AlreadyOptimized, detail));
                 if pixels > limits.max_pixels {
                     Some((
                         ReasonCode::ResourceLimit,
@@ -214,9 +223,13 @@ fn inspect_with_probe(
                         ReasonCode::UnsupportedOperation,
                         "lossy WebP requires re-encoding with a scored profile".into(),
                     ))
-                } else {
+                } else if check_stamp {
                     // Last, so that only a file that passes every other rule reports it.
-                    stamped
+                    let comments = raster.comments();
+                    super::already_optimized(comments.iter().map(String::as_str), policy.profile)
+                        .map(|detail| (ReasonCode::AlreadyOptimized, detail))
+                } else {
+                    None
                 }
             }
         }
@@ -245,6 +258,7 @@ pub(super) fn optimize(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
     inspection: &Inspection,
+    copy: &super::CopyOptimization<'_>,
 ) -> OptimizeOutcome {
     if let Some(reason) = inspection.capability.reason {
         return skip(
@@ -282,7 +296,30 @@ pub(super) fn optimize(
     if let Raster::Jxl(source) = &raster {
         return jxl::optimize(original, source, policy, cancel);
     }
-    let comment = optimization_comment(policy.profile);
+    let cleaned = if copy.drop_stamp() {
+        let prefix = optimization_comment_prefix();
+        match &raster {
+            Raster::Png(png) => Some(png.without_comments(&prefix)),
+            Raster::Apng(png) => Some(png.without_comments(&prefix)),
+            Raster::Gif(gif) => match gif.without_comments(&prefix) {
+                Ok(bytes) => Some(bytes),
+                Err(error) => return skip(reason(&error), error.to_string(), Vec::new()),
+            },
+            _ => None,
+        }
+    } else {
+        None
+    };
+    let source = cleaned.as_deref().unwrap_or(original);
+    let raster = if cleaned.is_some() {
+        match Raster::parse(inspection.format, source, policy.discard_hdr) {
+            Ok(raster) => raster,
+            Err(error) => return skip(reason(&error), error.to_string(), Vec::new()),
+        }
+    } else {
+        raster
+    };
+    let comment = super::output_comment(policy.profile, copy.recorded_profile());
     let stamped = !policy.omit_comment
         && match &raster {
             Raster::Png(_) | Raster::Apng(_) => true,
@@ -329,7 +366,8 @@ pub(super) fn optimize(
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
-    let validation = validate_with_cancel(original, &bytes, policy, cancel);
+    let validation =
+        validate_with_source_size(source, &bytes, policy, cancel, original.len() as u64);
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
@@ -420,7 +458,9 @@ pub(crate) fn checks(
             ImageFormat::Webp => svelpix_codecs::lossless::webp::has_animation_flag(original),
             _ => false,
         } {
-        match crate::location::clean(original, policy) {
+        match crate::location::clean(original, policy, || {
+            crate::inspect::inspect_for_optimization(original, policy)
+        }) {
             Ok(cleaned) => cleaned,
             Err(error) => {
                 let (_, (reason, detail)) = *error;
@@ -599,7 +639,7 @@ mod tests {
         )
         .expect("HEIC fixture");
         let mut policy = OptimizationPolicy::default();
-        let unavailable = inspect_with_probe(ImageFormat::Heif, &data, &policy, || {
+        let unavailable = inspect_with_probe(ImageFormat::Heif, &data, &policy, true, || {
             Err("Microsoft HEVC Video Extensions".into())
         });
         assert_eq!(
@@ -612,7 +652,7 @@ mod tests {
         );
 
         policy.limits.max_pixels = 1024;
-        let limited = inspect_with_probe(ImageFormat::Heif, &data, &policy, || {
+        let limited = inspect_with_probe(ImageFormat::Heif, &data, &policy, true, || {
             panic!("probe after resource check")
         });
         assert_eq!(limited.capability.reason, Some(ReasonCode::ResourceLimit));

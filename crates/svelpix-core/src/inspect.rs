@@ -256,6 +256,14 @@ pub fn inspect(data: &[u8], limits: &ResourceLimits) -> Inspection {
 
 /// Check the same eligibility gates using this batch's copy policy.
 pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
+    inspect_with_stamp_check(data, policy, true)
+}
+
+pub(crate) fn inspect_with_stamp_check(
+    data: &[u8],
+    policy: &OptimizationPolicy,
+    check_stamp: bool,
+) -> Inspection {
     let format = sniff_format(data);
     let policy = &policy.for_format(format);
     if !policy.formats.enabled(format) {
@@ -267,7 +275,7 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
         );
     }
     match format {
-        ImageFormat::Jpeg => inspect_jpeg(data, policy),
+        ImageFormat::Jpeg => inspect_jpeg(data, policy, check_stamp),
         ImageFormat::Bmp => inspect_bmp(data, &policy.limits),
         ImageFormat::Png
         | ImageFormat::Gif
@@ -275,7 +283,7 @@ pub fn inspect_for_optimization(data: &[u8], policy: &OptimizationPolicy) -> Ins
         | ImageFormat::Tiff
         | ImageFormat::Avif
         | ImageFormat::Heif
-        | ImageFormat::Jxl => crate::optimize::lossless::inspect(format, data, policy),
+        | ImageFormat::Jxl => crate::optimize::lossless::inspect(format, data, policy, check_stamp),
         _ => Inspection::unsupported(
             format,
             data.len(),
@@ -308,7 +316,7 @@ fn inspect_bmp(data: &[u8], limits: &ResourceLimits) -> Inspection {
     inspection
 }
 
-fn inspect_jpeg(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
+fn inspect_jpeg(data: &[u8], policy: &OptimizationPolicy, check_stamp: bool) -> Inspection {
     let format = ImageFormat::Jpeg;
     let inv = match JpegInventory::parse(data) {
         Ok(inv) => inv,
@@ -341,7 +349,7 @@ fn inspect_jpeg(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
     };
     let hdr = signals.hdr_detected();
     let motion = signals.motion_detected();
-    let block = decide(data, &inv, &signals, &descriptor, policy);
+    let block = decide(data, &inv, &signals, &descriptor, policy, check_stamp);
     Inspection {
         format,
         file_bytes: data.len() as u64,
@@ -364,6 +372,7 @@ fn decide(
     s: &ContainerSignals,
     d: &JpegDescriptor,
     policy: &OptimizationPolicy,
+    check_stamp: bool,
 ) -> Option<(ReasonCode, String)> {
     let limits = &policy.limits;
     let file_bytes = data.len() as u64;
@@ -534,12 +543,10 @@ fn decide(
         ));
     }
     // Last, so that only a file that passes every other rule reports it.
-    let comments = inv
-        .segments
-        .iter()
-        .filter(|s| s.kind == svelpix_container::jpeg::SegmentKind::Comment)
-        .filter_map(|s| std::str::from_utf8(data.get(s.payload.clone())?).ok());
-    crate::optimize::already_optimized(comments, policy.profile)
+    if !check_stamp {
+        return None;
+    }
+    crate::optimize::already_optimized(crate::optimize::jpeg_comments(data, inv), policy.profile)
         .map(|detail| (R::AlreadyOptimized, detail))
 }
 

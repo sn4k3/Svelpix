@@ -130,6 +130,7 @@ pub(crate) enum ProfileArg {
     Balanced,
     HighCompression,
     MaximumCompression,
+    WebSharing,
 }
 
 impl From<ProfileArg> for Profile {
@@ -140,6 +141,7 @@ impl From<ProfileArg> for Profile {
             ProfileArg::Balanced => Self::Balanced,
             ProfileArg::HighCompression => Self::HighCompression,
             ProfileArg::MaximumCompression => Self::MaximumCompression,
+            ProfileArg::WebSharing => Self::WebSharing,
         }
     }
 }
@@ -941,6 +943,9 @@ pub(crate) struct BatchOpts {
     /// jpeg-recompress) already compressed; skipped by default.
     #[arg(long)]
     include_externally_optimized: bool,
+    /// Optimize earlier copies again when the new request can improve them.
+    #[arg(long)]
+    reoptimize_copies: bool,
     /// Leave out the "Optimized by" comment that JPEG, PNG and GIF copies
     /// otherwise carry.
     #[arg(long)]
@@ -1007,6 +1012,7 @@ impl BatchOpts {
             strip_location: self.strip_location,
             keep_debug_data: self.keep_debug_data,
             include_externally_optimized: self.include_externally_optimized,
+            reoptimize_copies: self.reoptimize_copies,
             omit_comment: self.no_comment,
             discard_hdr: self.discard_hdr,
             profile,
@@ -1358,11 +1364,10 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
 /// Run a batch, print human or machine output, update history and the
 /// optional CSV report.
 fn run_reported(mut req: BatchRequest, mut rep: Report<'_>, l10n: &Localizer) -> ExitCode {
-    if let Some((h, _)) = &rep.history {
-        match h.known_outputs() {
-            Ok(known) => req.known_outputs = Arc::new(known),
-            Err(e) => warn_history(l10n, &e.to_string()),
-        }
+    if let Some((h, _)) = &rep.history
+        && let Err(e) = req.load_known(h)
+    {
+        warn_history(l10n, &e.to_string());
     }
     let record = rep.history.is_some() && !rep.dry_run;
     let keep = rep.json || record || rep.batch.csv.is_some();

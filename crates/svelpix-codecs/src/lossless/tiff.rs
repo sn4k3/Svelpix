@@ -561,6 +561,10 @@ impl<'a> Tiff<'a> {
             }
     }
 
+    pub fn has_removable_metadata(&self) -> bool {
+        !self.children.is_empty() || self.retained_fields(true).count() != self.retained.len()
+    }
+
     pub fn decode(&self, budget: u64) -> Result<Vec<u8>, Error> {
         // Request raw indices / white-is-zero samples as single-channel data.
         // This avoids palette expansion and the decoder's luminance inversion.

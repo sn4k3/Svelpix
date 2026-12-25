@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Web & Sharing profile** (`web_sharing`, CLI `web-sharing`): SSIMULACRA2
+  ≥ 70, below Maximum Compression (80), in the app, the Explorer menu, CLI and
+  MCP. For copies to send or publish; fine detail can be lost, so keep the
+  originals.
+- **Optimize Svelpix copies again**, off by default. Processes copies that
+  Svelpix already made when there is something to gain: a profile that
+  compresses more, HDR to convert to SDR, metadata to remove or a new size.
+  In a folder, a copy next to its original is still left out; add the copy
+  itself to process it. The new copy gets the next number, such as
+  `photo-svelpix001.jpg`. Removing HDR or
+  metadata from a JPEG copy does not compress its pixels again. Stronger
+  compression starts from the original when it is next to the copy or where
+  the history recorded it, so quality is lost only once.
+  Also `--reoptimize-copies` and `reoptimize_copies`.
 - Convert between APNG, animated GIF and animated WebP. APNG copies use
   exact pixels and keep the shown timing. Auto chooses the smallest passing
   animation copy.

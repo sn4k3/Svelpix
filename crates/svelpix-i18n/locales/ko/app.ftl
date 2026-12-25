@@ -74,6 +74,8 @@ profile-high-compression = 높은 압축
 profile-high-compression-desc = 원본에 가까운 모습을 유지하면서 파일을 크게 줄입니다.
 profile-maximum-compression = 최대 압축
 profile-maximum-compression-desc = 파일 크기 감소를 우선합니다. 일부 세부 표현이 손실될 수 있습니다.
+profile-web-sharing = 웹 및 공유
+profile-web-sharing-desc = 공유하기 좋게 파일을 훨씬 더 작게 줄입니다. 미세한 세부 표현이 손실될 수 있으니 원본을 보관하세요.
 profile-tip-custom-desc = 선택한 설정으로 한 번 인코딩하거나 적응형 검색을 합니다.
 
 summary-original = 원본 크기

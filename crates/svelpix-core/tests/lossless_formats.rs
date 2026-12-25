@@ -1024,6 +1024,34 @@ fn png_stamp_skips_reruns_unless_the_profile_is_stronger() {
     }
 }
 #[test]
+fn stamped_copies_are_stripped_once_when_reoptimizing() {
+    let mut gif = gif_fixture();
+    gif.splice(19..19, b"\x21\xfe\x08a remark\0".iter().copied());
+    for source in [png_fixture(), gif] {
+        let OptimizeOutcome::Optimized(copy) = run(&source, &policy()) else {
+            panic!("source should optimize");
+        };
+        let already = |bytes: &[u8], policy: &OptimizationPolicy| matches!(run(bytes, policy), OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::AlreadyOptimized);
+        // A weaker profile, so only the metadata is a reason to run again.
+        let mut strip = OptimizationPolicy {
+            strip_metadata: true,
+            profile: Profile::Balanced,
+            ..policy()
+        };
+        assert!(already(&copy.bytes, &strip), "off by default");
+        strip.reoptimize_copies = true;
+        let OptimizeOutcome::Optimized(stripped) = run(&copy.bytes, &strip) else {
+            panic!("metadata should be removed");
+        };
+        let has = |text: &[u8]| stripped.bytes.windows(text.len()).any(|w| w == text);
+        assert!(!has(b"a remark"));
+        assert!(has(b"profile=maximum_compression"));
+        assert!(!has(b"profile=balanced"));
+        assert!(already(&stripped.bytes, &strip));
+    }
+}
+
+#[test]
 fn gif_refuses_extensions_and_corruption() {
     let source = gif_fixture();
     for extension in [

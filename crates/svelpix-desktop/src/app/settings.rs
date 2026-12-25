@@ -53,7 +53,7 @@ impl SvelpixApp {
     /// button beside the label instead of taking space below it.
     /// The on/off options of the queue settings section; also shown by the quick
     /// toggles popup (Ctrl twice on the queue).
-    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 8] {
+    pub(super) fn general_switches(&self, cx: &Context<Self>) -> [gpui_kit::Div; 9] {
         let listen = |set: fn(&mut Settings, bool)| {
             cx.listener(move |this: &mut Self, checked: &bool, _, cx| {
                 set(&mut this.settings, *checked);
@@ -74,6 +74,12 @@ impl SvelpixApp {
                 Switch::new("skip-externally-optimized")
                     .checked(s.skip_externally_optimized)
                     .on_change(listen(|s, v| s.skip_externally_optimized = v)),
+            ),
+            self.info_switch_row(
+                "settings-reoptimize-copies",
+                Switch::new("reoptimize-copies")
+                    .checked(s.reoptimize_copies)
+                    .on_change(listen(|s, v| s.reoptimize_copies = v)),
             ),
             // Copies and replaced originals have separate opt-ins.
             if s.replace_originals {

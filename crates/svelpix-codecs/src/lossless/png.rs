@@ -21,6 +21,15 @@ struct Chunk<'a> {
 }
 
 impl<'a> Chunk<'a> {
+    fn is_comment_with_prefix(self, prefix: &str) -> bool {
+        comment_text(self).is_some_and(|text| text.starts_with(prefix))
+    }
+
+    fn has_removable_metadata(self, rewrite: ExifRewrite, prefix: &str) -> bool {
+        self.retained(Some(rewrite)).as_deref() != Some(self.raw)
+            && !self.is_comment_with_prefix(prefix)
+    }
+
     fn retained(self, rewrite: Option<ExifRewrite>) -> Option<Cow<'a, [u8]>> {
         if let Some(rewrite) = rewrite {
             match &self.kind {
@@ -39,6 +48,16 @@ impl<'a> Chunk<'a> {
         }
         Some(Cow::Borrowed(self.raw))
     }
+}
+
+fn without_comments<'a>(chunks: impl IntoIterator<Item = Chunk<'a>>, prefix: &str) -> Vec<u8> {
+    let mut output = SIGNATURE.to_vec();
+    for chunk in chunks {
+        if !chunk.is_comment_with_prefix(prefix) {
+            output.extend_from_slice(chunk.raw);
+        }
+    }
+    output
 }
 
 /// Chunks a resized copy keeps: known colour, text, time and density
@@ -344,6 +363,15 @@ impl<'a> Png<'a> {
     /// The text of every uncompressed `Comment` chunk, in file order.
     pub fn comments(self) -> Vec<String> {
         self.chunks().filter_map(comment_text).collect()
+    }
+
+    pub fn has_removable_metadata(self, rewrite: ExifRewrite, prefix: &str) -> bool {
+        self.chunks()
+            .any(|chunk| chunk.has_removable_metadata(rewrite, prefix))
+    }
+
+    pub fn without_comments(self, prefix: &str) -> Vec<u8> {
+        without_comments(self.chunks(), prefix)
     }
 
     /// The text of the `Comment` chunk right before `IEND`, where an

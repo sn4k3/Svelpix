@@ -3,7 +3,8 @@ use std::sync::{Arc, Mutex};
 
 use svelpix_codecs::{ChromaSampling, JpegEncodeParams, QuantTables, encode_jpeg, synthetic};
 use svelpix_core::{
-    ExportFormat, ExportOptions, ExportPreset, ImageFormat, OptimizationPolicy, ReasonCode,
+    ExportFormat, ExportOptions, ExportPreset, ImageFormat, OptimizationPolicy, Profile,
+    ReasonCode, ResizeRules,
 };
 use svelpix_runtime::{
     BatchControl, BatchEvent, BatchRequest, CollisionPolicy, DiscoveryFilter, FileStatus, History,
@@ -449,12 +450,152 @@ fn outputs_recorded_in_history_are_not_recompressed() {
     // Feed the output folder back in as a source.
     let mut again = request(vec![out.clone()], &dir.path().join("out2"), false);
     again.known_outputs = Arc::new(history.known_outputs().expect("known"));
+    again.policy.profile = Profile::MaximumCompression;
     let second = collect(&again);
     assert_eq!(second.len(), 1);
     assert_eq!(second[0].status, FileStatus::Skipped);
     assert_eq!(second[0].reason, Some(ReasonCode::AlreadyOptimized));
     assert_eq!(second[0].source_hash.as_deref(), Some(out_hash.as_str()));
     assert!(!dir.path().join("out2").join("out").join("a.jpg").exists());
+}
+
+#[test]
+fn named_copies_are_reoptimized_when_picked_or_without_their_source() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let album = dir.path().join("Album");
+    std::fs::create_dir_all(&album).expect("mkdir");
+    let source = album.join("photo.jpg");
+    std::fs::write(&source, jpeg(100)).expect("photo");
+    let request = |root: &Path, profile, reoptimize_copies| {
+        let mut req = request(vec![root.to_path_buf()], dir.path(), false);
+        req.output_dir = None;
+        req.copy_suffix = Some("-svelpix".into());
+        req.policy.profile = profile;
+        req.policy.reoptimize_copies = reoptimize_copies;
+        req
+    };
+    let strongest = Profile::MaximumCompression;
+    let first = run(&request(&source, Profile::Balanced, false));
+    assert_eq!(first[0].status, FileStatus::Optimized, "{first:?}");
+    let copy = album.join("photo-svelpix.jpg");
+    let made = std::fs::read(&copy).expect("copy");
+
+    // Off: never fed back, even when picked.
+    assert!(run(&request(&copy, strongest, false)).is_empty());
+    // On: a folder leaves the copy out while its source is there.
+    let folder = run(&request(&album, strongest, true));
+    assert_eq!(folder.len(), 1, "{folder:?}");
+    assert_eq!(folder[0].source_path, source);
+    // The picked copy is compressed from the same photo: the same bytes.
+    std::fs::remove_file(folder[0].output_path.as_ref().expect("written")).expect("remove");
+    // Picked, it reports why nothing can be gained, or gets smaller.
+    let same = run(&request(&copy, Profile::Balanced, true));
+    assert_eq!(same[0].reason, Some(ReasonCode::AlreadyOptimized));
+    let picked = run(&request(&copy, strongest, true));
+    assert_eq!(picked[0].status, FileStatus::Optimized, "{picked:?}");
+    assert_eq!(std::fs::read(&copy).expect("copy"), made);
+    let named = |results: &[svelpix_runtime::FileResult]| {
+        let path = results[0].output_path.as_ref().expect("output");
+        path.file_name()
+            .expect("name")
+            .to_string_lossy()
+            .into_owned()
+    };
+    assert_eq!(named(&picked), "photo-svelpix001.jpg");
+    // The same bytes are reused, whatever their number.
+    std::fs::rename(
+        album.join("photo-svelpix001.jpg"),
+        album.join("photo-svelpix4.jpg"),
+    )
+    .expect("rename");
+    let same = run(&request(&copy, strongest, true));
+    assert_eq!(same[0].reason, Some(ReasonCode::IdenticalOutputExists));
+    assert_eq!(named(&same), "photo-svelpix4.jpg");
+    // The next number follows the highest one; gaps stay, and other files
+    // do not count.
+    for other in [
+        "photo-svelpix100.jpg",
+        "photo-svelpix300.png",
+        "b-svelpix500.jpg",
+    ] {
+        std::fs::write(album.join(other), b"other").expect("other");
+    }
+    let next = run(&request(&copy, Profile::HighCompression, true));
+    assert_eq!(next[0].status, FileStatus::Optimized, "{next:?}");
+    assert_eq!(named(&next), "photo-svelpix101.jpg");
+    // A wider number already in the folder sets the width.
+    std::fs::rename(
+        album.join("photo-svelpix101.jpg"),
+        album.join("photo-svelpix0101.jpg"),
+    )
+    .expect("rename");
+    std::fs::remove_file(album.join("photo-svelpix4.jpg")).expect("remove");
+    let wide = run(&request(&copy, strongest, true));
+    assert_eq!(named(&wide), "photo-svelpix0102.jpg");
+
+    // Without the source the copy is all there is. A rerun adds nothing.
+    let alone = dir.path().join("Copies");
+    std::fs::create_dir_all(&alone).expect("mkdir");
+    std::fs::write(alone.join("Photo-Svelpix.jpg"), &made).expect("copy");
+    assert!(run(&request(&alone, strongest, false)).is_empty());
+    let found = run(&request(&alone, strongest, true));
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].status, FileStatus::Optimized, "{found:?}");
+    let again = run(&request(&alone, strongest, true));
+    assert_eq!(again.len(), 1, "{again:?}");
+    assert_eq!(again[0].reason, Some(ReasonCode::IdenticalOutputExists));
+}
+
+#[test]
+fn history_only_copies_need_a_stronger_profile_or_a_real_resize() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let source = dir.path().join("photo.jpg");
+    let photo = jpeg(100);
+    std::fs::write(&source, &photo).expect("photo");
+    let hash = blake3::hash(&photo).to_hex().to_string();
+    let profiles = |id: &str| Arc::new([(hash.clone(), id.to_owned())].into());
+    let mut req = request(vec![source], &dir.path().join("out"), true);
+    req.known_outputs = profiles("maximum_quality");
+    req.policy.reoptimize_copies = true;
+    for profile in [Profile::Lossless, Profile::MaximumQuality] {
+        req.policy.profile = profile;
+        assert_eq!(run(&req)[0].reason, Some(ReasonCode::AlreadyOptimized));
+    }
+
+    req.policy.profile = Profile::MaximumCompression;
+    let stronger = run(&req);
+    assert_eq!(
+        stronger[0].status,
+        FileStatus::WouldOptimize,
+        "{stronger:?}"
+    );
+    req.known_outputs = profiles("custom");
+    assert_eq!(run(&req)[0].reason, Some(ReasonCode::AlreadyOptimized));
+
+    req.operation = Operation::Export(ExportOptions {
+        optimize_fallback: true,
+        ..ExportOptions::with_rules(
+            ResizeRules {
+                long_edge: 400,
+                ..Default::default()
+            },
+            70.0,
+        )
+    });
+    assert_eq!(run(&req)[0].reason, Some(ReasonCode::AlreadyOptimized));
+    req.operation = Operation::Export(ExportOptions {
+        optimize_fallback: true,
+        ..ExportOptions::with_rules(
+            ResizeRules {
+                long_edge: 160,
+                ..Default::default()
+            },
+            70.0,
+        )
+    });
+    let resized = run(&req);
+    assert_eq!(resized[0].status, FileStatus::WouldExport, "{resized:?}");
+    assert_eq!(resized[0].export_size, Some((160, 120)));
 }
 
 #[test]
@@ -834,7 +975,8 @@ fn a_known_output_over_the_limit_is_not_skipped_as_done() {
     let path = dir.path().join("a.jpg");
     std::fs::write(&path, &photo).expect("w");
     let mut req = request(vec![path], &dir.path().join("out"), false);
-    req.known_outputs = Arc::new([blake3::hash(&photo).to_hex().to_string()].into());
+    req.known_outputs =
+        Arc::new([(blake3::hash(&photo).to_hex().to_string(), "balanced".into())].into());
     req.operation = Operation::Export(ExportOptions {
         optimize_fallback: true,
         max_bytes: Some(photo.len() as u64),
@@ -885,4 +1027,151 @@ fn name_patterns_name_copies_and_keep_folders_and_existing_files() {
     let results = run(&req);
     assert_eq!(results[0].status, FileStatus::Failed);
     assert_eq!(results[0].reason, Some(ReasonCode::PathNotAllowed));
+}
+
+/// A copy made with Balanced, and the request that compresses it further.
+fn copy_and_request(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf, BatchRequest) {
+    let album = dir.join("Album");
+    std::fs::create_dir_all(&album).expect("mkdir");
+    let source = album.join("photo.jpg");
+    std::fs::write(&source, jpeg(100)).expect("photo");
+    let mut req = request(vec![source.clone()], dir, false);
+    req.output_dir = None;
+    req.copy_suffix = Some("-svelpix".into());
+    let first = run(&req);
+    assert_eq!(first[0].status, FileStatus::Optimized, "{first:?}");
+    let copy = first[0].output_path.clone().expect("copy");
+    req.roots = vec![copy.clone()];
+    req.policy.reoptimize_copies = true;
+    req.policy.profile = Profile::MaximumCompression;
+    (source, copy, req)
+}
+
+#[test]
+fn a_copy_is_compressed_from_the_original_beside_it() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (source, copy, mut req) = copy_and_request(dir.path());
+    let photo = std::fs::read(&source).expect("photo");
+    let made = std::fs::read(&copy).expect("copy");
+    // What the original gives with this profile.
+    let mut direct = req.clone();
+    direct.roots = vec![source.clone()];
+    direct.dry_run = true;
+    let expected = run(&direct)[0].output_hash.clone().expect("hash");
+
+    let found = run(&req);
+    assert_eq!(found[0].status, FileStatus::Optimized, "{found:?}");
+    assert_eq!(found[0].output_hash, Some(expected.clone()));
+    let used = found[0].compressed_from.as_ref().expect("original");
+    assert!(used.ends_with("Album/photo.jpg"), "{used:?}");
+    // The result still describes the copy.
+    assert_eq!(found[0].source_path, copy);
+    assert_eq!(found[0].original_bytes, made.len() as u64);
+    let output = found[0].output_path.clone().expect("output");
+    assert!(output.ends_with("photo-svelpix001.jpg"), "{output:?}");
+    let written = std::fs::metadata(&output).expect("output").len();
+    assert_eq!(found[0].saved_bytes, made.len() as u64 - written);
+    let same = run(&req);
+    assert_eq!(same[0].reason, Some(ReasonCode::IdenticalOutputExists));
+    assert_eq!(std::fs::read(&source).expect("photo"), photo);
+    assert_eq!(std::fs::read(&copy).expect("copy"), made);
+    std::fs::remove_file(&output).expect("rm");
+
+    // A resize starts from it too.
+    req.dry_run = true;
+    let optimize = req.operation;
+    req.operation = Operation::Export(ExportOptions {
+        optimize_fallback: true,
+        ..ExportOptions::with_rules(
+            ResizeRules {
+                long_edge: 160,
+                ..Default::default()
+            },
+            70.0,
+        )
+    });
+    let resized = run(&req);
+    assert_eq!(resized[0].export_size, Some((160, 120)), "{resized:?}");
+    assert!(resized[0].compressed_from.is_some());
+    req.operation = optimize;
+
+    // The new copy must save space over the copy, not over the original.
+    req.policy.min_savings.percent = 100.0 * (1.0 - written as f64 / made.len() as f64) + 1.0;
+    let small = run(&req);
+    assert_eq!(small[0].reason, Some(ReasonCode::InsufficientSavings));
+    req.policy.min_savings = Default::default();
+
+    // Outside the permitted folders it is not read.
+    let elsewhere = dir.path().join("Elsewhere");
+    std::fs::create_dir_all(&elsewhere).expect("mkdir");
+    req.original_roots = Some(vec![elsewhere.canonicalize().expect("path")]);
+    let refused = run(&req);
+    assert_eq!(refused[0].status, FileStatus::WouldOptimize);
+    assert_eq!(refused[0].compressed_from, None);
+    req.original_roots = None;
+
+    // Another photo with that name is not the original.
+    let other = {
+        let mut image = svelpix_codecs::decode_jpeg(&photo).expect("decode");
+        image.pixels.reverse();
+        encode_jpeg(
+            &image,
+            &JpegEncodeParams {
+                quality: 100,
+                sampling: ChromaSampling { h: 2, v: 2 },
+                tables: QuantTables::AnnexK,
+                progressive: false,
+            },
+        )
+        .expect("encode")
+    };
+    std::fs::write(&source, &other).expect("other");
+    let from_copy = run(&req);
+    assert_eq!(from_copy[0].status, FileStatus::WouldOptimize);
+    assert_eq!(from_copy[0].compressed_from, None);
+    assert_ne!(from_copy[0].output_hash, Some(expected));
+}
+
+#[test]
+fn the_history_leads_to_an_original_in_another_folder() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let (source, copy, mut req) = copy_and_request(dir.path());
+    let hash = |path: &Path| {
+        blake3::hash(&std::fs::read(path).expect("read"))
+            .to_hex()
+            .to_string()
+    };
+    let moved = dir.path().join("Copies");
+    std::fs::create_dir_all(&moved).expect("mkdir");
+    let alone = moved.join("renamed.jpg");
+    std::fs::rename(&copy, &alone).expect("move");
+    req.roots = vec![alone.clone()];
+    req.dry_run = true;
+    assert_eq!(run(&req)[0].compressed_from, None);
+
+    // Recorded by a normal run, and read back from the history.
+    let mut history = History::open(&dir.path().join("history.sqlite3")).expect("history");
+    let mut first = req.clone();
+    first.roots = vec![source.clone()];
+    first.policy = OptimizationPolicy::default();
+    first.dry_run = false;
+    let made = run(&first);
+    assert_eq!(made[0].output_hash, Some(hash(&alone)));
+    let ctx = RunContext {
+        interface: "cli",
+        profile: Profile::Balanced,
+        privacy_mode: false,
+    };
+    history.record(&ctx, &made, 1).expect("record");
+    req.load_known(&history).expect("known");
+    let found = run(&req);
+    assert_eq!(found[0].status, FileStatus::WouldOptimize, "{found:?}");
+    let used = found[0].compressed_from.as_ref().expect("original");
+    assert!(used.ends_with("Album/photo.jpg"), "{used:?}");
+
+    // Changed since then: these are not the recorded bytes any more.
+    std::fs::write(&source, jpeg(99)).expect("changed");
+    let changed = run(&req);
+    assert_eq!(changed[0].status, FileStatus::WouldOptimize);
+    assert_eq!(changed[0].compressed_from, None);
 }

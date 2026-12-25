@@ -25,15 +25,24 @@ not be required for optimization to work.
   clients can still open the database. Existing exports get an output format
   where the output filename suffix identifies it unambiguously. Rows without
   sufficient path information retain a null output format.
+- The nullable `profile_settings` column, added in place the same way, stores
+  the settings of the custom profile that made an optimized copy, in the text
+  its optimization comment uses. `profile` keeps the plain ID. Copies recorded
+  before it have unknown settings, so no profile counts as stronger for them.
 - Concurrency: SQLite's own locking, WAL journal mode when available and a
   5 s busy timeout. Each batch writes its rows in one transaction after the
   batch ends.
 - Dry runs are not recorded. Privacy mode stores fingerprints and results but
   no paths and no detail text (details can contain paths).
-- Deduplication: before a batch, the BLAKE3 hashes of every output recorded as
-  written are loaded. A source whose hash matches is skipped with the new
-  reason code `ALREADY_OPTIMIZED`. The match is on content, never on file
-  name or on an estimated quality.
+- Deduplication uses the BLAKE3 hashes and strongest recorded profiles of
+  written optimized copies. A matching source normally reports
+  `ALREADY_OPTIMIZED`. Opting in allows a stronger profile, HDR or metadata
+  removal, or a resize that changes the geometry. A file's optimization
+  comment takes precedence over its history profile.
+- With that option, `source_hash` and `source_path` lead from a copy back to
+  its original, through copies of copies. A file is used only when its hash
+  still equals the recorded one. In privacy mode there is no path, but the
+  hash still confirms an original found by name.
 - History is advisory. If it cannot be opened or written, the batch runs
   anyway and the problem is reported (stderr in the CLI, a notice in the
   app, ignored in MCP jobs).

@@ -1455,6 +1455,7 @@ impl SvelpixApp {
                 (Profile::Balanced, Icon::new(IconName::Settings2)),
                 (Profile::HighCompression, Icon::new(Symbol::FoldVertical)),
                 (Profile::MaximumCompression, Icon::new(IconName::Minimize)),
+                (Profile::WebSharing, Icon::new(Symbol::Share2)),
             ]
             .into_iter()
             .map(|(profile, icon)| {

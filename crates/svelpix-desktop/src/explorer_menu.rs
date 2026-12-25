@@ -64,6 +64,7 @@ fn profile_icon(profile: &ProfileChoice) -> Option<Icon> {
         ProfileChoice::Builtin(Profile::Balanced) => Some(Icon::Balanced),
         ProfileChoice::Builtin(Profile::HighCompression) => Some(Icon::HighCompression),
         ProfileChoice::Builtin(Profile::MaximumCompression) => Some(Icon::MaximumCompression),
+        ProfileChoice::Builtin(Profile::WebSharing) => Some(Icon::WebSharing),
         ProfileChoice::Builtin(Profile::Custom(_)) | ProfileChoice::Custom(_) => None,
     }
 }
@@ -324,8 +325,8 @@ mod tests {
             compress.children.len(),
             1 + settings.profile_choices().len()
         );
-        assert_eq!(compress.children[6].title, "Holiday & more");
-        assert!(compress.children[1..6].iter().all(|e| e.icon.is_some()));
+        assert_eq!(compress.children[7].title, "Holiday & more");
+        assert!(compress.children[1..7].iter().all(|e| e.icon.is_some()));
         // Lines below "Open in" and above the custom profiles.
         let lines = |menu: &Entry| -> Vec<usize> {
             let entries = menu.children.iter().enumerate();
@@ -334,7 +335,7 @@ mod tests {
                 .map(|(i, _)| i)
                 .collect()
         };
-        assert_eq!(lines(compress), [1, 6]);
+        assert_eq!(lines(compress), [1, 7]);
         assert_eq!(lines(convert), [1]);
         for format in &convert.children[1..] {
             let custom = format.children.iter().position(is_custom);

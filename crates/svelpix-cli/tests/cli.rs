@@ -402,6 +402,48 @@ fn history_dedupes_outputs_and_reports() {
 }
 
 #[test]
+fn reoptimize_copies_flag_admits_a_stronger_profile() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let src = dir.path().join("photo.jpg");
+    let out = dir.path().join("first");
+    write_jpeg(&src, 100);
+    let first = run(
+        &cfg,
+        &[
+            "optimize",
+            src.to_str().expect("UTF-8"),
+            "-o",
+            out.to_str().expect("UTF-8"),
+            "--profile",
+            "balanced",
+            "--no-comment",
+            "--json",
+        ],
+    );
+    assert!(
+        first.status.success(),
+        "{}",
+        String::from_utf8_lossy(&first.stderr)
+    );
+    let mut args = vec![
+        "optimize",
+        out.to_str().expect("UTF-8"),
+        "--dry-run",
+        "--json",
+        "--profile",
+        "maximum-compression",
+    ];
+    let skipped = run(&cfg, &args);
+    let json: serde_json::Value = serde_json::from_slice(&skipped.stdout).expect("JSON");
+    assert_eq!(json["results"][0]["reason"], "ALREADY_OPTIMIZED", "{json}");
+    args.push("--reoptimize-copies");
+    let reprocessed = run(&cfg, &args);
+    let json: serde_json::Value = serde_json::from_slice(&reprocessed.stdout).expect("JSON");
+    assert_eq!(json["results"][0]["status"], "would_optimize", "{json}");
+}
+
+#[test]
 fn replace_requires_yes_keeps_a_backup_and_restores() {
     let dir = tempfile::tempdir().expect("tmp");
     let cfg = dir.path().join("cfg");

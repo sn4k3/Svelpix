@@ -71,7 +71,7 @@ impl Job {
         }
         let mut opened = self.history.as_ref().and_then(|(path, settings)| {
             match History::open(path).and_then(|h| {
-                req.known_outputs = std::sync::Arc::new(h.known_outputs()?);
+                req.load_known(&h)?;
                 Ok(h)
             }) {
                 Ok(h) => Some((h, settings)),

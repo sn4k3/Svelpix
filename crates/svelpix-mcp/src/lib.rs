@@ -109,6 +109,8 @@ pub enum ProfileId {
     HighCompression,
     /// SSIMULACRA2 >= 80, or lossless.
     MaximumCompression,
+    /// SSIMULACRA2 >= 70, or lossless. For copies to share, not to archive.
+    WebSharing,
 }
 
 impl From<ProfileId> for Profile {
@@ -119,6 +121,7 @@ impl From<ProfileId> for Profile {
             ProfileId::Balanced => Profile::Balanced,
             ProfileId::HighCompression => Profile::HighCompression,
             ProfileId::MaximumCompression => Profile::MaximumCompression,
+            ProfileId::WebSharing => Profile::WebSharing,
         }
     }
 }
@@ -271,6 +274,9 @@ pub struct OptimizeRequest {
     /// other metadata. A file whose location cannot be removed is skipped.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strip_location: bool,
+    /// Optimize earlier copies again when the new request can improve them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reoptimize_copies: bool,
     /// Suffix for the copies, such as `-web`, or their whole name when it has
     /// `{name}`, such as `{date}_{name}`. Placeholders: `{name}`, `{date}`,
     /// `{time}`, `{width}`, `{height}`, `{size}` (width x height), `{quality}`
@@ -765,6 +771,11 @@ impl SvelpixServer {
             .collect()
     }
 
+    /// Originals of earlier copies follow the same grants as named inputs.
+    fn original_roots(&self) -> Option<Vec<PathBuf>> {
+        (!self.grants.read_all).then(|| self.grants.read.clone())
+    }
+
     async fn submit(
         &self,
         spec: JobSpec,
@@ -1033,11 +1044,13 @@ impl SvelpixServer {
         let spec = JobSpec {
             replacement_store: None,
             roots,
+            original_roots: self.original_roots(),
             formats: enabled_formats(&req.disabled_formats),
             codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
             omit_comment: false,
             strip_location: false,
+            reoptimize_copies: false,
             name_pattern: None,
             output_dir: None,
             profile: req.profile.into(),
@@ -1125,11 +1138,13 @@ impl SvelpixServer {
         let spec = JobSpec {
             replacement_store,
             roots,
+            original_roots: self.original_roots(),
             formats: enabled_formats(&req.disabled_formats),
             codecs: codec_options(req.png_level, req.avif_speed, req.jxl_effort)?,
             recursive: req.recursive,
             omit_comment: !req.optimization_comment,
             strip_location: req.strip_location,
+            reoptimize_copies: req.reoptimize_copies,
             name_pattern: req.name_pattern,
             output_dir,
             profile,
@@ -1320,11 +1335,13 @@ impl SvelpixServer {
         let spec = JobSpec {
             replacement_store: None,
             roots,
+            original_roots: self.original_roots(),
             formats: enabled_formats(&req.disabled_formats),
             codecs: Default::default(),
             recursive: req.recursive,
             omit_comment: false,
             strip_location: req.strip_location,
+            reoptimize_copies: false,
             name_pattern: req.name_pattern,
             output_dir: Some(output_dir),
             profile: Profile::Balanced,
@@ -1581,6 +1598,7 @@ mod tests {
             optimization_comment: true,
             max_bytes: None,
             strip_location: false,
+            reoptimize_copies: false,
             name_pattern: None,
             wait_seconds: MAX_WAIT_SECONDS,
             idempotency_key: None,

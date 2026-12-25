@@ -28,7 +28,8 @@ are processed locally. HEIC uses the codecs installed on the system. See
   Windows, `~/.config/svelpix` on Linux, `~/Library/Application
   Support/svelpix` on macOS, or the folder named by `SVELPIX_CONFIG_DIR`.
 - **History.** For each processed file: date, interface (app, CLI or MCP),
-  profile, engine version, file paths, BLAKE3 fingerprints of the original
+  profile (for optimized copies also its custom settings), engine version,
+  file paths, BLAKE3 fingerprints of the original
   and the output, status, reason code and detail text, method, quality,
   score, sizes and the validation report. Never pixels, thumbnails or
   metadata values. Dry runs are not recorded. *Privacy mode*

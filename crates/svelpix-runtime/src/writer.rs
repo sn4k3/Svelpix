@@ -8,6 +8,7 @@
 //! 5. Commit with a no-clobber rename; never overwrite an existing file.
 //!    A name that is taken by a file with exactly these bytes is reused:
 //!    the temporary file is discarded and no numbered duplicate is made.
+//!    A copy of a copy takes the number after the highest one instead.
 //!
 //! Originals are never written. In-place replacement is not implemented in
 //! this gate (see docs/FILE_SAFETY.md).
@@ -19,6 +20,7 @@ use std::path::{Path, PathBuf};
 use svelpix_core::ReasonCode;
 
 use crate::discover::is_safe_relative;
+use crate::naming::CopyName;
 
 /// How to handle an existing file at the destination.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -80,6 +82,81 @@ pub fn write_output(
     collision: CollisionPolicy,
     precommit: impl FnOnce() -> Result<(), WriteFailure>,
 ) -> Result<Written, WriteFailure> {
+    write_named(
+        output_root,
+        relative,
+        bytes,
+        Names::Free(collision),
+        precommit,
+    )
+}
+
+/// Write a copy of a copy next to it: `photo-x001.jpg` for `photo-x.jpg`, or the
+/// number after the highest one of its series in that folder. A copy of the
+/// series with exactly these bytes is reused, as in [`write_output`].
+pub(crate) fn write_next_copy(
+    folder: &Path,
+    source: &CopyName<'_>,
+    suffix: &str,
+    bytes: &[u8],
+    precommit: impl FnOnce() -> Result<(), WriteFailure>,
+) -> Result<Written, WriteFailure> {
+    let names = Names::Series(source, suffix);
+    write_named(
+        folder,
+        Path::new(&source.numbered(1, source.digits)),
+        bytes,
+        names,
+        precommit,
+    )
+}
+
+/// How a free name is found.
+enum Names<'a> {
+    Free(CollisionPolicy),
+    /// The next number after every copy with this suffix.
+    Series(&'a CopyName<'a>, &'a str),
+}
+
+/// The next free name of a series, or a copy that already has these bytes.
+fn next_in_series(
+    folder: &Path,
+    source: &CopyName<'_>,
+    suffix: &str,
+    bytes: &[u8],
+) -> Result<Written, WriteFailure> {
+    let mut highest = source.number;
+    let mut digits = source.digits;
+    for entry in std::fs::read_dir(folder).map_err(|e| WriteFailure::io(&e))? {
+        let path = entry.map_err(|e| WriteFailure::io(&e))?.path();
+        let Some(copy) = CopyName::parse(&path, suffix).filter(|c| c.is_same_series(source)) else {
+            continue;
+        };
+        if same_content(&path, bytes) {
+            return Ok(Written {
+                path,
+                existing: true,
+            });
+        }
+        highest = highest.max(copy.number);
+        digits = digits.max(copy.digits);
+    }
+    let next = highest
+        .checked_add(1)
+        .ok_or_else(|| WriteFailure::new(ReasonCode::OutputCollision, "no copy number is left"))?;
+    Ok(Written {
+        path: folder.join(source.numbered(next, digits)),
+        existing: false,
+    })
+}
+
+fn write_named(
+    output_root: &Path,
+    relative: &Path,
+    bytes: &[u8],
+    names: Names<'_>,
+    precommit: impl FnOnce() -> Result<(), WriteFailure>,
+) -> Result<Written, WriteFailure> {
     if !is_safe_relative(relative) {
         return Err(WriteFailure::new(
             ReasonCode::PathNotAllowed,
@@ -129,6 +206,20 @@ pub fn write_output(
     let mut candidate = target.clone();
     let mut attempt = 0u32;
     loop {
+        if let Names::Series(source, suffix) = names {
+            // Looked up again after a collision: another worker or program
+            // may have just taken the number.
+            match next_in_series(&real_parent, source, suffix, bytes) {
+                Ok(next) if !next.existing => candidate = next.path,
+                found => {
+                    discard(tmp);
+                    return found.map(|w| Written {
+                        path: crate::paths::simplify(&w.path),
+                        ..w
+                    });
+                }
+            }
+        }
         match tmp.persist_noclobber(&candidate) {
             Ok(_) => {
                 return Ok(Written {
@@ -144,7 +235,9 @@ pub fn write_output(
                         existing: true,
                     });
                 }
-                if collision == CollisionPolicy::Fail || attempt >= MAX_RENAME_ATTEMPTS {
+                if matches!(names, Names::Free(CollisionPolicy::Fail))
+                    || attempt >= MAX_RENAME_ATTEMPTS
+                {
                     discard(e.file);
                     return Err(WriteFailure::new(
                         ReasonCode::OutputCollision,
