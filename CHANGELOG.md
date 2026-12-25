@@ -13,8 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1100 × 840 where space allows. Appearance can remember its size, open it
   maximized or show Optimize profiles in a dropdown, which a button beside
   **Optimization profile** also switches.
-- **Resize** and **Largest file size** are highlighted while they differ from
-  the default.
+- **Resize**, **Largest file size** and **Replace originals** are highlighted
+  while they differ from the default.
 - Integrations offers Explorer and user PATH controls on Windows. The MCP
   configuration includes folder pickers and optional read and replacement
   permissions, and can use the command name once it is in PATH.

@@ -299,7 +299,8 @@ an email that refuses larger files. Choose one of the sizes from 100 KB to
   `SIZE_LIMIT_NOT_MET` after their normal optimization.
 - The limit applies to copies, not to replaced originals.
 - The titles of **Resize** and **Largest file size** are highlighted, with an
-  icon, while a new size or a limit is in use.
+  icon, while a new size or a limit is in use. So is **Replace originals**
+  while it is on.
 
 ### Naming copies
 

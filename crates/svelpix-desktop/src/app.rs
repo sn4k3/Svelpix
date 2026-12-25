@@ -1623,22 +1623,29 @@ impl SvelpixApp {
                     .child(self.render_copy_limit(Worklist::Queue, cx))
                     .child(divider())
                     .child(section("settings-output"))
-                    .child(switch_row(
-                        self.t("replace-originals"),
-                        Switch::new("replace-originals")
-                            .checked(self.settings.replace_originals)
-                            .disabled(self.running.is_some())
-                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.replace_originals = *checked;
-                                // The backup choice is kept and shown again with
-                                // the switch; automatic replacement never resumes
-                                // by itself.
-                                this.settings.auto_replace = false;
-                                this.notice = None;
-                                this.save();
-                                cx.notify();
-                            })),
-                    ))
+                    .child({
+                        let on = self.settings.replace_originals;
+                        // Off, it looks like the labels of other switches.
+                        let title = self
+                            .option_title("replace-originals", on, cx)
+                            .when(!on, |title| title.font_weight(FontWeight::NORMAL));
+                        h_flex().gap_3().child(title.min_w_0().flex_1()).child(
+                            Switch::new("replace-originals")
+                                .checked(self.settings.replace_originals)
+                                .disabled(self.running.is_some())
+                                .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.settings.replace_originals = *checked;
+                                    // The backup choice is kept and shown again with
+                                    // the switch; automatic replacement never resumes
+                                    // by itself.
+                                    this.settings.auto_replace = false;
+                                    this.notice = None;
+                                    this.save();
+                                    cx.notify();
+                                }))
+                                .accessibility_label(self.t("replace-originals")),
+                        )
+                    })
                     .when(self.settings.replace_originals, |el| {
                         el.child(self.backup_controls(cx))
                     })
