@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = 構成にプログラムのファイル名だ�
 settings-mcp-warning = アシスタントは読み取れる元のファイルの置き換えを要求できます。検証済みのバックアップは保持されます。
 settings-mcp-warning-all = アシスタントはサーバーがアクセスできるすべてのファイルを読み取り、対応する形式の元のファイルの置き換えを要求できます。信頼できるクライアントにのみ、この権限を許可してください。
 notice-cli-path-failed = Windows の PATH を読み取りまたは更新できませんでした。
+settings-start-at-logon = Windows へのサインイン時に起動
+settings-start-at-logon-hint = Windows にサインインすると、{ $app } が最小化された状態でタスクバーに表示されます。
+settings-start-at-logon-error = Windows のスタートアップ設定を変更できませんでした。
+settings-start-at-logon-unavailable = Windows のスタートアップ設定を利用できません。

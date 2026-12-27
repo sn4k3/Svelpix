@@ -1,4 +1,4 @@
-//! Folder notifications and copy jobs belong to the primary desktop window.
+//! Folder notifications and their batches belong to the primary desktop window.
 //! Each folder has its own monitor and arrivals; their batches take turns.
 //! Neither notifications nor results enter the user's worklists.
 
@@ -8,9 +8,11 @@ use std::sync::atomic::AtomicBool;
 
 use svelpix_runtime::settings::WatchedFolder;
 use svelpix_runtime::watch::{
-    DestinationError, FolderScope, WatchSession, retain_watch_inputs, watch_available,
+    DestinationError, FolderScope, WatchOutput, WatchSession, retain_watch_inputs, watch_available,
 };
-use svelpix_runtime::{DiscoveredFile, FileResult, RunContext};
+use svelpix_runtime::{BackupMode, DiscoveredFile, FileResult, InPlace, JournalError, RunContext};
+
+use crate::job::{apply_retention, recycle_backup};
 
 // Small, so that the user's own work does not wait long.
 const BATCH_SIZE: usize = 16;
@@ -18,7 +20,7 @@ const RECENT_LIMIT: usize = 40;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
 enum Event {
-    Started(PathBuf),
+    Started(WatchOutput),
     Available(bool),
     Files(Vec<DiscoveredFile>),
     Problem(&'static str),
@@ -73,7 +75,7 @@ enum Report {
 }
 
 enum Completed {
-    Results(Vec<FileResult>, Option<String>),
+    Results(Vec<FileResult>, Outcome),
     Wait(&'static str),
 }
 
@@ -81,7 +83,8 @@ enum Completed {
 struct FolderWatch {
     scope: FolderScope,
     monitor: Option<Monitor>,
-    output: Option<PathBuf>,
+    /// Set once the monitor runs.
+    output: Option<WatchOutput>,
     available: Option<bool>,
     pending: BTreeMap<PathBuf, DiscoveredFile>,
     retry: Option<Task<()>>,
@@ -204,7 +207,7 @@ impl Watched {
     }
 
     /// The next batch: the folder with its output, and the files.
-    fn take_ready(&mut self, busy: bool) -> Option<(PathBuf, PathBuf, Vec<DiscoveredFile>)> {
+    fn take_ready(&mut self, busy: bool) -> Option<(PathBuf, WatchOutput, Vec<DiscoveredFile>)> {
         if busy || self.paused {
             return None;
         }
@@ -305,11 +308,11 @@ fn monitor(scope: &FolderScope, stop: &AtomicBool, events: &async_channel::Sende
 
 /// Run on a worker. The Explorer lock is kept until the history transaction
 /// finishes, so the next batch can see every completed result.
-fn copy(
+fn optimize(
     settings: &Settings,
     store: Option<SettingsStore>,
     folder: &Path,
-    output: PathBuf,
+    output: WatchOutput,
     files: Vec<DiscoveredFile>,
     control: &BatchControl,
     image_done: &(dyn Fn() + Sync),
@@ -328,14 +331,14 @@ fn copy(
         }
     };
     if control.cancel.load(Ordering::Relaxed) {
-        return Completed::Results(Vec::new(), None);
+        return Completed::Results(Vec::new(), Outcome::default());
     }
     let folders = &settings.watched_folders;
     let (Some(options), Some(scope)) = (
         folders.iter().find(|options| options.path == folder),
         FolderScope::new(folders, folder),
     ) else {
-        return Completed::Results(Vec::new(), None);
+        return Completed::Results(Vec::new(), Outcome::default());
     };
     let (current, config) = match scope.config() {
         Ok(current) => current,
@@ -350,14 +353,34 @@ fn copy(
         Err(error) => return Completed::Wait(request_error_key(error, false)),
     };
     request.files = files;
+    let mut in_place = None;
+    if options.replace_originals {
+        let Some(store) = &store else {
+            return Completed::Wait("replace-store-required");
+        };
+        match InPlace::with_backups(store) {
+            Ok(mut opened) => {
+                opened.backup_dir = settings.backup_directory_for(options.backup_mode, Some(store));
+                let opened = Arc::new(opened);
+                request.in_place = Some(Arc::clone(&opened));
+                in_place = Some(opened);
+            }
+            // Another process is replacing originals right now.
+            Err(JournalError::Busy) => return Completed::Wait("watch-waiting"),
+            Err(error) => {
+                log::warn!("replacing watched files: {error}");
+                return Completed::Wait("watch-replace-unavailable");
+            }
+        }
+    }
     retain_watch_inputs(&mut request, &config);
-    let mut history_error = None;
+    let mut outcome = Outcome::default();
     let mut history = store
         .filter(|_| settings.history.enabled)
         .and_then(|store| match History::open(&store.history_path()) {
             Ok(history) => Some(history),
             Err(error) => {
-                history_error = Some(error.to_string());
+                outcome.history_error = Some(error.to_string());
                 None
             }
         });
@@ -367,8 +390,29 @@ fn copy(
         privacy_mode: settings.history.privacy_mode,
     };
     let reoptimize = request.policy.reoptimize_copies;
-    let mut session = WatchSession::from_history(history.as_ref(), reoptimize, Some(folder));
-    let results = session.run(request, control, &|_| image_done());
+    let mut session = match &in_place {
+        Some(in_place) => {
+            match WatchSession::replacing(history.as_ref(), &in_place.journal, reoptimize, folder) {
+                Ok(session) => session,
+                Err(error) => {
+                    log::warn!("replacing watched files: {error}");
+                    return Completed::Wait("watch-replace-unavailable");
+                }
+            }
+        }
+        None => WatchSession::from_history(history.as_ref(), reoptimize, Some(folder)),
+    };
+    let mut results = session.run(request, control, &|_| image_done());
+    if let Some(in_place) = &in_place {
+        if options.backup_mode == BackupMode::Trash {
+            for result in &mut results {
+                if let Some(path) = recycle_backup(in_place, result) {
+                    outcome.recycle_failed = Some(path);
+                }
+            }
+        }
+        apply_retention(in_place, settings.backup_retention_days);
+    }
     if let Some(history) = &mut history
         && let Err(error) = WatchSession::record(
             history,
@@ -377,9 +421,9 @@ fn copy(
             Some(settings.history.retention_days),
         )
     {
-        history_error = Some(error.to_string());
+        outcome.history_error = Some(error.to_string());
     }
-    Completed::Results(results, history_error)
+    Completed::Results(results, outcome)
 }
 
 impl SvelpixApp {
@@ -520,7 +564,7 @@ impl SvelpixApp {
         if let Err(error) = std::thread::Builder::new()
             .name("svelpix-watch-batch".into())
             .spawn(move || {
-                let result = copy(
+                let result = optimize(
                     &settings,
                     store,
                     &worker_path,
@@ -534,7 +578,7 @@ impl SvelpixApp {
                 let _ = sender.try_send(Report::Finished(result));
             })
         {
-            log::warn!("starting watched copy job: {error}");
+            log::warn!("starting watched batch: {error}");
             self.defer_watched(path, files, "watch-start-failed", cx);
             return;
         }
@@ -593,7 +637,7 @@ impl SvelpixApp {
             return;
         };
         match completion {
-            Completed::Results(results, history_error) => {
+            Completed::Results(results, outcome) => {
                 self.batch_no += 1;
                 let mut model = QueueModel::default();
                 for result in results {
@@ -607,10 +651,16 @@ impl SvelpixApp {
                 if !model.is_empty() && matches!(self.page, Page::History | Page::Statistics) {
                     self.refresh_history_stats(cx);
                 }
-                if let Some(error) = history_error {
+                if let Some(error) = outcome.history_error {
                     self.notice = Some(
                         self.t_args("notice-history-unavailable", &[("error", Arg::from(error))]),
                     );
+                }
+                if let Some(path) = outcome.recycle_failed {
+                    self.notice = Some(self.t_args(
+                        "backup-trash-error",
+                        &[("path", Arg::from(path.display().to_string()))],
+                    ));
                 }
             }
             Completed::Wait(key) if !run.control.cancel.load(Ordering::Relaxed) => {
@@ -770,7 +820,18 @@ impl SvelpixApp {
         )
     }
 
-    /// One watched folder: what it does, then its switch, Edit and Remove.
+    /// Opens a folder in the file manager, or says that it is unavailable.
+    fn open_watched(&mut self, path: &Path, unavailable: &str, cx: &mut Context<Self>) {
+        if path.is_dir() {
+            cx.open_with_system(path);
+        } else {
+            self.notice = Some(format!("{}: {}", path.display(), self.t(unavailable)).into());
+            cx.notify();
+        }
+    }
+
+    /// One watched folder: what it does, then its switch and buttons to open
+    /// it, open its output (unless it replaces originals), edit it and remove it.
     fn render_watched_folder(&self, folder: &WatchedFolder, cx: &Context<Self>) -> gpui_kit::Div {
         let theme = cx.theme();
         let label = folder.path.display().to_string();
@@ -785,6 +846,13 @@ impl SvelpixApp {
             || self.t("label-output-not-set").to_string(),
             |path| path.display().to_string(),
         );
+        let replace = folder.replace_originals;
+        let target = if replace {
+            let backup = self.t(backups::label(folder.backup_mode));
+            format!("{} · {backup}", self.t("replace-originals"))
+        } else {
+            output.clone()
+        };
         let profile = convert::profile_label(&self.l10n, &folder.profile);
         let watch = self
             .watched
@@ -793,6 +861,9 @@ impl SvelpixApp {
             .find(|watch| watch.scope.path() == folder.path);
         let trouble = watch.and_then(FolderWatch::trouble);
         let (edit, remove) = (named("watch-edit-path"), named("watch-remove-path"));
+        let open = named("watch-open-path");
+        let open_output = self.t_args("watch-open-output", &[("path", Arg::from(output.clone()))]);
+        let (source, copies) = (folder.path.clone(), folder.output_dir.clone());
         h_flex()
             .gap_2()
             .child(
@@ -810,7 +881,7 @@ impl SvelpixApp {
                     .child(
                         div()
                             .text_color(theme.muted_foreground)
-                            .child(format!("{profile} → {output}")),
+                            .child(format!("{profile} → {target}")),
                     )
                     .when_some(trouble, |text, key| {
                         text.child(div().text_color(theme.warning).child(self.t(key)))
@@ -829,6 +900,33 @@ impl SvelpixApp {
                         this.change_watched(cx);
                     })),
             )
+            .child(
+                Button::new(id("open"))
+                    .small()
+                    .ghost()
+                    .icon(Icon::new(IconName::FolderOpen))
+                    .accessibility_label(open.clone())
+                    .tooltip(open)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.open_watched(&source, "watch-folder-unavailable", cx);
+                    })),
+            )
+            .when(!replace, |row| {
+                row.child(
+                    Button::new(id("open-output"))
+                        .small()
+                        .ghost()
+                        .icon(Icon::new(Symbol::FolderOutput))
+                        .disabled(copies.is_none())
+                        .accessibility_label(open_output.clone())
+                        .tooltip(open_output)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            if let Some(path) = &copies {
+                                this.open_watched(path, "watch-output-unavailable", cx);
+                            }
+                        })),
+                )
+            })
             .child(
                 Button::new(id("edit"))
                     .small()
@@ -1064,13 +1162,13 @@ mod tests {
 
     fn arrive(watched: &mut Watched, folder: &str, files: &[DiscoveredFile]) {
         let folder = watched.folder_mut(Path::new(folder)).expect("folder");
-        folder.output = Some("copies".into());
+        folder.output = Some(WatchOutput::Folder("copies".into()));
         for file in files {
             folder.pending.insert(file.path.clone(), file.clone());
         }
     }
 
-    fn names(batch: Option<(PathBuf, PathBuf, Vec<DiscoveredFile>)>) -> (String, Vec<String>) {
+    fn names(batch: Option<(PathBuf, WatchOutput, Vec<DiscoveredFile>)>) -> (String, Vec<String>) {
         let (folder, _, files) = batch.expect("batch");
         let text = |path: &Path| path.to_string_lossy().into_owned();
         (

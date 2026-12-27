@@ -138,7 +138,7 @@ See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits
 | --- | --- |
 | Desktop app | Drag and drop, add files or folders, queue, profiles, savings preview, largest file size, names and suffixes, pause and cancel, before/after preview, Inspect (properties, compression, tables and metadata of an image), statistics, history, replacement with backups, About with copyable system details |
 | File Explorer menu (Windows) | Right-click images or folders to compress or convert them with any profile, inspect an image, or add them to the app's lists. On by default with the installer; under **Show more options** on Windows 11 ([guide](docs/USER_GUIDE.md#right-click-menu-in-windows-file-explorer)) |
-| Watched folders | Optimize new images into a separate folder while the desktop app is open or minimized ([guide](docs/USER_GUIDE.md#watched-folders)) |
+| Watched folders | Optimize new images into a separate folder, or replace them with a backup, while the desktop app is open or minimized ([guide](docs/USER_GUIDE.md#watched-folders)) |
 | CLI | `inspect`, `optimize`, `export` (convert, resize, crop), `validate`, `benchmark`, `watch`, `history`, `journal`, `update`; text or JSON output |
 | Local history | SQLite, local only: recognizes earlier outputs, totals, retention, privacy mode, purge |
 | MCP server (stdio) | Inspect, validate, dry-run plan, optimize and export jobs (status, paged results, cancel); deny-by-default read, write and replace grants |

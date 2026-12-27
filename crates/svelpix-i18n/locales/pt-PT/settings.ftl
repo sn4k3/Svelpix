@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = Escreve apenas o nome do ficheiro do programa n
 settings-mcp-warning = O assistente pode pedir a substituição dos originais que consegue ler. São mantidas cópias de segurança verificadas.
 settings-mcp-warning-all = O assistente pode ler qualquer ficheiro a que o servidor tenha acesso e pedir a substituição dos originais suportados. Ative estas permissões apenas para um cliente de confiança.
 notice-cli-path-failed = Não foi possível ler ou atualizar o PATH do Windows.
+settings-start-at-logon = Iniciar ao entrar no Windows
+settings-start-at-logon-hint = { $app } abre minimizado na barra de tarefas quando inicia sessão no Windows.
+settings-start-at-logon-error = Não foi possível alterar a definição de arranque do Windows.
+settings-start-at-logon-unavailable = A definição de arranque do Windows não está disponível.

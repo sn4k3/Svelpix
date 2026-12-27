@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = Zet alleen de bestandsnaam van het programma in
 settings-mcp-warning = De assistent kan vragen om originelen te vervangen die hij kan lezen. Gecontroleerde back-ups blijven bewaard.
 settings-mcp-warning-all = De assistent kan elk bestand lezen waar de server toegang toe heeft en vragen om ondersteunde originelen te vervangen. Geef deze rechten alleen aan een vertrouwde client.
 notice-cli-path-failed = Kan het Windows-PATH niet lezen of bijwerken.
+settings-start-at-logon = Starten bij aanmelding bij Windows
+settings-start-at-logon-hint = { $app } wordt geminimaliseerd op de taakbalk geopend wanneer je je aanmeldt bij Windows.
+settings-start-at-logon-error = De opstartinstelling van Windows kon niet worden gewijzigd.
+settings-start-at-logon-unavailable = De opstartinstelling van Windows is niet beschikbaar.

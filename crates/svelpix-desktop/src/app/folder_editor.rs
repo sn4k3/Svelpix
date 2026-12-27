@@ -1,9 +1,12 @@
-//! The editor of one watched folder: where its copies go and the Optimize
+//! The editor of one watched folder: where its results go and the Optimize
 //! settings it uses. Changes are a draft until Save.
 
+use super::backups;
 use super::copy_options::{CopiesOf, CopyOptions};
 use super::profiles::Editor;
 use super::*;
+use gpui_kit::component::radio::{Radio, RadioGroup};
+use svelpix_runtime::BackupMode;
 use svelpix_runtime::naming;
 use svelpix_runtime::request::ProfileChoice;
 use svelpix_runtime::settings::WatchedFolder;
@@ -67,11 +70,15 @@ impl SvelpixApp {
     }
 
     pub(super) fn save_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let has_store = self.store.is_some();
         let Some(editor) = self.folder_editor_mut() else {
             return;
         };
         let name = editor.draft.name_pattern.trim();
-        editor.error = if editor.draft.output_dir.is_none() {
+        editor.error = if editor.draft.replace_originals {
+            // The name applies to copies only.
+            (!has_store).then_some("replace-store-required")
+        } else if editor.draft.output_dir.is_none() {
             Some("watch-output-required")
         } else if !name.is_empty() && !naming::is_valid_pattern(name) {
             Some("copy-name-invalid")
@@ -157,11 +164,20 @@ impl SvelpixApp {
                 folder.reoptimize_copies,
                 |f, on| f.reoptimize_copies = on,
             ),
-            row(
-                "settings-unsigned-copies",
-                folder.unsigned_copies,
-                |f, on| f.unsigned_copies = on,
-            ),
+            // Copies and replaced originals have separate opt-ins.
+            if folder.replace_originals {
+                row(
+                    "settings-unsigned-in-place",
+                    folder.unsigned_in_place,
+                    |f, on| f.unsigned_in_place = on,
+                )
+            } else {
+                row(
+                    "settings-unsigned-copies",
+                    folder.unsigned_copies,
+                    |f, on| f.unsigned_copies = on,
+                )
+            },
             row("settings-discard-hdr", folder.discard_hdr, |f, on| {
                 f.discard_hdr = on
             }),
@@ -195,6 +211,86 @@ impl SvelpixApp {
         })
     }
 
+    /// Replace the originals, with what happens to them, or the output folder.
+    fn folder_output(&self, folder: &WatchedFolder, cx: &Context<Self>) -> gpui_kit::Div {
+        let theme = cx.theme();
+        let muted = |text: SharedString| {
+            div()
+                .text_sm()
+                .text_color(theme.muted_foreground)
+                .child(text)
+        };
+        let section = v_flex().gap_2().child(switch_row(
+            self.t("replace-originals"),
+            Switch::new("folder-replace")
+                .checked(folder.replace_originals)
+                .accessibility_label(self.t("replace-originals"))
+                .on_change(cx.listener(|this, on: &bool, _, cx| {
+                    if let Some(editor) = this.folder_editor_mut() {
+                        editor.draft.replace_originals = *on;
+                        editor.error = None;
+                        cx.notify();
+                    }
+                })),
+        ));
+        if !folder.replace_originals {
+            let output = folder.output_dir.as_ref().map_or_else(
+                || self.t("label-output-not-set"),
+                |path| path.display().to_string().into(),
+            );
+            return section
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.t("watch-output-folder")),
+                )
+                .child(muted(output))
+                .child(
+                    h_flex().child(
+                        Button::new("folder-output")
+                            .small()
+                            .outline()
+                            .label(self.t("action-choose-output"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pick_folder_output(cx);
+                            })),
+                    ),
+                );
+        }
+        let mode = folder.backup_mode;
+        let group = RadioGroup::vertical("folder-backup-mode")
+            .selected_index(backups::MODES.iter().position(|m| *m == mode))
+            .children(
+                backups::MODES
+                    .map(|m| Radio::new(backups::label(m)).label(self.t(backups::label(m)))),
+            )
+            .on_change(cx.listener(|this, index: &usize, _, cx| {
+                if let (Some(editor), Some(mode)) =
+                    (this.folder_editor_mut(), backups::MODES.get(*index))
+                {
+                    editor.draft.backup_mode = *mode;
+                    cx.notify();
+                }
+            }));
+        let location = self
+            .settings
+            .backup_directory_for(mode, self.store.as_ref())
+            .filter(|_| mode == BackupMode::Folder);
+        section
+            .child(group)
+            .when_some(location, |el, path| {
+                el.child(muted(path.display().to_string().into()))
+            })
+            .child(match mode {
+                BackupMode::Folder => muted(self.t("watch-replace-hint")),
+                BackupMode::Trash => muted(self.t("backup-trash-hint")),
+                BackupMode::None => {
+                    muted(self.t("watch-replace-no-backup")).text_color(theme.danger)
+                }
+            })
+    }
+
     pub(super) fn render_folder_editor(
         &self,
         editor: &FolderEditor,
@@ -214,10 +310,7 @@ impl SvelpixApp {
                 .text_color(theme.muted_foreground)
                 .child(text)
         };
-        let output = folder.output_dir.as_ref().map_or_else(
-            || self.t("label-output-not-set"),
-            |path| path.display().to_string().into(),
-        );
+        let replacing = folder.replace_originals;
         let profiles = self
             .settings
             .profile_choices()
@@ -260,37 +353,24 @@ impl SvelpixApp {
             .flex_1()
             .min_w(rems(20.))
             .gap_4()
-            .child(
-                v_flex()
-                    .gap_1()
-                    .child(heading("watch-output-folder"))
-                    .child(muted(output))
-                    .child(
-                        h_flex().child(
-                            Button::new("folder-output")
-                                .small()
-                                .outline()
-                                .label(self.t("action-choose-output"))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.pick_folder_output(cx);
-                                })),
-                        ),
-                    ),
-            )
+            .child(self.folder_output(folder, cx))
             .child(
                 v_flex()
                     .gap_2()
                     .child(heading("label-profile"))
                     .child(profile),
             )
-            .child(
-                v_flex()
-                    .gap_2()
-                    .child(heading("label-resize"))
-                    .child(resize),
-            )
-            .child(self.render_copy_limit(CopiesOf::Folder, cx))
-            .child(self.render_name_pattern(CopiesOf::Folder, "jpg", cx));
+            // Resizing, the size limit and names apply to copies only.
+            .when(!replacing, |el| {
+                el.child(
+                    v_flex()
+                        .gap_2()
+                        .child(heading("label-resize"))
+                        .child(resize),
+                )
+                .child(self.render_copy_limit(CopiesOf::Folder, cx))
+                .child(self.render_name_pattern(CopiesOf::Folder, "jpg", cx))
+            });
         let switches = v_flex()
             .flex_1()
             .min_w(rems(20.))

@@ -307,6 +307,8 @@ pub struct SvelpixApp {
     _explorer_errors: Task<()>,
     #[cfg(windows)]
     pinned: bool,
+    #[cfg(windows)]
+    start_at_logon: std::io::Result<bool>,
     language: settings::LanguagePicker,
     notice: Option<SharedString>,
     /// The notice the dismiss timer belongs to.
@@ -643,6 +645,8 @@ impl SvelpixApp {
             _explorer_errors: explorer_errors,
             #[cfg(windows)]
             pinned: false,
+            #[cfg(windows)]
+            start_at_logon: crate::logon_startup::enabled(),
             language,
             notice,
             notice_shown: None,

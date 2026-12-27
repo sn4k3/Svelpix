@@ -32,6 +32,8 @@ pub struct Launch {
     pub open: Open,
     /// Localized message to show with the files.
     pub notice: Option<String>,
+    #[serde(default)]
+    pub start_minimized: bool,
 }
 
 pub struct Instance {
@@ -80,6 +82,9 @@ fn acquire_in(
         Ok(()) => {}
         Err(TryLockError::Error(error)) => return Err(error),
         Err(TryLockError::WouldBlock) => {
+            if launch.start_minimized {
+                return Ok(None);
+            }
             let mut name = String::new();
             gate.read_to_string(&mut name)?;
             if !name.starts_with("launch-") || Path::new(&name).file_name() != Some(name.as_ref()) {
@@ -168,7 +173,15 @@ mod tests {
             paths: vec!["férias 01.jpg".into()],
             open: Open::Convert,
             notice: Some("é".into()),
+            ..Launch::default()
         };
+        assert!(
+            start(&Launch {
+                start_minimized: true,
+                ..Launch::default()
+            })?
+            .is_none()
+        );
         for launch in [photos, Launch::default()] {
             assert!(start(&launch)?.is_none());
             let deadline = Instant::now() + Duration::from_secs(8);

@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = 在設定中只寫入程式的檔案名稱。�
 settings-mcp-warning = 助理可以要求取代它能讀取的原始檔。已驗證的備份會保留。
 settings-mcp-warning-all = 助理可以讀取伺服器可存取的任何檔案，並要求取代支援的原始檔。請只將這些權限授予信任的用戶端。
 notice-cli-path-failed = 無法讀取或更新 Windows PATH。
+settings-start-at-logon = 登入 Windows 時啟動
+settings-start-at-logon-hint = 登入 Windows 時，{ $app } 會以最小化狀態啟動並顯示在工作列上。
+settings-start-at-logon-error = 無法變更 Windows 啟動設定。
+settings-start-at-logon-unavailable = Windows 啟動設定無法使用。

@@ -22,6 +22,7 @@ icon_assets!(
         Coffee,
         Download,
         FoldVertical,
+        FolderOutput,
         FolderPlus,
         FolderSync,
         HandHeart,

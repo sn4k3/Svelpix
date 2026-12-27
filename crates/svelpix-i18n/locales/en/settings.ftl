@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = Writes only the program’s file name in the co
 settings-mcp-warning = The assistant can request replacement of originals it can read. Verified backups are kept.
 settings-mcp-warning-all = The assistant can read any file the server can access and request replacement of supported originals. Enable these permissions only for a client you trust.
 notice-cli-path-failed = Could not read or update your Windows PATH.
+settings-start-at-logon = Start at Windows sign-in
+settings-start-at-logon-hint = { $app } opens minimized on the taskbar when you sign in to Windows.
+settings-start-at-logon-error = Could not change the Windows startup setting.
+settings-start-at-logon-unavailable = The Windows startup setting is unavailable.

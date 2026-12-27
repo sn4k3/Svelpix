@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = Schreibt nur den Dateinamen des Programms in di
 settings-mcp-warning = Der Assistent kann das Ersetzen von Originalen anfordern, die er lesen kann. Geprüfte Sicherungen bleiben erhalten.
 settings-mcp-warning-all = Der Assistent kann alle für den Server zugänglichen Dateien lesen und das Ersetzen unterstützter Originale anfordern. Erteilen Sie diese Berechtigungen nur einem vertrauenswürdigen Client.
 notice-cli-path-failed = Der Windows-PATH konnte nicht gelesen oder aktualisiert werden.
+settings-start-at-logon = Bei der Windows-Anmeldung starten
+settings-start-at-logon-hint = { $app } startet bei der Windows-Anmeldung minimiert in der Taskleiste.
+settings-start-at-logon-error = Die Windows-Starteinstellung konnte nicht geändert werden.
+settings-start-at-logon-unavailable = Die Windows-Starteinstellung ist nicht verfügbar.

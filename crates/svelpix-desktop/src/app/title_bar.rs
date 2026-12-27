@@ -105,6 +105,8 @@ impl SvelpixApp {
                 "window-pin"
             });
             controls
+                // Pin acts on the window, so it groups with the window buttons.
+                .child(div().w(px(1.)).h_5().bg(theme.border))
                 .child(
                     Button::new("pin-window")
                         .ghost()
@@ -126,7 +128,6 @@ impl SvelpixApp {
                             cx.notify();
                         })),
                 )
-                .child(div().w(px(1.)).h_5().bg(theme.border))
         };
         bar.on_close_window(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
             .child(controls)

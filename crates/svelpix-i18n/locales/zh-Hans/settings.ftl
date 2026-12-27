@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = 在配置中只写入程序的文件名。仅�
 settings-mcp-warning = 助手可以请求替换它能读取的原文件。经过验证的备份会保留。
 settings-mcp-warning-all = 助手可以读取服务器可访问的任意文件，并请求替换受支持的原文件。请仅向可信客户端授予这些权限。
 notice-cli-path-failed = 无法读取或更新 Windows PATH。
+settings-start-at-logon = 登录 Windows 时启动
+settings-start-at-logon-hint = 登录 Windows 时，{ $app } 会以最小化状态启动并显示在任务栏上。
+settings-start-at-logon-error = 无法更改 Windows 启动设置。
+settings-start-at-logon-unavailable = Windows 启动设置不可用。

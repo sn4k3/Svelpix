@@ -594,10 +594,23 @@ impl History {
     /// Like [`Self::processed_sources`], for sources inside `folder`. Sources
     /// recorded without a path (private history) count as well.
     pub fn processed_sources_in(&self, folder: &Path) -> Result<HashSet<String>, HistoryError> {
-        let mut stmt = self.conn.prepare(
+        self.sources_in(folder, "'optimized', 'exported', 'skipped'")
+    }
+
+    /// Only the sources of [`Self::processed_sources_in`] that were skipped.
+    pub fn skipped_sources_in(&self, folder: &Path) -> Result<HashSet<String>, HistoryError> {
+        self.sources_in(folder, "'skipped'")
+    }
+
+    fn sources_in(
+        &self,
+        folder: &Path,
+        statuses: &'static str,
+    ) -> Result<HashSet<String>, HistoryError> {
+        let mut stmt = self.conn.prepare(&format!(
             "SELECT DISTINCT source_hash, source_path FROM files
-             WHERE source_hash IS NOT NULL AND status IN ('optimized', 'exported', 'skipped')",
-        )?;
+             WHERE source_hash IS NOT NULL AND status IN ({statuses})",
+        ))?;
         let rows = stmt.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
         })?;

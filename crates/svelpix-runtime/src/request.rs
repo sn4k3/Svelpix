@@ -12,6 +12,7 @@ use crate::settings::{
     BackupMode, ConvertDestination, ConvertSettings, CopyDestination, Settings, SettingsStore,
     WatchedFolder, backup_folder_name, default_copy_suffix,
 };
+use crate::watch::WatchOutput;
 use crate::{BatchRequest, CollisionPolicy, DiscoveryFilter, Operation};
 
 /// The built-in profiles in the order every list shows them.
@@ -167,8 +168,17 @@ impl Settings {
 
     /// Where replaced originals are backed up, or `None` without backups.
     pub fn backup_directory(&self, store: Option<&SettingsStore>) -> Option<PathBuf> {
+        self.backup_directory_for(self.backup_mode, store)
+    }
+
+    /// The same for `mode`: a watched folder has its own.
+    pub fn backup_directory_for(
+        &self,
+        mode: BackupMode,
+        store: Option<&SettingsStore>,
+    ) -> Option<PathBuf> {
         let local = || store.map(SettingsStore::backup_dir);
-        match self.backup_mode {
+        match mode {
             BackupMode::None => None,
             BackupMode::Trash => local(),
             BackupMode::Folder => self
@@ -256,21 +266,27 @@ impl Settings {
         Ok(req)
     }
 
-    /// Copies of inputs already discovered in a watched folder, with that
-    /// folder's settings. Limits shared by every batch still apply.
+    /// Inputs already discovered in a watched folder, with that folder's
+    /// settings. Limits shared by every batch still apply. To replace them the
+    /// caller must also set `BatchRequest::in_place`; without it nothing is
+    /// written.
     pub fn watched_request(
         &self,
         folder: &WatchedFolder,
-        output_dir: PathBuf,
+        output: WatchOutput,
     ) -> Result<BatchRequest, RequestError> {
         let folder = folder.clone();
         let profile = self
             .resolve_profile(&folder.profile)
             .unwrap_or(self.profile);
+        let (replace_originals, output_dir) = match output {
+            WatchOutput::Folder(path) => (false, Some(path)),
+            WatchOutput::Replace => (true, None),
+        };
         let settings = Self {
-            replace_originals: false,
+            replace_originals,
             copy_destination: CopyDestination::Folder,
-            output_dir: Some(output_dir),
+            output_dir,
             active_custom: match folder.profile {
                 ProfileChoice::Custom(name) => Some(name),
                 ProfileChoice::Builtin(_) => None,
@@ -286,6 +302,7 @@ impl Settings {
             skip_externally_optimized: folder.skip_externally_optimized,
             reoptimize_copies: folder.reoptimize_copies,
             unsigned_copies: folder.unsigned_copies,
+            unsigned_in_place: folder.unsigned_in_place,
             ..self.clone()
         };
         settings.optimize_request(Vec::new(), profile)
@@ -543,7 +560,9 @@ mod tests {
             name_pattern: "-web".into(),
             ..s.watched_folder("in".into())
         };
-        let req = s.watched_request(&folder, "out".into()).expect("request");
+        let req = s
+            .watched_request(&folder, WatchOutput::Folder("out".into()))
+            .expect("request");
         assert_eq!(req.output_dir, Some("out".into()));
         assert_eq!(req.name_pattern.as_deref(), Some("-web"));
         assert_eq!(req.profile_name.as_deref(), Some("Web"));

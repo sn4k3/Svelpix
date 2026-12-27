@@ -96,10 +96,10 @@ update, the menu returns when the app starts.
 ## Watched folders
 
 Open **Settings → Watched folders** and select **Add folder…**. Choose where
-its copies go and check its settings, then select **Add folder…** again. Each
-folder has its own:
+its copies go, or turn on **Replace originals**, and check its settings. Then
+select **Add folder…** again. Each folder has its own:
 
-- output folder,
+- output folder, or **Replace originals** (off) with its backup choice,
 - **Include subfolders** (on) and **Also process images already in the
   folder** (off),
 - optimization profile, resize, largest file size and name,
@@ -109,16 +109,26 @@ A new folder starts with the current Optimize settings. Later changes in
 Optimize do not affect it. Formats, minimum savings, excluded names and the
 number of photos at once are shared with Optimize.
 
-In the list, the switch turns one folder on or off, the pencil edits it and
-the trash can removes it from the list after a confirmation. Removing a folder
-never deletes files.
+In the list, the switch turns one folder on or off. The open folder icon opens
+the watched folder and the folder with an arrow opens its output folder. A
+folder that replaces originals has no output folder to open. The pencil edits the settings and the trash can removes the folder from the list
+after a confirmation. Removing a folder never deletes files.
 
-The app waits for new files to settle. Copies always go to the folder's output
-folder, even when **Replace originals** is on. The output folder can be inside
-a watched folder and is excluded from monitoring. It cannot be the same as a
+The app waits for new files to settle. Each folder uses its own **Replace
+originals** switch; the one in Optimize does not affect it. While the switch is
+off, copies go to the output folder. The output folder can be inside a watched folder and is excluded from monitoring. It cannot be the same as a
 watched folder or contain one. When one watched folder is inside another, its
 images use its own settings only. Turn it off to leave them to the outer
 folder.
+
+With **Replace originals** on, each new image is replaced as soon as it has
+settled, if its optimized version is smaller. No confirmation is shown. By
+default a verified backup is saved first, in the backup folder chosen in
+Optimize. You can send the backup to the trash instead, or keep none. Resize,
+largest file size and name apply to copies only. Replaced images are not
+optimized again, and neither are originals you restore from a backup. Copies in
+the output folder the watched folder used before are left alone. See
+[Backups and recovery](#backups-and-recovery).
 
 Images already in a folder are left alone unless you choose to include them,
 also when the folder is on a drive that you connect later. Images added to a
@@ -808,8 +818,11 @@ shown disabled.
   twelve available languages. **Theme**: *System* follows the system light/dark
   mode while the app runs; *Light* and *Dark* override it. Changes apply
   immediately. **Save and restore window size** remembers the main window's
-  last size and whether it was maximized. **Start maximized** always opens it
-  maximized. **Show profiles in a dropdown** changes the profile selector in
+  last size and whether it was maximized. **Start maximized** opens it
+  maximized on a normal launch. On Windows, **Start at Windows sign-in** is
+  off by default. Turn it on to open the app minimized on the taskbar when
+  you sign in to your Windows account.
+  **Show profiles in a dropdown** changes the profile selector in
   Optimize, as does the button beside **Optimization profile**. These three options are off by default.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and three opt-in output

@@ -290,8 +290,8 @@ impl ConvertSettings {
     }
 }
 
-/// A folder the desktop app watches, with its own Optimize settings. Copies
-/// only: originals are never replaced here.
+/// A folder the desktop app watches, with its own Optimize settings. It
+/// writes copies to `output_dir` unless `replace_originals` is set.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WatchedFolder {
@@ -300,7 +300,13 @@ pub struct WatchedFolder {
     pub recursive: bool,
     /// Also process images already there when watching starts.
     pub initial_scan: bool,
+    /// Kept, but not written to, while originals are replaced.
     pub output_dir: Option<PathBuf>,
+    /// Replace each image instead of writing a copy (explicit opt-in, never
+    /// taken from the Optimize settings).
+    pub replace_originals: bool,
+    /// What happens to the originals this folder replaces.
+    pub backup_mode: BackupMode,
     pub max_copy_bytes: Option<u64>,
     pub name_pattern: String,
     pub strip_metadata: bool,
@@ -311,6 +317,8 @@ pub struct WatchedFolder {
     pub skip_externally_optimized: bool,
     pub reoptimize_copies: bool,
     pub unsigned_copies: bool,
+    /// Like [`Settings::unsigned_in_place`], for this folder.
+    pub unsigned_in_place: bool,
     pub profile: ProfileChoice,
     pub resize: Option<ResizeChoice>,
 }
@@ -638,6 +646,8 @@ impl Settings {
             recursive: true,
             initial_scan: false,
             output_dir: None,
+            replace_originals: false,
+            backup_mode: BackupMode::Folder,
             max_copy_bytes: self.max_copy_bytes,
             name_pattern: self.name_pattern.clone(),
             strip_metadata: self.strip_metadata,
@@ -648,6 +658,7 @@ impl Settings {
             skip_externally_optimized: self.skip_externally_optimized,
             reoptimize_copies: self.reoptimize_copies,
             unsigned_copies: self.unsigned_copies,
+            unsigned_in_place: false,
             profile: self
                 .active_custom
                 .clone()
@@ -1386,6 +1397,8 @@ mod tests {
         settings.watched_folders = vec![
             WatchedFolder {
                 output_dir: Some(dir.path().join("Optimized")),
+                replace_originals: true,
+                backup_mode: BackupMode::Trash,
                 recursive: false,
                 initial_scan: true,
                 max_copy_bytes: Some(2_000_000),
@@ -1427,6 +1440,7 @@ mod tests {
         };
         assert_eq!((a.path.to_str(), b.path.to_str()), (Some("a"), Some("b")));
         assert!(a.enabled && !a.recursive && a.strip_location);
+        assert!(!a.replace_originals);
         assert_eq!(a.output_dir, Some("out".into()));
         assert_eq!(a.profile, ProfileChoice::Builtin(Profile::Lossless));
     }

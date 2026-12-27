@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Ko-fi** in the Help menu, under **Donate**.
 - **Watched folders** in desktop Settings. Optimize incoming images while the
   app is open or minimized. Each folder has its own switch, output folder,
-  profile and other Optimize settings.
+  profile and other Optimize settings, and can replace originals, with a
+  backup, instead of writing copies.
 - Profile dropdowns show each profile's icon.
 
 ### Fixed

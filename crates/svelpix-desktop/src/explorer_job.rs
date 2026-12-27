@@ -67,6 +67,7 @@ pub fn handle(request: &Path) -> io::Result<Option<Launch>> {
             paths: request.paths.clone(),
             open,
             notice: notice.map(|key| l10n.t(key)),
+            ..Launch::default()
         }))
     };
     let (open, choice) = match &command {

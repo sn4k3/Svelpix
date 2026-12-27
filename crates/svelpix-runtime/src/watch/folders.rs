@@ -8,6 +8,15 @@ use super::session::resolve_root;
 use super::{DestinationError, WatchConfig, copy_destination, path_under};
 use crate::settings::WatchedFolder;
 
+/// Where the results of a watched folder go.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchOutput {
+    /// Copies, in this resolved folder.
+    Folder(PathBuf),
+    /// Over the originals.
+    Replace,
+}
+
 /// What decides which images belong to one watched folder. While it stays
 /// equal, a running monitor stays valid.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -15,10 +24,13 @@ pub struct FolderScope {
     path: PathBuf,
     recursive: bool,
     initial_scan: bool,
+    /// Where copies go; `None` also while originals are replaced.
     output_dir: Option<PathBuf>,
+    replace: bool,
     /// The other enabled folders, and whether each comes earlier in the list.
     others: Vec<(PathBuf, bool)>,
-    /// Output folders of the other entries, also of disabled ones.
+    /// Output folders of the other entries, also of disabled ones, and the
+    /// one this folder used before it replaced originals.
     outputs: Vec<PathBuf>,
 }
 
@@ -32,12 +44,20 @@ impl FolderScope {
             path: folder.path.clone(),
             recursive: folder.recursive,
             initial_scan: folder.initial_scan,
-            output_dir: folder.output_dir.clone(),
+            output_dir: folder
+                .output_dir
+                .clone()
+                .filter(|_| !folder.replace_originals),
+            replace: folder.replace_originals,
             others: others()
                 .filter(|(_, f)| f.enabled)
                 .map(|(i, f)| (f.path.clone(), i < at))
                 .collect(),
-            outputs: others().filter_map(|(_, f)| f.output_dir.clone()).collect(),
+            outputs: others()
+                .map(|(_, f)| f)
+                .chain(folder.replace_originals.then_some(folder))
+                .filter_map(|f| f.output_dir.clone())
+                .collect(),
         })
     }
 
@@ -61,17 +81,24 @@ impl FolderScope {
         &self.path
     }
 
-    /// The resolved output folder and what to monitor.
-    pub fn config(&self) -> Result<(PathBuf, WatchConfig), DestinationError> {
+    /// Where results go and what to monitor.
+    pub fn config(&self) -> Result<(WatchOutput, WatchConfig), DestinationError> {
         let roots: Vec<_> = std::iter::once(&self.path)
             .chain(self.others.iter().map(|(path, _)| path))
             .cloned()
             .collect();
-        let output = copy_destination(self.output_dir.as_deref(), &roots)?;
+        let output = if self.replace {
+            WatchOutput::Replace
+        } else {
+            WatchOutput::Folder(copy_destination(self.output_dir.as_deref(), &roots)?)
+        };
         let resolve = |path: &PathBuf| resolve_root(path).unwrap_or_else(|| path.clone());
         let own = resolve(&self.path);
         let sources: Vec<_> = roots.iter().map(resolve).collect();
-        let mut exclude = vec![output.clone()];
+        let mut exclude = match &output {
+            WatchOutput::Folder(path) => vec![path.clone()],
+            WatchOutput::Replace => Vec::new(),
+        };
         // An output that contains a watched folder is refused, not excluded.
         exclude.extend(self.outputs.iter().map(resolve).filter(|output| {
             sources
@@ -152,6 +179,31 @@ mod tests {
             taken(&folders, &root),
             [["a.jpg", "b.jpg"], ["a.jpg", "b.jpg"]]
         );
+    }
+
+    #[test]
+    fn a_replacing_folder_needs_no_output_and_leaves_its_earlier_copies() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let root = dir.path().join("photos");
+        let copies = root.join("copies");
+        std::fs::create_dir_all(&copies).expect("folders");
+        let mut folder = Settings::default().watched_folder(root.clone());
+        let config = |folder: &WatchedFolder| {
+            FolderScope::new(std::slice::from_ref(folder), &root)
+                .expect("enabled")
+                .related()
+                .config()
+        };
+        assert_eq!(config(&folder).err(), Some(DestinationError::Missing));
+        folder.replace_originals = true;
+        let (output, watched) = config(&folder).expect("config");
+        assert_eq!(output, WatchOutput::Replace);
+        assert!(watched.exclude.is_empty());
+        folder.output_dir = Some(copies.clone());
+        let (output, watched) = config(&folder).expect("config");
+        assert_eq!(output, WatchOutput::Replace);
+        let copies = crate::paths::resolve(&copies).expect("resolve");
+        assert_eq!(watched.exclude, [copies]);
     }
 
     #[test]

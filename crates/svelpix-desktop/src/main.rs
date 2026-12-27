@@ -13,6 +13,8 @@ mod inspector;
 mod instance;
 mod job;
 mod logging;
+#[cfg(windows)]
+mod logon_startup;
 mod model;
 mod preview;
 mod rows;
@@ -38,6 +40,10 @@ fn main() -> std::io::Result<()> {
     let launch = {
         let args: Vec<_> = args.collect();
         match args.as_slice() {
+            [flag] if flag == logon_startup::ARG => Launch {
+                start_minimized: true,
+                ..Launch::default()
+            },
             [flag, request] if flag == svelpix_shell::REQUEST_ARG => {
                 match explorer_job::handle(request.as_ref())? {
                     // The click was for the app itself.
@@ -129,6 +135,7 @@ fn main() -> std::io::Result<()> {
             },
         );
         let options = WindowOptions {
+            focus: !launch.start_minimized,
             app_id: Some(svelpix_core::identity::app_id().to_owned()),
             #[cfg(target_os = "linux")]
             icon: Some(std::sync::Arc::new(
@@ -149,6 +156,10 @@ fn main() -> std::io::Result<()> {
             ..TitleBar::window_options()
         };
         gpui_kit::open_window(options, cx, move |window, cx| {
+            if launch.start_minimized {
+                // Queue minimization before Windows shows the first frame.
+                window.minimize_window();
+            }
             cx.new(|cx| {
                 let app =
                     app::SvelpixApp::new(settings, store, recovered, launch, requests, window, cx);

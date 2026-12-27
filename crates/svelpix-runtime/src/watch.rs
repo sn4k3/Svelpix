@@ -29,7 +29,7 @@ use crate::discover::{DiscoveredFile, MAX_DEPTH, has_image_extension, is_safe_re
 
 mod folders;
 mod session;
-pub use folders::FolderScope;
+pub use folders::{FolderScope, WatchOutput};
 pub use session::{DestinationError, WatchSession, copy_destination, retain_watch_inputs};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
@@ -839,9 +839,10 @@ mod tests {
     #[test]
     fn retries_locked_file_without_another_event() {
         let dir = tempfile::tempdir().expect("tmp");
-        let cfg = config(dir.path().to_path_buf());
+        let root = crate::paths::resolve(dir.path()).expect("root");
+        let cfg = config(root.clone());
         let mut tracker = tracker(&cfg);
-        let path = dir.path().join("photo.jpg");
+        let path = root.join("photo.jpg");
         photo(&path);
         apply_event(&mut tracker, EventKind::Create(CreateKind::File), path);
 

@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = Écrit seulement le nom de fichier du programme
 settings-mcp-warning = L’assistant peut demander le remplacement des originaux qu’il peut lire. Des sauvegardes vérifiées sont conservées.
 settings-mcp-warning-all = L’assistant peut lire tout fichier accessible au serveur et demander le remplacement des originaux pris en charge. Activez ces autorisations uniquement pour un client de confiance.
 notice-cli-path-failed = Impossible de lire ou de mettre à jour le PATH Windows.
+settings-start-at-logon = Démarrer à l’ouverture de session Windows
+settings-start-at-logon-hint = { $app } démarre réduit dans la barre des tâches à l’ouverture de votre session Windows.
+settings-start-at-logon-error = Impossible de modifier le paramètre de démarrage de Windows.
+settings-start-at-logon-unavailable = Le paramètre de démarrage de Windows est indisponible.

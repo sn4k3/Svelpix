@@ -8,7 +8,10 @@ use std::sync::{Arc, Mutex};
 
 use super::{WatchConfig, is_directory, path_under};
 use crate::history::{HistoryError, unix_now};
-use crate::{BatchControl, BatchEvent, BatchRequest, FileResult, FileStatus, History, RunContext};
+use crate::{
+    BatchControl, BatchEvent, BatchRequest, FileResult, FileStatus, History, Journal, JournalError,
+    RunContext,
+};
 
 /// History known to a watch run. An interactive caller can reload this at
 /// batch start to pick up work done since the preceding watch batch.
@@ -28,12 +31,40 @@ impl WatchSession {
         folder: Option<&Path>,
     ) -> Self {
         let folder = folder.map(|path| resolve_root(path).unwrap_or_else(|| path.to_path_buf()));
-        let mut processed = history
+        let processed = history
             .and_then(|h| match &folder {
                 Some(folder) => h.processed_sources_in(folder).ok(),
                 None => h.processed_sources().ok(),
             })
             .unwrap_or_default();
+        Self::with_processed(processed, history, reoptimize_copies)
+    }
+
+    /// For a folder whose originals are replaced. An image that was optimized
+    /// before is taken again when it returns, because the new file is still
+    /// the original. What the journal put in place is not, even without a
+    /// history: each result arrives as a changed file, and taking it again
+    /// would lose quality every time. Neither is an original the user restored.
+    pub fn replacing(
+        history: Option<&History>,
+        journal: &Journal,
+        reoptimize_copies: bool,
+        folder: &Path,
+    ) -> Result<Self, JournalError> {
+        let folder = resolve_root(folder).unwrap_or_else(|| folder.to_path_buf());
+        let skipped = history
+            .and_then(|h| h.skipped_sources_in(&folder).ok())
+            .unwrap_or_default();
+        let mut session = Self::with_processed(skipped, history, reoptimize_copies);
+        session.processed.extend(journal.settled_files()?);
+        Ok(session)
+    }
+
+    fn with_processed(
+        mut processed: HashSet<String>,
+        history: Option<&History>,
+        reoptimize_copies: bool,
+    ) -> Self {
         let outputs = history
             .and_then(|h| h.known_outputs().ok())
             .unwrap_or_default();
@@ -159,20 +190,32 @@ pub fn copy_destination(
 }
 
 /// Recheck the resolved exclusion just before handing inputs to the writer.
-/// A watched path that has moved, or now resolves into the output, is ignored.
+/// A watched path that has moved, or now resolves into the output, is ignored,
+/// and so are backups of replaced originals, wherever they were chosen to be.
 pub fn retain_watch_inputs(request: &mut BatchRequest, cfg: &WatchConfig) {
     let roots: Vec<_> = cfg
         .roots
         .iter()
         .filter_map(|root| crate::paths::resolve(root).ok())
         .collect();
+    let journal = request
+        .in_place
+        .as_ref()
+        .and_then(|in_place| in_place.journal.dir())
+        .map(|dir| crate::paths::resolve(dir).unwrap_or_else(|_| dir.to_path_buf()));
+    let backups = crate::settings::backup_folder_name();
     request.files.retain(|file| {
         let Ok(resolved) = crate::paths::resolve(&file.path) else {
             return false;
         };
-        cfg.exclude
-            .iter()
-            .all(|dir| path_under(&resolved, dir).is_none())
+        !resolved
+            .components()
+            .any(|part| part.as_os_str().eq_ignore_ascii_case(&backups))
+            && cfg
+                .exclude
+                .iter()
+                .chain(&journal)
+                .all(|dir| path_under(&resolved, dir).is_none())
             && super::watch_root(&roots, &resolved, super::max_depth(cfg)).is_some()
             && path_under(&resolved, &file.path).is_some_and(|path| path.as_os_str().is_empty())
     });

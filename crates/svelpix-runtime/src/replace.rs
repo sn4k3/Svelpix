@@ -29,6 +29,7 @@
 //! filesystem type is not detected (on FAT/exFAT the rename is not
 //! guaranteed atomic; the backup is the protection there).
 
+use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -338,6 +339,21 @@ impl Journal {
                 Self::COLUMNS
             ))?;
             stmt.query_map([cutoff], Self::row)?.collect()
+        })
+    }
+
+    /// Hashes of files that unattended runs must leave alone: outputs that
+    /// replaced an original, and originals the user restored or that need
+    /// attention.
+    pub fn settled_files(&self) -> Result<HashSet<String>, JournalError> {
+        self.with(|c| {
+            let mut stmt = c.prepare(
+                "SELECT output_hash FROM ops
+                 WHERE state IN ('committed', 'restored', 'needs_attention')
+                 UNION
+                 SELECT source_hash FROM ops WHERE state IN ('restored', 'needs_attention')",
+            )?;
+            stmt.query_map([], |r| r.get(0))?.collect()
         })
     }
 

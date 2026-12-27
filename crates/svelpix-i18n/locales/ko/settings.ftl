@@ -169,3 +169,7 @@ settings-mcp-command-name-hint = 구성에 프로그램의 파일 이름만 씁�
 settings-mcp-warning = 어시스턴트가 읽을 수 있는 원본의 교체를 요청할 수 있습니다. 검증된 백업은 보관됩니다.
 settings-mcp-warning-all = 어시스턴트가 서버에서 접근할 수 있는 모든 파일을 읽고 지원되는 원본의 교체를 요청할 수 있습니다. 신뢰하는 클라이언트에만 이 권한을 허용하세요.
 notice-cli-path-failed = Windows PATH를 읽거나 업데이트할 수 없습니다.
+settings-start-at-logon = Windows 로그인 시 시작
+settings-start-at-logon-hint = Windows에 로그인하면 { $app }이(가) 작업 표시줄에 최소화된 상태로 시작됩니다.
+settings-start-at-logon-error = Windows 시작 설정을 변경할 수 없습니다.
+settings-start-at-logon-unavailable = Windows 시작 설정을 사용할 수 없습니다.

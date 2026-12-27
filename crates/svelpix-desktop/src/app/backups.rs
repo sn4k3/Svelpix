@@ -23,6 +23,17 @@ pub(super) fn hint(mode: BackupMode) -> &'static str {
     }
 }
 
+/// Every backup choice in the order they are shown.
+pub(super) const MODES: [BackupMode; 3] = [BackupMode::Folder, BackupMode::Trash, BackupMode::None];
+
+pub(super) fn label(mode: BackupMode) -> &'static str {
+    match mode {
+        BackupMode::Folder => "backup-folder",
+        BackupMode::Trash => "backup-trash",
+        BackupMode::None => "backup-none",
+    }
+}
+
 impl SvelpixApp {
     pub(super) fn backup_retention_input(
         settings: &Settings,
@@ -89,25 +100,16 @@ impl SvelpixApp {
     }
 
     pub(super) fn backup_controls(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let options = [
-            (BackupMode::Folder, "backup-folder"),
-            (BackupMode::Trash, "backup-trash"),
-            (BackupMode::None, "backup-none"),
-        ];
         let group = RadioGroup::vertical("backup-mode")
             .disabled(self.running.is_some())
             .selected_index(
-                options
+                MODES
                     .iter()
-                    .position(|(mode, _)| *mode == self.settings.backup_mode),
+                    .position(|mode| *mode == self.settings.backup_mode),
             )
-            .children(
-                options
-                    .iter()
-                    .map(|(_, key)| Radio::new(*key).label(self.t(key))),
-            )
+            .children(MODES.map(|mode| Radio::new(label(mode)).label(self.t(label(mode)))))
             .on_change(cx.listener(move |this, index: &usize, _, cx| {
-                if let Some((mode, _)) = options.get(*index) {
+                if let Some(mode) = MODES.get(*index) {
                     this.settings.backup_mode = *mode;
                     this.settings.auto_replace = false;
                     this.save();

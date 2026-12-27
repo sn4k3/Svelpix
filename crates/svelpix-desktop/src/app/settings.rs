@@ -266,6 +266,41 @@ impl SvelpixApp {
             .child(switch.accessibility_label(label))
     }
 
+    #[cfg(windows)]
+    fn logon_startup_row(&self, cx: &Context<Self>) -> gpui_kit::Div {
+        let key = "settings-start-at-logon";
+        v_flex()
+            .gap_1()
+            .child(
+                self.info_switch_row(
+                    key,
+                    Switch::new(key)
+                        .checked(matches!(self.start_at_logon, Ok(true)))
+                        .disabled(self.start_at_logon.is_err())
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            match crate::logon_startup::set_enabled(*checked) {
+                                Ok(()) => this.start_at_logon = Ok(*checked),
+                                Err(error) => {
+                                    log::warn!(
+                                        "could not change Windows startup registration: {error}"
+                                    );
+                                    this.notice = Some(this.t("settings-start-at-logon-error"));
+                                }
+                            }
+                            cx.notify();
+                        })),
+                ),
+            )
+            .when(self.start_at_logon.is_err(), |row| {
+                row.child(
+                    div()
+                        .text_sm()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(self.t("settings-start-at-logon-unavailable")),
+                )
+            })
+    }
+
     pub(super) fn language_picker(
         pref: &LanguagePref,
         l10n: &Localizer,
@@ -600,6 +635,13 @@ impl SvelpixApp {
                         )
                     }),
                 )
+                .children({
+                    #[cfg(windows)]
+                    let startup = Some(self.logon_startup_row(cx));
+                    #[cfg(not(windows))]
+                    let startup = None::<gpui_kit::Div>;
+                    startup
+                })
                 .into_any_element(),
             Group::Optimization => section("settings-section-queue", IconName::Settings2)
                 .child(

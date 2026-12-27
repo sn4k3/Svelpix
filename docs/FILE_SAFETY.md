@@ -16,9 +16,14 @@ The design is recorded in [ADR 0007](adr/0007-output-safety.md).
 - **No overwrites.** If `photo.jpg` already exists in the output folder, the
   new file is `photo (1).jpg`. The CLI's `--no-clobber-fail` makes this a
   failure instead.
-- **Watched folders write copies only.** The app resolves the dedicated
+- **Watched folders write copies by default.** The app resolves the dedicated
   output folder, refuses a destination that equals or contains a watched
-  folder, and excludes the destination from monitoring.
+  folder, and excludes the destination from monitoring. **Replace originals**
+  is a separate opt-in for each folder, off by default and never taken from
+  Optimize or an imported file. It uses the replacement described below, with
+  a verified backup unless you turn that off. Results and restored originals
+  are recognized by the journal, so they are never processed again, and
+  backups are never used as input.
 - **Atomic and verified.** Each output is written to a temporary file in the
   destination folder, flushed to disk, read back and compared before it gets
   its final name. A file under its final name is always complete.
