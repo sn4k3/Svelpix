@@ -186,6 +186,7 @@ impl SvelpixApp {
         };
         if let Some(old) = &editor.original {
             self.settings.resize_profiles.remove(old);
+            self.settings.replace_watched_resize(old, Some(&name));
             if self.settings.convert.active_resize == Some(ResizeChoice::Custom(old.clone())) {
                 self.settings.convert.active_resize = Some(ResizeChoice::Custom(name.clone()));
             }
@@ -209,6 +210,7 @@ impl SvelpixApp {
             return;
         }
         self.settings.resize_profiles.remove(&name);
+        self.settings.replace_watched_resize(&name, None);
         let removed = Some(ResizeChoice::Custom(name));
         if self.settings.active_resize == removed {
             self.settings.active_resize = None;
@@ -279,6 +281,27 @@ impl SvelpixApp {
             .into()
     }
 
+    /// No resize, the presets, then the saved profiles.
+    pub(super) fn resize_options(
+        &self,
+        original: &str,
+    ) -> Vec<(SharedString, Option<ResizeChoice>)> {
+        let mut options = vec![(self.t(original), None)];
+        options.extend(RESIZE_PRESETS.iter().map(|(id, _)| {
+            (
+                self.t(&preset_key(id)),
+                Some(ResizeChoice::Preset((*id).to_owned())),
+            )
+        }));
+        options.extend(self.settings.resize_profiles.keys().map(|name| {
+            (
+                name.clone().into(),
+                Some(ResizeChoice::Custom(name.clone())),
+            )
+        }));
+        options
+    }
+
     pub(super) fn render_resize_picker(
         &self,
         list: Worklist,
@@ -289,20 +312,8 @@ impl SvelpixApp {
             Worklist::Convert => (&self.settings.convert.active_resize, "summary-original"),
         };
         let label = self.resize_label(active.as_ref(), original);
-        let mut options = vec![(self.t(original), None)];
-        options.extend(RESIZE_PRESETS.iter().map(|(id, _)| {
-            (
-                self.t(&preset_key(id)),
-                Some(ResizeChoice::Preset((*id).to_owned())),
-            )
-        }));
-        let presets = options.len();
-        options.extend(self.settings.resize_profiles.keys().map(|name| {
-            (
-                name.clone().into(),
-                Some(ResizeChoice::Custom(name.clone())),
-            )
-        }));
+        let options = self.resize_options(original);
+        let presets = 1 + RESIZE_PRESETS.len();
         let app = cx.entity().downgrade();
         let picker_active = active.clone();
         Button::new("resize-choice")

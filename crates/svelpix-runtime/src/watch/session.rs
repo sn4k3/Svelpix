@@ -1,0 +1,200 @@
+//! Shared batch and local history handling for watch consumers.
+
+use std::collections::{HashMap, HashSet};
+use std::fs::File;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex};
+
+use super::{WatchConfig, is_directory, path_under};
+use crate::history::{HistoryError, unix_now};
+use crate::{BatchControl, BatchEvent, BatchRequest, FileResult, FileStatus, History, RunContext};
+
+/// History known to a watch run. An interactive caller can reload this at
+/// batch start to pick up work done since the preceding watch batch.
+#[derive(Debug, Default)]
+pub struct WatchSession {
+    processed: HashSet<String>,
+    outputs: Arc<HashMap<String, String>>,
+    sources: Arc<crate::originals::KnownSources>,
+}
+
+impl WatchSession {
+    /// With `folder`, only sources handled in that folder count as processed:
+    /// another folder can use other settings for the same image.
+    pub fn from_history(
+        history: Option<&History>,
+        reoptimize_copies: bool,
+        folder: Option<&Path>,
+    ) -> Self {
+        let folder = folder.map(|path| resolve_root(path).unwrap_or_else(|| path.to_path_buf()));
+        let mut processed = history
+            .and_then(|h| match &folder {
+                Some(folder) => h.processed_sources_in(folder).ok(),
+                None => h.processed_sources().ok(),
+            })
+            .unwrap_or_default();
+        let outputs = history
+            .and_then(|h| h.known_outputs().ok())
+            .unwrap_or_default();
+        // Earlier copies can be reconsidered when the user explicitly opts in.
+        if reoptimize_copies {
+            processed.retain(|hash| !outputs.contains_key(hash));
+        }
+        let sources = history
+            .filter(|_| reoptimize_copies)
+            .and_then(|h| h.known_sources().ok())
+            .unwrap_or_default();
+        Self {
+            processed,
+            outputs: Arc::new(outputs),
+            sources: Arc::new(sources),
+        }
+    }
+
+    /// Run settled inputs through the regular batch and update session history.
+    pub fn run(
+        &mut self,
+        mut request: BatchRequest,
+        control: &BatchControl,
+        on_result: &(dyn Fn(&FileResult) + Sync),
+    ) -> Vec<FileResult> {
+        request.files.retain(|file| {
+            if control.cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            File::open(&file.path)
+                .and_then(|file| {
+                    blake3::Hasher::new()
+                        .update_reader(file)
+                        .map(|h| h.finalize())
+                })
+                .is_ok_and(|hash| !self.processed.contains(hash.to_hex().as_str()))
+        });
+        if request.files.is_empty() {
+            return Vec::new();
+        }
+        request.known_outputs = Arc::clone(&self.outputs);
+        request.known_sources = Arc::clone(&self.sources);
+        let results = Mutex::new(Vec::new());
+        crate::run_batch(&request, control, &|event| {
+            if let BatchEvent::Finished(result) = event {
+                on_result(&result);
+                if let Ok(mut results) = results.lock() {
+                    results.push(*result);
+                }
+            }
+        });
+        let profile = request.policy.profile;
+        let reoptimize = request.policy.reoptimize_copies;
+        drop(request);
+        let results = results.into_inner().unwrap_or_default();
+        for result in &results {
+            if let Some(hash) = &result.source_hash
+                && matches!(result.status, FileStatus::Optimized | FileStatus::Skipped)
+            {
+                self.processed.insert(hash.clone());
+            }
+            if reoptimize
+                && result.status == FileStatus::Optimized
+                && let Some(hash) = &result.output_hash
+            {
+                let record = result.compression_record(profile);
+                let previous = Arc::make_mut(&mut self.outputs)
+                    .entry(hash.clone())
+                    .or_insert_with(|| record.clone());
+                if svelpix_core::optimize::is_stronger_record(&record, previous) {
+                    *previous = record;
+                }
+            }
+        }
+        results
+    }
+
+    pub fn record(
+        history: &mut History,
+        context: &RunContext,
+        results: &[FileResult],
+        retention_days: Option<u32>,
+    ) -> Result<(), HistoryError> {
+        if !results.is_empty() {
+            let now = unix_now();
+            history.record(context, results, now)?;
+            if let Some(days) = retention_days {
+                history.prune(days, now)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum DestinationError {
+    #[error("choose an output folder")]
+    Missing,
+    #[error("the output folder is unavailable")]
+    Unavailable,
+    #[error("the output folder contains a watched folder")]
+    ContainsSource,
+}
+
+/// Validate the dedicated destination against configured roots, including
+/// roots that are temporarily offline, and resolve it for exclusion.
+pub fn copy_destination(
+    output: Option<&Path>,
+    roots: &[PathBuf],
+) -> Result<PathBuf, DestinationError> {
+    let output = output.ok_or(DestinationError::Missing)?;
+    let output = crate::paths::resolve(output)
+        .ok()
+        .filter(|p| is_directory(p))
+        .ok_or(DestinationError::Unavailable)?;
+    if roots
+        .iter()
+        .any(|root| resolve_root(root).is_some_and(|root| path_under(&root, &output).is_some()))
+    {
+        return Err(DestinationError::ContainsSource);
+    }
+    Ok(output)
+}
+
+/// Recheck the resolved exclusion just before handing inputs to the writer.
+/// A watched path that has moved, or now resolves into the output, is ignored.
+pub fn retain_watch_inputs(request: &mut BatchRequest, cfg: &WatchConfig) {
+    let roots: Vec<_> = cfg
+        .roots
+        .iter()
+        .filter_map(|root| crate::paths::resolve(root).ok())
+        .collect();
+    request.files.retain(|file| {
+        let Ok(resolved) = crate::paths::resolve(&file.path) else {
+            return false;
+        };
+        cfg.exclude
+            .iter()
+            .all(|dir| path_under(&resolved, dir).is_none())
+            && super::watch_root(&roots, &resolved, super::max_depth(cfg)).is_some()
+            && path_under(&resolved, &file.path).is_some_and(|path| path.as_os_str().is_empty())
+    });
+}
+
+// Resolve existing ancestors even when the last components are offline.
+pub(super) fn resolve_root(path: &Path) -> Option<PathBuf> {
+    let absolute = std::path::absolute(path).ok()?;
+    for ancestor in absolute.ancestors() {
+        if let Ok(mut resolved) = crate::paths::resolve(ancestor) {
+            let remainder = absolute.strip_prefix(ancestor).ok()?;
+            for part in remainder.components() {
+                match part {
+                    Component::Normal(name) => resolved.push(name),
+                    Component::ParentDir => {
+                        resolved.pop();
+                    }
+                    _ => {}
+                }
+            }
+            return Some(resolved);
+        }
+    }
+    Some(absolute)
+}

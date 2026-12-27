@@ -244,6 +244,7 @@ help-open-settings-folder = Einstellungsordner öffnen
 help-website = Website (GitHub)
 help-donate = Spenden
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Komprimierung
@@ -394,3 +395,58 @@ statistics-conversions-none = Noch keine Formatkonvertierungen.
 statistics-converted-files = Konvertierte Dateien
 statistics-conversions-size = Dateigröße vorher → nachher
 statistics-conversions-change = Änderung der Dateigröße
+settings-section-watched = Überwachte Ordner
+watch-description = Solange { $app } geöffnet ist, werden neue Bilder optimiert und in einem separaten Ordner gespeichert. Das gilt auch bei minimiertem Fenster.
+watch-enable-path = { $path } überwachen
+watch-off = Überwachung deaktiviert
+watch-active = Warten auf neue Bilder
+watch-paused = Überwachung pausiert
+watch-waiting = Warten auf den laufenden Vorgang
+watch-starting = Überwachung wird gestartet …
+watch-folder-unavailable = Ordner nicht verfügbar
+watch-folders-required = Fügen Sie einen Ordner hinzu, um die Überwachung zu starten.
+watch-output-required = Wählen Sie vor dem Start einen Ausgabeordner.
+watch-output-unavailable = Der Ausgabeordner ist nicht verfügbar.
+watch-output-contains-source = Der Ausgabeordner darf kein überwachter Ordner sein und keinen überwachten Ordner enthalten.
+watch-output-changed = Der Speicherort des Ausgabeordners hat sich geändert. Wählen Sie ihn in den Einstellungen erneut aus.
+watch-start-failed = Die Überwachung konnte nicht gestartet werden. Prüfen Sie, ob die Ordner zugänglich sind.
+watch-source-folders = Zu überwachende Ordner
+watch-output-folder = Ausgabeordner für überwachte Bilder
+watch-recursive = Unterordner einbeziehen
+watch-initial = Bereits im Ordner vorhandene Bilder ebenfalls verarbeiten
+watch-remove-path = Überwachten Ordner { $path } entfernen
+watch-edit-path = Überwachten Ordner { $path } bearbeiten
+watch-editor = Überwachter Ordner
+watch-editor-new = Überwachten Ordner hinzufügen
+watch-editor-help = Diese Einstellungen gelten nur für diesen Ordner und beginnen mit den Einstellungen von „Optimieren“. Originale werden nie verändert.
+watch-save = Speichern
+watch-remove-title = Diesen Ordner nicht mehr überwachen?
+watch-remove-note = { $path } und die zugehörigen Einstellungen werden aus der Liste entfernt. Es werden keine Dateien gelöscht.
+watch-cancel-batch = Laufenden Vorgang abbrechen
+watch-indicator = Überwachte Ordner · { $state } · { $count } verarbeitet
+watch-recent = Letzte Ergebnisse
+watch-no-results = In dieser Sitzung wurden noch keine überwachten Bilder verarbeitet.
+compare-formats = Formate vergleichen
+compare-close = Vergleich schließen
+compare-profile = Konvertierungsprofil
+compare-waiting = Warten auf den laufenden Auftrag für überwachte Ordner …
+compare-reading = Original wird gelesen …
+compare-original = Original
+compare-queued = In Warteschlange
+compare-running = Wird konvertiert …
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } größer
+        [smaller] { $size } · { $change } kleiner
+       *[same] { $size } · gleiche Größe
+    }
+compare-exact = Pixelgenau
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Unter dem Zielwert { $score }
+compare-smallest = Kleinste Kopie
+compare-preview = Vorschau
+compare-preview-format = Vorschau für { $format }
+compare-preview-unavailable = Das Bild konnte für die Vorschau nicht decodiert werden.
+compare-use-format = In dieses Format konvertieren
+compare-convert-format = In { $format } konvertieren
+compare-preview-title = { $name } · { $format }

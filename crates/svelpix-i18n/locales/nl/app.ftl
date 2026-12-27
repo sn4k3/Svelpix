@@ -272,6 +272,7 @@ help-open-settings-folder = Instellingenmap openen
 help-website = Website (GitHub)
 help-donate = Doneren
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compressie
@@ -422,3 +423,58 @@ statistics-conversions-none = Nog geen formaatconversies.
 statistics-converted-files = Geconverteerde bestanden
 statistics-conversions-size = Bestandsgrootte vóór → na
 statistics-conversions-change = Verschil in bestandsgrootte
+settings-section-watched = Bewaakte mappen
+watch-description = Nieuwe afbeeldingen worden geoptimaliseerd en in een aparte map opgeslagen zolang { $app } open is, ook als het venster is geminimaliseerd.
+watch-enable-path = { $path } bewaken
+watch-off = Bewaking uitgeschakeld
+watch-active = Wachten op nieuwe afbeeldingen
+watch-paused = Bewaking gepauzeerd
+watch-waiting = Wachten tot de huidige batch klaar is
+watch-starting = Mapbewaking starten…
+watch-folder-unavailable = Map niet beschikbaar
+watch-folders-required = Voeg een map toe om de bewaking te starten.
+watch-output-required = Kies een uitvoermap voordat je de bewaking start.
+watch-output-unavailable = De uitvoermap is niet beschikbaar.
+watch-output-contains-source = De uitvoermap mag geen bewaakte map zijn of een bewaakte map bevatten.
+watch-output-changed = De uitvoermap is verplaatst. Selecteer de map opnieuw in de instellingen.
+watch-start-failed = De mapbewaking kon niet worden gestart. Controleer of de mappen toegankelijk zijn.
+watch-source-folders = Te bewaken mappen
+watch-output-folder = Uitvoermap voor bewaakte afbeeldingen
+watch-recursive = Submappen opnemen
+watch-initial = Verwerk ook afbeeldingen die al in de map staan
+watch-remove-path = Bewaakte map { $path } verwijderen
+watch-edit-path = Bewaakte map { $path } bewerken
+watch-editor = Bewaakte map
+watch-editor-new = Bewaakte map toevoegen
+watch-editor-help = Deze instellingen gelden alleen voor deze map en beginnen met de instellingen van Optimaliseren. Originelen worden nooit gewijzigd.
+watch-save = Opslaan
+watch-remove-title = Deze map niet meer bewaken?
+watch-remove-note = { $path } en de bijbehorende instellingen worden uit de lijst verwijderd. Er worden geen bestanden verwijderd.
+watch-cancel-batch = Huidige batch annuleren
+watch-indicator = Bewaakte mappen · { $state } · { $count } verwerkt
+watch-recent = Recente resultaten
+watch-no-results = Er zijn in deze sessie nog geen afbeeldingen uit bewaakte mappen verwerkt.
+compare-formats = Indelingen vergelijken
+compare-close = Vergelijking sluiten
+compare-profile = Conversieprofiel
+compare-waiting = Wachten tot de batch voor bewaakte mappen klaar is…
+compare-reading = Origineel lezen…
+compare-original = Origineel
+compare-queued = In wachtrij
+compare-running = Converteren…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } groter
+        [smaller] { $size } · { $change } kleiner
+       *[same] { $size } · even groot
+    }
+compare-exact = Identieke pixels
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Onder het doel van { $score }
+compare-smallest = Kleinste kopie
+compare-preview = Voorbeeld
+compare-preview-format = Voorbeeld van { $format } bekijken
+compare-preview-unavailable = De afbeelding kon niet worden gedecodeerd voor het voorbeeld.
+compare-use-format = Naar deze indeling converteren
+compare-convert-format = Converteren naar { $format }
+compare-preview-title = { $name } · { $format }

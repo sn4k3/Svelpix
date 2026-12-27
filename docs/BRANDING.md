@@ -30,7 +30,7 @@ The owner has adopted Svelpix and accepted its clearance (2026-12-17).
 - the desktop Help menu links (`svelpix_core::identity::links()`), from
   `[distribution]`: `repository_url` (website, user guide, changelog,
   releases, issue forms, discussions, security advisories),
-  `sponsor_github_url` and `sponsor_paypal_url`. Only `https://` URLs are
+  `sponsor_github_url`, `sponsor_kofi_url` and `sponsor_paypal_url`. Only `https://` URLs are
   accepted; an unset link leaves its menu entry disabled.
 
 Checks:

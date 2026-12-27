@@ -8,7 +8,7 @@ optimization, HEIC through the system codecs and format conversion. Version
 1.1.0, dated 2026-12-25, adds size limits, names with placeholders, location
 removal, savings previews and animated PNG and WebP. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-25.
+Last updated: 2026-12-27.
 
 ## 1.1.0 release evidence (local, Windows 11 x64, 2026-12-25)
 
@@ -20,7 +20,8 @@ Last updated: 2026-12-25.
 | `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
 | `./scripts/check-branding.ps1 -RequirePublicRelease` | ok |
 | `./scripts/package-msi.ps1` | x64 ZIP and MSI built; checksums match; the packaged `svelpix --version` reports 1.1.0 |
-| GitHub workflows, MSI upgrade from 1.0.0, Linux and macOS | not run yet for this version |
+| GitHub release workflow | pass (run 51852501862, all packages published) |
+| MSI upgrade from 1.0.0, Linux and macOS packages by hand | not recorded |
 
 ## 1.0.0 release evidence (local, Windows 11 x64, Rust 1.100.1, 2026-12-21)
 
@@ -36,6 +37,10 @@ Last updated: 2026-12-25.
 
 ## Shipped
 
+- **Compare formats.** Compare one image across conversion formats by size,
+  quality score and before/after preview.
+- **Desktop watched folders.** Optimize incoming images into a separate
+  folder while the app is open or minimized.
 - **Gate A, foundation (0.1.0):** workspace and identity
   ([ADR 0001](adr/0001-workspace-architecture.md),
   [0002](adr/0002-gpui-distribution.md)), bounds-checked JPEG inventory and
@@ -128,8 +133,7 @@ Last updated: 2026-12-25.
 - MCP: MCP Inspector or real-client verification, cross-process
   reservations.
 - Longer fuzzing with instrumented C codecs and real AVIF, HEIC and JPEG XL
-  seeds, longer runs of the new `bmp` and `drop_unknown` targets, and a `tiff` target for the
-  classic TIFF and BigTIFF parser, which no target reaches yet
+  seeds, longer runs of the new `bmp`, `drop_unknown` and `tiff` targets
   ([FUZZING](FUZZING.md) lists the limits of the first campaign).
 - Benchmark numbers from the new runner.
 
@@ -148,13 +152,10 @@ Last updated: 2026-12-25.
 
 Ideas accepted for later releases, not started and in no fixed order.
 
-- **Watched folders in the desktop app.** The CLI already has `watch`. In the
-  app, with a tray icon, screenshots and phone imports would shrink on their
-  own.
+- **Desktop tray icon and start at login.** Keep watched folders running
+  from the system tray and optionally start the app at sign-in.
 - **Web export.** Several widths in AVIF, WebP and JPEG, with ready-to-paste
   `<picture>` code.
-- **Compare formats.** One image shown in every format, with size, score and
-  preview side by side.
 - **Folder analysis.** Find which folders and formats waste the most space.
 - **Duplicate finder.** Exact and near-identical photos. Report only:
   originals are never deleted.
@@ -173,8 +174,7 @@ Ideas accepted for later releases, not started and in no fixed order.
 
 Open:
 
-1. **Branch protection and required checks** on `main`.
-2. **Real HDR and Motion Photo device samples** with redistribution rights,
+1. **Real HDR and Motion Photo device samples** with redistribution rights,
    and a provenance-tracked corpus of real photographs.
 
 Settled for 0.1.0: name and clearance, publisher (PTRTECH), security and Code

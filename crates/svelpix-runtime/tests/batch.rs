@@ -162,6 +162,72 @@ fn converts_next_to_original_without_suffix_and_renames_collisions() {
 }
 
 #[test]
+fn watched_copies_skip_sources_in_private_history() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let source = dir.path().join("source.jpg");
+    let output = dir.path().join("copies");
+    let photo = jpeg(100);
+    std::fs::write(&source, &photo).expect("source");
+    let settings = svelpix_runtime::Settings {
+        replace_originals: true,
+        ..Default::default()
+    };
+    let request = || {
+        let mut req = settings
+            .watched_request(&settings.watched_folder(dir.path().into()), output.clone())
+            .expect("copy request");
+        req.files.push(svelpix_runtime::DiscoveredFile {
+            path: source.clone(),
+            relative: "source.jpg".into(),
+        });
+        req
+    };
+    let control = BatchControl::default();
+    use svelpix_runtime::watch::WatchSession;
+    let mut history = History::open_in_memory().expect("history");
+    let first = WatchSession::default().run(request(), &control, &|_| {});
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].status, FileStatus::Optimized);
+    assert_eq!(first[0].output_path, Some(output.join("source.jpg")));
+    assert_eq!(std::fs::read(&source).expect("unchanged original"), photo);
+    WatchSession::record(
+        &mut history,
+        &RunContext {
+            interface: "desktop",
+            profile: settings.selected_profile(),
+            privacy_mode: true,
+        },
+        &first,
+        None,
+    )
+    .expect("record");
+    let entries = history.recent(1).expect("recent");
+    assert!(entries[0].source_path.is_none());
+    assert!(entries[0].output_path.is_none());
+    let resume = |history: &History, folder: &Path| {
+        WatchSession::from_history(Some(history), false, Some(folder))
+            .run(request(), &control, &|_| {})
+            .len()
+    };
+    let elsewhere = dir.path().join("elsewhere");
+    assert_eq!(resume(&history, dir.path()), 0);
+    assert_eq!(resume(&history, &elsewhere), 0, "no path to compare");
+
+    // With paths, another folder may handle the same image its own way.
+    let mut history = History::open_in_memory().expect("history");
+    let context = RunContext {
+        interface: "desktop",
+        profile: settings.selected_profile(),
+        privacy_mode: false,
+    };
+    WatchSession::record(&mut history, &context, &first, None).expect("record");
+    assert_eq!(resume(&history, dir.path()), 0);
+    assert_eq!(resume(&history, &elsewhere), 1);
+    let without_history = WatchSession::default().run(request(), &control, &|_| {});
+    assert_eq!(without_history.len(), 1);
+}
+
+#[test]
 fn optimizes_tree_into_separate_output_and_leaves_sources_untouched() {
     let dir = tempfile::tempdir().expect("tmp");
     let src = dir.path().join("Fotos de férias");

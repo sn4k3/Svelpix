@@ -240,6 +240,7 @@ help-open-settings-folder = 設定フォルダーを開く
 help-website = Web サイト (GitHub)
 help-donate = 寄付する
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = 圧縮
@@ -390,3 +391,58 @@ statistics-conversions-none = 形式を変換したファイルはまだあり�
 statistics-converted-files = 変換済みファイル数
 statistics-conversions-size = 変換前 → 変換後のサイズ
 statistics-conversions-change = サイズの増減
+settings-section-watched = 監視フォルダー
+watch-description = { $app } を起動している間は、ウィンドウが最小化されていても、新しい画像を最適化して別のフォルダーに保存します。
+watch-enable-path = { $path } を監視
+watch-off = 監視はオフ
+watch-active = 新しい画像を待機中
+watch-paused = 監視を一時停止中
+watch-waiting = 現在の一括処理の完了を待機中
+watch-starting = フォルダーの監視を開始中…
+watch-folder-unavailable = フォルダーを利用できません
+watch-folders-required = 監視するフォルダーを追加してください。
+watch-output-required = 監視を開始する前に出力フォルダーを選択してください。
+watch-output-unavailable = 出力フォルダーを利用できません。
+watch-output-contains-source = 出力フォルダーには、監視フォルダーやその親フォルダーを指定できません。
+watch-output-changed = 出力フォルダーの場所が変わりました。設定で選び直してください。
+watch-start-failed = フォルダーの監視を開始できませんでした。フォルダーにアクセスできるか確認してください。
+watch-source-folders = 監視するフォルダー
+watch-output-folder = 監視画像の出力フォルダー
+watch-recursive = サブフォルダーも対象にする
+watch-initial = フォルダー内にある既存の画像も処理する
+watch-remove-path = 監視フォルダー { $path } を削除
+watch-edit-path = 監視フォルダー { $path } を編集
+watch-editor = 監視フォルダー
+watch-editor-new = 監視フォルダーを追加
+watch-editor-help = この設定はこのフォルダーにのみ適用され、初期値には「最適化」の設定が使われます。元の画像は変更されません。
+watch-save = 保存
+watch-remove-title = このフォルダーの監視をやめますか？
+watch-remove-note = { $path } とその設定を一覧から削除します。ファイルは削除されません。
+watch-cancel-batch = 現在の一括処理をキャンセル
+watch-indicator = 監視フォルダー · { $state } · { $count } 件処理済み
+watch-recent = 最近の処理結果
+watch-no-results = このセッションでは監視フォルダー内の画像はまだ処理されていません。
+compare-formats = 形式を比較
+compare-close = 比較を閉じる
+compare-profile = 変換プロファイル
+compare-waiting = 監視フォルダーの一括処理が終わるまで待機中…
+compare-reading = 元の画像を読み込み中…
+compare-original = 元の画像
+compare-queued = 待機中
+compare-running = 変換中…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } 増加
+        [smaller] { $size } · { $change } 減少
+       *[same] { $size } · 同じサイズ
+    }
+compare-exact = 画素が完全に一致
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = 目標値 { $score } 未満
+compare-smallest = 最小のコピー
+compare-preview = プレビュー
+compare-preview-format = { $format } のプレビュー
+compare-preview-unavailable = プレビュー用に画像をデコードできませんでした。
+compare-use-format = この形式に変換
+compare-convert-format = { $format } に変換
+compare-preview-title = { $name } · { $format }

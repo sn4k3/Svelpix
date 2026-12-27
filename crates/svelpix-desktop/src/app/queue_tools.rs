@@ -183,6 +183,7 @@ impl SvelpixApp {
     pub(super) fn keyboard_list(&self) -> Option<Worklist> {
         let blocked = self.editor.is_some()
             || self.active_preview().is_some()
+            || self.format_comparison.visible()
             || self.close_dialog
             || self.remove_dialog.is_some()
             || self.updates.dialog;
@@ -496,6 +497,40 @@ impl SvelpixApp {
         }
     }
 
+    fn compare_row_formats(
+        &mut self,
+        list: Worklist,
+        key: &RowKey,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = match key {
+            RowKey::Pending(path) => Some(path.clone()),
+            RowKey::Row(key) => self
+                .files(list)
+                .0
+                .rows()
+                .iter()
+                .find(|row| row.key == *key)
+                .map(|row| row.path.clone()),
+        };
+        if let Some(path) = path {
+            self.open_format_comparison(path, window, cx);
+        }
+    }
+
+    pub(super) fn compare_selected_formats(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(list) = self.keyboard_list() else {
+            return;
+        };
+        let selection = self.selection(list);
+        if selection.keys.len() == 1
+            && let Some(key) = selection.keys.iter().next().cloned()
+        {
+            self.compare_row_formats(list, &key, window, cx);
+        }
+    }
+
     /// Context menu of a queue or conversion row; every entry acts on the
     /// selection of that list.
     pub(super) fn row_context_menu<E>(
@@ -509,6 +544,8 @@ impl SvelpixApp {
         E: InteractiveElement + ParentElement + Styled + IntoElement + 'static,
     {
         let app = cx.entity().downgrade();
+        let compare_key = key.clone();
+        let compare = self.t("compare-formats");
         let open = self.t("action-open-default");
         let inspect = self.t("action-inspect");
         let reveal = self.t("action-show-in-folder");
@@ -518,6 +555,11 @@ impl SvelpixApp {
             cx.listener(move |this, _, _, cx| this.select_for_menu(list, &key, cx)),
         )
         .context_menu(move |menu, _, cx| {
+            let can_compare = app
+                .upgrade()
+                .is_some_and(|app| app.read(cx).can_compare_formats());
+            let compare_app = app.clone();
+            let compare_key = compare_key.clone();
             let removable = app
                 .upgrade()
                 .is_some_and(|app| app.read(cx).can_remove(list));
@@ -531,6 +573,16 @@ impl SvelpixApp {
                 PopupMenuItem::new(inspect.clone())
                     .icon(Icon::new(Symbol::ScanSearch))
                     .on_click(act(Self::inspect_selected)),
+            )
+            .item(
+                PopupMenuItem::new(compare.clone())
+                    .icon(Icon::new(Symbol::ArrowRightLeft))
+                    .disabled(!can_compare)
+                    .on_click(move |_, window, cx| {
+                        _ = compare_app.update(cx, |this, cx| {
+                            this.compare_row_formats(list, &compare_key, window, cx);
+                        });
+                    }),
             )
             .item(
                 PopupMenuItem::new(open.clone())

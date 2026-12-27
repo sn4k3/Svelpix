@@ -272,6 +272,7 @@ help-open-settings-folder = Open settings folder
 help-website = Website (GitHub)
 help-donate = Donate
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compression
@@ -422,3 +423,58 @@ statistics-conversions-none = No format conversions yet.
 statistics-converted-files = Converted files
 statistics-conversions-size = Input → output size
 statistics-conversions-change = Size change
+settings-section-watched = Watched folders
+watch-description = New images are optimized into a separate folder while { $app } is open, including when minimized.
+watch-enable-path = Watch { $path }
+watch-off = Watching is off
+watch-active = Watching for images
+watch-paused = Watching paused
+watch-waiting = Waiting for the current batch
+watch-starting = Starting folder monitoring…
+watch-folder-unavailable = Folder unavailable
+watch-folders-required = Add a folder to start watching.
+watch-output-required = Choose an output folder before watching.
+watch-output-unavailable = The output folder is unavailable.
+watch-output-contains-source = The output folder cannot be a watched folder or contain one.
+watch-output-changed = The output folder has moved. Select it again in Settings.
+watch-start-failed = Folder monitoring could not start. Check that the folders are accessible.
+watch-source-folders = Folders to watch
+watch-output-folder = Output folder for watched images
+watch-recursive = Include subfolders
+watch-initial = Also process images already in the folder
+watch-remove-path = Remove watched folder { $path }
+watch-edit-path = Edit watched folder { $path }
+watch-editor = Watched folder
+watch-editor-new = Add a watched folder
+watch-editor-help = These settings apply to this folder only and start from the Optimize settings. Originals are never changed.
+watch-save = Save
+watch-remove-title = Stop watching this folder?
+watch-remove-note = { $path } and its settings are removed from the list. No files are deleted.
+watch-cancel-batch = Cancel current batch
+watch-indicator = Watched folders · { $state } · { $count } processed
+watch-recent = Recent results
+watch-no-results = No watched images have been processed in this session.
+compare-formats = Compare formats
+compare-close = Close comparison
+compare-profile = Convert profile
+compare-waiting = Waiting for the watched-folder batch to finish…
+compare-reading = Reading the original…
+compare-original = Original
+compare-queued = Queued
+compare-running = Converting…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } larger
+        [smaller] { $size } · { $change } smaller
+       *[same] { $size } · same size
+    }
+compare-exact = Exact pixels
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Below the target of { $score }
+compare-smallest = Smallest copy
+compare-preview = Preview
+compare-preview-format = Preview { $format }
+compare-preview-unavailable = The image could not be decoded for preview.
+compare-use-format = Convert to this format
+compare-convert-format = Convert to { $format }
+compare-preview-title = { $name } · { $format }

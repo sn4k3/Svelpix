@@ -24,10 +24,23 @@ const TABLE_OPTIONS: [(QuantTables, &str); 3] = [
     (QuantTables::MsSsim, "profile-msssim"),
 ];
 
+/// The icon a profile has in the profile list and every profile dropdown.
+pub(super) fn profile_icon(profile: Profile) -> Icon {
+    match profile {
+        Profile::Lossless => Icon::new(IconName::Frame),
+        Profile::MaximumQuality => Icon::new(IconName::Star),
+        Profile::Balanced | Profile::Custom(_) => Icon::new(IconName::Settings2),
+        Profile::HighCompression => Icon::new(Symbol::FoldVertical),
+        Profile::MaximumCompression => Icon::new(IconName::Minimize),
+        Profile::WebSharing => Icon::new(Symbol::Share2),
+    }
+}
+
 /// The modal editor shown in place of the main view.
 pub(super) enum Editor {
     Profile(ProfileEditor),
     Resize(super::resize::ResizeEditor),
+    Folder(super::folder_editor::FolderEditor),
 }
 
 pub(super) struct ProfileEditor {
@@ -119,6 +132,7 @@ impl SvelpixApp {
         match &self.editor {
             Some(Editor::Profile(_)) => self.save_profile(window, cx),
             Some(Editor::Resize(_)) => self.save_resize(window, cx),
+            Some(Editor::Folder(_)) => self.save_folder(window, cx),
             None => {}
         }
     }
@@ -131,6 +145,7 @@ impl SvelpixApp {
         match editor {
             Editor::Profile(e) => self.render_editor(e, cx).into_any_element(),
             Editor::Resize(e) => self.render_resize_editor(e, cx).into_any_element(),
+            Editor::Folder(e) => self.render_folder_editor(e, cx).into_any_element(),
         }
     }
 
@@ -155,6 +170,7 @@ impl SvelpixApp {
         let params = editor.current(cx);
         if let Some(old) = &editor.original {
             self.settings.custom_profiles.remove(old);
+            self.settings.replace_watched_profile(old, Some(&name));
             // Convert keeps a renamed profile selected.
             if self.settings.convert.active_custom.as_ref() == Some(old) {
                 self.settings.convert.active_custom = Some(name.clone());
@@ -177,6 +193,7 @@ impl SvelpixApp {
             return;
         }
         self.settings.custom_profiles.remove(name);
+        self.settings.replace_watched_profile(name, None);
         if self.settings.active_custom.as_ref() == Some(name) {
             self.settings.active_custom = None;
         }
@@ -414,7 +431,10 @@ impl SvelpixApp {
     }
 
     pub(super) fn profile_dropdown(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+        use gpui_kit::component::{
+            Side,
+            menu::{DropdownMenu as _, PopupMenuItem},
+        };
         use svelpix_runtime::request::ProfileChoice;
 
         let selected = self.settings.active_custom.as_ref().map_or_else(
@@ -435,11 +455,12 @@ impl SvelpixApp {
                 (choice, profile, name)
             })
             .collect();
-        let label = options
+        let (icon, label) = options
             .iter()
             .find(|(choice, _, _)| *choice == selected)
-            .map(|(_, _, name)| name.clone())
-            .unwrap_or_default();
+            .map(|(_, profile, name)| (profile_icon(*profile), name.clone()))
+            .unzip();
+        let label = label.unwrap_or_default();
         let view = cx.weak_entity();
         Button::new("optimize-profile-dropdown")
             .outline()
@@ -449,11 +470,16 @@ impl SvelpixApp {
                 h_flex()
                     .w_full()
                     .gap_2()
+                    .children(icon.map(|icon| icon.small()))
                     .child(div().min_w_0().flex_1().truncate().child(label))
                     .child(Icon::new(IconName::ChevronDown).small()),
             )
             .dropdown_menu(move |mut menu, _, _| {
-                menu = menu.scrollable(true).max_h(px(420.));
+                // The check goes on the right: on the left it replaces the icon.
+                menu = menu
+                    .scrollable(true)
+                    .max_h(px(420.))
+                    .check_side(Side::Right);
                 for (choice, profile, name) in &options {
                     let checked = *choice == selected;
                     let select = choice.clone();
@@ -475,6 +501,7 @@ impl SvelpixApp {
                                 }
                             }
                         })
+                        .icon(profile_icon(profile))
                         .accessibility_label(name)
                         .checked(checked)
                         .on_click(move |_, _, cx| {

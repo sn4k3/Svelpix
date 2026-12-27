@@ -76,6 +76,7 @@ struct HelpTargets {
     compatibility: Option<String>,
     security: Option<String>,
     sponsor_github: Option<String>,
+    sponsor_kofi: Option<String>,
     sponsor_paypal: Option<String>,
     data_folder: Option<PathBuf>,
 }
@@ -96,6 +97,7 @@ struct HelpLabels {
     website: SharedString,
     donate: SharedString,
     sponsor_github: SharedString,
+    sponsor_kofi: SharedString,
     sponsor_paypal: SharedString,
 }
 
@@ -121,6 +123,7 @@ impl HelpTargets {
             }),
             security: page(SECURITY_REPORT),
             sponsor_github: links.sponsor_github.clone(),
+            sponsor_kofi: links.sponsor_kofi.clone(),
             sponsor_paypal: links.sponsor_paypal.clone(),
             data_folder,
         }
@@ -191,6 +194,7 @@ impl SvelpixApp {
             website: self.t("help-website"),
             donate: self.t("help-donate"),
             sponsor_github: self.t("help-donate-github"),
+            sponsor_kofi: self.t("help-donate-kofi"),
             sponsor_paypal: self.t("help-donate-paypal"),
         }
     }
@@ -238,6 +242,7 @@ impl SvelpixApp {
                                 Symbol::Github,
                                 &donate.sponsor_github,
                             ))
+                            .item(link(&l.sponsor_kofi, Symbol::Coffee, &donate.sponsor_kofi))
                             .item(link(
                                 &l.sponsor_paypal,
                                 Symbol::Heart,
@@ -320,6 +325,7 @@ mod tests {
             website: s.clone(),
             donate: s.clone(),
             sponsor_github: s.clone(),
+            sponsor_kofi: s.clone(),
             sponsor_paypal: s,
         }
     }

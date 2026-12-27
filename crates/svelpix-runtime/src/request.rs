@@ -10,7 +10,7 @@ use svelpix_core::{ExportFormat, ExportOptions, OptimizationPolicy, Profile};
 use crate::naming::profile_text;
 use crate::settings::{
     BackupMode, ConvertDestination, ConvertSettings, CopyDestination, Settings, SettingsStore,
-    backup_folder_name, default_copy_suffix,
+    WatchedFolder, backup_folder_name, default_copy_suffix,
 };
 use crate::{BatchRequest, CollisionPolicy, DiscoveryFilter, Operation};
 
@@ -256,6 +256,41 @@ impl Settings {
         Ok(req)
     }
 
+    /// Copies of inputs already discovered in a watched folder, with that
+    /// folder's settings. Limits shared by every batch still apply.
+    pub fn watched_request(
+        &self,
+        folder: &WatchedFolder,
+        output_dir: PathBuf,
+    ) -> Result<BatchRequest, RequestError> {
+        let folder = folder.clone();
+        let profile = self
+            .resolve_profile(&folder.profile)
+            .unwrap_or(self.profile);
+        let settings = Self {
+            replace_originals: false,
+            copy_destination: CopyDestination::Folder,
+            output_dir: Some(output_dir),
+            active_custom: match folder.profile {
+                ProfileChoice::Custom(name) => Some(name),
+                ProfileChoice::Builtin(_) => None,
+            },
+            active_resize: folder.resize,
+            max_copy_bytes: folder.max_copy_bytes,
+            name_pattern: folder.name_pattern,
+            strip_metadata: folder.strip_metadata,
+            strip_location: folder.strip_location,
+            strip_debug_data: folder.strip_debug_data,
+            discard_hdr: folder.discard_hdr,
+            optimization_comment: folder.optimization_comment,
+            skip_externally_optimized: folder.skip_externally_optimized,
+            reoptimize_copies: folder.reoptimize_copies,
+            unsigned_copies: folder.unsigned_copies,
+            ..self.clone()
+        };
+        settings.optimize_request(Vec::new(), profile)
+    }
+
     /// Convert `roots` to `format` with `profile`. Never touches originals.
     pub fn convert_request(
         &self,
@@ -280,6 +315,25 @@ impl Settings {
                 )
             }
         };
+        let (options, policy) = self.conversion_settings(format, profile);
+        Ok(BatchRequest {
+            output_dir,
+            copy_suffix,
+            name_pattern,
+            profile_name: self.custom_name(policy.profile, settings.active_custom.as_ref()),
+            policy,
+            operation: Operation::Export(options),
+            ..self.base_request(roots)
+        })
+    }
+
+    /// Settings shared by written conversions and in-memory comparisons.
+    pub(crate) fn conversion_settings(
+        &self,
+        format: ExportFormat,
+        profile: Profile,
+    ) -> (ExportOptions, OptimizationPolicy) {
+        let settings = &self.convert;
         let mut options = ExportOptions::conversion(format);
         options.max_bytes = settings.max_copy_bytes;
         options.lossless = is_lossless_conversion(format, profile);
@@ -298,15 +352,9 @@ impl Settings {
         options.rules = self
             .resize_rules(settings.active_resize.as_ref())
             .unwrap_or_default();
-        Ok(BatchRequest {
-            output_dir,
-            copy_suffix,
-            name_pattern,
-            profile_name: self.custom_name(
-                conversion_profile(format, profile),
-                settings.active_custom.as_ref(),
-            ),
-            policy: OptimizationPolicy {
+        (
+            options,
+            OptimizationPolicy {
                 codecs: self.codecs,
                 profile: conversion_profile(format, profile),
                 strip_metadata: settings.strip_metadata,
@@ -315,9 +363,7 @@ impl Settings {
                 omit_comment: !settings.optimization_comment,
                 ..Default::default()
             },
-            operation: Operation::Export(options),
-            ..self.base_request(roots)
-        })
+        )
     }
 }
 
@@ -477,6 +523,34 @@ mod tests {
 
         s.name_pattern = "{unknown}".into();
         assert_eq!(optimize(&s).err(), Some(RequestError::InvalidName));
+    }
+
+    #[test]
+    fn a_watched_folder_uses_its_own_settings() {
+        let custom = svelpix_core::CustomProfile::default();
+        let mut s = Settings {
+            replace_originals: true,
+            strip_metadata: true,
+            max_copy_bytes: Some(500_000),
+            ..Settings::default()
+        };
+        s.custom_profiles.insert("Web".into(), custom);
+        let folder = WatchedFolder {
+            profile: ProfileChoice::Custom("Web".into()),
+            strip_metadata: false,
+            strip_location: true,
+            max_copy_bytes: None,
+            name_pattern: "-web".into(),
+            ..s.watched_folder("in".into())
+        };
+        let req = s.watched_request(&folder, "out".into()).expect("request");
+        assert_eq!(req.output_dir, Some("out".into()));
+        assert_eq!(req.name_pattern.as_deref(), Some("-web"));
+        assert_eq!(req.profile_name.as_deref(), Some("Web"));
+        assert_eq!(req.policy.profile, Profile::Custom(custom));
+        assert!(req.policy.strip_location && !req.policy.strip_metadata);
+        assert_eq!(req.operation, Operation::Optimize);
+        assert!(!req.unsigned_in_place);
     }
 
     #[test]

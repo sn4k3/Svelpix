@@ -13,6 +13,7 @@ needs a nightly toolchain.
 | `inspect` | The full inspection every interface runs |
 | `describe` | The Inspect report: properties, tables and metadata of every format |
 | `bmp` | BMP parser and budgeted decoder |
+| `tiff` | Classic TIFF and BigTIFF parsing, metadata and budgeted decoding |
 | `drop_unknown` | Drop unrecognised metadata for GIF, WebP and JPEG XL, and GIF XMP reading and writing |
 
 ```powershell

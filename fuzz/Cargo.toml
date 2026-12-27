@@ -59,6 +59,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "tiff"
+path = "fuzz_targets/tiff.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "drop_unknown"
 path = "fuzz_targets/drop_unknown.rs"
 test = false

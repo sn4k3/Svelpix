@@ -244,6 +244,7 @@ help-open-settings-folder = Ouvrir le dossier des paramètres
 help-website = Site web (GitHub)
 help-donate = Faire un don
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compression
@@ -394,3 +395,58 @@ statistics-conversions-none = Aucune conversion de format pour le moment.
 statistics-converted-files = Fichiers convertis
 statistics-conversions-size = Taille avant → après
 statistics-conversions-change = Variation de taille
+settings-section-watched = Dossiers surveillés
+watch-description = Les nouvelles images sont optimisées dans un dossier distinct tant que { $app } est ouvert, même si la fenêtre est réduite.
+watch-enable-path = Surveiller { $path }
+watch-off = Surveillance désactivée
+watch-active = En attente de nouvelles images
+watch-paused = Surveillance en pause
+watch-waiting = En attente de la fin du traitement en cours
+watch-starting = Démarrage de la surveillance…
+watch-folder-unavailable = Dossier indisponible
+watch-folders-required = Ajoutez un dossier pour démarrer la surveillance.
+watch-output-required = Choisissez un dossier de destination avant de démarrer la surveillance.
+watch-output-unavailable = Le dossier de destination est indisponible.
+watch-output-contains-source = Le dossier de destination ne peut être ni un dossier surveillé ni son dossier parent.
+watch-output-changed = Le dossier de destination a changé d’emplacement. Sélectionnez-le à nouveau dans les paramètres.
+watch-start-failed = Impossible de démarrer la surveillance. Vérifiez que les dossiers sont accessibles.
+watch-source-folders = Dossiers à surveiller
+watch-output-folder = Dossier de destination des images surveillées
+watch-recursive = Inclure les sous-dossiers
+watch-initial = Traiter aussi les images déjà présentes dans le dossier
+watch-remove-path = Retirer le dossier surveillé { $path }
+watch-edit-path = Modifier le dossier surveillé { $path }
+watch-editor = Dossier surveillé
+watch-editor-new = Ajouter un dossier surveillé
+watch-editor-help = Ces réglages s’appliquent uniquement à ce dossier et reprennent au départ ceux d’Optimiser. Les originaux ne sont jamais modifiés.
+watch-save = Enregistrer
+watch-remove-title = Ne plus surveiller ce dossier ?
+watch-remove-note = { $path } et ses réglages seront retirés de la liste. Aucun fichier n’est supprimé.
+watch-cancel-batch = Annuler le traitement en cours
+watch-indicator = Dossiers surveillés · { $state } · { $count } traitées
+watch-recent = Résultats récents
+watch-no-results = Aucune image surveillée n’a été traitée pendant cette session.
+compare-formats = Comparer les formats
+compare-close = Fermer la comparaison
+compare-profile = Profil de conversion
+compare-waiting = En attente de la fin du lot des dossiers surveillés…
+compare-reading = Lecture de l’original…
+compare-original = Original
+compare-queued = En attente
+compare-running = Conversion en cours…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } plus volumineux
+        [smaller] { $size } · { $change } plus léger
+       *[same] { $size } · même taille
+    }
+compare-exact = Pixels identiques
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Sous l’objectif de { $score }
+compare-smallest = Copie la plus légère
+compare-preview = Aperçu
+compare-preview-format = Afficher l’aperçu en { $format }
+compare-preview-unavailable = Impossible de décoder l’image pour l’aperçu.
+compare-use-format = Convertir dans ce format
+compare-convert-format = Convertir en { $format }
+compare-preview-title = { $name } · { $format }

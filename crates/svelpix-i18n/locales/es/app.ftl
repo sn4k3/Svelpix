@@ -244,6 +244,7 @@ help-open-settings-folder = Abrir carpeta de configuración
 help-website = Sitio web (GitHub)
 help-donate = Donar
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compresión
@@ -394,3 +395,58 @@ statistics-conversions-none = Aún no hay conversiones de formato.
 statistics-converted-files = Archivos convertidos
 statistics-conversions-size = Tamaño de entrada → salida
 statistics-conversions-change = Cambio de tamaño
+settings-section-watched = Carpetas supervisadas
+watch-description = Las imágenes nuevas se optimizan en otra carpeta mientras { $app } esté abierto, aunque esté minimizado.
+watch-enable-path = Supervisar { $path }
+watch-off = Supervisión desactivada
+watch-active = Esperando imágenes nuevas
+watch-paused = Supervisión en pausa
+watch-waiting = Esperando a que termine el lote actual
+watch-starting = Iniciando la supervisión…
+watch-folder-unavailable = Carpeta no disponible
+watch-folders-required = Añade una carpeta para empezar a supervisarla.
+watch-output-required = Elige una carpeta de salida antes de iniciar la supervisión.
+watch-output-unavailable = La carpeta de salida no está disponible.
+watch-output-contains-source = La carpeta de salida no puede ser una carpeta supervisada ni contenerla.
+watch-output-changed = La carpeta de salida ha cambiado de ubicación. Vuelve a seleccionarla en los ajustes.
+watch-start-failed = No se ha podido iniciar la supervisión. Comprueba que se pueda acceder a las carpetas.
+watch-source-folders = Carpetas que se van a supervisar
+watch-output-folder = Carpeta de salida de las imágenes supervisadas
+watch-recursive = Incluir subcarpetas
+watch-initial = Procesar también las imágenes que ya están en la carpeta
+watch-remove-path = Quitar la carpeta supervisada { $path }
+watch-edit-path = Editar la carpeta supervisada { $path }
+watch-editor = Carpeta supervisada
+watch-editor-new = Añadir una carpeta supervisada
+watch-editor-help = Estos ajustes se aplican solo a esta carpeta y parten de los ajustes de Optimizar. Los originales nunca se modifican.
+watch-save = Guardar
+watch-remove-title = ¿Dejar de supervisar esta carpeta?
+watch-remove-note = { $path } y sus ajustes se quitarán de la lista. No se elimina ningún archivo.
+watch-cancel-batch = Cancelar el lote actual
+watch-indicator = Carpetas supervisadas · { $state } · { $count } procesadas
+watch-recent = Resultados recientes
+watch-no-results = No se han procesado imágenes supervisadas en esta sesión.
+compare-formats = Comparar formatos
+compare-close = Cerrar comparación
+compare-profile = Perfil de conversión
+compare-waiting = Esperando a que termine el lote de carpetas supervisadas…
+compare-reading = Leyendo el original…
+compare-original = Original
+compare-queued = En cola
+compare-running = Convirtiendo…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } más grande
+        [smaller] { $size } · { $change } más pequeño
+       *[same] { $size } · mismo tamaño
+    }
+compare-exact = Píxeles idénticos
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Por debajo del objetivo de { $score }
+compare-smallest = Copia más pequeña
+compare-preview = Vista previa
+compare-preview-format = Ver vista previa de { $format }
+compare-preview-unavailable = No se pudo decodificar la imagen para la vista previa.
+compare-use-format = Convertir a este formato
+compare-convert-format = Convertir a { $format }
+compare-preview-title = { $name } · { $format }

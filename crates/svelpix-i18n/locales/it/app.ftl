@@ -244,6 +244,7 @@ help-open-settings-folder = Apri la cartella delle impostazioni
 help-website = Sito web (GitHub)
 help-donate = Fai una donazione
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compressione
@@ -394,3 +395,58 @@ statistics-conversions-none = Nessuna conversione di formato finora.
 statistics-converted-files = File convertiti
 statistics-conversions-size = Dimensione prima → dopo
 statistics-conversions-change = Variazione delle dimensioni
+settings-section-watched = Cartelle monitorate
+watch-description = Finché { $app } è aperto, anche se ridotto a icona, le nuove immagini vengono ottimizzate e salvate in un’altra cartella.
+watch-enable-path = Monitora { $path }
+watch-off = Monitoraggio disattivato
+watch-active = In attesa di nuove immagini
+watch-paused = Monitoraggio in pausa
+watch-waiting = In attesa che termini l’elaborazione in corso
+watch-starting = Avvio del monitoraggio…
+watch-folder-unavailable = Cartella non disponibile
+watch-folders-required = Aggiungi una cartella per avviare il monitoraggio.
+watch-output-required = Scegli una cartella di destinazione prima di avviare il monitoraggio.
+watch-output-unavailable = La cartella di destinazione non è disponibile.
+watch-output-contains-source = La cartella di destinazione non può coincidere con una cartella monitorata né contenerla.
+watch-output-changed = La cartella di destinazione è stata spostata. Selezionala di nuovo nelle impostazioni.
+watch-start-failed = Impossibile avviare il monitoraggio. Verifica che le cartelle siano accessibili.
+watch-source-folders = Cartelle da monitorare
+watch-output-folder = Cartella di destinazione per le immagini monitorate
+watch-recursive = Includi le sottocartelle
+watch-initial = Elabora anche le immagini già presenti nella cartella
+watch-remove-path = Rimuovi la cartella monitorata { $path }
+watch-edit-path = Modifica la cartella monitorata { $path }
+watch-editor = Cartella monitorata
+watch-editor-new = Aggiungi una cartella monitorata
+watch-editor-help = Queste impostazioni valgono solo per questa cartella e partono da quelle di Ottimizza. Gli originali non vengono mai modificati.
+watch-save = Salva
+watch-remove-title = Smettere di monitorare questa cartella?
+watch-remove-note = { $path } e le relative impostazioni verranno rimosse dall’elenco. Nessun file viene eliminato.
+watch-cancel-batch = Annulla l’elaborazione in corso
+watch-indicator = Cartelle monitorate · { $state } · { $count } elaborate
+watch-recent = Risultati recenti
+watch-no-results = In questa sessione non sono state elaborate immagini dalle cartelle monitorate.
+compare-formats = Confronta formati
+compare-close = Chiudi confronto
+compare-profile = Profilo di conversione
+compare-waiting = In attesa che termini il lotto delle cartelle monitorate…
+compare-reading = Lettura dell’originale…
+compare-original = Originale
+compare-queued = In coda
+compare-running = Conversione in corso…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } più grande
+        [smaller] { $size } · { $change } più piccolo
+       *[same] { $size } · stesse dimensioni
+    }
+compare-exact = Pixel identici
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Sotto l’obiettivo di { $score }
+compare-smallest = Copia più piccola
+compare-preview = Anteprima
+compare-preview-format = Mostra anteprima in { $format }
+compare-preview-unavailable = Impossibile decodificare l’immagine per l’anteprima.
+compare-use-format = Converti in questo formato
+compare-convert-format = Converti in { $format }
+compare-preview-title = { $name } · { $format }

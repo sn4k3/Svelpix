@@ -3,6 +3,7 @@
 //! desktop app and MCP server so every surface enforces the same policies.
 
 pub mod batch;
+pub mod compare_formats;
 pub mod discover;
 pub mod history;
 pub mod naming;

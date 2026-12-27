@@ -96,6 +96,21 @@ folders. Pause is checked before each file starts. Cancel is checked between fil
 and between candidates, and once more just before an output is committed. The desktop queue is a `uniform_list` (virtualized), keyed by
 `(batch, job_id)`.
 
+The primary desktop window runs one folder watcher per enabled folder, each on
+a worker thread with its own queue, separate from Optimize and Convert.
+`watch::FolderScope` decides which images belong to which folder, and a change
+restarts only the watchers whose scope changed. Batches of one folder take
+turns when the app is free. Each snapshots that folder's settings, and on
+Windows takes the Explorer job lock before processing. The watcher and CLI share history filtering and batch execution
+in `svelpix-runtime::watch`. Watched copies use the same verified writer.
+
+The desktop format comparison holds one source snapshot and calls
+`svelpix-runtime::compare_formats` for several targets at once, up to the
+workers of a batch and one shared memory budget. It shares the settings and
+export path of a Convert batch. The view caches up to 128 MiB of
+encoded copies and decodes only the preview being shown. Manual and watched
+batches wait until the comparison is closed and its jobs have stopped.
+
 ## Identity
 
 `branding.toml` is compiled into `svelpix-core` with `include_str!` and

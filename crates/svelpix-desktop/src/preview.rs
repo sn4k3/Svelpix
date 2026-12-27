@@ -10,6 +10,7 @@
 
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::RenderImage;
 use image::{Frame, ImageBuffer, ImageDecoder as _, Rgba};
@@ -61,8 +62,25 @@ fn load_one(
     codec_unavailable: &str,
 ) -> Result<Arc<PreviewImage>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
+    load_bytes(
+        &data,
+        heif_layout,
+        codec_unavailable,
+        &AtomicBool::new(false),
+    )
+}
+
+pub fn load_bytes(
+    data: &[u8],
+    heif_layout: &str,
+    codec_unavailable: &str,
+    cancel: &AtomicBool,
+) -> Result<Arc<PreviewImage>, String> {
+    if cancel.load(Ordering::Relaxed) {
+        return Err(String::new());
+    }
     let limits = ResourceLimits::default();
-    let mut info = inspect(&data, &limits);
+    let mut info = inspect(data, &limits);
     // Only a reason not to compress our own PNG and GIF copies again.
     if info.capability.reason == Some(ReasonCode::AlreadyOptimized) {
         info.capability.detail = None;
@@ -74,13 +92,13 @@ fn load_one(
         info.dimensions
             .ok_or_else(|| info.capability.detail.clone().unwrap_or_default())?;
         if info.format == ImageFormat::Webp
-            && svelpix_codecs::lossless::webp::has_animation_flag(&data)
+            && svelpix_codecs::lossless::webp::has_animation_flag(data)
         {
             if let Some(detail) = info.capability.detail {
                 return Err(detail);
             }
             let mut frames = svelpix_codecs::lossless::animation::WebpFrames::new(
-                &data,
+                data,
                 limits.memory_budget_bytes,
             )
             .map_err(|error| error.to_string())?;
@@ -99,11 +117,11 @@ fn load_one(
         let default_image = if info.format == ImageFormat::Png {
             use svelpix_codecs::lossless::png::{Apng, Png};
             if matches!(
-                Png::parse(&data),
+                Png::parse(data),
                 Err(svelpix_codecs::lossless::Error::Unsupported("animated PNG"))
             ) {
                 Some(
-                    Apng::parse(&data)
+                    Apng::parse(data)
                         .and_then(|png| png.default_png())
                         .map_err(|error| error.to_string())?,
                 )
@@ -113,7 +131,7 @@ fn load_one(
         } else {
             None
         };
-        let data = default_image.as_deref().unwrap_or(&data);
+        let data = default_image.as_deref().unwrap_or(data);
         let format = image::guess_format(data).map_err(|error| error.to_string())?;
         let rgba = image::load_from_memory_with_format(data, format)
             .map_err(|error| error.to_string())?
@@ -123,7 +141,7 @@ fn load_one(
     if info.format == ImageFormat::Bmp {
         info.dimensions
             .ok_or_else(|| info.capability.detail.unwrap_or_default())?;
-        let source = svelpix_codecs::lossless::bmp::Bmp::parse(&data).map_err(|e| e.to_string())?;
+        let source = svelpix_codecs::lossless::bmp::Bmp::parse(data).map_err(|e| e.to_string())?;
         let samples = source
             .samples(limits.memory_budget_bytes)
             .map_err(|e| e.to_string())?;
@@ -155,11 +173,11 @@ fn load_one(
         if let Some(detail) = info.capability.detail {
             return Err(detail);
         }
-        let source = svelpix_codecs::lossless::jxl::Jxl::parse(&data).map_err(|e| e.to_string())?;
+        let source = svelpix_codecs::lossless::jxl::Jxl::parse(data).map_err(|e| e.to_string())?;
         let decoded = source
             .decode(
                 limits.memory_budget_bytes,
-                &std::sync::atomic::AtomicBool::new(false),
+                cancel,
                 false,
                 // Our own copies may hold patches, which sources may not.
                 false,
@@ -206,12 +224,14 @@ fn load_one(
         if let Some(detail) = info.capability.detail {
             return Err(detail);
         }
-        let source = svelpix_codecs::lossless::heif::Heif::parse(&data, false)
+        let source = svelpix_codecs::lossless::heif::Heif::parse(data, false)
             .map_err(|error| error.to_string())?;
         if source.transformed {
             return Err(heif_layout.into());
         }
-        let decoded = source.decode(|| false).map_err(|error| error.to_string())?;
+        let decoded = source
+            .decode(|| cancel.load(Ordering::Relaxed))
+            .map_err(|error| error.to_string())?;
         let (Ok(width), Ok(height)) = (
             u16::try_from(decoded.image.width),
             u16::try_from(decoded.image.height),
@@ -240,7 +260,7 @@ fn load_one(
             return Err(detail);
         }
         let source =
-            svelpix_codecs::lossless::avif::Avif::parse(&data).map_err(|e| e.to_string())?;
+            svelpix_codecs::lossless::avif::Avif::parse(data).map_err(|e| e.to_string())?;
         if source.transformed {
             return Err("AVIF preview cannot apply image transforms".to_owned());
         }
@@ -265,12 +285,11 @@ fn load_one(
         return Err("image too large to preview".into());
     }
     let orientation = jpeg.signals.orientation.unwrap_or(1);
-    let image = decode_jpeg(&data).map_err(|e| e.to_string())?;
-    let profile = JpegInventory::parse(&data)
+    let image = decode_jpeg(data).map_err(|e| e.to_string())?;
+    let profile = JpegInventory::parse(data)
         .ok()
-        .and_then(|inv| inv.icc_profile(&data))
+        .and_then(|inv| inv.icc_profile(data))
         .and_then(|icc| ColorProfile::from_icc(&icc).ok());
-    drop(data);
     prepare(&image, orientation, profile.as_ref()).map(Arc::new)
 }
 

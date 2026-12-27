@@ -19,6 +19,10 @@ are processed locally. HEIC uses the codecs installed on the system. See
   opens no port.
 - **Local processing.** Images are read, processed in memory and written to
   the output folder you choose. Nothing is sent anywhere.
+- **Watched folders.** Folder choices are kept in local settings. Watching
+  runs only while the app is open. Results follow the same history and privacy
+  settings as a manual run. Settings exports can contain folder paths.
+  Importing settings clears watched folder choices and turns watching off.
 - **What is stored.** Your settings (language, theme, profile and custom
   profiles, auto-optimize, recursion, copy destination and suffix, output
   folder, replacement and backup choices, unsigned copies, onboarding flag and

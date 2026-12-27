@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui_kit::base::{ColorPickerEvent, ColorPickerState};
+use gpui_kit::component::Side;
 use gpui_kit::component::color_picker::ColorPicker;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::{Radio, RadioGroup};
@@ -17,6 +18,16 @@ pub(crate) fn profile_label(l10n: &Localizer, choice: &ProfileChoice) -> String 
             l10n.t(&format!("profile-{}", profile.id().replace('_', "-")))
         }
         ProfileChoice::Custom(name) => name.clone(),
+    }
+}
+
+pub(super) fn select_profile(settings: &mut ConvertSettings, choice: ProfileChoice) {
+    match choice {
+        ProfileChoice::Builtin(profile) => {
+            settings.profile = profile;
+            settings.active_custom = None;
+        }
+        ProfileChoice::Custom(name) => settings.active_custom = Some(name),
     }
 }
 
@@ -37,8 +48,18 @@ pub(crate) fn format_choices(l10n: &Localizer) -> Vec<(ExportFormat, String)> {
 }
 
 impl SvelpixApp {
+    pub(super) fn convert_profile_choice(&self) -> ProfileChoice {
+        let convert = &self.settings.convert;
+        match &convert.active_custom {
+            Some(name) if self.settings.custom_profiles.contains_key(name) => {
+                ProfileChoice::Custom(name.clone())
+            }
+            _ => ProfileChoice::Builtin(convert.profile),
+        }
+    }
+
     pub(super) fn start_conversion(&mut self, cx: &mut Context<Self>) {
-        if self.closing || self.running.is_some() || self.pending_conversions.is_empty() {
+        if self.closing || self.batch_busy() || self.pending_conversions.is_empty() {
             return;
         }
         let profile = self.settings.convert_profile();
@@ -129,6 +150,67 @@ impl SvelpixApp {
         update: fn(&mut ConvertSettings, T),
         cx: &Context<Self>,
     ) -> impl IntoElement + use<T> {
+        self.choice_picker(
+            key,
+            selected,
+            options,
+            move |this, value, cx| {
+                update(&mut this.settings.convert, value);
+                this.save();
+                cx.notify();
+            },
+            cx,
+        )
+    }
+
+    /// A dropdown of values: what each is, its name and whether it is on offer.
+    pub(super) fn choice_picker<T: Clone + PartialEq + 'static, F>(
+        &self,
+        key: &'static str,
+        selected: T,
+        options: Vec<(T, SharedString, bool)>,
+        update: F,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<T, F>
+    where
+        F: Fn(&mut Self, T, &mut Context<Self>) + Clone + 'static,
+    {
+        self.icon_picker(key, selected, options, |_| None, update, cx)
+    }
+
+    /// A [`Self::choice_picker`] of profiles, each with its icon.
+    pub(super) fn profile_picker<F>(
+        &self,
+        key: &'static str,
+        selected: ProfileChoice,
+        options: Vec<(ProfileChoice, SharedString, bool)>,
+        update: F,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<F>
+    where
+        F: Fn(&mut Self, ProfileChoice, &mut Context<Self>) + Clone + 'static,
+    {
+        let icon = |choice: &ProfileChoice| {
+            Some(super::profiles::profile_icon(match choice {
+                ProfileChoice::Builtin(profile) => *profile,
+                ProfileChoice::Custom(_) => Profile::Custom(Default::default()),
+            }))
+        };
+        self.icon_picker(key, selected, options, icon, update, cx)
+    }
+
+    fn icon_picker<T: Clone + PartialEq + 'static, F>(
+        &self,
+        key: &'static str,
+        selected: T,
+        options: Vec<(T, SharedString, bool)>,
+        icon: fn(&T) -> Option<Icon>,
+        update: F,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<T, F>
+    where
+        F: Fn(&mut Self, T, &mut Context<Self>) + Clone + 'static,
+    {
         let label = self.t(key);
         let choice = options
             .iter()
@@ -144,24 +226,29 @@ impl SvelpixApp {
                 h_flex()
                     .w_full()
                     .gap_2()
+                    .children(icon(&selected).map(|icon| icon.small()))
                     .child(div().flex_1().min_w_0().truncate().child(choice))
                     .child(Icon::new(IconName::ChevronDown).small()),
             )
             .dropdown_menu(move |mut menu, _, _| {
+                menu = menu.max_h(px(420.)).scrollable(true);
+                // On the left the check would replace the selected item's icon.
+                if options.iter().any(|(value, _, _)| icon(value).is_some()) {
+                    menu = menu.check_side(Side::Right);
+                }
                 for (value, name, enabled) in &options {
                     let app = app.clone();
                     let checked = *value == selected;
+                    let icon = icon(value);
                     let value = value.clone();
+                    let update = update.clone();
                     menu = menu.item(
                         PopupMenuItem::new(name.clone())
+                            .when_some(icon, |item, icon| item.icon(icon))
                             .checked(checked)
                             .disabled(!*enabled)
                             .on_click(move |_, _, cx| {
-                                _ = app.update(cx, |this, cx| {
-                                    update(&mut this.settings.convert, value.clone());
-                                    this.save();
-                                    cx.notify();
-                                });
+                                _ = app.update(cx, |this, cx| update(this, value.clone(), cx));
                             }),
                     );
                 }
@@ -183,18 +270,12 @@ impl SvelpixApp {
             .child(self.info_hint(key, label))
     }
 
-    /// The queue's profiles, built-in and custom, with their minimum
-    /// scores. Lossless is offered for formats that can be lossless.
-    fn conversion_profile(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
-        let convert = &self.settings.convert;
-        let selected = match &convert.active_custom {
-            Some(name) if self.settings.custom_profiles.contains_key(name) => {
-                ProfileChoice::Custom(name.clone())
-            }
-            _ => ProfileChoice::Builtin(convert.profile),
-        };
-        let options = self
-            .settings
+    /// The queue's profiles, built-in and custom, with their minimum scores.
+    pub(super) fn conversion_profiles(
+        &self,
+        lossless: bool,
+    ) -> Vec<(ProfileChoice, SharedString, bool)> {
+        self.settings
             .profile_choices()
             .into_iter()
             .map(|(choice, profile)| {
@@ -203,10 +284,18 @@ impl SvelpixApp {
                     Some(score) => format!("{name} · {}", self.l10n.decimal(score, 0)),
                     None => name,
                 };
-                let enabled = profile != Profile::Lossless || convert.format.supports_lossless();
+                let enabled = profile != Profile::Lossless || lossless;
                 (choice, label.into(), enabled)
             })
-            .collect();
+            .collect()
+    }
+
+    /// The profile picker. Lossless is offered for formats that can be
+    /// lossless.
+    fn conversion_profile(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        let convert = &self.settings.convert;
+        let selected = self.convert_profile_choice();
+        let options = self.conversion_profiles(convert.format.supports_lossless());
         let copy = self.t("convert-use-queue-quality");
         v_flex()
             .gap_2()
@@ -225,16 +314,14 @@ impl SvelpixApp {
                             .on_click(cx.listener(|this, _, _, cx| this.copy_queue_quality(cx))),
                     ),
             )
-            .child(self.convert_picker(
+            .child(self.profile_picker(
                 "convert-profile",
                 selected,
                 options,
-                |settings, choice| match choice {
-                    ProfileChoice::Builtin(profile) => {
-                        settings.profile = profile;
-                        settings.active_custom = None;
-                    }
-                    ProfileChoice::Custom(name) => settings.active_custom = Some(name),
+                |this, choice, cx| {
+                    select_profile(&mut this.settings.convert, choice);
+                    this.save();
+                    cx.notify();
                 },
                 cx,
             ))
@@ -549,19 +636,26 @@ impl SvelpixApp {
                             .w_full()
                             .large()
                             .icon(IconName::Play)
-                            .label(self.t("nav-convert"))
+                            .label(
+                                self.request_label(
+                                    watched::Request::Convert,
+                                    self.t("nav-convert"),
+                                ),
+                            )
                             .tooltip_with_action(
                                 self.t("nav-convert"),
                                 &Optimize,
                                 Some(KEY_CONTEXT),
                             )
                             .disabled(
-                                self.running.is_some()
+                                !self.can_request()
                                     || self.pending_conversions.is_empty()
                                     || invalid
                                     || (settings.format == ExportFormat::Heic && !heic_available),
                             )
-                            .on_click(cx.listener(|this, _, _, cx| this.start_conversion(cx)))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.request(watched::Request::Convert, cx);
+                            }))
                     }),
             )
     }

@@ -591,6 +591,26 @@ impl History {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Like [`Self::processed_sources`], for sources inside `folder`. Sources
+    /// recorded without a path (private history) count as well.
+    pub fn processed_sources_in(&self, folder: &Path) -> Result<HashSet<String>, HistoryError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT DISTINCT source_hash, source_path FROM files
+             WHERE source_hash IS NOT NULL AND status IN ('optimized', 'exported', 'skipped')",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, Option<String>>(1)?))
+        })?;
+        let mut processed = HashSet::new();
+        for row in rows {
+            let (hash, path) = row?;
+            if path.is_none_or(|p| crate::watch::path_under(Path::new(&p), folder).is_some()) {
+                processed.insert(hash);
+            }
+        }
+        Ok(processed)
+    }
+
     /// Hashes of written optimized outputs and their strongest recorded profiles.
     pub fn known_outputs(&self) -> Result<HashMap<String, String>, HistoryError> {
         let mut stmt = self.conn.prepare(

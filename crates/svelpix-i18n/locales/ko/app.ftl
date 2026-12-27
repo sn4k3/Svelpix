@@ -263,6 +263,7 @@ help-open-settings-folder = 설정 폴더 열기
 help-website = 웹사이트(GitHub)
 help-donate = 후원하기
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = 압축
@@ -413,3 +414,58 @@ statistics-conversions-none = 아직 형식을 변환한 파일이 없습니다.
 statistics-converted-files = 변환된 파일 수
 statistics-conversions-size = 변환 전 → 변환 후 크기
 statistics-conversions-change = 크기 변화
+settings-section-watched = 감시 폴더
+watch-description = { $app }이 실행 중이면 창을 최소화해도 새 이미지를 최적화해 별도 폴더에 저장합니다.
+watch-enable-path = { $path } 감시
+watch-off = 감시 꺼짐
+watch-active = 새 이미지 대기 중
+watch-paused = 감시 일시 정지됨
+watch-waiting = 현재 일괄 작업이 끝나기를 기다리는 중
+watch-starting = 폴더 감시 시작 중…
+watch-folder-unavailable = 폴더를 사용할 수 없음
+watch-folders-required = 감시를 시작하려면 폴더를 추가하세요.
+watch-output-required = 감시를 시작하기 전에 출력 폴더를 선택하세요.
+watch-output-unavailable = 출력 폴더를 사용할 수 없습니다.
+watch-output-contains-source = 출력 폴더는 감시 폴더와 같거나 감시 폴더를 포함할 수 없습니다.
+watch-output-changed = 출력 폴더의 위치가 바뀌었습니다. 설정에서 다시 선택하세요.
+watch-start-failed = 폴더 감시를 시작할 수 없습니다. 폴더에 접근할 수 있는지 확인하세요.
+watch-source-folders = 감시할 폴더
+watch-output-folder = 감시 이미지 출력 폴더
+watch-recursive = 하위 폴더 포함
+watch-initial = 폴더에 이미 있는 이미지도 처리
+watch-remove-path = 감시 폴더 { $path } 제거
+watch-edit-path = 감시 폴더 { $path } 편집
+watch-editor = 감시 폴더
+watch-editor-new = 감시 폴더 추가
+watch-editor-help = 이 설정은 이 폴더에만 적용되며 최적화 설정을 기본값으로 시작합니다. 원본은 변경되지 않습니다.
+watch-save = 저장
+watch-remove-title = 이 폴더의 감시를 중지할까요?
+watch-remove-note = { $path } 및 해당 설정이 목록에서 제거됩니다. 파일은 삭제되지 않습니다.
+watch-cancel-batch = 현재 일괄 작업 취소
+watch-indicator = 감시 폴더 · { $state } · { $count }개 처리
+watch-recent = 최근 결과
+watch-no-results = 이번 세션에서 감시 폴더의 이미지를 아직 처리하지 않았습니다.
+compare-formats = 형식 비교
+compare-close = 비교 닫기
+compare-profile = 변환 프로필
+compare-waiting = 감시 폴더의 일괄 작업이 끝나기를 기다리는 중…
+compare-reading = 원본을 읽는 중…
+compare-original = 원본
+compare-queued = 대기 중
+compare-running = 변환 중…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } 증가
+        [smaller] { $size } · { $change } 감소
+       *[same] { $size } · 같은 크기
+    }
+compare-exact = 픽셀 일치
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = 목표 점수 { $score } 미만
+compare-smallest = 가장 작은 사본
+compare-preview = 미리 보기
+compare-preview-format = { $format } 미리 보기
+compare-preview-unavailable = 미리 보기용 이미지를 디코딩할 수 없습니다.
+compare-use-format = 이 형식으로 변환
+compare-convert-format = { $format }(으)로 변환
+compare-preview-title = { $name } · { $format }

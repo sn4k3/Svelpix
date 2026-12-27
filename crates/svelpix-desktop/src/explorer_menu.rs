@@ -56,7 +56,7 @@ fn submenu(title: String, icon: Option<Icon>, children: Vec<Entry>) -> Entry {
 }
 
 /// The icon a built-in profile has in the app's profile list
-/// (`render_controls`).
+/// (`profiles::profile_icon`).
 fn profile_icon(profile: &ProfileChoice) -> Option<Icon> {
     match profile {
         ProfileChoice::Builtin(Profile::Lossless) => Some(Icon::Lossless),

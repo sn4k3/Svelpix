@@ -63,24 +63,24 @@ The same engine runs in a desktop app, a command line tool and a local
 ## Screenshots
 
 <p align="center">
-  <img src="media/svelpix-desktop-main.png" width="49%" alt="The empty queue with the drop zone, profiles, resize and output options">
-  <img src="media/svelpix-desktop-optimize.png" width="49%" alt="The queue after a batch of 290 photos: session summary, before and after sizes, savings and compression badges">
+  <img src="media/screenshots/desktop-01-main.png" width="49%" alt="The empty queue with the drop zone, profiles, resize and output options">
+  <img src="media/screenshots/desktop-02-optimize.png" width="49%" alt="The queue after a batch of 290 photos: session summary, before and after sizes, savings and compression badges">
 </p>
 <p align="center">
-  <img src="media/svelpix-desktop-convert1.png" width="49%" alt="The Convert tool: target format, minimum SSIMULACRA2 score, metadata, resize and output options">
-  <img src="media/svelpix-desktop-convert2.png" width="49%" alt="Converting JPEG photos to JPEG XL: source and target formats, before and after sizes and the status of each file">
+  <img src="media/screenshots/desktop-03-convert1.png" width="49%" alt="The Convert tool: target format, minimum SSIMULACRA2 score, metadata, resize and output options">
+  <img src="media/screenshots/desktop-04-convert2.png" width="49%" alt="Converting JPEG photos to JPEG XL: source and target formats, before and after sizes and the status of each file">
 </p>
 <p align="center">
-  <img src="media/svelpix-desktop-statistics.png" alt="Statistics for the session and the local history: results, space saved, lossless versus re-encoded share and per-photo savings">
+  <img src="media/screenshots/desktop-05-inspect.png" width="60%" alt="The Inspect window for a JPEG photo: preview, file and image properties, compression, encoder and whether it can be optimized">
 </p>
 <p align="center">
-  <img src="media/svelpix-desktop-compare1.jpg" alt="Comparing the original and the optimized copy with a slider">
+  <img src="media/screenshots/desktop-06-statistics.png" alt="Statistics for the session and the local history: results, space saved, lossless versus re-encoded share and per-photo savings">
 </p>
 <p align="center">
-  <img src="media/svelpix-desktop-compare2.jpg" alt="Side-by-side comparison with linked zoom and pan">
+  <img src="media/screenshots/desktop-07-compare1.jpg" alt="Comparing the original and the optimized copy with a slider">
 </p>
 <p align="center">
-  <img src="media/svelpix-desktop-inspect.png" width="60%" alt="The Inspect window for a JPEG photo: preview, file and image properties, compression, encoder and whether it can be optimized">
+  <img src="media/screenshots/desktop-08-compare2.jpg" alt="Side-by-side comparison with linked zoom and pan">
 </p>
 
 ## Why Svelpix
@@ -114,6 +114,7 @@ first rule is to do no harm:
 
 | Area | Status |
 | --- | --- |
+| [Compare formats](docs/USER_GUIDE.md#comparing-conversion-formats) | Compare file sizes, quality scores and before/after previews for one image in the desktop app. |
 | JPEG (baseline and progressive, 8-bit, gray or YCbCr) | Lossless transcoding (pixel-exact) and adaptive lossy recompression with SSIMULACRA2 validation |
 | Ultra HDR JPEG (gray or RGB gain map) | Optimized, gain map kept byte-for-byte, HDR result checked (RGB tested on synthetic files and vivo X200 Ultra photos) |
 | Motion Photo 1.0 (JPEG + MP4) | Optimized, video kept byte-for-byte (tested on synthetic files only) |
@@ -137,6 +138,7 @@ See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits
 | --- | --- |
 | Desktop app | Drag and drop, add files or folders, queue, profiles, savings preview, largest file size, names and suffixes, pause and cancel, before/after preview, Inspect (properties, compression, tables and metadata of an image), statistics, history, replacement with backups, About with copyable system details |
 | File Explorer menu (Windows) | Right-click images or folders to compress or convert them with any profile, inspect an image, or add them to the app's lists. On by default with the installer; under **Show more options** on Windows 11 ([guide](docs/USER_GUIDE.md#right-click-menu-in-windows-file-explorer)) |
+| Watched folders | Optimize new images into a separate folder while the desktop app is open or minimized ([guide](docs/USER_GUIDE.md#watched-folders)) |
 | CLI | `inspect`, `optimize`, `export` (convert, resize, crop), `validate`, `benchmark`, `watch`, `history`, `journal`, `update`; text or JSON output |
 | Local history | SQLite, local only: recognizes earlier outputs, totals, retention, privacy mode, purge |
 | MCP server (stdio) | Inspect, validate, dry-run plan, optimize and export jobs (status, paged results, cancel); deny-by-default read, write and replace grants |
@@ -390,6 +392,15 @@ Contributions are welcome, including translations. Read
 [Code of Conduct](CODE_OF_CONDUCT.md). Report security issues as described in
 [SECURITY.md](SECURITY.md), not in public issues. For help, see
 [SUPPORT.md](SUPPORT.md).
+
+## Support the project
+
+Svelpix is free and open source. If it saves you space or time, a donation
+helps to keep it maintained:
+
+[![GitHub Sponsors](https://img.shields.io/badge/Donate-Sponsor-red?style=for-the-badge)](https://github.com/sponsors/sn4k3)
+[![Donate Ko-fi](https://img.shields.io/badge/Donate-Ko--fi-FF5E5B?style=for-the-badge&logo=ko-fi&logoColor=white)](https://ko-fi.com/ptrtech)
+[![Donate PayPal](https://img.shields.io/badge/Donate-PayPal-blue?style=for-the-badge)](https://www.paypal.com/donate/?hosted_button_id=UQUSF29R32L5U)
 
 ## License
 

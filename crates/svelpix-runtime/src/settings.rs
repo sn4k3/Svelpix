@@ -16,6 +16,7 @@ use svelpix_core::{
 use crate::batch::ResourceMode;
 
 use crate::history::{HISTORY_FILE_NAME, HistorySettings};
+use crate::request::ProfileChoice;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Current settings schema version.
@@ -289,6 +290,77 @@ impl ConvertSettings {
     }
 }
 
+/// A folder the desktop app watches, with its own Optimize settings. Copies
+/// only: originals are never replaced here.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WatchedFolder {
+    pub path: PathBuf,
+    pub enabled: bool,
+    pub recursive: bool,
+    /// Also process images already there when watching starts.
+    pub initial_scan: bool,
+    pub output_dir: Option<PathBuf>,
+    pub max_copy_bytes: Option<u64>,
+    pub name_pattern: String,
+    pub strip_metadata: bool,
+    pub strip_location: bool,
+    pub strip_debug_data: bool,
+    pub discard_hdr: bool,
+    pub optimization_comment: bool,
+    pub skip_externally_optimized: bool,
+    pub reoptimize_copies: bool,
+    pub unsigned_copies: bool,
+    pub profile: ProfileChoice,
+    pub resize: Option<ResizeChoice>,
+}
+
+impl Default for WatchedFolder {
+    fn default() -> Self {
+        Settings::default().watched_folder(PathBuf::new())
+    }
+}
+
+/// The one group of folders that development builds of 1.2.0 saved.
+#[derive(Deserialize)]
+struct WatchedGroup {
+    #[serde(default)]
+    enabled: bool,
+    #[serde(default)]
+    folders: Vec<PathBuf>,
+    output_dir: Option<PathBuf>,
+    #[serde(default = "watched_group_recursive")]
+    recursive: bool,
+    #[serde(default)]
+    initial_scan: bool,
+}
+
+fn watched_group_recursive() -> bool {
+    true
+}
+
+/// Settings text with a [`WatchedGroup`], whose folders followed Optimize.
+fn with_watched_group(text: &str) -> Option<Settings> {
+    let mut table: toml::Table = toml::from_str(text).ok()?;
+    let group = table
+        .remove("watched_folders")
+        .filter(toml::Value::is_table)?;
+    let group: WatchedGroup = group.try_into().ok()?;
+    let mut settings: Settings = table.try_into().ok()?;
+    settings.watched_folders = group
+        .folders
+        .into_iter()
+        .map(|path| WatchedFolder {
+            enabled: group.enabled,
+            recursive: group.recursive,
+            initial_scan: group.initial_scan,
+            output_dir: group.output_dir.clone(),
+            ..settings.watched_folder(path)
+        })
+        .collect();
+    Some(settings)
+}
+
 /// Persisted settings.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -333,6 +405,8 @@ pub struct Settings {
     pub backup_mode: BackupMode,
     /// Days to keep verified in-place replacement backups; zero keeps them forever.
     pub backup_retention_days: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub watched_folders: Vec<WatchedFolder>,
     /// Automatic replacement. Kept apart from `auto_optimize`, so enabling
     /// replacement never inherits automatic runs from copy mode.
     pub auto_replace: bool,
@@ -425,6 +499,7 @@ impl Default for Settings {
             replace_originals: false,
             backup_mode: BackupMode::Folder,
             backup_retention_days: 0,
+            watched_folders: Vec::new(),
             auto_replace: false,
             // Auto-optimize only takes effect once an output folder exists.
             auto_optimize: true,
@@ -515,6 +590,18 @@ impl Settings {
             self.convert.active_resize = None;
         }
         self.sanitize_convert_profile();
+        let mut folders = std::mem::take(&mut self.watched_folders);
+        for folder in &mut folders {
+            sanitize_copies(&mut folder.max_copy_bytes, &mut folder.name_pattern);
+            if self.resolve_profile(&folder.profile).is_none() {
+                folder.profile = ProfileChoice::Builtin(self.profile);
+            }
+            if self.resize_rules(folder.resize.as_ref()).is_none() {
+                folder.resize = None;
+            }
+        }
+        folders.retain(|folder| !folder.path.as_os_str().is_empty());
+        self.watched_folders = folders;
         if self
             .updates
             .skipped_version
@@ -540,6 +627,54 @@ impl Settings {
         match choice? {
             ResizeChoice::Preset(id) => resize_preset(id),
             ResizeChoice::Custom(name) => self.resize_profiles.get(name).copied(),
+        }
+    }
+
+    /// A new watched folder, starting with the current Optimize settings.
+    pub fn watched_folder(&self, path: PathBuf) -> WatchedFolder {
+        WatchedFolder {
+            path,
+            enabled: true,
+            recursive: true,
+            initial_scan: false,
+            output_dir: None,
+            max_copy_bytes: self.max_copy_bytes,
+            name_pattern: self.name_pattern.clone(),
+            strip_metadata: self.strip_metadata,
+            strip_location: self.strip_location,
+            strip_debug_data: self.strip_debug_data,
+            discard_hdr: self.discard_hdr,
+            optimization_comment: self.optimization_comment,
+            skip_externally_optimized: self.skip_externally_optimized,
+            reoptimize_copies: self.reoptimize_copies,
+            unsigned_copies: self.unsigned_copies,
+            profile: self
+                .active_custom
+                .clone()
+                .map_or(ProfileChoice::Builtin(self.profile), ProfileChoice::Custom),
+            resize: self.active_resize.clone(),
+        }
+    }
+
+    /// Keep watched folders on a renamed custom profile, or move them to the
+    /// built-in one when it is deleted.
+    pub fn replace_watched_profile(&mut self, old: &str, new: Option<&str>) {
+        let choice = new.map_or(ProfileChoice::Builtin(self.profile), |name| {
+            ProfileChoice::Custom(name.to_owned())
+        });
+        for folder in &mut self.watched_folders {
+            if matches!(&folder.profile, ProfileChoice::Custom(name) if name == old) {
+                folder.profile = choice.clone();
+            }
+        }
+    }
+
+    /// The same for resize profiles; without one, sizes are kept.
+    pub fn replace_watched_resize(&mut self, old: &str, new: Option<&str>) {
+        for folder in &mut self.watched_folders {
+            if matches!(&folder.resize, Some(ResizeChoice::Custom(name)) if name == old) {
+                folder.resize = new.map(|name| ResizeChoice::Custom(name.to_owned()));
+            }
         }
     }
 
@@ -576,6 +711,7 @@ impl Settings {
         self.auto_replace = false;
         // Automatic deletion of backups is never turned on by an import.
         self.backup_retention_days = 0;
+        self.watched_folders.clear();
         if self.backup_mode == BackupMode::None {
             self.backup_mode = BackupMode::Folder;
         }
@@ -824,7 +960,7 @@ pub fn import_settings(path: &Path) -> Result<Settings, String> {
 
 /// Parse settings text with migration and recovery.
 pub fn parse(text: &str) -> (Settings, Option<SettingsWarning>) {
-    match toml::from_str::<Settings>(text) {
+    match toml::from_str::<Settings>(text).or_else(|e| with_watched_group(text).ok_or(e)) {
         Ok(mut s) => {
             let warning = (s.schema_version > SETTINGS_SCHEMA_VERSION)
                 .then_some(SettingsWarning::NewerSchema(s.schema_version));
@@ -1237,6 +1373,65 @@ mod tests {
     }
 
     #[test]
+    fn watched_folders_round_trip_and_default_off_for_old_files() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("settings.toml"));
+        let old = parse("schema_version = 1\ntheme = \"dark\"").0;
+        assert!(old.watched_folders.is_empty());
+        assert_eq!(old.theme, ThemePref::Dark);
+        let mut settings = Settings {
+            custom_profiles: BTreeMap::from([("Web".into(), CustomProfile::default())]),
+            ..old
+        };
+        settings.watched_folders = vec![
+            WatchedFolder {
+                output_dir: Some(dir.path().join("Optimized")),
+                recursive: false,
+                initial_scan: true,
+                max_copy_bytes: Some(2_000_000),
+                name_pattern: "-web".into(),
+                strip_location: true,
+                profile: ProfileChoice::Custom("Web".into()),
+                resize: Some(ResizeChoice::Preset("web".into())),
+                ..settings.watched_folder(dir.path().join("Férias"))
+            },
+            WatchedFolder {
+                enabled: false,
+                ..settings.watched_folder(dir.path().join("offline"))
+            },
+        ];
+        store.save(&settings).expect("save");
+        let (loaded, warning) = store.load();
+        assert!(warning.is_none());
+        assert_eq!(loaded.watched_folders, settings.watched_folders);
+
+        settings.replace_watched_profile("Web", Some("Small"));
+        let choice = |s: &Settings| s.watched_folders[0].profile.clone();
+        assert_eq!(choice(&settings), ProfileChoice::Custom("Small".into()));
+        // A profile that is gone falls back to the built-in selection.
+        settings.sanitize();
+        assert_eq!(choice(&settings), ProfileChoice::Builtin(Profile::Balanced));
+    }
+
+    #[test]
+    fn a_group_of_watched_folders_keeps_its_options_and_the_optimize_settings() {
+        let (settings, warning) = parse(
+            "schema_version = 2\ntheme = 'dark'\nprofile = 'lossless'\nstrip_location = true
+             [watched_folders]\nenabled = true\nfolders = ['a', 'b']\noutput_dir = 'out'
+             recursive = false\ninitial_scan = false",
+        );
+        assert!(warning.is_none());
+        assert_eq!(settings.theme, ThemePref::Dark);
+        let [a, b] = settings.watched_folders.as_slice() else {
+            panic!("two folders");
+        };
+        assert_eq!((a.path.to_str(), b.path.to_str()), (Some("a"), Some("b")));
+        assert!(a.enabled && !a.recursive && a.strip_location);
+        assert_eq!(a.output_dir, Some("out".into()));
+        assert_eq!(a.profile, ProfileChoice::Builtin(Profile::Lossless));
+    }
+
+    #[test]
     fn import_drops_destructive_choices_and_clamps_values() {
         let dir = tempfile::tempdir().expect("tmp");
         let path = dir.path().join("export.toml");
@@ -1245,6 +1440,7 @@ mod tests {
             auto_replace: true,
             backup_mode: BackupMode::None,
             backup_retention_days: 45,
+            watched_folders: vec![Settings::default().watched_folder(dir.path().into())],
             output_dir: Some(dir.path().join("missing")),
             ui_scale: 500,
             theme: ThemePref::Dark,
@@ -1257,6 +1453,7 @@ mod tests {
         assert!(!imported.replace_originals && !imported.auto_replace);
         assert_eq!(imported.backup_mode, BackupMode::Folder);
         assert_eq!(imported.backup_retention_days, 0);
+        assert!(imported.watched_folders.is_empty());
         assert_eq!(imported.output_dir, None);
         assert_eq!(imported.ui_scale, UI_SCALE_RANGE.1);
         assert_eq!(imported.theme, ThemePref::Dark);

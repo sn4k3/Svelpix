@@ -27,7 +27,7 @@ impl SvelpixApp {
                     .aria_label(self.t(key))
                     .when(!narrow, |tab| tab.label(self.t(key)))
                     .prefix(Icon::new(*icon).small())
-                    .disabled(self.editor.is_some())
+                    .disabled(self.editor.is_some() || self.format_comparison.visible())
             }))
             .on_click(cx.listener(move |this, index: &usize, _, cx| {
                 if let Some((page, ..)) = pages.get(*index) {
@@ -84,13 +84,14 @@ impl SvelpixApp {
             .pr_2()
             .gap_2()
             .children(self.render_update_badge(cx))
+            .children(self.render_watch_indicator(cx))
             .child(self.render_help_menu(cx))
             .child(
                 Button::new("open-settings")
                     .ghost()
                     .selected(self.page == Page::Settings)
                     .toggled(self.page == Page::Settings)
-                    .disabled(self.editor.is_some())
+                    .disabled(self.editor.is_some() || self.format_comparison.visible())
                     .icon(Icon::new(Symbol::Settings))
                     .accessibility_label(settings_label.clone())
                     .tooltip_with_action(settings_label, &ToggleSettings, Some(KEY_CONTEXT))

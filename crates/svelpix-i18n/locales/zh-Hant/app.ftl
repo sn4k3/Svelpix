@@ -252,6 +252,7 @@ help-open-settings-folder = 開啟設定資料夾
 help-website = 網站 (GitHub)
 help-donate = 贊助
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = 壓縮
@@ -402,3 +403,58 @@ statistics-conversions-none = 尚未轉換任何檔案格式。
 statistics-converted-files = 已轉換的檔案數
 statistics-conversions-size = 轉換前 → 轉換後大小
 statistics-conversions-change = 大小變化
+settings-section-watched = 監看資料夾
+watch-description = 只要 { $app } 仍在執行，即使視窗已最小化，也會將新圖片最佳化後儲存到另一個資料夾。
+watch-enable-path = 監看 { $path }
+watch-off = 監看已關閉
+watch-active = 正在等候新圖片
+watch-paused = 監看已暫停
+watch-waiting = 正在等候目前的批次完成
+watch-starting = 正在啟動資料夾監看…
+watch-folder-unavailable = 無法存取資料夾
+watch-folders-required = 加入資料夾即可開始監看。
+watch-output-required = 開始監看前，請先選擇輸出資料夾。
+watch-output-unavailable = 無法存取輸出資料夾。
+watch-output-contains-source = 輸出資料夾不得與監看資料夾相同，也不得包含監看資料夾。
+watch-output-changed = 輸出資料夾的位置已變更。請在設定中重新選擇。
+watch-start-failed = 無法啟動資料夾監看。請確認您能存取這些資料夾。
+watch-source-folders = 要監看的資料夾
+watch-output-folder = 監看圖片的輸出資料夾
+watch-recursive = 包含子資料夾
+watch-initial = 一併處理資料夾內已有的圖片
+watch-remove-path = 移除監看資料夾 { $path }
+watch-edit-path = 編輯監看資料夾 { $path }
+watch-editor = 監看資料夾
+watch-editor-new = 新增監看資料夾
+watch-editor-help = 這些設定僅適用於此資料夾，初始值取自「最佳化」設定。原圖絕不會變更。
+watch-save = 儲存
+watch-remove-title = 不再監看此資料夾？
+watch-remove-note = { $path } 及其設定將從清單中移除。不會刪除任何檔案。
+watch-cancel-batch = 取消目前的批次
+watch-indicator = 監看資料夾 · { $state } · 已處理 { $count } 張
+watch-recent = 近期結果
+watch-no-results = 本次執行尚未處理監看資料夾中的圖片。
+compare-formats = 比較格式
+compare-close = 關閉比較
+compare-profile = 轉換設定檔
+compare-waiting = 正在等候監看資料夾的批次完成…
+compare-reading = 正在讀取原始影像…
+compare-original = 原始影像
+compare-queued = 排隊中
+compare-running = 正在轉換…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · 增加 { $change }
+        [smaller] { $size } · 減少 { $change }
+       *[same] { $size } · 大小相同
+    }
+compare-exact = 像素完全相同
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = 低於目標分數 { $score }
+compare-smallest = 最小副本
+compare-preview = 預覽
+compare-preview-format = 預覽 { $format }
+compare-preview-unavailable = 無法解碼影像以顯示預覽。
+compare-use-format = 轉換成此格式
+compare-convert-format = 轉換成 { $format }
+compare-preview-title = { $name } · { $format }

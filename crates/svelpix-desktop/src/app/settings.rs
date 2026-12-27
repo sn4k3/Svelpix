@@ -15,6 +15,7 @@ pub(super) enum Group {
     Optimization,
     Formats,
     Processing,
+    Watched,
     History,
     Integrations,
     Updates,
@@ -23,12 +24,13 @@ pub(super) enum Group {
 }
 
 impl Group {
-    pub(super) const ALL: [Self; 10] = [
+    pub(super) const ALL: [Self; 11] = [
         Self::Appearance,
         Self::Accessibility,
         Self::Optimization,
         Self::Formats,
         Self::Processing,
+        Self::Watched,
         Self::History,
         Self::Integrations,
         Self::Updates,
@@ -43,6 +45,7 @@ impl Group {
             Self::Optimization => ("settings-section-queue", IconName::Settings2),
             Self::Formats => ("settings-section-formats", IconName::File),
             Self::Processing => ("settings-section-processing", IconName::Cpu),
+            Self::Watched => ("settings-section-watched", IconName::FolderOpen),
             Self::History => ("settings-section-history", IconName::Calendar),
             Self::Integrations => ("settings-section-integrations", IconName::SquareTerminal),
             Self::Updates => ("settings-section-updates", IconName::RefreshCw),
@@ -633,6 +636,7 @@ impl SvelpixApp {
                 .children(self.general_switches(cx))
                 .child(self.backup_retention_control())
                 .into_any_element(),
+            Group::Watched => self.render_watched_settings(compact, cx).into_any_element(),
             Group::History => section("settings-section-history", IconName::Calendar)
                 .child(toggle(
                     "settings-history-enabled",

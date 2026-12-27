@@ -1,5 +1,5 @@
-//! Options both worklists share for the copies they write: the largest file
-//! size and the name pattern, each list with its own values.
+//! Options the worklists and watched folders share for the copies they write:
+//! the largest file size and the name pattern, each with its own values.
 use super::*;
 use gpui_kit::component::input::{Input, InputEvent, NumberInput};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
@@ -34,7 +34,21 @@ const NAME_PRESETS: [&[(&str, &str)]; 2] = [
     ],
 ];
 
-/// The fields of one list.
+/// Whose copies the options are for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum CopiesOf {
+    List(Worklist),
+    /// The watched folder in the editor.
+    Folder,
+}
+
+impl From<Worklist> for CopiesOf {
+    fn from(list: Worklist) -> Self {
+        Self::List(list)
+    }
+}
+
+/// The fields of one list or folder.
 pub(super) struct CopyOptions {
     limit: Entity<InputState>,
     name: Entity<InputState>,
@@ -71,9 +85,11 @@ fn is_custom(limit: Option<u64>) -> bool {
     limit.is_some_and(|n| !COPY_LIMITS.contains(&n))
 }
 
-/// The name copies of `list` get while the field is empty, as a pattern.
-fn usual_name(settings: &Settings, list: Worklist) -> String {
-    if list == Worklist::Queue && settings.copy_destination == CopyDestination::SameFolder {
+/// The name copies get while the field is empty, as a pattern.
+fn usual_name(settings: &Settings, of: CopiesOf) -> String {
+    if of == CopiesOf::List(Worklist::Queue)
+        && settings.copy_destination == CopyDestination::SameFolder
+    {
         default_copy_suffix()
     } else {
         "{name}".into()
@@ -99,7 +115,19 @@ impl SvelpixApp {
         cx: &mut Context<Self>,
     ) -> (CopyOptions, [Subscription; 2]) {
         let (bytes, pattern) = values(settings, list);
-        let pattern = pattern.clone();
+        let usual = usual_name(settings, list.into());
+        Self::copy_inputs(list.into(), bytes, pattern.clone(), usual, window, cx)
+    }
+
+    /// The fields with their starting values.
+    pub(super) fn copy_inputs(
+        of: CopiesOf,
+        bytes: Option<u64>,
+        pattern: String,
+        usual: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> (CopyOptions, [Subscription; 2]) {
         let limit = cx.new(|cx| {
             InputState::new(window, cx)
                 .validate(|text, _| is_limit_text(text))
@@ -110,7 +138,7 @@ impl SvelpixApp {
         });
         let name = cx.new(|cx| {
             InputState::new(window, cx)
-                .placeholder(usual_name(settings, list))
+                .placeholder(usual)
                 .default_value(pattern)
         });
         let events = [
@@ -124,10 +152,10 @@ impl SvelpixApp {
                     }
                     // Text that is no size keeps the last limit; the panel
                     // says so.
-                    if this.copy_options(list).custom
+                    if this.copy_options(of).is_some_and(|options| options.custom)
                         && let Some(bytes) = parse_limit(&state.read(cx).value())
                     {
-                        this.set_copy_limit(list, Some(bytes));
+                        this.set_copy_limit(of, Some(bytes));
                     }
                     cx.notify();
                 }
@@ -135,7 +163,7 @@ impl SvelpixApp {
             cx.subscribe(&name, move |this, state, event: &InputEvent, cx| {
                 if matches!(event, InputEvent::Change) {
                     let value = state.read(cx).value().to_string();
-                    this.set_name_pattern(list, value, cx);
+                    this.set_name_pattern(of, value, cx);
                 }
             }),
         ];
@@ -147,10 +175,32 @@ impl SvelpixApp {
         (options, events)
     }
 
-    fn copy_options(&self, list: Worklist) -> &CopyOptions {
-        match list {
-            Worklist::Queue => &self.queue_copies,
-            Worklist::Convert => &self.convert_copies,
+    /// `None` only for a folder while no folder is being edited.
+    fn copy_options(&self, of: CopiesOf) -> Option<&CopyOptions> {
+        match of {
+            CopiesOf::List(Worklist::Queue) => Some(&self.queue_copies),
+            CopiesOf::List(Worklist::Convert) => Some(&self.convert_copies),
+            CopiesOf::Folder => self.folder_editor().map(|editor| &editor.copies),
+        }
+    }
+
+    fn copy_options_mut(&mut self, of: CopiesOf) -> Option<&mut CopyOptions> {
+        match of {
+            CopiesOf::List(Worklist::Queue) => Some(&mut self.queue_copies),
+            CopiesOf::List(Worklist::Convert) => Some(&mut self.convert_copies),
+            CopiesOf::Folder => self.folder_editor_mut().map(|editor| &mut editor.copies),
+        }
+    }
+
+    fn copy_values(&self, of: CopiesOf) -> (Option<u64>, &str) {
+        match of {
+            CopiesOf::List(list) => {
+                let (limit, name) = values(&self.settings, list);
+                (limit, name)
+            }
+            CopiesOf::Folder => self.folder_editor().map_or((None, ""), |editor| {
+                (editor.draft.max_copy_bytes, &editor.draft.name_pattern)
+            }),
         }
     }
 
@@ -176,16 +226,24 @@ impl SvelpixApp {
 
     /// Show what an empty name field stands for with the chosen destination.
     pub(super) fn show_usual_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let usual = usual_name(&self.settings, Worklist::Queue);
+        let usual = usual_name(&self.settings, Worklist::Queue.into());
         self.queue_copies
             .name
             .update(cx, |s, cx| s.set_placeholder(usual, window, cx));
     }
 
-    fn set_name_pattern(&mut self, list: Worklist, value: String, cx: &mut Context<Self>) {
-        let pattern = match list {
-            Worklist::Queue => &mut self.settings.name_pattern,
-            Worklist::Convert => &mut self.settings.convert.name_pattern,
+    fn set_name_pattern(&mut self, of: CopiesOf, value: String, cx: &mut Context<Self>) {
+        let pattern = match of {
+            CopiesOf::List(Worklist::Queue) => &mut self.settings.name_pattern,
+            CopiesOf::List(Worklist::Convert) => &mut self.settings.convert.name_pattern,
+            CopiesOf::Folder => {
+                // A draft: saved with the editor.
+                if let Some(editor) = self.folder_editor_mut() {
+                    editor.draft.name_pattern = value;
+                    cx.notify();
+                }
+                return;
+            }
         };
         if *pattern != value {
             *pattern = value;
@@ -195,10 +253,16 @@ impl SvelpixApp {
         }
     }
 
-    fn set_copy_limit(&mut self, list: Worklist, limit: Option<u64>) {
-        let saved = match list {
-            Worklist::Queue => &mut self.settings.max_copy_bytes,
-            Worklist::Convert => &mut self.settings.convert.max_copy_bytes,
+    fn set_copy_limit(&mut self, of: CopiesOf, limit: Option<u64>) {
+        let saved = match of {
+            CopiesOf::List(Worklist::Queue) => &mut self.settings.max_copy_bytes,
+            CopiesOf::List(Worklist::Convert) => &mut self.settings.convert.max_copy_bytes,
+            CopiesOf::Folder => {
+                if let Some(editor) = self.folder_editor_mut() {
+                    editor.draft.max_copy_bytes = limit;
+                }
+                return;
+            }
         };
         if *saved != limit {
             *saved = limit;
@@ -207,12 +271,11 @@ impl SvelpixApp {
     }
 
     /// Switch to the size field, starting from the current limit.
-    fn use_custom_limit(&mut self, list: Worklist, window: &mut Window, cx: &mut Context<Self>) {
-        let limit = values(&self.settings, list).0.unwrap_or(FIRST_CUSTOM_LIMIT);
-        self.set_copy_limit(list, Some(limit));
-        let options = match list {
-            Worklist::Queue => &mut self.queue_copies,
-            Worklist::Convert => &mut self.convert_copies,
+    fn use_custom_limit(&mut self, of: CopiesOf, window: &mut Window, cx: &mut Context<Self>) {
+        let limit = self.copy_values(of).0.unwrap_or(FIRST_CUSTOM_LIMIT);
+        self.set_copy_limit(of, Some(limit));
+        let Some(options) = self.copy_options_mut(of) else {
+            return;
         };
         options.custom = true;
         options
@@ -240,11 +303,18 @@ impl SvelpixApp {
     }
 
     /// The largest size of a copy: none, a preset or a custom one.
-    pub(super) fn render_copy_limit(&self, list: Worklist, cx: &Context<Self>) -> AnyElement {
-        let options = self.copy_options(list);
-        let selected = values(&self.settings, list).0;
+    pub(super) fn render_copy_limit(
+        &self,
+        of: impl Into<CopiesOf>,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let of = of.into();
+        let Some(options) = self.copy_options(of) else {
+            return gpui_kit::Empty.into_any_element();
+        };
+        let selected = self.copy_values(of).0;
         let custom = options.custom;
-        let replacing = list == Worklist::Queue && self.settings.replace_originals;
+        let replacing = of == CopiesOf::List(Worklist::Queue) && self.settings.replace_originals;
         let title = self.t("copy-limit");
         let current = match selected {
             None => self.t("copy-limit-none"),
@@ -293,12 +363,10 @@ impl SvelpixApp {
                                     .checked(!custom && limit == selected)
                                     .on_click(move |_, _, cx| {
                                         _ = app.update(cx, |this, cx| {
-                                            this.set_copy_limit(list, limit);
-                                            match list {
-                                                Worklist::Queue => &mut this.queue_copies,
-                                                Worklist::Convert => &mut this.convert_copies,
+                                            this.set_copy_limit(of, limit);
+                                            if let Some(options) = this.copy_options_mut(of) {
+                                                options.custom = false;
                                             }
-                                            .custom = false;
                                             cx.notify();
                                         });
                                     }),
@@ -310,7 +378,7 @@ impl SvelpixApp {
                                 .checked(custom)
                                 .on_click(move |_, window, cx| {
                                     _ = app.update(cx, |this, cx| {
-                                        this.use_custom_limit(list, window, cx);
+                                        this.use_custom_limit(of, window, cx);
                                     });
                                 }),
                         )
@@ -356,18 +424,18 @@ impl SvelpixApp {
     /// The arrow in the name field, with ready-made names and what each gives.
     fn name_presets(
         &self,
-        list: Worklist,
+        of: CopiesOf,
         extension: &str,
         profile: &str,
         cx: &Context<Self>,
     ) -> impl IntoElement + use<> {
-        let current = values(&self.settings, list).1.trim();
+        let current = self.copy_values(of).1.trim();
         let groups = NAME_PRESETS.map(|group| {
             group
                 .iter()
                 .map(|&(key, pattern)| {
                     let shown = if pattern.is_empty() {
-                        usual_name(&self.settings, list)
+                        usual_name(&self.settings, of)
                     } else {
                         pattern.into()
                     };
@@ -387,7 +455,7 @@ impl SvelpixApp {
             .ghost()
             .xsmall()
             .icon(IconName::ChevronDown)
-            .disabled(self.running.is_some())
+            .disabled(self.names_locked(of))
             .accessibility_label(label.clone())
             .tooltip(label)
             .dropdown_menu_with_anchor(Anchor::TopRight, move |mut menu, _, _| {
@@ -420,9 +488,11 @@ impl SvelpixApp {
                             .checked(*checked)
                             .on_click(move |_, window, cx| {
                                 _ = app.update(cx, |this, cx| {
-                                    this.set_name_pattern(list, pattern.into(), cx);
-                                    let name = this.copy_options(list).name.clone();
-                                    name.update(cx, |s, cx| s.set_value(pattern, window, cx));
+                                    this.set_name_pattern(of, pattern.into(), cx);
+                                    let name = this.copy_options(of).map(|o| o.name.clone());
+                                    if let Some(name) = name {
+                                        name.update(cx, |s, cx| s.set_value(pattern, window, cx));
+                                    }
                                 });
                             }),
                         );
@@ -432,24 +502,40 @@ impl SvelpixApp {
             })
     }
 
+    /// A running batch of the list keeps its names.
+    fn names_locked(&self, of: CopiesOf) -> bool {
+        of != CopiesOf::Folder && self.running.is_some()
+    }
+
     /// The name or suffix field and the name it gives.
     pub(super) fn render_name_pattern(
         &self,
-        list: Worklist,
+        of: impl Into<CopiesOf>,
         extension: &str,
         cx: &Context<Self>,
     ) -> AnyElement {
-        let (pattern, profile) = match list {
-            Worklist::Queue => (
+        let of = of.into();
+        let Some(options) = self.copy_options(of) else {
+            return gpui_kit::Empty.into_any_element();
+        };
+        let (pattern, profile) = match of {
+            CopiesOf::Folder => {
+                let pattern = self.copy_values(of).1.trim();
+                (
+                    (!pattern.is_empty()).then(|| pattern.to_owned()),
+                    self.folder_profile_text(),
+                )
+            }
+            CopiesOf::List(Worklist::Queue) => (
                 self.settings.copy_name_pattern(),
                 self.settings.copy_profile_text(),
             ),
-            Worklist::Convert => (
+            CopiesOf::List(Worklist::Convert) => (
                 self.settings.convert.copy_name_pattern(),
                 self.settings.convert_profile_text(),
             ),
         };
-        let pattern = pattern.unwrap_or_else(|| usual_name(&self.settings, list));
+        let pattern = pattern.unwrap_or_else(|| usual_name(&self.settings, of));
         let title = self.t("copy-name");
         let theme = cx.theme();
         let (text, color) = match naming::example(&pattern, extension, &profile) {
@@ -474,10 +560,10 @@ impl SvelpixApp {
                     )
                     .child(
                         div().flex_1().min_w_0().child(
-                            Input::new(&self.copy_options(list).name)
+                            Input::new(&options.name)
                                 .small()
-                                .disabled(self.running.is_some())
-                                .suffix(self.name_presets(list, extension, &profile, cx))
+                                .disabled(self.names_locked(of))
+                                .suffix(self.name_presets(of, extension, &profile, cx))
                                 .aria_label(title),
                         ),
                     ),

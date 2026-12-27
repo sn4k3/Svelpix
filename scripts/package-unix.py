@@ -118,7 +118,7 @@ def release_date():
 
 def metainfo(path):
     """AppStream metadata for software centres and the AppImage catalog."""
-    raw = HOMEPAGE.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/media/"
+    raw = HOMEPAGE.replace("https://github.com/", "https://raw.githubusercontent.com/") + "/main/media/screenshots/"
     date = release_date()
     release = f'<release version="{VERSION}" date="{date}"/>' if date else f'<release version="{VERSION}"/>'
     e = lambda text: escape(text, {'"': "&quot;"})
@@ -151,23 +151,23 @@ def metainfo(path):
   <screenshots>
     <screenshot type="default">
       <caption>Queue with profiles and output options</caption>
-      <image>{e(raw)}svelpix-desktop-main.png</image>
+      <image>{e(raw)}desktop-01-main.png</image>
     </screenshot>
     <screenshot>
       <caption>Queue after optimizing a batch of photos</caption>
-      <image>{e(raw)}svelpix-desktop-optimize.png</image>
+      <image>{e(raw)}desktop-02-optimize.png</image>
     </screenshot>
     <screenshot>
       <caption>Converting images to another format</caption>
-      <image>{e(raw)}svelpix-desktop-convert2.png</image>
+      <image>{e(raw)}desktop-04-convert2.png</image>
     </screenshot>
     <screenshot>
       <caption>Session and history statistics</caption>
-      <image>{e(raw)}svelpix-desktop-statistics.png</image>
+      <image>{e(raw)}desktop-06-statistics.png</image>
     </screenshot>
     <screenshot>
       <caption>Before and after comparison</caption>
-      <image>{e(raw)}svelpix-desktop-compare1.jpg</image>
+      <image>{e(raw)}desktop-07-compare1.jpg</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>

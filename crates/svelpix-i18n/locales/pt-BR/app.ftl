@@ -263,6 +263,7 @@ help-open-settings-folder = Abrir pasta de configurações
 help-website = Site (GitHub)
 help-donate = Doar
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compressão
@@ -413,3 +414,58 @@ statistics-conversions-none = Ainda não há conversões de formato.
 statistics-converted-files = Arquivos convertidos
 statistics-conversions-size = Tamanho de entrada → saída
 statistics-conversions-change = Variação de tamanho
+settings-section-watched = Pastas monitoradas
+watch-description = As novas imagens são otimizadas e salvas em outra pasta enquanto o { $app } estiver aberto, mesmo minimizado.
+watch-enable-path = Monitorar { $path }
+watch-off = Monitoramento desativado
+watch-active = Aguardando novas imagens
+watch-paused = Monitoramento pausado
+watch-waiting = Aguardando o lote atual
+watch-starting = Iniciando o monitoramento…
+watch-folder-unavailable = Pasta indisponível
+watch-folders-required = Adicione uma pasta para começar a monitorar.
+watch-output-required = Escolha uma pasta de saída antes de iniciar o monitoramento.
+watch-output-unavailable = A pasta de saída está indisponível.
+watch-output-contains-source = A pasta de saída não pode ser uma pasta monitorada nem conter uma.
+watch-output-changed = A pasta de saída mudou de lugar. Selecione-a novamente nas configurações.
+watch-start-failed = Não foi possível iniciar o monitoramento. Verifique se as pastas estão acessíveis.
+watch-source-folders = Pastas para monitorar
+watch-output-folder = Pasta de saída das imagens monitoradas
+watch-recursive = Incluir subpastas
+watch-initial = Processar também as imagens que já estão na pasta
+watch-remove-path = Remover a pasta monitorada { $path }
+watch-edit-path = Editar a pasta monitorada { $path }
+watch-editor = Pasta monitorada
+watch-editor-new = Adicionar uma pasta monitorada
+watch-editor-help = Estas configurações valem apenas para esta pasta e começam com as configurações de Otimizar. Os originais nunca são alterados.
+watch-save = Salvar
+watch-remove-title = Parar de monitorar esta pasta?
+watch-remove-note = { $path } e suas configurações serão removidas da lista. Nenhum arquivo será excluído.
+watch-cancel-batch = Cancelar lote atual
+watch-indicator = Pastas monitoradas · { $state } · { $count } processadas
+watch-recent = Resultados recentes
+watch-no-results = Nenhuma imagem monitorada foi processada nesta sessão.
+compare-formats = Comparar formatos
+compare-close = Fechar comparação
+compare-profile = Perfil de conversão
+compare-waiting = Aguardando o fim do lote das pastas monitoradas…
+compare-reading = Lendo o original…
+compare-original = Original
+compare-queued = Na fila
+compare-running = Convertendo…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } maior
+        [smaller] { $size } · { $change } menor
+       *[same] { $size } · mesmo tamanho
+    }
+compare-exact = Pixels idênticos
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Abaixo da meta de { $score }
+compare-smallest = Menor cópia
+compare-preview = Prévia
+compare-preview-format = Ver prévia de { $format }
+compare-preview-unavailable = Não foi possível decodificar a imagem para a prévia.
+compare-use-format = Converter para este formato
+compare-convert-format = Converter para { $format }
+compare-preview-title = { $name } · { $format }

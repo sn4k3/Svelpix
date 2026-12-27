@@ -104,6 +104,7 @@ impl SvelpixApp {
     fn settings_replaced(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.sanitize();
         self.save();
+        self.sync_watched(cx);
         self.apply_theme(window, cx);
         self.apply_motion(cx);
         self.schedule_update_checks(cx);

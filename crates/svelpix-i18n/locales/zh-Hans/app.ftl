@@ -240,6 +240,7 @@ help-open-settings-folder = 打开设置文件夹
 help-website = 网站 (GitHub)
 help-donate = 捐赠
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = 压缩
@@ -390,3 +391,58 @@ statistics-conversions-none = 尚未转换任何文件格式。
 statistics-converted-files = 已转换的文件数
 statistics-conversions-size = 转换前 → 转换后大小
 statistics-conversions-change = 大小变化
+settings-section-watched = 监视文件夹
+watch-description = 只要 { $app } 保持运行，即使窗口已最小化，也会将新图片优化后保存到另一个文件夹。
+watch-enable-path = 监视 { $path }
+watch-off = 监视已关闭
+watch-active = 等待新图片
+watch-paused = 监视已暂停
+watch-waiting = 等待当前批次完成
+watch-starting = 正在启动文件夹监视…
+watch-folder-unavailable = 文件夹不可用
+watch-folders-required = 添加文件夹后即可开始监视。
+watch-output-required = 开始监视前，请先选择输出文件夹。
+watch-output-unavailable = 输出文件夹不可用。
+watch-output-contains-source = 输出文件夹不能与监视文件夹相同，也不能包含监视文件夹。
+watch-output-changed = 输出文件夹的位置已更改。请在设置中重新选择。
+watch-start-failed = 无法启动文件夹监视。请检查能否访问这些文件夹。
+watch-source-folders = 要监视的文件夹
+watch-output-folder = 监视图片的输出文件夹
+watch-recursive = 包括子文件夹
+watch-initial = 同时处理文件夹中已有的图片
+watch-remove-path = 移除监视文件夹 { $path }
+watch-edit-path = 编辑监视文件夹 { $path }
+watch-editor = 监视文件夹
+watch-editor-new = 添加监视文件夹
+watch-editor-help = 这些设置仅适用于此文件夹，初始值取自“优化”设置。原图绝不会被更改。
+watch-save = 保存
+watch-remove-title = 不再监视此文件夹？
+watch-remove-note = { $path } 及其设置将从列表中移除。不会删除任何文件。
+watch-cancel-batch = 取消当前批次
+watch-indicator = 监视文件夹 · { $state } · 已处理 { $count } 张
+watch-recent = 最近结果
+watch-no-results = 本次运行尚未处理监视文件夹中的图片。
+compare-formats = 比较格式
+compare-close = 关闭比较
+compare-profile = 转换配置
+compare-waiting = 正在等待监视文件夹的批次完成…
+compare-reading = 正在读取原图…
+compare-original = 原图
+compare-queued = 排队中
+compare-running = 正在转换…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · 增大 { $change }
+        [smaller] { $size } · 减小 { $change }
+       *[same] { $size } · 大小相同
+    }
+compare-exact = 像素完全一致
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = 低于目标分数 { $score }
+compare-smallest = 最小副本
+compare-preview = 预览
+compare-preview-format = 预览 { $format }
+compare-preview-unavailable = 无法解码图像以显示预览。
+compare-use-format = 转换为此格式
+compare-convert-format = 转换为 { $format }
+compare-preview-title = { $name } · { $format }

@@ -827,24 +827,7 @@ fn process_inner(
     let need = working_memory(&header, data.len() as u64, req.policy.profile, resize);
     let need = match req.operation {
         Operation::Export(options) if options.is_conversion() => {
-            let (w, h) = svelpix_core::planned_geometry(&data, &options, &policy)
-                .map_or((width, height), |(g, _, _)| {
-                    (u32::from(g.width), u32::from(g.height))
-                });
-            // Auto encodes every format in turn; budget for the largest.
-            options
-                .format
-                .outputs()
-                .into_iter()
-                .map(|format| {
-                    svelpix_core::Inspection::raster_memory(
-                        format.image_format(),
-                        w,
-                        h,
-                        data.len() as u64,
-                    )
-                })
-                .fold(need, u64::max)
+            conversion_memory(&data, &options, &policy, &header).max(need)
         }
         _ => need,
     };
@@ -1098,9 +1081,36 @@ fn pixel_size(header: &Inspection) -> (u32, u32) {
         .unwrap_or_default()
 }
 
+pub(crate) fn conversion_memory(
+    data: &[u8],
+    options: &ExportOptions,
+    policy: &OptimizationPolicy,
+    header: &Inspection,
+) -> u64 {
+    let (width, height) = svelpix_core::planned_geometry(data, options, policy).map_or_else(
+        || pixel_size(header),
+        |(g, _, _)| (u32::from(g.width), u32::from(g.height)),
+    );
+    // Auto encodes every format in turn; budget for the largest.
+    options
+        .format
+        .outputs()
+        .into_iter()
+        .map(|format| {
+            Inspection::raster_memory(format.image_format(), width, height, data.len() as u64)
+        })
+        .max()
+        .unwrap_or_default()
+}
+
 /// Working memory to reserve for a file of `bytes`. `again` also counts the
 /// HDR rendition of an earlier copy that is processed anyway.
-fn working_memory(header: &Inspection, bytes: u64, profile: Profile, again: bool) -> u64 {
+pub(crate) fn working_memory(
+    header: &Inspection,
+    bytes: u64,
+    profile: Profile,
+    again: bool,
+) -> u64 {
     let (width, height) = pixel_size(header);
     if header.dimensions.is_some() {
         return Inspection::raster_memory(header.format, width, height, bytes);

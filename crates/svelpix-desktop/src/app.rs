@@ -12,6 +12,8 @@ mod convert;
 mod copies;
 mod copy_options;
 mod estimate;
+mod folder_editor;
+mod format_comparison;
 mod hardware;
 mod help_menu;
 mod history;
@@ -26,6 +28,7 @@ mod settings;
 mod statistics;
 mod title_bar;
 mod updates;
+mod watched;
 use std::collections::HashSet;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -290,6 +293,8 @@ pub struct SvelpixApp {
     queue_copies: copy_options::CopyOptions,
     convert_copies: copy_options::CopyOptions,
     running: Option<RunningBatch>,
+    watched: watched::Watched,
+    format_comparison: format_comparison::Session,
     /// What the waiting files would save, for one list at a time.
     estimate: Option<estimate::Estimate>,
     batch_no: u64,
@@ -402,6 +407,7 @@ gpui_kit::actions!(
         SelectLast,
         RemoveSelected,
         InspectSelected,
+        CompareSelectedFormats,
         Confirm
     ]
 );
@@ -461,6 +467,11 @@ pub fn key_bindings() -> Vec<KeyBinding> {
         KeyBinding::new("end", SelectLast, Some(KEY_CONTEXT)),
         KeyBinding::new("shift-end", SelectLast, Some(KEY_CONTEXT)),
         KeyBinding::new(primary!("i"), InspectSelected, Some(KEY_CONTEXT)),
+        KeyBinding::new(
+            primary!("shift-f"),
+            CompareSelectedFormats,
+            Some(KEY_CONTEXT),
+        ),
         KeyBinding::new("delete", RemoveSelected, Some(KEY_CONTEXT)),
         KeyBinding::new("enter", Confirm, Some(KEY_CONTEXT)),
         KeyBinding::new("1", PreviewNative, Some(PREVIEW_CONTEXT)),
@@ -621,6 +632,7 @@ impl SvelpixApp {
             queue_copies,
             convert_copies,
             running: None,
+            watched: watched::Watched::default(),
             estimate: None,
             batch_no: 0,
             page: Page::Queue,
@@ -637,6 +649,7 @@ impl SvelpixApp {
             _notice_timer: None,
             updates: updates::Updates::new(),
             preview: None,
+            format_comparison: format_comparison::Session::default(),
             history_stats: None,
             history_search,
             history_filter: HistoryFilter::All,
@@ -720,6 +733,7 @@ impl SvelpixApp {
         if !launch.paths.is_empty() {
             cx.defer_in(window, move |this, _, cx| this.open_launch(launch, cx));
         }
+        app.sync_watched(cx);
         #[cfg(windows)]
         {
             app.sync_explorer_menu();
@@ -1124,7 +1138,7 @@ impl SvelpixApp {
     }
 
     fn start_batch(&mut self, cx: &mut Context<Self>) {
-        if self.closing || self.running.is_some() || self.pending.is_empty() {
+        if self.closing || self.batch_busy() || self.pending.is_empty() {
             return;
         }
         let replacement = if self.settings.replace_originals {
@@ -1232,6 +1246,7 @@ impl SvelpixApp {
                                     "cli-replace-unavailable",
                                     &[("error", Arg::from(error.to_string()))],
                                 ));
+                                this.start_watched(cx);
                             } else {
                                 if estimate {
                                     let cancelled = this.running.as_ref().is_none_or(|run| {
@@ -1299,6 +1314,7 @@ impl SvelpixApp {
                 &[("path", Arg::from(path.display().to_string()))],
             ));
         }
+        self.start_watched(cx);
     }
 
     fn toggle_pause(&mut self, list: Worklist, cx: &mut Context<Self>) {
@@ -1351,7 +1367,7 @@ impl SvelpixApp {
     // ----- rendering -----
 
     fn navigate(&mut self, page: Page, cx: &mut Context<Self>) {
-        if self.editor.is_some() || self.page == page {
+        if self.editor.is_some() || self.format_comparison.visible() || self.page == page {
             return;
         }
         self.page = page;
@@ -1384,10 +1400,11 @@ impl SvelpixApp {
 
     fn active_preview(&self) -> Option<&PreviewState> {
         self.preview.as_ref().filter(|preview| {
-            matches!(
-                (self.page, preview.list),
-                (Page::Queue, Worklist::Queue) | (Page::Convert, Worklist::Convert)
-            )
+            self.format_comparison.preview_target().is_some()
+                || matches!(
+                    (self.page, preview.list),
+                    (Page::Queue, Worklist::Queue) | (Page::Convert, Worklist::Convert)
+                )
         })
     }
 
@@ -1397,6 +1414,7 @@ impl SvelpixApp {
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dismiss_close_dialog(cx)
             || self.dismiss_remove_dialog(cx)
+            || self.dismiss_remove_folder(cx)
             || self.close_update_dialog(cx)
             || self.close_quick_toggles(cx)
         {
@@ -1406,6 +1424,8 @@ impl SvelpixApp {
             self.close_editor(window, cx);
         } else if self.active_preview().is_some() {
             self.close_preview(window, cx);
+        } else if self.format_comparison.visible() {
+            self.close_format_comparison(window, true, cx);
         } else if self.page == Page::Settings {
             self.navigate(Page::Queue, cx);
         } else if matches!(self.page, Page::Queue | Page::Convert) {
@@ -1521,15 +1541,15 @@ impl SvelpixApp {
         let theme = cx.theme();
         let profiles = v_flex().gap_1().children(
             [
-                (Profile::Lossless, Icon::new(IconName::Frame)),
-                (Profile::MaximumQuality, Icon::new(IconName::Star)),
-                (Profile::Balanced, Icon::new(IconName::Settings2)),
-                (Profile::HighCompression, Icon::new(Symbol::FoldVertical)),
-                (Profile::MaximumCompression, Icon::new(IconName::Minimize)),
-                (Profile::WebSharing, Icon::new(Symbol::Share2)),
+                Profile::Lossless,
+                Profile::MaximumQuality,
+                Profile::Balanced,
+                Profile::HighCompression,
+                Profile::MaximumCompression,
+                Profile::WebSharing,
             ]
             .into_iter()
-            .map(|(profile, icon)| {
+            .map(|profile| {
                 let key = format!("profile-{}", profile.id().replace('_', "-"));
                 let selected = self.settings.selected_profile() == profile;
                 let name = self.t(&key);
@@ -1549,7 +1569,7 @@ impl SvelpixApp {
                                 row.text_color(theme.primary)
                                     .font_weight(FontWeight::SEMIBOLD)
                             })
-                            .child(icon.small())
+                            .child(profiles::profile_icon(profile).small())
                             .child(div().flex_1().child(name.clone()))
                             .when(selected, |row| {
                                 row.child(Icon::new(IconName::Check).small())
@@ -1720,10 +1740,13 @@ impl SvelpixApp {
                             .w_full()
                             .large()
                             .icon(IconName::Play)
-                            .label(self.t(action))
+                            .label(self.request_label(
+                                watched::Request::Optimize { replace: false },
+                                self.t(action),
+                            ))
                             .tooltip_with_action(self.t(action), &Optimize, Some(KEY_CONTEXT))
-                            .disabled(self.running.is_some() || self.pending.is_empty())
-                            .on_click(cx.listener(|this, _, _, cx| this.start_batch(cx)))
+                            .disabled(!self.can_request() || self.pending.is_empty())
+                            .on_click(cx.listener(|this, _, _, cx| this.request_optimize(cx)))
                     }),
             )
     }
@@ -2035,6 +2058,8 @@ impl SvelpixApp {
 
     /// Close the preview and release its images from the GPU atlas.
     fn close_preview(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let from_formats = self.format_comparison.preview_target().is_some();
+        self.clear_format_preview();
         if let Some(p) = self.preview.take()
             && let PreviewContent::Ready { before, after } = p.content
         {
@@ -2050,6 +2075,9 @@ impl SvelpixApp {
             PreviewWindow::Maximized => PreviewWindow::Unchanged,
             state => state,
         };
+        if from_formats {
+            window.focus(&self.focus_handle, cx);
+        }
         cx.notify();
     }
 
@@ -2106,6 +2134,9 @@ impl SvelpixApp {
         };
         let focus = self.preview_focus.clone();
         v_flex()
+            .id("comparison-preview")
+            .role(Role::Group)
+            .aria_label(p.name.clone())
             .key_context(PREVIEW_CONTEXT)
             .track_focus(&self.preview_focus)
             .on_action(cx.listener(|this, _: &PreviewNative, _, cx| this.preview_native(cx)))
@@ -2136,6 +2167,7 @@ impl SvelpixApp {
                     .when(allows_slider, |row| {
                         row.child(self.preview_mode_button(slider, cx))
                     })
+                    .children(self.render_use_compared_format(cx))
                     .child(
                         Button::new("preview-close")
                             .label(self.t("preview-close"))
@@ -2873,27 +2905,30 @@ impl Render for SvelpixApp {
             .key_context(KEY_CONTEXT)
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &AddFiles, _, cx| {
-                if this.editor.is_none() {
+                if this.editor.is_none() && !this.format_comparison.visible() {
                     this.prompt_add(false, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &AddFolder, _, cx| {
-                if this.editor.is_none() {
+                if this.editor.is_none() && !this.format_comparison.visible() {
                     this.prompt_add(true, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &PasteFiles, _, cx| this.paste_files(cx)))
             .on_action(cx.listener(|this, _: &Optimize, window, cx| {
+                if this.format_comparison.visible() {
+                    return;
+                }
                 if this.editor.is_some() {
                     this.save_editor(window, cx)
                 } else if this.page == Page::Convert {
                     if this.active_preview().is_none() {
-                        this.start_conversion(cx)
+                        this.request(watched::Request::Convert, cx)
                     }
                 } else if !this.settings.replace_originals
                     || (this.page == Page::Queue && this.active_preview().is_none())
                 {
-                    this.start_batch(cx)
+                    this.request_optimize(cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(cx)))
@@ -2911,8 +2946,8 @@ impl Render for SvelpixApp {
             .on_action(cx.listener(|this, _: &ShowHistory, _, cx| this.navigate(Page::History, cx)))
             .on_action(cx.listener(|this, _: &SelectAll, _, cx| {
                 // Text fields keep Ctrl+A for their own text.
-                if matches!(this.page, Page::Queue | Page::Convert) && this.editor.is_none() {
-                    this.select_all_visible(this.worklist(), cx)
+                if let Some(list) = this.keyboard_list() {
+                    this.select_all_visible(list, cx)
                 }
             }))
             .on_action(cx.listener(|this, _: &SelectPrevious, window, cx| {
@@ -2933,10 +2968,17 @@ impl Render for SvelpixApp {
             .on_action(cx.listener(|this, _: &SelectLast, window, cx| {
                 this.list_key(queue_tools::ListMove::End, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &InspectSelected, _, cx| this.inspect(cx)))
+            .on_action(cx.listener(|this, _: &InspectSelected, _, cx| {
+                if !this.format_comparison.visible() {
+                    this.inspect(cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &CompareSelectedFormats, window, cx| {
+                this.compare_selected_formats(window, cx);
+            }))
             .on_action(cx.listener(|this, _: &RemoveSelected, _, cx| this.ask_remove(cx)))
             .on_action(cx.listener(|this, _: &Confirm, _, cx| {
-                if !this.confirm_remove(cx) {
+                if !this.confirm_remove(cx) && !this.confirm_remove_folder(cx) {
                     cx.propagate();
                 }
             }))
@@ -2955,6 +2997,9 @@ impl Render for SvelpixApp {
         }
         if let Some(list) = self.remove_dialog {
             root = root.child(self.render_remove_dialog(list, cx));
+        }
+        if let Some(path) = self.watched.removing() {
+            root = root.child(self.render_remove_folder(path, cx));
         }
         if self.close_dialog {
             root = root.child(self.render_close_dialog(cx));
@@ -2983,6 +3028,9 @@ impl Render for SvelpixApp {
         }
         if let Some(p) = self.active_preview() {
             return root.child(panel.child(self.render_preview(p, cx)));
+        }
+        if self.format_comparison.visible() {
+            return root.child(panel.child(self.render_format_comparison(cx)));
         }
         if self.page == Page::Convert {
             return root.child(
@@ -3022,6 +3070,6 @@ mod tests {
     /// list here catches that before the app starts.
     #[test]
     fn key_bindings_parse() {
-        assert_eq!(key_bindings().len(), 35);
+        assert_eq!(key_bindings().len(), 36);
     }
 }

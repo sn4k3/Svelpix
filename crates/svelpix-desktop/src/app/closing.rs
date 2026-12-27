@@ -8,7 +8,7 @@ use super::*;
 impl SvelpixApp {
     /// A batch (optimize or convert) or an update download or install.
     pub(super) fn work_in_progress(&self) -> bool {
-        self.running.is_some() || self.updates.in_progress()
+        self.running.is_some() || self.watched.running() || self.updates.in_progress()
     }
 
     #[cfg(target_os = "linux")]
@@ -55,6 +55,8 @@ impl SvelpixApp {
             return false;
         }
         if !self.work_in_progress() {
+            self.close_format_comparison(window, false, cx);
+            self.watched.stop();
             self.save_window_size(window);
             return true;
         }
@@ -72,12 +74,16 @@ impl SvelpixApp {
             return false;
         }
         self.close_dialog = false;
+        self.start_format_comparison(cx);
+        self.resume_waiting_work(false, cx);
         cx.notify();
         true
     }
 
     fn confirm_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.close_dialog = false;
+        self.close_format_comparison(window, false, cx);
+        self.watched.stop();
         if !self.work_in_progress() {
             self.save_window_size(window);
             window.remove_window();

@@ -253,9 +253,10 @@ See [BENCHMARKS.md](BENCHMARKS.md).
 
 ## `svelpix watch <FOLDERS>... -o <DIR> [options]`
 
-Watches folders and optimizes JPEG files into the output folder as they
-arrive. A file is processed once it has stayed unchanged for `--settle-ms`
-(default 2000); temporary names used by cameras and sync tools (`.tmp`,
+Watches folders and optimizes images into the output folder as they arrive.
+It uses the same image extensions and format support as `optimize`. A file is
+processed once it has stayed unchanged for `--settle-ms` (default 2000) and can
+be opened. Temporary names used by cameras and sync tools (`.tmp`,
 `.part`, `.partial`, `.download` and `.crdownload` endings, names starting
 with `~$` or `.`) are ignored, and the
 output folder itself is never watched. `--initial-scan` also processes files

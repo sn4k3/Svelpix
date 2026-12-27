@@ -42,6 +42,9 @@ pub struct Links {
     /// GitHub Sponsors page.
     #[serde(default, rename = "sponsor_github_url")]
     pub sponsor_github: Option<String>,
+    /// Ko-fi donation page.
+    #[serde(default, rename = "sponsor_kofi_url")]
+    pub sponsor_kofi: Option<String>,
     /// PayPal donation page.
     #[serde(default, rename = "sponsor_paypal_url")]
     pub sponsor_paypal: Option<String>,
@@ -107,9 +110,14 @@ impl Links {
                 "copyright_since must be a year between 1970 and 9999",
             ));
         }
-        for url in [&self.repository, &self.sponsor_github, &self.sponsor_paypal]
-            .into_iter()
-            .flatten()
+        for url in [
+            &self.repository,
+            &self.sponsor_github,
+            &self.sponsor_kofi,
+            &self.sponsor_paypal,
+        ]
+        .into_iter()
+        .flatten()
         {
             let host = url.strip_prefix("https://").unwrap_or_default();
             if host.is_empty() || url.chars().any(|c| c.is_whitespace() || c.is_control()) {

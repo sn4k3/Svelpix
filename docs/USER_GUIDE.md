@@ -93,6 +93,57 @@ Change it in **Settings → Integrations → Explorer integration** with **Show 
 right-click menu**. Turn it off before you delete a portable folder. After an
 update, the menu returns when the app starts.
 
+## Watched folders
+
+Open **Settings → Watched folders** and select **Add folder…**. Choose where
+its copies go and check its settings, then select **Add folder…** again. Each
+folder has its own:
+
+- output folder,
+- **Include subfolders** (on) and **Also process images already in the
+  folder** (off),
+- optimization profile, resize, largest file size and name,
+- switches for metadata, location, HDR and the other Optimize options.
+
+A new folder starts with the current Optimize settings. Later changes in
+Optimize do not affect it. Formats, minimum savings, excluded names and the
+number of photos at once are shared with Optimize.
+
+In the list, the switch turns one folder on or off, the pencil edits it and
+the trash can removes it from the list after a confirmation. Removing a folder
+never deletes files.
+
+The app waits for new files to settle. Copies always go to the folder's output
+folder, even when **Replace originals** is on. The output folder can be inside
+a watched folder and is excluded from monitoring. It cannot be the same as a
+watched folder or contain one. When one watched folder is inside another, its
+images use its own settings only. Turn it off to leave them to the outer
+folder.
+
+Images already in a folder are left alone unless you choose to include them,
+also when the folder is on a drive that you connect later. Images added to a
+watched drive while it was disconnected are processed when it returns.
+
+Folders take turns, and watched images wait while another batch or savings
+preview is running, or while a format comparison is open. If you start your own
+batch during a watched one, it runs next, before the remaining watched images.
+
+While a folder is watched, a folder icon beside **Help** shows the state in its
+tooltip and turns to the warning color when a folder needs attention. Select it
+to see progress and recent results, pause watching or cancel the current batch.
+Images already being optimized finish when you pause. Arrivals continue to
+queue while paused. An unavailable folder is shown in Settings and
+retried.
+
+When local history is enabled, it records watched results and helps skip images
+already processed in the same folder. With private history, which stores no
+paths, an image already processed anywhere is skipped. The manual queue is
+separate.
+
+Watching runs with the window open or minimized. No images are processed while
+the app is closed, and images still waiting when you close it are not
+remembered. Importing settings clears the watched folders.
+
 ## Keyboard
 
 Tab and Shift+Tab move between buttons and rows; Enter or Space activates the
@@ -105,6 +156,7 @@ focused one (on a row, it selects it).
 | Ctrl+V | Add the copied images and folders to the queue or the Convert list |
 | Ctrl+Enter | Optimize, or save and use the profile being edited |
 | Ctrl+I | Inspect the selected files, or choose files to inspect |
+| Ctrl+Shift+F | Compare formats for the selected image in Optimize or Convert |
 | Ctrl+, | Open or close Settings |
 | Ctrl+Q | Quit |
 | Ctrl+= / Ctrl+- | Make the interface larger or smaller |
@@ -538,6 +590,34 @@ removal keeps the ICC profile and omits EXIF and XMP from the copy.
 When compositing requires rendering a source profile into sRGB, the copy
 uses sRGB in place of that profile.
 
+## Comparing conversion formats
+
+Right-click an image in **Optimize** or **Convert** and choose **Compare
+formats**. You can also select one row and press **Ctrl+Shift+F**
+(**Cmd+Shift+F** on macOS).
+
+The comparison uses the current Convert profile, resize, metadata, background
+and size settings. It shows the original once and converts the other formats at
+the same time, as many as the Processing settings and available memory allow. Pick another profile in the list above the results to compare with it.
+Only formats without a result for that profile are converted, and all results
+are kept until you close the comparison, so switching back is immediate. This
+does not change the Convert profile. Lossless uses Maximum Quality for formats that need a scored profile.
+Each accepted copy shows its size, the change from the original, and
+its SSIMULACRA2 score or an exact-pixel result. Scores and exactness are
+measured against the prepared image when you resize or replace transparency.
+Skipped formats show the reason. A copy that Convert would keep although it
+misses the target score is labelled. The smallest accepted copy has a green label when all
+formats finish.
+
+Choose **Preview** to open the linked before/after viewer. Copies with different
+dimensions appear side by side. To use a format, choose **Convert** in its row
+or **Convert to this format** in the preview. This sets the target format and
+the profile you are comparing with, and adds the image to the Convert list.
+Click **Convert** there to write a copy.
+
+The comparison writes no copies and makes no history entries. Closing it cancels
+unfinished trials and lets waiting batch work resume.
+
 ## Camera Content Credentials
 
 The app skips supported vivo X200 Ultra photos with a C2PA manifest by
@@ -706,7 +786,7 @@ button next to the gear keeps the window above other windows.
 The **?** button beside the gear opens the Help menu:
 
 - **About** opens the About group in Settings.
-- **Website (GitHub)** and **Donate** (GitHub Sponsors, PayPal).
+- **Website (GitHub)** and **Donate** (GitHub Sponsors, Ko-fi, PayPal).
 - **User guide** (also F1), **What's new** (the changelog) and **Check for
   updates** (see [Updates](#updates)).
 - **Report an issue**, **Ask a question**, **Suggest an improvement or new

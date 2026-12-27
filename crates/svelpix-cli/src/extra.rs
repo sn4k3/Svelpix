@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use clap::Args;
@@ -12,7 +12,7 @@ use svelpix_core::optimize::{CheckStatus, EngineInfo};
 use svelpix_core::{OptimizationPolicy, Profile, RESULT_SCHEMA_VERSION, validate};
 use svelpix_i18n::{Arg, Localizer};
 use svelpix_runtime::history::unix_now;
-use svelpix_runtime::watch::{WatchConfig, watch};
+use svelpix_runtime::watch::{WatchConfig, WatchSession, watch};
 use svelpix_runtime::{
     BatchControl, BatchEvent, BatchRequest, CollisionPolicy, FileResult, RunContext, run_batch,
 };
@@ -329,26 +329,11 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
         svelpix_runtime::paths::resolve(&args.output).unwrap_or_else(|_| args.output.clone());
     let profile = Profile::from(args.profile);
     let mut history = open_history(l10n);
-    // Restart recovery: sources handled in earlier runs are not repeated.
-    let mut processed = history
-        .as_ref()
-        .and_then(|(h, _)| h.processed_sources().ok())
-        .unwrap_or_default();
-    let known = history
-        .as_ref()
-        .and_then(|(h, _)| h.known_outputs().ok())
-        .unwrap_or_default();
-    // Let the new run consider earlier copies even if watch previously skipped them.
-    if args.batch.reoptimize_copies {
-        processed.retain(|hash| !known.contains_key(hash));
-    }
-    let mut known = Arc::new(known);
-    let known_sources = history
-        .as_ref()
-        .filter(|_| args.batch.reoptimize_copies)
-        .and_then(|(h, _)| h.known_sources().ok())
-        .unwrap_or_default();
-    let known_sources = Arc::new(known_sources);
+    let mut session = WatchSession::from_history(
+        history.as_ref().map(|(h, _)| h),
+        args.batch.reoptimize_copies,
+        None,
+    );
     let cfg = WatchConfig {
         roots: args.paths.clone(),
         recursive: !args.no_recursive,
@@ -382,16 +367,6 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
             });
         }
         let r = watch(&cfg, &stop, |files| {
-            let files: Vec<_> = files
-                .into_iter()
-                .filter(|f| {
-                    std::fs::read(&f.path)
-                        .is_ok_and(|d| !processed.contains(&blake3::hash(&d).to_hex().to_string()))
-                })
-                .collect();
-            if files.is_empty() {
-                return;
-            }
             let req = BatchRequest {
                 files,
                 recursive: true,
@@ -402,62 +377,30 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
                 },
                 collision: CollisionPolicy::Rename,
                 workers: args.batch.workers(),
-                known_outputs: Arc::clone(&known),
-                known_sources: Arc::clone(&known_sources),
                 filter: args.batch.filter(),
                 ..Default::default()
             };
-            let results = Mutex::new(Vec::new());
-            run_batch(&req, &control, &|e| {
-                if let BatchEvent::Finished(r) = e {
-                    if args.jsonl {
-                        print_json(&WatchRecord {
-                            schema_version: RESULT_SCHEMA_VERSION,
-                            kind: "result",
-                            result: &r,
-                        });
-                    } else if !args.batch.quiet {
-                        println!("{}", human_line(&r, l10n));
-                    }
-                    if let Ok(mut v) = results.lock() {
-                        v.push(*r);
-                    }
+            let results = session.run(req, &control, &|r| {
+                if args.jsonl {
+                    print_json(&WatchRecord {
+                        schema_version: RESULT_SCHEMA_VERSION,
+                        kind: "result",
+                        result: r,
+                    });
+                } else if !args.batch.quiet {
+                    println!("{}", human_line(r, l10n));
                 }
             });
-            let results = results.into_inner().unwrap_or_default();
             failed |= results
                 .iter()
                 .any(|r| r.status == svelpix_runtime::FileStatus::Failed);
-            for r in &results {
-                if let Some(h) = &r.source_hash
-                    && matches!(
-                        r.status,
-                        svelpix_runtime::FileStatus::Optimized
-                            | svelpix_runtime::FileStatus::Skipped
-                    )
-                {
-                    processed.insert(h.clone());
-                }
-                if args.batch.reoptimize_copies
-                    && r.status == svelpix_runtime::FileStatus::Optimized
-                    && let Some(hash) = &r.output_hash
-                {
-                    let recorded = r.compression_record(profile);
-                    let previous = Arc::make_mut(&mut known)
-                        .entry(hash.clone())
-                        .or_insert_with(|| recorded.clone());
-                    if svelpix_core::optimize::is_stronger_record(&recorded, previous) {
-                        *previous = recorded;
-                    }
-                }
-            }
             if let Some((h, hs)) = history.as_mut() {
                 let ctx = RunContext {
                     interface: "cli",
                     profile,
                     privacy_mode: hs.privacy_mode,
                 };
-                if let Err(e) = h.record(&ctx, &results, unix_now()) {
+                if let Err(e) = WatchSession::record(h, &ctx, &results, None) {
                     warn_history(l10n, &e.to_string());
                 }
             }

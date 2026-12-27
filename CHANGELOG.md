@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Compare formats** for one image in Optimize or Convert, with file sizes,
+  quality scores and before/after previews. Switch the profile to compare
+  again, and send the image to Convert with the format you choose.
+- **Ko-fi** in the Help menu, under **Donate**.
+- **Watched folders** in desktop Settings. Optimize incoming images while the
+  app is open or minimized. Each folder has its own switch, output folder,
+  profile and other Optimize settings.
+- Profile dropdowns show each profile's icon.
+
+### Fixed
+
+- Watch mode recovers missed photos after notification overflows or watcher
+  errors while respecting `--initial-scan`.
+- Watch mode retries locked photos and finds photos inside folders added or
+  moved into a recursively watched folder.
+
 ## [1.1.0] - 2026-12-25
 
 Size limits, names with placeholders, location removal, savings previews,

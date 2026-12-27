@@ -19,9 +19,11 @@ icon_assets!(
         ChartColumn,
         ChevronsLeftRight,
         CircleQuestionMark,
+        Coffee,
         Download,
         FoldVertical,
         FolderPlus,
+        FolderSync,
         HandHeart,
         ImagePlus,
         Images,
@@ -29,6 +31,7 @@ icon_assets!(
         List,
         MapPin,
         MessageCircleQuestionMark,
+        Pencil,
         Pin,
         RefreshCw,
         Scaling,
@@ -40,7 +43,8 @@ icon_assets!(
         SlidersHorizontal,
         Sparkles,
         SquareChevronDown,
-        SquareSplitHorizontal
+        SquareSplitHorizontal,
+        Trash
     ]
 );
 

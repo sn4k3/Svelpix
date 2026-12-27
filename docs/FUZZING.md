@@ -1,6 +1,6 @@
 # Fuzzing
 
-Status: **one 15-minute libFuzzer run per target, no findings.** This records
+Status: **short libFuzzer runs of the targets below, no findings.** This records
 what was run and what it found. It is not a claim that the parsers are free of
 defects. Targets and their purpose are listed in
 [fuzz/README.md](../fuzz/README.md).
@@ -58,8 +58,9 @@ files were copied into each target's corpus:
   `ftyp`, trailing data, and an MPF primary plus secondary image; bare TIFF
   EXIF headers (big and little endian) for `exif_orientation`; tiny PNG, GIF,
   TIFF, WebP (VP8L header only), and AVIF, HEIC and JXL signature stubs.
-- Project media: the first 16 KB of `media/svelpix-desktop-compare1.jpg` and
-  `compare2.jpg`, and `media/svelpix-app-icon.png` and `svelpix-dark-theme.png`.
+- Project media: the first 16 KB of `desktop-07-compare1.jpg`
+  and `desktop-08-compare2.jpg` in `media/screenshots/`, and
+  `media/svelpix-app-icon.png` and `svelpix-dark-theme.png`.
 
 ### Limits of this run
 
@@ -107,3 +108,18 @@ to the usual parser. Good seeds are small GIF, WebP and JPEG XL container
 files with extra application extensions, chunks or boxes. It was added after
 the 2026-12-21 campaign. A one-minute run without seeds on 2026-12-23 (16.4
 million inputs) found no crashes.
+
+The `tiff` target covers classic TIFF and BigTIFF parsing, including both
+classic byte orders, conversion-output parsing, metadata queries and
+conversion metadata, plus budgeted decoding and sample extraction. It was added
+after the 2026-12-21 campaign. On 2026-12-27, on the same host and toolchain and
+from the uncommitted working tree, eight parallel workers sharing one corpus ran
+for 120 seconds each (`-jobs=8 -workers=8 -max_total_time=120`, other limits as
+above): 13,691,063 executions, 3,471 edges, about 12,800 features and a peak of
+427 MB per worker. No crash, timeout or out-of-memory. The 96 seeds were
+generated 8x8 images: classic TIFF and BigTIFF, both byte orders, 1, 3 and 4
+channels, 8 and 16 bits, uncompressed and Deflate, with and without metadata.
+The run was short.
+
+When libclang comes without its own headers, bindgen fails with `'stddef.h' file
+not found`; set `BINDGEN_EXTRA_CLANG_ARGS="-I$(gcc -print-file-name=include)"`.

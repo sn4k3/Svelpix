@@ -174,15 +174,28 @@ impl Shared {
 
 /// One run at a time, so several clicks do not compete for the processor.
 /// Returns `None` when cancelled first. The lock ends with the file handle.
-fn take_turn(lock: &Path, shared: &Shared) -> io::Result<Option<File>> {
+fn open_lock(lock: &Path) -> io::Result<File> {
     if let Some(folder) = lock.parent() {
         std::fs::create_dir_all(folder)?;
     }
-    let file = File::options()
+    File::options()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(lock)?;
+        .open(lock)
+}
+
+pub(crate) fn try_job_turn() -> io::Result<Option<File>> {
+    let file = open_lock(&svelpix_shell::folder()?.join("job.lock"))?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(file)),
+        Err(TryLockError::WouldBlock) => Ok(None),
+        Err(TryLockError::Error(error)) => Err(error),
+    }
+}
+
+fn take_turn(lock: &Path, shared: &Shared) -> io::Result<Option<File>> {
+    let file = open_lock(lock)?;
     loop {
         match file.try_lock() {
             Ok(()) => return Ok(Some(file)),

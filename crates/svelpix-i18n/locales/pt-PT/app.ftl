@@ -275,6 +275,7 @@ help-open-settings-folder = Abrir pasta das definições
 help-website = Website (GitHub)
 help-donate = Fazer um donativo
 help-donate-github = GitHub Sponsors
+help-donate-kofi = Ko-fi
 help-donate-paypal = PayPal
 
 profile-mode = Compressão
@@ -425,3 +426,58 @@ statistics-conversions-none = Ainda não há conversões de formato.
 statistics-converted-files = Ficheiros convertidos
 statistics-conversions-size = Tamanho de entrada → saída
 statistics-conversions-change = Variação de tamanho
+settings-section-watched = Pastas vigiadas
+watch-description = As novas imagens são otimizadas para uma pasta separada enquanto o { $app } estiver aberto, mesmo minimizado.
+watch-enable-path = Vigiar { $path }
+watch-off = Vigilância desativada
+watch-active = À espera de novas imagens
+watch-paused = Vigilância em pausa
+watch-waiting = À espera que o lote atual termine
+watch-starting = A iniciar a vigilância…
+watch-folder-unavailable = Pasta indisponível
+watch-folders-required = Adicione uma pasta para começar a vigiar.
+watch-output-required = Escolha uma pasta de destino antes de iniciar a vigilância.
+watch-output-unavailable = A pasta de destino está indisponível.
+watch-output-contains-source = A pasta de destino não pode ser uma pasta vigiada nem conter uma.
+watch-output-changed = A pasta de destino mudou de local. Selecione-a novamente nas definições.
+watch-start-failed = Não foi possível iniciar a vigilância. Verifique se as pastas estão acessíveis.
+watch-source-folders = Pastas a vigiar
+watch-output-folder = Pasta de destino das imagens vigiadas
+watch-recursive = Incluir subpastas
+watch-initial = Processar também as imagens que já estão na pasta
+watch-remove-path = Remover a pasta vigiada { $path }
+watch-edit-path = Editar a pasta vigiada { $path }
+watch-editor = Pasta vigiada
+watch-editor-new = Adicionar uma pasta vigiada
+watch-editor-help = Estas definições aplicam-se apenas a esta pasta e começam com as definições de Otimizar. Os originais nunca são alterados.
+watch-save = Guardar
+watch-remove-title = Deixar de vigiar esta pasta?
+watch-remove-note = { $path } e as respetivas definições são removidas da lista. Nenhum ficheiro é eliminado.
+watch-cancel-batch = Cancelar o lote atual
+watch-indicator = Pastas vigiadas · { $state } · { $count } processadas
+watch-recent = Resultados recentes
+watch-no-results = Ainda não foram processadas imagens vigiadas nesta sessão.
+compare-formats = Comparar formatos
+compare-close = Fechar comparação
+compare-profile = Perfil de conversão
+compare-waiting = À espera que o lote das pastas vigiadas termine…
+compare-reading = A ler o original…
+compare-original = Original
+compare-queued = Em fila
+compare-running = A converter…
+compare-size-change =
+    { $direction ->
+        [larger] { $size } · { $change } maior
+        [smaller] { $size } · { $change } mais pequeno
+       *[same] { $size } · mesmo tamanho
+    }
+compare-exact = Píxeis idênticos
+compare-score = SSIMULACRA2 · { $score }
+compare-below-target = Abaixo do objetivo de { $score }
+compare-smallest = Cópia mais pequena
+compare-preview = Pré-visualizar
+compare-preview-format = Pré-visualizar em { $format }
+compare-preview-unavailable = Não foi possível descodificar a imagem para a pré-visualização.
+compare-use-format = Converter para este formato
+compare-convert-format = Converter para { $format }
+compare-preview-title = { $name } · { $format }

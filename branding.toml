@@ -34,6 +34,7 @@ repository_url = "https://github.com/sn4k3/Svelpix"
 # Donation pages for the desktop Help menu (https:// only). The menu entry is
 # disabled while unset.
 sponsor_github_url = "https://github.com/sponsors/sn4k3"
+sponsor_kofi_url = "https://ko-fi.com/ptrtech"
 sponsor_paypal_url = "https://www.paypal.com/donate/?hosted_button_id=UQUSF29R32L5U"
 # Publisher and copyright holder (NOTICE, installer, executable metadata, About).
 publisher = "PTRTECH"
