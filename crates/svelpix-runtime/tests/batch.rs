@@ -164,8 +164,9 @@ fn converts_next_to_original_without_suffix_and_renames_collisions() {
 #[test]
 fn watched_copies_skip_sources_in_private_history() {
     let dir = tempfile::tempdir().expect("tmp");
-    let source = dir.path().join("source.jpg");
-    let output = dir.path().join("copies");
+    let root = svelpix_runtime::paths::resolve(dir.path()).expect("root");
+    let source = root.join("source.jpg");
+    let output = root.join("copies");
     let photo = jpeg(100);
     std::fs::write(&source, &photo).expect("source");
     let settings = svelpix_runtime::Settings {
@@ -176,7 +177,7 @@ fn watched_copies_skip_sources_in_private_history() {
     let request = || {
         let mut req = settings
             .watched_request(
-                &settings.watched_folder(dir.path().into()),
+                &settings.watched_folder(root.clone()),
                 WatchOutput::Folder(output.clone()),
             )
             .expect("copy request");
@@ -191,10 +192,7 @@ fn watched_copies_skip_sources_in_private_history() {
     let first = WatchSession::default().run(request(), &control, &|_| {});
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].status, FileStatus::Optimized);
-    assert_eq!(
-        first[0].output_path,
-        Some(svelpix_runtime::paths::resolve(&output.join("source.jpg")).expect("output"))
-    );
+    assert_eq!(first[0].output_path, Some(output.join("source.jpg")));
     assert_eq!(std::fs::read(&source).expect("unchanged original"), photo);
     WatchSession::record(
         &mut history,
@@ -240,9 +238,9 @@ fn watched_replacement_settles_after_one_pass_without_history() {
     use svelpix_runtime::watch::{FolderScope, WatchOutput, WatchSession, retain_watch_inputs};
     let dir = tempfile::tempdir().expect("tmp");
     let root = dir.path().join("photos");
-    let custom_backup = root
-        .join(svelpix_runtime::settings::backup_folder_name())
-        .join("1-abc");
+    let backup_parent = root.join("Photo backups");
+    let managed_backup = backup_parent.join(svelpix_runtime::settings::backup_folder_name());
+    let custom_backup = managed_backup.join("1-abc");
     let journal_dir = root.join("cfg");
     let old_backup = journal_dir.join("backups").join("1-abc");
     for folder in [&custom_backup, &old_backup] {
@@ -257,9 +255,13 @@ fn watched_replacement_settles_after_one_pass_without_history() {
     for path in &paths {
         std::fs::write(path, &photo).expect("photo");
     }
-    let settings = svelpix_runtime::Settings::default();
+    let settings = svelpix_runtime::Settings {
+        backup_folder: Some(dir.path().join("Optimize backups")),
+        ..svelpix_runtime::Settings::default()
+    };
     let folder = svelpix_runtime::settings::WatchedFolder {
         replace_originals: true,
+        backup_folder: Some(backup_parent),
         optimization_comment: false,
         skip_externally_optimized: false,
         reoptimize_copies: true,
@@ -272,7 +274,7 @@ fn watched_replacement_settles_after_one_pass_without_history() {
             .expect("request");
         let in_place = Arc::new(svelpix_runtime::InPlace {
             journal: svelpix_runtime::Journal::open(&journal_path).expect("journal"),
-            backup_dir: Some(journal_dir.join("backups")),
+            backup_dir: settings.watched_backup_directory(&folder, None),
         });
         request.in_place = Some(Arc::clone(&in_place));
         request.files = paths
@@ -295,6 +297,7 @@ fn watched_replacement_settles_after_one_pass_without_history() {
     assert_eq!(results.len(), 1, "backups are never inputs: {results:#?}");
     assert!(results[0].replaced_original);
     let backup = results[0].backup_path.as_ref().expect("backup");
+    assert!(backup.starts_with(&managed_backup));
     assert_eq!(std::fs::read(backup).expect("backup"), photo);
     let replaced = std::fs::read(&paths[0]).expect("replaced");
     assert!(replaced.len() < photo.len());

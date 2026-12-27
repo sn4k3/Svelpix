@@ -151,6 +151,7 @@ settings-jxl-effort-hint = Meer inspanning kost meer tijd. De standaard is 9 voo
 settings-section-about = Over
 settings-restore-window-size = Venstergrootte opslaan en herstellen
 settings-start-maximized = Maximaal venster bij opstarten
+settings-start-maximized-hint = Bij normaal opstarten wordt het hoofdvenster gemaximaliseerd geopend, ongeacht de opgeslagen grootte.
 settings-profile-dropdown = Profielen in een keuzemenu tonen
 settings-cli-title = Opdrachtregel
 settings-cli-path = { $app } aan mijn PATH toevoegen

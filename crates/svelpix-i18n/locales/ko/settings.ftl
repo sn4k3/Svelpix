@@ -151,6 +151,7 @@ settings-jxl-effort-hint = 처리량이 높을수록 압축에 더 많은 시간
 settings-section-about = 정보
 settings-restore-window-size = 창 크기 저장 및 복원
 settings-start-maximized = 최대화 상태로 시작
+settings-start-maximized-hint = 일반 실행 시 저장된 창 크기와 관계없이 기본 창이 최대화됩니다.
 settings-profile-dropdown = 프로필을 드롭다운 메뉴로 표시
 settings-cli-title = 명령줄
 settings-cli-path = 내 PATH에 { $app } 추가

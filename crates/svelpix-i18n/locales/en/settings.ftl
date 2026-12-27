@@ -151,6 +151,7 @@ settings-jxl-effort-hint = Higher effort spends more time on compression. The de
 settings-section-about = About
 settings-restore-window-size = Save and restore window size
 settings-start-maximized = Start maximized
+settings-start-maximized-hint = On a normal launch, the main window opens maximized regardless of its saved size.
 settings-profile-dropdown = Show profiles in a dropdown
 settings-cli-title = Command line
 settings-cli-path = Add { $app } to my PATH

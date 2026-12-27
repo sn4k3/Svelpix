@@ -151,6 +151,7 @@ settings-jxl-effort-hint = 処理量を上げると圧縮に時間をかけま�
 settings-section-about = アプリについて
 settings-restore-window-size = ウィンドウのサイズを保存して復元
 settings-start-maximized = 最大化して起動
+settings-start-maximized-hint = 通常の起動時は、保存されたウィンドウサイズに関係なく、メインウィンドウが最大化されます。
 settings-profile-dropdown = プロファイルをドロップダウンで表示
 settings-cli-title = コマンドライン
 settings-cli-path = { $app } をユーザーの PATH に追加

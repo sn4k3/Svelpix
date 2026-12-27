@@ -17,6 +17,7 @@ pub(super) struct FolderEditor {
     pub(super) draft: WatchedFolder,
     pub(super) copies: CopyOptions,
     error: Option<&'static str>,
+    path_picker: Option<Task<()>>,
     _subscriptions: [Subscription; 2],
 }
 
@@ -63,6 +64,7 @@ impl SvelpixApp {
             draft,
             copies,
             error: None,
+            path_picker: None,
             _subscriptions: subscriptions,
         }));
         self.focus_handle.focus(window, cx);
@@ -112,21 +114,30 @@ impl SvelpixApp {
         naming::profile_text(profile, name)
     }
 
-    fn pick_folder_output(&mut self, cx: &mut Context<Self>) {
+    fn pick_folder_destination(
+        &mut self,
+        prompt: &'static str,
+        set: fn(&mut WatchedFolder, PathBuf),
+        cx: &mut Context<Self>,
+    ) {
+        let prompt = self.t(prompt);
+        let Some(editor) = self.folder_editor_mut() else {
+            return;
+        };
         let rx = cx.prompt_for_paths(PathPromptOptions {
             files: false,
             directories: true,
             multiple: false,
-            prompt: Some(self.t("action-choose-output")),
+            prompt: Some(prompt),
         });
-        cx.spawn(async move |this, cx| {
+        editor.path_picker = Some(cx.spawn(async move |this, cx| {
             let picked = rx.await;
             let _ = this.update(cx, |this, cx| {
                 match picked {
                     Ok(Ok(Some(mut paths))) => {
                         if let (Some(editor), Some(path)) = (this.folder_editor_mut(), paths.pop())
                         {
-                            editor.draft.output_dir = Some(path);
+                            set(&mut editor.draft, path);
                             editor.error = None;
                         }
                     }
@@ -135,8 +146,7 @@ impl SvelpixApp {
                 }
                 cx.notify();
             });
-        })
-        .detach();
+        }));
     }
 
     fn folder_switches(&self, folder: &WatchedFolder, cx: &Context<Self>) -> [gpui_kit::Div; 8] {
@@ -253,7 +263,11 @@ impl SvelpixApp {
                             .outline()
                             .label(self.t("action-choose-output"))
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.pick_folder_output(cx);
+                                this.pick_folder_destination(
+                                    "action-choose-output",
+                                    |folder, path| folder.output_dir = Some(path),
+                                    cx,
+                                );
                             })),
                     ),
                 );
@@ -275,12 +289,30 @@ impl SvelpixApp {
             }));
         let location = self
             .settings
-            .backup_directory_for(mode, self.store.as_ref())
+            .watched_backup_directory(folder, self.store.as_ref())
             .filter(|_| mode == BackupMode::Folder);
         section
             .child(group)
             .when_some(location, |el, path| {
                 el.child(muted(path.display().to_string().into()))
+            })
+            .when(mode == BackupMode::Folder, |el| {
+                el.child(
+                    h_flex().child(
+                        Button::new("folder-backup-location")
+                            .small()
+                            .outline()
+                            .icon(IconName::FolderOpen)
+                            .label(self.t("backup-default"))
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.pick_folder_destination(
+                                    "backup-folder",
+                                    |folder, path| folder.backup_folder = Some(path),
+                                    cx,
+                                );
+                            })),
+                    ),
+                )
             })
             .child(match mode {
                 BackupMode::Folder => muted(self.t("watch-replace-hint")),

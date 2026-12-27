@@ -592,23 +592,36 @@ impl SvelpixApp {
                                 .child(self.theme_choices(cx)),
                         ),
                 )
+                .children({
+                    #[cfg(windows)]
+                    let startup = Some(self.logon_startup_row(cx));
+                    #[cfg(not(windows))]
+                    let startup = None::<gpui_kit::Div>;
+                    startup
+                })
+                .child(
+                    self.info_switch_row(
+                        "settings-start-maximized",
+                        Switch::new("settings-start-maximized")
+                            .checked(self.settings.start_maximized)
+                            .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                                this.settings.start_maximized = *checked;
+                                this.save();
+                                cx.notify();
+                            })),
+                    ),
+                )
                 .children(
                     [
                         (
-                            "settings-start-maximized",
-                            self.settings.start_maximized,
-                            (|s: &mut Settings, value| s.start_maximized = value)
-                                as fn(&mut Settings, bool),
-                        ),
-                        (
                             "settings-restore-window-size",
                             self.settings.restore_window_size,
-                            |s, value| {
+                            (|s: &mut Settings, value: bool| {
                                 s.restore_window_size = value;
                                 if !value {
                                     s.saved_window_size = None;
                                 }
-                            },
+                            }) as fn(&mut Settings, bool),
                         ),
                         (
                             "settings-profile-dropdown",
@@ -635,13 +648,6 @@ impl SvelpixApp {
                         )
                     }),
                 )
-                .children({
-                    #[cfg(windows)]
-                    let startup = Some(self.logon_startup_row(cx));
-                    #[cfg(not(windows))]
-                    let startup = None::<gpui_kit::Div>;
-                    startup
-                })
                 .into_any_element(),
             Group::Optimization => section("settings-section-queue", IconName::Settings2)
                 .child(

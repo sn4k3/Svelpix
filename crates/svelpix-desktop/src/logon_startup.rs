@@ -9,8 +9,11 @@ pub const ARG: &str = "--start-minimized";
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub fn enabled() -> io::Result<bool> {
-    match HKEY::CURRENT_USER.RegGetValue(Some(RUN_KEY), Some(&identity().slug), co::RRF::RT_REG_SZ)
-    {
+    match HKEY::CURRENT_USER.RegGetValue(
+        Some(RUN_KEY),
+        Some(&identity().display_name),
+        co::RRF::RT_REG_SZ,
+    ) {
         Ok(_) => Ok(true),
         Err(co::ERROR::FILE_NOT_FOUND) => Ok(false),
         Err(error) => Err(io::Error::other(error)),
@@ -18,7 +21,7 @@ pub fn enabled() -> io::Result<bool> {
 }
 
 pub fn set_enabled(enabled: bool) -> io::Result<()> {
-    let name = Some(identity().slug.as_str());
+    let name = Some(identity().display_name.as_str());
     if enabled {
         let exe = std::env::current_exe()?;
         let path = exe

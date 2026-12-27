@@ -307,6 +307,8 @@ pub struct WatchedFolder {
     pub replace_originals: bool,
     /// What happens to the originals this folder replaces.
     pub backup_mode: BackupMode,
+    /// Parent of the managed backup folder. Defaults to the Optimize location.
+    pub backup_folder: Option<PathBuf>,
     pub max_copy_bytes: Option<u64>,
     pub name_pattern: String,
     pub strip_metadata: bool,
@@ -648,6 +650,7 @@ impl Settings {
             output_dir: None,
             replace_originals: false,
             backup_mode: BackupMode::Folder,
+            backup_folder: None,
             max_copy_bytes: self.max_copy_bytes,
             name_pattern: self.name_pattern.clone(),
             strip_metadata: self.strip_metadata,
@@ -1399,6 +1402,7 @@ mod tests {
                 output_dir: Some(dir.path().join("Optimized")),
                 replace_originals: true,
                 backup_mode: BackupMode::Trash,
+                backup_folder: Some(dir.path().join("Photo backups")),
                 recursive: false,
                 initial_scan: true,
                 max_copy_bytes: Some(2_000_000),
@@ -1442,6 +1446,7 @@ mod tests {
         assert!(a.enabled && !a.recursive && a.strip_location);
         assert!(!a.replace_originals);
         assert_eq!(a.output_dir, Some("out".into()));
+        assert_eq!(a.backup_folder, None);
         assert_eq!(a.profile, ProfileChoice::Builtin(Profile::Lossless));
     }
 

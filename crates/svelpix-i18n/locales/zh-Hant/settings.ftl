@@ -151,6 +151,7 @@ settings-jxl-effort-hint = 處理量越大，壓縮耗時越長。無損預設�
 settings-section-about = 關於
 settings-restore-window-size = 儲存並還原視窗大小
 settings-start-maximized = 啟動時最大化
+settings-start-maximized-hint = 一般啟動時，無論儲存的視窗大小為何，主視窗都會以最大化狀態開啟。
 settings-profile-dropdown = 在下拉式選單中顯示設定檔
 settings-cli-title = 命令列
 settings-cli-path = 將 { $app } 加入我的 PATH

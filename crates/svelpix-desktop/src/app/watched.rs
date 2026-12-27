@@ -360,7 +360,7 @@ fn optimize(
         };
         match InPlace::with_backups(store) {
             Ok(mut opened) => {
-                opened.backup_dir = settings.backup_directory_for(options.backup_mode, Some(store));
+                opened.backup_dir = settings.watched_backup_directory(options, Some(store));
                 let opened = Arc::new(opened);
                 request.in_place = Some(Arc::clone(&opened));
                 in_place = Some(opened);

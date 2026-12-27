@@ -123,8 +123,11 @@ folder.
 
 With **Replace originals** on, each new image is replaced as soon as it has
 settled, if its optimized version is smaller. No confirmation is shown. By
-default a verified backup is saved first, in the backup folder chosen in
-Optimize. You can send the backup to the trash instead, or keep none. Resize,
+default a verified backup is saved first, in the backup folder configured in
+Optimize. To use a different location for this watched folder, select
+**Back up to a folder** and click **Choose folder…**. The app creates a
+`svelpix-backups` subfolder there. You can send the backup to the trash
+instead, or keep none. Resize,
 largest file size and name apply to copies only. Replaced images are not
 optimized again, and neither are originals you restore from a backup. Copies in
 the output folder the watched folder used before are left alone. See

@@ -151,6 +151,7 @@ settings-jxl-effort-hint = Mais esforço dedica mais tempo à compressão. A pre
 settings-section-about = Sobre
 settings-restore-window-size = Guardar e repor o tamanho da janela
 settings-start-maximized = Iniciar com a janela maximizada
+settings-start-maximized-hint = Num arranque normal, a janela principal abre maximizada, independentemente do tamanho guardado.
 settings-profile-dropdown = Mostrar perfis numa lista pendente
 settings-cli-title = Linha de comandos
 settings-cli-path = Adicionar { $app } ao meu PATH

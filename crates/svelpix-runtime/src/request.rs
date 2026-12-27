@@ -171,7 +171,21 @@ impl Settings {
         self.backup_directory_for(self.backup_mode, store)
     }
 
-    /// The same for `mode`: a watched folder has its own.
+    /// Where this watched folder backs up replaced originals.
+    pub fn watched_backup_directory(
+        &self,
+        folder: &WatchedFolder,
+        store: Option<&SettingsStore>,
+    ) -> Option<PathBuf> {
+        if folder.backup_mode == BackupMode::Folder
+            && let Some(parent) = &folder.backup_folder
+        {
+            return Some(parent.join(backup_folder_name()));
+        }
+        self.backup_directory_for(folder.backup_mode, store)
+    }
+
+    /// Where replacements using this mode are backed up by default.
     pub fn backup_directory_for(
         &self,
         mode: BackupMode,
