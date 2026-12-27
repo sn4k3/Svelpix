@@ -29,6 +29,13 @@ cargo deny check advisories              → ok
 
 CI runs both (`.github/workflows/security.yml`), on a weekly schedule as well.
 
+The audit policy has one temporary advisory exception for
+[RUSTSEC-2026-0724](https://rustsec.org/advisories/RUSTSEC-2026-0724).
+The pinned GPUI Linux backend and the Linux tray use `zbus` 5.x, which has
+no patched release. The other copy is on the patched 6.9.0 release. Remove
+the exception when the Linux backend and tray no longer depend on affected
+versions.
+
 ## Native components (outside Cargo's license metadata)
 
 | Component | Version | How it is built | License | Obligations |
