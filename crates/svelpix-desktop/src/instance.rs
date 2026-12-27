@@ -36,6 +36,13 @@ pub struct Launch {
     pub start_minimized: bool,
 }
 
+/// What the running app is asked to do from outside its window.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Request {
+    Launch(Launch),
+    Tray(crate::tray::Event),
+}
+
 pub struct Instance {
     // Drop the watcher before its directory and release ownership last.
     _watcher: notify::RecommendedWatcher,
@@ -43,7 +50,7 @@ pub struct Instance {
     _owner: File,
 }
 
-pub fn acquire(launch: &Launch, sender: Sender<Launch>) -> io::Result<Option<Instance>> {
+pub fn acquire(launch: &Launch, sender: Sender<Request>) -> io::Result<Option<Instance>> {
     let dirs = BaseDirs::new().ok_or_else(|| io::Error::other("missing user directory"))?;
     let root = dirs
         .runtime_dir()
@@ -63,7 +70,7 @@ pub fn acquire(launch: &Launch, sender: Sender<Launch>) -> io::Result<Option<Ins
 fn acquire_in(
     root: &Path,
     launch: &Launch,
-    sender: Sender<Launch>,
+    sender: Sender<Request>,
 ) -> io::Result<Option<Instance>> {
     let open = |name| {
         File::options()
@@ -146,12 +153,12 @@ fn forward(root: &Path, inbox: &Path, launch: &Launch) -> io::Result<()> {
     Ok(())
 }
 
-fn drain(dir: &Path, sender: &Sender<Launch>) -> io::Result<()> {
+fn drain(dir: &Path, sender: &Sender<Request>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         let launch: Launch = serde_json::from_slice(&fs::read(&path)?)?;
         fs::remove_file(path)?;
-        if sender.try_send(launch).is_err() {
+        if sender.try_send(Request::Launch(launch)).is_err() {
             break;
         }
     }
@@ -192,7 +199,10 @@ mod tests {
             for path in &mut expected.paths {
                 *path = std::path::absolute(&*path)?.into_os_string();
             }
-            assert_eq!(receiver.try_recv().expect("forwarded request"), expected);
+            assert_eq!(
+                receiver.try_recv().expect("forwarded request"),
+                Request::Launch(expected)
+            );
         }
         drop(primary);
         assert!(start(&Launch::default())?.is_some());

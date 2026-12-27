@@ -396,7 +396,7 @@ statistics-converted-files = Archivos convertidos
 statistics-conversions-size = Tamaño de entrada → salida
 statistics-conversions-change = Cambio de tamaño
 settings-section-watched = Carpetas supervisadas
-watch-description = Las imágenes nuevas se optimizan mientras { $app } esté abierto, aunque esté minimizado. Cada carpeta guarda copias en una carpeta de salida o reemplaza los originales.
+watch-description = Las imágenes nuevas se optimizan mientras { $app } esté abierto, aunque esté minimizado u oculto en la bandeja. Cada carpeta guarda copias en una carpeta de salida o reemplaza los originales.
 watch-enable-path = Supervisar { $path }
 watch-off = Supervisión desactivada
 watch-active = Esperando imágenes nuevas
@@ -455,3 +455,9 @@ compare-preview-unavailable = No se pudo decodificar la imagen para la vista pre
 compare-use-format = Convertir a este formato
 compare-convert-format = Convertir a { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = Abrir { $app }
+tray-watch = Supervisar carpetas
+tray-quit = Salir de { $app }

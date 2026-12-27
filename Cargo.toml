@@ -83,6 +83,8 @@ png = "=0.18.1"
 jpeg-encoder = "0.7.1"
 # Already in the tree through GPUI; the desktop app prints its records.
 log = "0.4.35"
+# Linux tray icon over D-Bus (no GTK); uses the zbus already in the tree.
+ksni = { version = "=0.3.9", default-features = false, features = ["async-io", "blocking"] }
 notify = "9.0.0"
 resvg = { version = "0.51.0", default-features = false }
 rusqlite = { version = "0.44.0", features = ["bundled", "functions"] }
@@ -102,6 +104,8 @@ ssimulacra2 = "0.5.1"
 sys-locale = "0.3.2"
 tempfile = "3.27.0"
 trash = "=5.4.2"
+# Windows and macOS tray icon; without its GTK defaults.
+tray-icon = { version = "=0.28.0", default-features = false }
 thiserror = "2.0.21"
 tokio = { version = "1.54.2", default-features = false }
 toml = "1.2.3"

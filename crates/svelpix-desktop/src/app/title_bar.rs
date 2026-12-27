@@ -178,6 +178,23 @@ fn set_topmost(window: &Window, pinned: bool) -> bool {
     .is_ok()
 }
 
+/// Hide the window and its taskbar button, or show it again. Returns whether
+/// that was requested.
+#[cfg(windows)]
+pub(super) fn set_visible(window: &Window, visible: bool) -> bool {
+    let command = if visible {
+        winsafe::co::SW::SHOW
+    } else {
+        winsafe::co::SW::HIDE
+    };
+    let Some(hwnd) = own_hwnd(window) else {
+        return false;
+    };
+    // Posted, like GPUI's own changes, so it is handled outside this update.
+    let _ = hwnd.ShowWindowAsync(command);
+    true
+}
+
 /// Maximize the window for a comparison. True when it was not maximized
 /// before, so [`restore_window`] should undo it afterwards.
 pub(super) fn maximize_window(window: &Window) -> bool {

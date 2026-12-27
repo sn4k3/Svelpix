@@ -396,7 +396,7 @@ statistics-converted-files = Konvertierte Dateien
 statistics-conversions-size = Dateigröße vorher → nachher
 statistics-conversions-change = Änderung der Dateigröße
 settings-section-watched = Überwachte Ordner
-watch-description = Solange { $app } geöffnet ist, werden neue Bilder optimiert, auch bei minimiertem Fenster. Jeder Ordner speichert Kopien in einem Ausgabeordner oder ersetzt die Originale.
+watch-description = Solange { $app } geöffnet ist, werden neue Bilder optimiert, auch bei minimiertem oder im Infobereich ausgeblendetem Fenster. Jeder Ordner speichert Kopien in einem Ausgabeordner oder ersetzt die Originale.
 watch-enable-path = { $path } überwachen
 watch-off = Überwachung deaktiviert
 watch-active = Warten auf neue Bilder
@@ -455,3 +455,9 @@ compare-preview-unavailable = Das Bild konnte für die Vorschau nicht decodiert 
 compare-use-format = In dieses Format konvertieren
 compare-convert-format = In { $format } konvertieren
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = { $app } öffnen
+tray-watch = Ordner überwachen
+tray-quit = { $app } beenden

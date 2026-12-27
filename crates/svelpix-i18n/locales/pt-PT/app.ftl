@@ -427,7 +427,7 @@ statistics-converted-files = Ficheiros convertidos
 statistics-conversions-size = Tamanho de entrada → saída
 statistics-conversions-change = Variação de tamanho
 settings-section-watched = Pastas vigiadas
-watch-description = As novas imagens são otimizadas enquanto o { $app } estiver aberto, mesmo minimizado. Cada pasta guarda cópias numa pasta de destino ou substitui os originais.
+watch-description = As novas imagens são otimizadas enquanto o { $app } estiver aberto, mesmo minimizado ou oculto na área de notificação. Cada pasta guarda cópias numa pasta de destino ou substitui os originais.
 watch-enable-path = Vigiar { $path }
 watch-off = Vigilância desativada
 watch-active = À espera de novas imagens
@@ -486,3 +486,9 @@ compare-preview-unavailable = Não foi possível descodificar a imagem para a pr
 compare-use-format = Converter para este formato
 compare-convert-format = Converter para { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = Abrir o { $app }
+tray-watch = Vigiar pastas
+tray-quit = Sair do { $app }

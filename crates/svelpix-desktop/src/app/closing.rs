@@ -4,6 +4,7 @@
 //! the unfinished batch so it is restored on the next launch.
 
 use super::*;
+use gpui_kit::component::FocusTrapElement as _;
 
 impl SvelpixApp {
     /// A batch (optimize or convert) or an update download or install.
@@ -17,16 +18,35 @@ impl SvelpixApp {
         self
     }
 
+    /// The window's own close button.
     pub(super) fn request_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.should_close(window, cx) {
             window.remove_window();
         }
     }
 
+    /// Leave the app, whether or not closing the window hides it.
+    pub(super) fn request_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.should_quit(window, cx) {
+            window.remove_window();
+        }
+    }
+
     pub(super) fn save_window_size(&mut self, window: &Window) {
-        if !self.settings.restore_window_size {
+        // A hidden window was saved when it was hidden.
+        if !self.settings.restore_window_size || self.hidden {
             return;
         }
+        self.settings.saved_window_size = Some(self.window_size(window));
+        if let Some(store) = &self.store
+            && let Err(error) = store.save(&self.settings)
+        {
+            log::warn!("saving window size: {error}");
+        }
+    }
+
+    /// Restored width and height, and whether the window is maximized.
+    pub(super) fn window_size(&self, window: &Window) -> (u32, u32, bool) {
         let bounds = window.window_bounds();
         let size = bounds.get_bounds().size;
         // X11 returns the current bounds even when maximized.
@@ -36,21 +56,26 @@ impl SvelpixApp {
         } else {
             self.last_windowed_size
         };
-        self.settings.saved_window_size = Some((
+        (
             f32::from(size.width).round() as u32,
             f32::from(size.height).round() as u32,
             matches!(bounds, gpui_kit::WindowBounds::Maximized(_))
                 && self.preview_window == PreviewWindow::Unchanged,
-        ));
-        if let Some(store) = &self.store
-            && let Err(error) = store.save(&self.settings)
-        {
-            log::warn!("saving window size: {error}");
-        }
+        )
     }
 
-    /// Window close request. Returns whether the window may close now.
+    /// Window close request. Returns whether the window may close now, which
+    /// quits the app; closing to the tray only hides it.
     pub(super) fn should_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        self.dismiss_restore_section(window, cx);
+        if !self.closing && self.hide_to_tray(window, cx) {
+            return false;
+        }
+        self.should_quit(window, cx)
+    }
+
+    /// Returns whether the app may quit now; asks first while it is working.
+    fn should_quit(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.closing {
             return false;
         }
@@ -150,7 +175,46 @@ impl SvelpixApp {
         buttons: [Button; N],
         cx: &Context<Self>,
     ) -> impl IntoElement + use<N> {
+        Self::render_alert_with_close(id, title, detail, buttons, None, cx)
+    }
+
+    pub(super) fn render_alert_with_close<const N: usize>(
+        id: &'static str,
+        title: SharedString,
+        detail: SharedString,
+        buttons: [Button; N],
+        close: Option<(&FocusHandle, Button)>,
+        cx: &Context<Self>,
+    ) -> impl IntoElement + use<N> {
         let theme = cx.theme();
+        let (focus, close) = close.unzip();
+        let card = v_flex()
+            .id(id)
+            .role(Role::AlertDialog)
+            .aria_label(title.clone())
+            .w(rems(30.))
+            .max_w_full()
+            .gap_3()
+            .p_4()
+            .rounded_lg()
+            .border_1()
+            .border_color(theme.border)
+            .bg(theme.background)
+            .shadow_lg()
+            .child(
+                h_flex()
+                    .gap_2()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(Icon::new(IconName::TriangleAlert).text_color(theme.warning))
+                    .child(div().min_w_0().flex_1().child(title))
+                    .children(close),
+            )
+            .child(div().text_sm().child(detail))
+            .child(h_flex().gap_2().justify_end().flex_wrap().children(buttons));
+        let card = match focus {
+            Some(focus) => card.focus_trap(id, focus).into_any_element(),
+            None => card.into_any_element(),
+        };
         gpui_kit::deferred(
             div()
                 .id(SharedString::from(format!("{id}-overlay")))
@@ -161,30 +225,7 @@ impl SvelpixApp {
                 .items_center()
                 .justify_center()
                 .bg(gpui_kit::black().opacity(0.35))
-                .child(
-                    v_flex()
-                        .id(id)
-                        .role(Role::AlertDialog)
-                        .aria_label(title.clone())
-                        .w(rems(30.))
-                        .max_w_full()
-                        .gap_3()
-                        .p_4()
-                        .rounded_lg()
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .shadow_lg()
-                        .child(
-                            h_flex()
-                                .gap_2()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(Icon::new(IconName::TriangleAlert).text_color(theme.warning))
-                                .child(title),
-                        )
-                        .child(div().text_sm().child(detail))
-                        .child(h_flex().gap_2().justify_end().flex_wrap().children(buttons)),
-                ),
+                .child(card),
         )
         .with_priority(3)
     }

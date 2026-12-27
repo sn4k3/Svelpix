@@ -424,7 +424,7 @@ statistics-converted-files = Converted files
 statistics-conversions-size = Input → output size
 statistics-conversions-change = Size change
 settings-section-watched = Watched folders
-watch-description = New images are optimized while { $app } is open, including when minimized. Each folder saves copies in an output folder or replaces the originals.
+watch-description = New images are optimized while { $app } is open, including when minimized or hidden in the tray. Each folder saves copies in an output folder or replaces the originals.
 watch-enable-path = Watch { $path }
 watch-off = Watching is off
 watch-active = Watching for images
@@ -483,3 +483,9 @@ compare-preview-unavailable = The image could not be decoded for preview.
 compare-use-format = Convert to this format
 compare-convert-format = Convert to { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = Open { $app }
+tray-watch = Watch folders
+tray-quit = Quit { $app }

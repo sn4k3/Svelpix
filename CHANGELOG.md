@@ -9,14 +9,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Restore section defaults** at the bottom of desktop Settings sections
+  with preferences. The red icon button opens a confirmation prompt naming
+  the section. Custom folders, profiles and saved records are kept.
+- Maintenance marks import and reset actions in red and asks for confirmation
+  before replacing or resetting settings.
 - **Compare formats** for one image in Optimize or Convert, with file sizes,
   quality scores and before/after previews. Switch the profile to compare
   again, and send the image to Convert with the format you choose.
 - **Ko-fi** in the Help menu, under **Donate**.
 - **Watched folders** in desktop Settings. Optimize incoming images while the
-  app is open or minimized. Each folder has its own switch, output folder,
+  app is open, minimized or hidden in the tray. Each folder has its own switch, output folder,
   profile and other Optimize settings, and can replace originals, with a
   backup, instead of writing copies.
+- **Tray icon** on Windows, macOS (menu bar) and Linux, with a menu to open the
+  window, pause watched folders, check for updates, open Settings and quit.
+  Settings › Appearance can turn the icon off, close the window to the tray
+  instead of quitting, and start the app minimized or hidden in the tray.
 - Profile dropdowns show each profile's icon.
 
 ### Fixed

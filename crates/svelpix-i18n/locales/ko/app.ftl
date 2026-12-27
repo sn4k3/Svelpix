@@ -415,7 +415,7 @@ statistics-converted-files = 변환된 파일 수
 statistics-conversions-size = 변환 전 → 변환 후 크기
 statistics-conversions-change = 크기 변화
 settings-section-watched = 감시 폴더
-watch-description = { $app }이 실행 중이면 창을 최소화해도 새 이미지를 최적화합니다. 폴더마다 출력 폴더에 사본을 저장하거나 원본을 교체할 수 있습니다.
+watch-description = { $app }이 실행 중이면 창을 최소화하거나 트레이에 숨겨도 새 이미지를 최적화합니다. 폴더마다 출력 폴더에 사본을 저장하거나 원본을 교체할 수 있습니다.
 watch-enable-path = { $path } 감시
 watch-off = 감시 꺼짐
 watch-active = 새 이미지 대기 중
@@ -474,3 +474,9 @@ compare-preview-unavailable = 미리 보기용 이미지를 디코딩할 수 없
 compare-use-format = 이 형식으로 변환
 compare-convert-format = { $format }(으)로 변환
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = { $app } 열기
+tray-watch = 폴더 감시
+tray-quit = { $app } 종료

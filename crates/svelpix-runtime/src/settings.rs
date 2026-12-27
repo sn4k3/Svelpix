@@ -139,6 +139,18 @@ pub enum BackupMode {
     None,
 }
 
+/// How the desktop window opens. Without a tray icon, `Tray` opens it
+/// minimized.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StartMode {
+    #[default]
+    Window,
+    Minimized,
+    /// Hidden, with only the tray icon.
+    Tray,
+}
+
 /// Suffix for same-folder copies without a name of their own: `-<slug>`.
 pub fn default_copy_suffix() -> String {
     format!("-{}", svelpix_core::identity::identity().slug)
@@ -473,6 +485,11 @@ pub struct Settings {
     pub restore_window_size: bool,
     /// Open the main window maximized.
     pub start_maximized: bool,
+    /// Show an icon in the system tray (menu bar on macOS). On by default.
+    pub tray_icon: bool,
+    /// Closing the main window hides it while the tray icon is shown.
+    pub close_to_tray: bool,
+    pub start_mode: StartMode,
     /// Show optimization profiles in a dropdown in the queue panel.
     pub profile_dropdown: bool,
     /// Device-local restored window size in logical pixels.
@@ -537,6 +554,9 @@ impl Default for Settings {
             preview_maximize: true,
             restore_window_size: false,
             start_maximized: false,
+            tray_icon: true,
+            close_to_tray: false,
+            start_mode: StartMode::Window,
             profile_dropdown: false,
             saved_window_size: None,
             explorer_menu: None,
@@ -702,6 +722,9 @@ impl Settings {
         self.reduced_motion = d.reduced_motion;
         self.restore_window_size = d.restore_window_size;
         self.start_maximized = d.start_maximized;
+        self.tray_icon = d.tray_icon;
+        self.close_to_tray = d.close_to_tray;
+        self.start_mode = d.start_mode;
         self.profile_dropdown = d.profile_dropdown;
         self.saved_window_size = d.saved_window_size;
     }
@@ -1198,6 +1221,9 @@ mod tests {
             start_maximized: true,
             profile_dropdown: true,
             saved_window_size: Some((1100, 840, true)),
+            tray_icon: false,
+            close_to_tray: true,
+            start_mode: StartMode::Tray,
             ..Settings::default()
         };
         let encoded = toml::to_string(&settings).expect("serialize");
@@ -1206,6 +1232,8 @@ mod tests {
         assert_eq!(loaded.start_maximized, settings.start_maximized);
         assert_eq!(loaded.profile_dropdown, settings.profile_dropdown);
         assert_eq!(loaded.saved_window_size, Some((1100, 840, true)));
+        assert!(!loaded.tray_icon && loaded.close_to_tray);
+        assert_eq!(loaded.start_mode, StartMode::Tray);
         assert_eq!(loaded.clone().for_import().saved_window_size, None);
 
         settings.saved_window_size = Some((0, 1, false));
@@ -1216,6 +1244,8 @@ mod tests {
         assert!(!settings.start_maximized);
         assert!(!settings.profile_dropdown);
         assert_eq!(settings.saved_window_size, None);
+        assert!(settings.tray_icon && !settings.close_to_tray);
+        assert_eq!(settings.start_mode, StartMode::Window);
     }
 
     #[test]
@@ -1512,6 +1542,9 @@ mod tests {
         assert_eq!(s.ui_scale, 100);
         assert_eq!(s.resource_mode, ResourceMode::Balanced);
         assert!(s.restore_queue);
+        // Closing still quits after an update that brings the tray icon.
+        assert!(s.tray_icon && !s.close_to_tray);
+        assert_eq!(s.start_mode, StartMode::Window);
     }
 
     #[test]

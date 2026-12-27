@@ -1,5 +1,6 @@
 //! Generate native window icons: the tiled app icon for Linux, and the bare symbol for the
-//! Windows executable so it fills the taskbar slot like other Windows 11 icons.
+//! Windows executable so it fills the taskbar slot like other Windows 11 icons, and for the
+//! macOS (36 pixels) and Linux tray icons.
 use resvg::{tiny_skia, usvg};
 use std::{env, fs, path::PathBuf};
 
@@ -24,6 +25,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         pixels.encode_png()
     };
     fs::write(out.join("logo.png"), render(&logo, 256)?)?;
+    let symbol = usvg::Tree::from_data(
+        include_bytes!("assets/symbol.svg"),
+        &usvg::Options::default(),
+        &usvg::Resolvers::default(),
+    )?;
+    for size in [22, 32, 36, 64] {
+        fs::write(out.join(format!("tray-{size}.png")), render(&symbol, size)?)?;
+    }
 
     #[cfg(windows)]
     {
@@ -31,11 +40,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             ExtendedColorType,
             codecs::ico::{IcoEncoder, IcoFrame},
         };
-        let symbol = usvg::Tree::from_data(
-            include_bytes!("assets/symbol.svg"),
-            &usvg::Options::default(),
-            &usvg::Resolvers::default(),
-        )?;
         let mut frames = Vec::new();
         for size in [16, 24, 32, 48, 64, 128, 256] {
             frames.push(IcoFrame::with_encoded(

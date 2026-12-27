@@ -1,5 +1,5 @@
 //! Accessibility, processing, integrations and maintenance preferences.
-use super::settings::Group;
+use super::settings::{Group, SettingsChange};
 use super::*;
 use gpui_kit::AppContext as _;
 use gpui_kit::base::{ReduceMotionPreference, set_reduce_motion_preference};
@@ -121,19 +121,16 @@ impl SvelpixApp {
         cx.notify();
     }
 
-    fn reset_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn reset_appearance(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.settings.reset_appearance();
         self.notice = Some(self.t("notice-appearance-reset"));
         self.settings_replaced(window, cx);
     }
 
-    fn reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.confirm_reset {
-            self.confirm_reset = true;
-            cx.notify();
+    pub(super) fn reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.running.is_some() {
             return;
         }
-        self.confirm_reset = false;
         self.settings.reset_all();
         self.notice = Some(self.t("notice-settings-reset"));
         self.settings_replaced(window, cx);
@@ -168,7 +165,7 @@ impl SvelpixApp {
         .detach();
     }
 
-    fn import_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn import_settings_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let dialog = rfd::AsyncFileDialog::new()
             .add_filter("TOML", &["toml"])
             .pick_file();
@@ -500,10 +497,16 @@ impl SvelpixApp {
                         .child(
                             Button::new("settings-import")
                                 .small()
+                                .danger()
                                 .icon(IconName::ArrowDown)
                                 .label(self.t("action-import-settings"))
+                                .track_focus(self.settings_change_focus(SettingsChange::Import))
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.import_settings_file(window, cx)
+                                    this.confirm_settings_change(
+                                        SettingsChange::Import,
+                                        window,
+                                        cx,
+                                    );
                                 })),
                         )
                         .child(
@@ -518,24 +521,35 @@ impl SvelpixApp {
                         .child(
                             Button::new("settings-reset-appearance")
                                 .small()
+                                .danger()
+                                .icon(IconName::Palette)
                                 .label(self.t("action-reset-appearance"))
+                                .track_focus(
+                                    self.settings_change_focus(SettingsChange::ResetAppearance),
+                                )
                                 .on_click(cx.listener(|this, _, window, cx| {
-                                    this.reset_appearance(window, cx)
+                                    this.confirm_settings_change(
+                                        SettingsChange::ResetAppearance,
+                                        window,
+                                        cx,
+                                    );
                                 })),
                         )
                         .child(
                             Button::new("settings-reset-all")
                                 .small()
-                                .label(self.t(if self.confirm_reset {
-                                    "action-reset-all-confirm"
-                                } else {
-                                    "action-reset-all"
-                                }))
-                                .selected(self.confirm_reset)
+                                .danger()
+                                .icon(IconName::Undo2)
+                                .label(self.t("action-reset-all"))
+                                .track_focus(self.settings_change_focus(SettingsChange::ResetAll))
                                 .disabled(self.running.is_some())
-                                .on_click(
-                                    cx.listener(|this, _, window, cx| this.reset_all(window, cx)),
-                                ),
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.confirm_settings_change(
+                                        SettingsChange::ResetAll,
+                                        window,
+                                        cx,
+                                    );
+                                })),
                         ),
                 )
                 .child(note(self.t("settings-import-hint"))),

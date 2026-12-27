@@ -396,7 +396,7 @@ statistics-converted-files = File convertiti
 statistics-conversions-size = Dimensione prima → dopo
 statistics-conversions-change = Variazione delle dimensioni
 settings-section-watched = Cartelle monitorate
-watch-description = Finché { $app } è aperto, anche se ridotto a icona, le nuove immagini vengono ottimizzate. Ogni cartella salva copie in una cartella di destinazione o sostituisce gli originali.
+watch-description = Finché { $app } è aperto, anche se ridotto a icona o nascosto nell’area di notifica, le nuove immagini vengono ottimizzate. Ogni cartella salva copie in una cartella di destinazione o sostituisce gli originali.
 watch-enable-path = Monitora { $path }
 watch-off = Monitoraggio disattivato
 watch-active = In attesa di nuove immagini
@@ -455,3 +455,9 @@ compare-preview-unavailable = Impossibile decodificare l’immagine per l’ante
 compare-use-format = Converti in questo formato
 compare-convert-format = Converti in { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = Apri { $app }
+tray-watch = Monitora le cartelle
+tray-quit = Esci da { $app }

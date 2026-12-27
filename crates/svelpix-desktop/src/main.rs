@@ -19,6 +19,7 @@ mod model;
 mod preview;
 mod rows;
 mod theme;
+mod tray;
 
 use std::ffi::OsString;
 
@@ -27,6 +28,7 @@ use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 use instance::Launch;
 use svelpix_core::identity;
+use svelpix_runtime::settings::StartMode;
 use svelpix_runtime::{Settings, SettingsStore};
 
 fn main() -> std::io::Result<()> {
@@ -95,82 +97,119 @@ fn main() -> std::io::Result<()> {
                 .filter_map(|s| url::Url::parse(s).ok()?.to_file_path().ok())
                 .map(Into::into)
                 .collect();
-            let _ = opened.try_send(Launch {
+            let _ = opened.try_send(instance::Request::Launch(Launch {
                 paths,
                 ..Launch::default()
-            });
+            }));
         });
+        let reopened = sender.clone();
         application.on_reopen(move |_| {
-            let _ = sender.try_send(Launch::default());
+            let _ = reopened.try_send(instance::Request::Launch(Launch::default()));
         });
     }
     application.run(move |cx| {
         gpui_kit::init(cx);
         cx.bind_keys(app::key_bindings());
-        let visible = cx.primary_display().map(|display| display.visible_bounds());
-        let minimum = size(px(880.), px(600.));
-        let (width, height, was_maximized) = settings
+        let mut tray = tray::Tray::new(sender);
+        if settings.tray_icon {
+            tray.show(app::tray_menu(&settings));
+        }
+        let start = tray::start_mode(&settings, &launch, tray.available());
+        let saved = settings
             .saved_window_size
-            .filter(|_| settings.restore_window_size)
-            .unwrap_or((1100, 840, false));
-        let requested = size(
-            px(width as f32).max(minimum.width),
-            px(height as f32).max(minimum.height),
-        );
-        let bounds = visible.map_or_else(
-            || Bounds::centered(None, requested, cx),
-            |area| {
-                let opening = size(
-                    requested.width.min(area.size.width),
-                    requested.height.min(area.size.height),
-                );
-                Bounds {
-                    origin: area.origin
-                        + gpui_kit::point(
-                            (area.size.width - opening.width) / 2.,
-                            (area.size.height - opening.height) / 2.,
-                        ),
-                    size: opening,
-                }
-            },
-        );
+            .filter(|_| settings.restore_window_size);
         let options = WindowOptions {
-            focus: !launch.start_minimized,
-            app_id: Some(svelpix_core::identity::app_id().to_owned()),
-            #[cfg(target_os = "linux")]
-            icon: Some(std::sync::Arc::new(
-                image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")))
-                    .expect("generated icon")
-                    .into_rgba8(),
-            )),
-            window_bounds: Some(if settings.start_maximized || was_maximized {
-                WindowBounds::Maximized(bounds)
-            } else {
-                WindowBounds::Windowed(bounds)
-            }),
-            window_min_size: Some(minimum),
-            titlebar: Some(TitlebarOptions {
-                title: Some(identity().window_title().into()),
-                ..TitleBar::title_bar_options()
-            }),
-            ..TitleBar::window_options()
+            focus: start == StartMode::Window,
+            // Linux has no hidden windows; the app closes it again.
+            show: start != StartMode::Tray || cfg!(target_os = "linux"),
+            ..window_options(saved, settings.start_maximized, cx)
         };
+        let external = app::External {
+            launch,
+            requests,
+            tray,
+        };
+        #[cfg(target_os = "linux")]
+        let initial = options.window_bounds.map(|bounds| bounds.get_bounds().size);
         gpui_kit::open_window(options, cx, move |window, cx| {
-            if launch.start_minimized {
+            if start == StartMode::Minimized {
                 // Queue minimization before Windows shows the first frame.
                 window.minimize_window();
             }
             cx.new(|cx| {
-                let app =
-                    app::SvelpixApp::new(settings, store, recovered, launch, requests, window, cx);
+                let app = app::SvelpixApp::new(
+                    settings,
+                    store,
+                    recovered,
+                    external,
+                    start == StartMode::Tray,
+                    window,
+                    cx,
+                );
                 #[cfg(target_os = "linux")]
-                let app = app.with_initial_window_size(bounds.size);
+                let app = match initial {
+                    Some(size) => app.with_initial_window_size(size),
+                    None => app,
+                };
                 app
             })
         })
         .detach_and_log_err(cx);
     });
     Ok(())
+}
+
+/// The main window, centered, with a `saved` width, height and maximized
+/// state or the usual size.
+fn window_options(
+    saved: Option<(u32, u32, bool)>,
+    maximized: bool,
+    cx: &gpui_kit::App,
+) -> WindowOptions {
+    let visible = cx.primary_display().map(|display| display.visible_bounds());
+    let minimum = size(px(880.), px(600.));
+    let (width, height, was_maximized) = saved.unwrap_or((1100, 840, false));
+    let requested = size(
+        px(width as f32).max(minimum.width),
+        px(height as f32).max(minimum.height),
+    );
+    let bounds = visible.map_or_else(
+        || Bounds::centered(None, requested, cx),
+        |area| {
+            let opening = size(
+                requested.width.min(area.size.width),
+                requested.height.min(area.size.height),
+            );
+            Bounds {
+                origin: area.origin
+                    + gpui_kit::point(
+                        (area.size.width - opening.width) / 2.,
+                        (area.size.height - opening.height) / 2.,
+                    ),
+                size: opening,
+            }
+        },
+    );
+    WindowOptions {
+        app_id: Some(svelpix_core::identity::app_id().to_owned()),
+        #[cfg(target_os = "linux")]
+        icon: Some(std::sync::Arc::new(
+            image::load_from_memory(include_bytes!(concat!(env!("OUT_DIR"), "/logo.png")))
+                .expect("generated icon")
+                .into_rgba8(),
+        )),
+        window_bounds: Some(if maximized || was_maximized {
+            WindowBounds::Maximized(bounds)
+        } else {
+            WindowBounds::Windowed(bounds)
+        }),
+        window_min_size: Some(minimum),
+        titlebar: Some(TitlebarOptions {
+            title: Some(identity().window_title().into()),
+            ..TitleBar::title_bar_options()
+        }),
+        ..TitleBar::window_options()
+    }
 }
 
 fn launch_from(args: impl IntoIterator<Item = OsString>) -> Launch {

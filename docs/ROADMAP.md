@@ -37,6 +37,8 @@ Last updated: 2026-12-27.
 
 ## Shipped
 
+- **Desktop tray icon.** Keep batches and watched folders running with the
+  window hidden, and start the app minimized or in the tray.
 - **Compare formats.** Compare one image across conversion formats by size,
   quality score and before/after preview.
 - **Desktop watched folders.** Optimize incoming images into a separate
@@ -152,8 +154,7 @@ Last updated: 2026-12-27.
 
 Ideas accepted for later releases, not started and in no fixed order.
 
-- **Desktop tray icon and start at login.** Keep watched folders running
-  from the system tray and optionally start the app at sign-in.
+- **Start at login on macOS and Linux.** Windows has it already.
 - **Web export.** Several widths in AVIF, WebP and JPEG, with ready-to-paste
   `<picture>` code.
 - **Folder analysis.** Find which folders and formats waste the most space.

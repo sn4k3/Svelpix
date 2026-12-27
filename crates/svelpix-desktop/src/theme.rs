@@ -73,6 +73,7 @@ pub fn apply(cx: &mut App) {
         theme.chart_2 = color(0x10948c, 0x46d6bb);
         theme.success = color(0x04756a, 0x58dec2);
         theme.danger = color(0xbb304c, 0xff8ba3);
+        theme.button_danger_foreground = theme.danger;
     });
 }
 
@@ -117,6 +118,7 @@ pub fn apply_high_contrast(cx: &mut App) {
         theme.list_hover = theme.accent;
         theme.success = color(0x005a32, 0x7dffcf);
         theme.danger = color(0x9b0020, 0xffa0b4);
+        theme.button_danger_foreground = theme.danger;
     });
 }
 

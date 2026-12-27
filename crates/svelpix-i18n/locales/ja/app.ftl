@@ -392,7 +392,7 @@ statistics-converted-files = 変換済みファイル数
 statistics-conversions-size = 変換前 → 変換後のサイズ
 statistics-conversions-change = サイズの増減
 settings-section-watched = 監視フォルダー
-watch-description = { $app } を起動している間は、ウィンドウが最小化されていても、新しい画像を最適化します。フォルダーごとに、出力フォルダーへのコピーの保存か、元のファイルの置換を選べます。
+watch-description = { $app } を起動している間は、ウィンドウが最小化またはトレイに格納されていても、新しい画像を最適化します。フォルダーごとに、出力フォルダーへのコピーの保存か、元のファイルの置換を選べます。
 watch-enable-path = { $path } を監視
 watch-off = 監視はオフ
 watch-active = 新しい画像を待機中
@@ -451,3 +451,9 @@ compare-preview-unavailable = プレビュー用に画像をデコードでき�
 compare-use-format = この形式に変換
 compare-convert-format = { $format } に変換
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = { $app } を開く
+tray-watch = フォルダーを監視
+tray-quit = { $app } を終了

@@ -6,6 +6,7 @@ use svelpix_core::identity;
 use winsafe::{HKEY, RegistryValue, co};
 
 pub const ARG: &str = "--start-minimized";
+pub const DEFAULT_ENABLED: bool = false;
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
 pub fn enabled() -> io::Result<bool> {

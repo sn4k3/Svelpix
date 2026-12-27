@@ -413,7 +413,7 @@ impl SvelpixApp {
         &self,
         compact: bool,
         cx: &Context<Self>,
-    ) -> impl IntoElement {
+    ) -> gpui_kit::Div {
         let status = match &self.updates.state {
             UpdateState::Checking => self.t("update-checking"),
             UpdateState::Available(found) => self.update_title(found),

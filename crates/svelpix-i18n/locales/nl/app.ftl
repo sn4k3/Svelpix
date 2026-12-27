@@ -424,7 +424,7 @@ statistics-converted-files = Geconverteerde bestanden
 statistics-conversions-size = Bestandsgrootte vóór → na
 statistics-conversions-change = Verschil in bestandsgrootte
 settings-section-watched = Bewaakte mappen
-watch-description = Nieuwe afbeeldingen worden geoptimaliseerd zolang { $app } open is, ook als het venster is geminimaliseerd. Elke map bewaart kopieën in een uitvoermap of vervangt de originelen.
+watch-description = Nieuwe afbeeldingen worden geoptimaliseerd zolang { $app } open is, ook als het venster is geminimaliseerd of verborgen in het systeemvak. Elke map bewaart kopieën in een uitvoermap of vervangt de originelen.
 watch-enable-path = { $path } bewaken
 watch-off = Bewaking uitgeschakeld
 watch-active = Wachten op nieuwe afbeeldingen
@@ -483,3 +483,9 @@ compare-preview-unavailable = De afbeelding kon niet worden gedecodeerd voor het
 compare-use-format = Naar deze indeling converteren
 compare-convert-format = Converteren naar { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = { $app } openen
+tray-watch = Mappen bewaken
+tray-quit = { $app } afsluiten

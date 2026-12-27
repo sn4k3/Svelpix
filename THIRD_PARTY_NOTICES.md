@@ -5,12 +5,12 @@ components below keep their own licenses. This file is maintained by hand for
 the components that need specific attribution, and it is backed by a generated
 Cargo inventory (see [Full Cargo inventory](#full-cargo-inventory)).
 
-Status: reviewed for 1.1.0 (2026-12-25; since 1.0.0 only versions of crates
-that already shipped changed, all under the same licenses: GPUI Kit, `rmcp`,
-`tokio`, `notify`, `libloading` and Microsoft's Windows crates; `cargo deny
-check` passes) on every shipped target (Windows,
-Linux, macOS). This file ships in every package. Review it again when
-dependencies change, before each release.
+Status: reviewed for 1.1.0 on every shipped target (Windows, Linux, macOS).
+The desktop tray uses `tray-icon` 0.28.0 (MIT or Apache-2.0) on Windows and
+macOS, and `ksni` 0.3.9 (Unlicense) on Linux. On the `zbus` 6.x dependency
+path, `zbus` and `zbus_macros` 6.9.0 and `zoter` 0.3.0 are all under MIT.
+This file ships in every package. Review it again when dependencies change,
+before each release.
 
 ## Components that require attribution in binary distributions
 

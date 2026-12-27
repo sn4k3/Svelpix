@@ -27,6 +27,7 @@ mod resize;
 mod settings;
 mod statistics;
 mod title_bar;
+mod tray;
 mod updates;
 mod watched;
 use std::collections::HashSet;
@@ -81,6 +82,8 @@ const STATISTICS_MONTHS: usize = 12;
 
 #[cfg(windows)]
 pub(crate) use convert::{format_choices, profile_label};
+use tray::WindowParts;
+pub(crate) use tray::{External, tray_menu};
 
 /// How a batch ended, with its sources to queue again if it never started.
 type Ended = (Outcome, Vec<PathBuf>);
@@ -101,6 +104,7 @@ use crate::model::{
     Compression, QueueFilter, QueueModel, QueueRow, QueueSort, RowState, SortOrder, display_name,
 };
 use crate::preview;
+use crate::tray::Tray;
 
 /// Fixed neutral surround for image previews, identical in every theme.
 const PREVIEW_SURROUND: u32 = 0x77_77_77;
@@ -277,7 +281,8 @@ fn format_label(
 pub struct SvelpixApp {
     editor: Option<profiles::Editor>,
     logo: Arc<Image>,
-    _launches: Task<()>,
+    /// Later launches and the tray menu.
+    _requests: Task<()>,
     artwork: Arc<Image>,
     settings: Settings,
     store: Option<SettingsStore>,
@@ -349,14 +354,17 @@ pub struct SvelpixApp {
     /// Exclusion patterns, one per line or separated by commas.
     exclude_input: Entity<InputState>,
     backup_retention_input: Entity<InputState>,
-    /// First click on "Reset all settings" arms it.
-    confirm_reset: bool,
     system_high_contrast: bool,
     settings_group: settings::Group,
     integrations: integrations::Integrations,
     settings_scroll: gpui_kit::ScrollHandle,
     settings_nav_scroll: gpui_kit::ScrollHandle,
     settings_nav_focus: [FocusHandle; settings::Group::ALL.len()],
+    settings_restore_focus: FocusHandle,
+    settings_restore_dialog_focus: FocusHandle,
+    settings_restore_cancel_focus: FocusHandle,
+    settings_restore_pending: Option<settings::SettingsChange>,
+    maintenance_action_focus: [FocusHandle; 3],
     /// Queue list scroll position, shared with its scrollbar.
     queue_scroll: gpui_kit::UniformListScrollHandle,
     convert_scroll: gpui_kit::UniformListScrollHandle,
@@ -376,7 +384,22 @@ pub struct SvelpixApp {
     remove_dialog: Option<Worklist>,
     /// Closing confirmed: work is stopping and the window closes after.
     closing: bool,
+    tray: Tray,
+    /// What the tray menu shows: language and whether folders are watched.
+    tray_state: Option<(&'static str, Option<bool>)>,
+    /// Only the tray icon is shown. On Linux there is no window then.
+    hidden: bool,
+    /// Started hidden, so GPUI still has to place the window.
+    #[cfg(windows)]
+    unshown: bool,
+    /// Size and maximized state for the next window; none before the first
+    /// one was shown.
+    #[cfg(target_os = "linux")]
+    reopen_size: Option<(u32, u32, bool)>,
+    window: gpui_kit::AnyWindowHandle,
     _subscriptions: Vec<Subscription>,
+    /// Bound to `window`.
+    _window_subscriptions: Vec<Subscription>,
 }
 
 gpui_kit::actions!(
@@ -487,8 +510,12 @@ impl SvelpixApp {
         settings: Settings,
         store: Option<SettingsStore>,
         settings_recovered: bool,
-        launch: Launch,
-        requests: async_channel::Receiver<Launch>,
+        External {
+            launch,
+            requests,
+            tray,
+        }: External,
+        hidden: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -498,62 +525,18 @@ impl SvelpixApp {
             &identity().display_name,
         );
         let notice = settings_recovered.then(|| l10n.t("notice-settings-recovered").into());
-        let bounds_changed = cx.observe_window_bounds(window, |this, window, _| {
-            #[cfg(target_os = "linux")]
-            if let gpui_kit::WindowBounds::Windowed(bounds) = window.window_bounds() {
-                this.last_windowed_size = bounds.size;
-            }
-            this.preview_window = match (this.preview_window, window.is_maximized()) {
-                (PreviewWindow::Maximizing, true) => PreviewWindow::Maximized,
-                (PreviewWindow::Maximized | PreviewWindow::Restoring, false) => {
-                    PreviewWindow::Unchanged
-                }
-                (PreviewWindow::RestoreAfterMaximize, true) => {
-                    title_bar::restore_window(window);
-                    PreviewWindow::Restoring
-                }
-                (state, _) => state,
-            };
-        });
-        let appearance = cx.observe_window_appearance(window, |this, window, cx| {
-            this.system_high_contrast = crate::theme::system_high_contrast();
-            this.apply_theme(window, cx);
-        });
-        // OS language changes are picked up when the window regains focus
-        // (no reliable cross-platform change notification; see docs).
-        let activation = cx.observe_window_activation(window, |this, window, cx| {
-            if window.is_window_active() && this.settings.language == LanguagePref::System {
-                this.refresh_language(window, cx);
-            }
-            if window.is_window_active() {
-                let system = crate::theme::system_high_contrast();
-                if system != this.system_high_contrast {
-                    this.system_high_contrast = system;
-                    this.apply_theme(window, cx);
-                    cx.notify();
-                }
-            }
-        });
-        let (language, language_events) =
-            Self::language_picker(&settings.language, &l10n, window, cx);
-        let (convert_background, convert_background_events) =
-            Self::convert_background_picker(&settings.convert, window, cx);
-        let (queue_copies, queue_copies_events) =
-            Self::copy_options_inputs(&settings, Worklist::Queue, window, cx);
-        let (convert_copies, convert_copies_events) =
-            Self::copy_options_inputs(&settings, Worklist::Convert, window, cx);
-        let (search, search_events) = Self::search_input(&l10n, window, cx);
-        let history_search =
-            cx.new(|cx| InputState::new(window, cx).placeholder(l10n.t("settings-history-search")));
-        let history_search_events =
-            cx.subscribe(&history_search, |this, _, event: &InputEvent, cx| {
-                if matches!(event, InputEvent::Change) {
-                    this.load_history_page(0, HISTORY_SEARCH_DELAY, cx);
-                }
-            });
-        let (exclude_input, exclude_events) = Self::exclude_input(&settings, &l10n, window, cx);
-        let (backup_retention_input, backup_retention_events) =
-            Self::backup_retention_input(&settings, window, cx);
+        let settings_nav_focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
+        let WindowParts {
+            language,
+            convert_background,
+            queue_copies,
+            convert_copies,
+            search,
+            history_search,
+            exclude_input,
+            backup_retention_input,
+            subscriptions: window_subscriptions,
+        } = Self::window_parts(&settings, &l10n, &settings_nav_focus, window, cx);
         let restored = match (&store, settings.restore_queue) {
             (Some(store), true) => svelpix_runtime::queue::load_queue(&store.queue_path()),
             _ => Vec::new(),
@@ -567,21 +550,13 @@ impl SvelpixApp {
                 .into()
             })
         });
-        let launches = cx.spawn_in(window, async move |this, cx| {
-            while let Ok(launch) = requests.recv().await {
-                if this
-                    .update_in(cx, |this, window, cx| {
-                        window.activate_window();
-                        if !launch.paths.is_empty() {
-                            if this.preview.is_some() {
-                                this.close_preview(window, cx);
-                            }
-                            this.open_launch(launch, cx);
-                        }
-                    })
-                    .is_err()
-                {
+        let requests = cx.spawn(async move |this, cx| {
+            while let Ok(request) = requests.recv().await {
+                let Some(app) = this.upgrade() else {
                     break;
+                };
+                if let Err(error) = Self::handle(&app, request, cx).await {
+                    log::warn!("showing the window: {error}");
                 }
             }
         });
@@ -602,21 +577,18 @@ impl SvelpixApp {
             }
         });
         let settings_nav_scroll = gpui_kit::ScrollHandle::new();
-        let settings_nav_focus = std::array::from_fn(|_| cx.focus_handle().tab_stop(true));
-        let settings_nav_events: Vec<_> = settings_nav_focus
-            .iter()
-            .enumerate()
-            .map(|(index, focus)| {
-                cx.on_focus(focus, window, move |this, _, cx| {
-                    this.settings_nav_scroll.scroll_to_item(index);
-                    cx.notify();
-                })
-            })
-            .collect();
 
         let mut app = Self {
             editor: None,
-            _launches: launches,
+            _requests: requests,
+            tray,
+            tray_state: None,
+            hidden,
+            #[cfg(windows)]
+            unshown: hidden,
+            #[cfg(target_os = "linux")]
+            reopen_size: None,
+            window: window.window_handle(),
             logo: crate::assets::logo(),
             artwork: Arc::new(Image::from_bytes(
                 ImageFormat::Svg,
@@ -678,12 +650,16 @@ impl SvelpixApp {
             convert_visible_pending: Vec::new(),
             exclude_input,
             backup_retention_input,
-            confirm_reset: false,
             system_high_contrast: crate::theme::system_high_contrast(),
             settings_scroll: gpui_kit::ScrollHandle::new(),
             settings_group: settings::Group::Appearance,
             settings_nav_scroll,
             settings_nav_focus,
+            settings_restore_focus: cx.focus_handle().tab_stop(true),
+            settings_restore_dialog_focus: cx.focus_handle(),
+            settings_restore_cancel_focus: cx.focus_handle().tab_stop(true),
+            settings_restore_pending: None,
+            maintenance_action_focus: std::array::from_fn(|_| cx.focus_handle().tab_stop(true)),
             integrations: Default::default(),
             queue_scroll: gpui_kit::UniformListScrollHandle::new(),
             convert_scroll: gpui_kit::UniformListScrollHandle::new(),
@@ -697,34 +673,24 @@ impl SvelpixApp {
             close_dialog: false,
             remove_dialog: None,
             closing: false,
-            _subscriptions: vec![
-                appearance,
-                bounds_changed,
-                activation,
-                language_events,
-                convert_background_events,
-                search_events,
-                history_search_events,
-                exclude_events,
-                backup_retention_events,
-            ],
+            _subscriptions: Vec::new(),
+            _window_subscriptions: window_subscriptions,
         };
-        app._subscriptions.extend(settings_nav_events);
-        app._subscriptions.extend(queue_copies_events);
-        app._subscriptions.extend(convert_copies_events);
-        let view = cx.weak_entity();
-        window.on_window_should_close(cx, move |window, cx| {
-            view.update(cx, |this, cx| this.should_close(window, cx))
-                .unwrap_or(true)
-        });
-        let main_window = window.window_handle();
         let view = cx.weak_entity();
         app._subscriptions.push(App::on_app_quit(cx, move |cx| {
-            let _ = main_window.update(cx, |_, window, cx| {
-                let _ = view.update(cx, |this, _| this.save_window_size(window));
-            });
+            if let Some(app) = view.upgrade() {
+                let window = app.update(cx, |this, _| {
+                    this.tray.hide();
+                    this.window
+                });
+                let _ = window.update(cx, |_, window, cx| {
+                    app.update(cx, |this, _| this.save_window_size(window));
+                });
+            }
             std::future::ready(())
         }));
+        app._subscriptions
+            .push(cx.observe_self(|this, _| this.sync_tray()));
         app.apply_theme(window, cx);
         app.apply_motion(cx);
         app.focus_handle.focus(window, cx);
@@ -738,6 +704,11 @@ impl SvelpixApp {
             cx.defer_in(window, move |this, _, cx| this.open_launch(launch, cx));
         }
         app.sync_watched(cx);
+        app.sync_tray();
+        #[cfg(target_os = "linux")]
+        if hidden {
+            cx.defer_in(window, |this, window, cx| this.leave_window(window, cx));
+        }
         #[cfg(windows)]
         {
             app.sync_explorer_menu();
@@ -1375,6 +1346,7 @@ impl SvelpixApp {
             return;
         }
         self.page = page;
+        self.settings_restore_pending = None;
         self.confirm_clear_history = false;
         self.quick_toggles = false;
         if page == Page::Settings {
@@ -1417,6 +1389,7 @@ impl SvelpixApp {
     /// switches between the tabs.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.dismiss_close_dialog(cx)
+            || self.dismiss_restore_section(window, cx)
             || self.dismiss_remove_dialog(cx)
             || self.dismiss_remove_folder(cx)
             || self.close_update_dialog(cx)
@@ -2936,7 +2909,7 @@ impl Render for SvelpixApp {
                 }
             }))
             .on_action(cx.listener(|this, _: &ToggleSettings, _, cx| this.toggle_settings(cx)))
-            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_close(window, cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| this.request_quit(window, cx)))
             .on_action(cx.listener(|this, _: &GoBack, window, cx| this.go_back(window, cx)))
             .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.step_scale(1, cx)))
             .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.step_scale(-1, cx)))
@@ -3007,6 +2980,9 @@ impl Render for SvelpixApp {
         }
         if self.close_dialog {
             root = root.child(self.render_close_dialog(cx));
+        }
+        if let Some(change) = self.settings_restore_pending {
+            root = root.child(self.render_restore_section_dialog(change, cx));
         }
         let panel = v_flex().flex_1().min_h_0().p_4().gap_4();
         if let Some(editor) = &self.editor {

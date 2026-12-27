@@ -392,7 +392,7 @@ statistics-converted-files = 已转换的文件数
 statistics-conversions-size = 转换前 → 转换后大小
 statistics-conversions-change = 大小变化
 settings-section-watched = 监视文件夹
-watch-description = 只要 { $app } 保持运行，即使窗口已最小化，也会优化新图片。每个文件夹可以将副本保存到输出文件夹，也可以替换原文件。
+watch-description = 只要 { $app } 保持运行，即使窗口已最小化或隐藏到托盘，也会优化新图片。每个文件夹可以将副本保存到输出文件夹，也可以替换原文件。
 watch-enable-path = 监视 { $path }
 watch-off = 监视已关闭
 watch-active = 等待新图片
@@ -451,3 +451,9 @@ compare-preview-unavailable = 无法解码图像以显示预览。
 compare-use-format = 转换为此格式
 compare-convert-format = 转换为 { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = 打开 { $app }
+tray-watch = 监视文件夹
+tray-quit = 退出 { $app }

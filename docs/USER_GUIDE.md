@@ -54,7 +54,8 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
 - Closing the window while a batch or an update install is running asks
   first. **Close anyway** stops the work: finished files are kept,
   unfinished ones are not written, and the window closes once the work has
-  stopped.
+  stopped. With **Close to the tray** turned on, closing only hides the window
+  and the work goes on (see [Tray icon](#tray-icon)).
 - If the app closes before a batch finishes, the unfinished items are
   restored the next time it starts (turn this off in Settings ›
   Processing). Restored items do not start on their own; press **Optimize**.
@@ -153,9 +154,41 @@ already processed in the same folder. With private history, which stores no
 paths, an image already processed anywhere is skipped. The manual queue is
 separate.
 
-Watching runs with the window open or minimized. No images are processed while
-the app is closed, and images still waiting when you close it are not
+Watching runs with the window open, minimized or hidden in the
+[tray](#tray-icon). No images are processed while the app is closed, and images still waiting when you close it are not
 remembered. Importing settings clears the watched folders.
+
+## Tray icon
+
+While the app runs it shows an icon in the notification area on Windows, in the
+menu bar on macOS and in the system tray on Linux. On Windows and Linux, click
+the icon to open the window, and right-click it for the menu. On macOS a click
+opens the menu:
+
+- **Open** shows the window, also when it is minimized or hidden.
+- **Watch folders** pauses and resumes all [watched folders](#watched-folders).
+  It is available while at least one folder is switched on.
+- **Check for updates** and **Settings** open the window there.
+- **Quit** ends the app. While a batch or an update install is running, the
+  window opens and asks first.
+
+Three options in Settings › Appearance control it:
+
+- **Show tray icon** is on by default. Turning it off removes the icon at once.
+  If the app was set to start hidden in the tray, it is set to start minimized.
+- **Close to the tray** is off by default. When it is on, closing the window
+  hides it, and running batches and watched folders go on. Use **Quit** in the
+  tray menu, or Ctrl+Q (Cmd+Q) in the window, to end the app.
+- **When the app starts** shows the window, minimizes it, or hides it in the
+  tray. Opening files with the app always shows the window.
+
+The last two need the icon. Without it, closing the window quits and the app
+starts minimized instead of hidden. Some Linux desktops have no system tray;
+GNOME needs an extension such as *AppIndicator and KStatusNotifierItem
+Support*. If the tray goes away while the window is hidden, the window comes
+back after a few seconds.
+
+To bring a hidden window back without the icon, start the app again.
 
 ## Keyboard
 
@@ -823,10 +856,13 @@ shown disabled.
   immediately. **Save and restore window size** remembers the main window's
   last size and whether it was maximized. **Start maximized** opens it
   maximized on a normal launch. On Windows, **Start at Windows sign-in** is
-  off by default. Turn it on to open the app minimized on the taskbar when
-  you sign in to your Windows account.
+  off by default. Turn it on to start the app when you sign in to your Windows
+  account, minimized on the taskbar or hidden in the tray.
+  **Show tray icon**, **Close to the tray** and the way the app starts are
+  described under [Tray icon](#tray-icon).
   **Show profiles in a dropdown** changes the profile selector in
-  Optimize, as does the button beside **Optimization profile**. These three options are off by default.
+  Optimize, as does the button beside **Optimization profile**. **Save and restore window
+  size**, **Start maximized** and this option are off by default.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and three opt-in output
   options, all off by default and applied to copies and replaced originals
@@ -878,11 +914,14 @@ shown disabled.
   Open a new terminal to use the updated PATH. Under **MCP**, choose read
   and write folders and copy the generated configuration into your client.
   Copy it again after changing the folders or permissions. See [MCP.md](MCP.md).
-- **Maintenance**: **Import settings…** and **Export settings…** (a TOML
-  file), **Reset appearance** (language, theme, window and profile display options, and accessibility) and
-  **Reset all settings** (click twice). Imported settings never turn on
-  replacing originals. Import clears the saved window size and any folders
-  that don't exist on this computer.
+- **Maintenance**: **Export settings…** saves the current settings to a TOML
+  file. The red **Import settings…**, **Reset appearance**, and **Reset all
+  settings** actions ask for confirmation. Import replaces preferences and
+  profiles, clears watched folder configurations and saved window size, and
+  never enables replacing originals. Reset appearance restores language, theme,
+  window, tray, profile display and accessibility options. Reset all settings
+  also clears saved profiles and watched folder configurations. Photos,
+  history records, and backup files are kept.
 - **Updates**: **Check for updates automatically** (on by default; see
   [Updates](#updates)), **Include prerelease versions**, the result of the
   last check and **Check for updates**.
@@ -892,6 +931,21 @@ shown disabled.
   (interface, decoder, encoder, transcoder, quality metric, result schema).
   **Copy information** puts all of it on the clipboard for a bug report;
   **Open data folder** shows where settings, history and backups are kept.
+
+Select the red **Restore section defaults** button at the bottom of Appearance,
+Accessibility, Optimization settings, Formats, Processing, History, or
+Updates. The prompt names the section. Choose **Restore defaults** to apply
+and save its defaults, or choose **Cancel** to keep your current settings.
+Optimization keeps your
+output and backup folders. History keeps its existing records and resets its
+recording, privacy and retention preferences. On Windows, Appearance also
+restores the sign-in startup choice, and Integrations restores the defaults
+for the Explorer menu and the installed CLI's user PATH entry. The MCP
+configuration builder keeps the folders and options you entered.
+
+Watched folders, Maintenance and About have no section reset. Watched folders
+contains your folder configurations. Maintenance contains import, export and
+reset actions, and About shows app information.
 
 Settings are saved in `settings.toml` in the data folder:
 `%APPDATA%\svelpix` on Windows, `$XDG_CONFIG_HOME/svelpix` (normally

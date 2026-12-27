@@ -142,6 +142,11 @@ impl Watched {
         self.active.is_some()
     }
 
+    /// Whether folders are being watched or paused; `None` when none is on.
+    pub(super) fn watching(&self) -> Option<bool> {
+        (!self.folders.is_empty()).then_some(!self.paused)
+    }
+
     pub(super) fn removing(&self) -> Option<&Path> {
         self.removing.as_deref()
     }
@@ -773,7 +778,7 @@ impl SvelpixApp {
         )
     }
 
-    fn toggle_watched_pause(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn toggle_watched_pause(&mut self, cx: &mut Context<Self>) {
         self.watched.paused = !self.watched.paused;
         if let Some(run) = &self.watched.active {
             run.control

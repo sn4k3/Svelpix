@@ -89,6 +89,38 @@ impl SvelpixApp {
     }
 
     #[cfg(windows)]
+    fn cli_path_default() -> bool {
+        use std::sync::OnceLock;
+        use svelpix_update::InstallKind;
+
+        // The MSI's main feature adds the CLI directory to the user PATH.
+        static DEFAULT: OnceLock<bool> = OnceLock::new();
+        *DEFAULT.get_or_init(|| InstallKind::detect(&identity().slug) == InstallKind::WindowsMsi)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn cli_path_needs_reset(&self) -> bool {
+        !self.integrations.path_busy
+            && !self.integrations.cli_missing
+            && self
+                .integrations
+                .path
+                .is_some_and(|enabled| enabled != Self::cli_path_default())
+    }
+
+    #[cfg(windows)]
+    pub(super) fn restore_cli_path(&mut self, cx: &mut Context<Self>) {
+        if self.cli_path_needs_reset() {
+            self.refresh_cli_path(Some(Self::cli_path_default()), cx);
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn integrations_path_busy(&self) -> bool {
+        self.integrations.path_busy
+    }
+
+    #[cfg(windows)]
     fn refresh_cli_path(&mut self, enabled: Option<bool>, cx: &mut Context<Self>) {
         use svelpix_shell::registration::{set_user_path, user_path_contains};
 

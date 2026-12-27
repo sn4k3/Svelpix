@@ -104,6 +104,12 @@ turns when the app is free. Each snapshots that folder's settings, and on
 Windows takes the Explorer job lock before processing. The watcher and CLI share history filtering and batch execution
 in `svelpix-runtime::watch`. Watched copies use the same verified writer.
 
+The tray icon uses `tray-icon` on Windows and macOS and `ksni` on Linux, which
+talks to the desktop over D-Bus and needs no system package. The window is
+hidden only while the system confirms that the icon is there. Windows and macOS
+hide the native window. Linux has no way to do that through GPUI, so the window
+closes while the view stays alive, and a new window opens with the same view.
+
 The desktop format comparison holds one source snapshot and calls
 `svelpix-runtime::compare_formats` for several targets at once, up to the
 workers of a batch and one shared memory budget. It shares the settings and

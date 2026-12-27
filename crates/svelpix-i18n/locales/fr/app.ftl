@@ -396,7 +396,7 @@ statistics-converted-files = Fichiers convertis
 statistics-conversions-size = Taille avant → après
 statistics-conversions-change = Variation de taille
 settings-section-watched = Dossiers surveillés
-watch-description = Les nouvelles images sont optimisées tant que { $app } est ouvert, même si la fenêtre est réduite. Chaque dossier enregistre des copies dans un dossier de destination ou remplace les originaux.
+watch-description = Les nouvelles images sont optimisées tant que { $app } est ouvert, même si la fenêtre est réduite ou masquée dans la zone de notification. Chaque dossier enregistre des copies dans un dossier de destination ou remplace les originaux.
 watch-enable-path = Surveiller { $path }
 watch-off = Surveillance désactivée
 watch-active = En attente de nouvelles images
@@ -455,3 +455,9 @@ compare-preview-unavailable = Impossible de décoder l’image pour l’aperçu.
 compare-use-format = Convertir dans ce format
 compare-convert-format = Convertir en { $format }
 compare-preview-title = { $name } · { $format }
+
+## Tray icon menu
+
+tray-open = Ouvrir { $app }
+tray-watch = Surveiller les dossiers
+tray-quit = Quitter { $app }
