@@ -1,12 +1,13 @@
 name: CI
 
 # Documentation-only changes skip the builds; spelling.yml still checks them.
+# Pull requests have no path filter: `CI result` must always report, because a
+# required check that never starts blocks the merge.
 on:
   push:
     branches: [main]
     paths-ignore: ['**/*.md']
   pull_request:
-    paths-ignore: ['**/*.md']
   workflow_dispatch:
 
 permissions:
@@ -24,8 +25,38 @@ env:
   RUST_BACKTRACE: 1
 
 jobs:
+  changes:
+    name: Detect code changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      # A pull request checks out its merge commit; depth 2 includes the base.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - id: diff
+        shell: bash
+        run: |
+          code=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            # 0: only Markdown changed, 1: other files changed, else: an error.
+            status=0
+            git diff --quiet --no-renames HEAD^1 HEAD -- . ':(exclude)*.md' || status=$?
+            case "$status" in
+              0) code=false ;;
+              1) ;;
+              *) exit "$status" ;;
+            esac
+          fi
+          echo "code=$code" | tee -a "$GITHUB_OUTPUT"
+
   windows:
     name: Windows x64 (full workspace, incl. GPUI desktop)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     # No debug info: smaller cache and faster linking, as in unix.yml.
@@ -61,4 +92,27 @@ jobs:
         run: cargo test --locked --workspace
 
   unix:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     uses: ./.github/workflows/unix.yml
+
+  # The one check of this workflow to require on main. It fails unless every
+  # build passed, or was skipped because only documentation changed.
+  result:
+    name: CI result
+    needs: [changes, windows, unix]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - shell: bash
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          CODE: ${{ needs.changes.outputs.code }}
+          WINDOWS: ${{ needs.windows.result }}
+          UNIX: ${{ needs.unix.result }}
+        run: |
+          echo "changes=$CHANGES code=$CODE windows=$WINDOWS unix=$UNIX"
+          expected=success
+          if [ "$CODE" = false ]; then expected=skipped; fi
+          [ "$CHANGES" = success ] && [ "$WINDOWS" = "$expected" ] && [ "$UNIX" = "$expected" ]

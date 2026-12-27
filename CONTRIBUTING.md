@@ -39,8 +39,9 @@ cargo deny check                    # if you changed dependencies
 ```
 
 Workflow: create a branch from `main`, keep changes focused, fill in the pull
-request template and link the issue if there is one. Branch protection and
-required checks are owner-side settings and are not configured yet.
+request template and link the issue if there is one. `main` accepts
+changes through pull requests, and the `Spelling` and `CI result` checks must
+pass.
 
 ## Coding standards
 
