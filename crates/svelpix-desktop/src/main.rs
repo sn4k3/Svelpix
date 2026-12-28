@@ -29,7 +29,9 @@ use crate::tray::LaunchStart;
 use gpui_kit::TaskExt as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use instance::{Launch, SignInLaunch};
+use instance::Launch;
+#[cfg(windows)]
+use instance::SignInLaunch;
 use svelpix_core::identity;
 use svelpix_runtime::{Settings, SettingsStore};
 
