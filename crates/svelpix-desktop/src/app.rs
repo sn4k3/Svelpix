@@ -260,10 +260,30 @@ impl Worklist {
 
 /// Width of the format column, wide enough for "JPEG XL → WebP".
 const FORMAT_COLUMN_REMS: f32 = 8.;
+/// The preview button's place. Wide rows without one, and the header, keep
+/// it free so the columns share their edges.
+const PREVIEW_SLOT_REMS: f32 = 1.5;
 
 /// Width of the status column, wide enough for "Saved 17.7% (215 KiB)" in
 /// every language.
 const STATUS_COLUMN_REMS: f32 = 13.;
+const SIZE_COLUMN_REMS: f32 = 7.;
+/// Smallest width of the file name column.
+const NAME_COLUMN_MIN_REMS: f32 = 8.;
+/// Below this window width the list cannot hold every column beside a usable
+/// name: the format moves under the name and size and status narrow.
+const NARROW_LIST_WINDOW_REMS: f32 = 66.;
+const NARROW_SIZE_COLUMN_REMS: f32 = 6.;
+const NARROW_STATUS_COLUMN_REMS: f32 = 11.;
+
+/// Widths of the size and status columns, shared by the header and the rows.
+fn column_widths(narrow: bool) -> (f32, f32) {
+    if narrow {
+        (NARROW_SIZE_COLUMN_REMS, NARROW_STATUS_COLUMN_REMS)
+    } else {
+        (SIZE_COLUMN_REMS, STATUS_COLUMN_REMS)
+    }
+}
 
 /// "PNG", or "PNG → WebP" for a conversion.
 fn format_label(
@@ -313,7 +333,7 @@ pub struct SvelpixApp {
     #[cfg(windows)]
     pinned: bool,
     #[cfg(windows)]
-    start_at_logon: std::io::Result<bool>,
+    start_at_logon: std::io::Result<crate::logon_startup::LogonStart>,
     language: settings::LanguagePicker,
     notice: Option<SharedString>,
     /// The notice the dismiss timer belongs to.
@@ -328,6 +348,8 @@ pub struct SvelpixApp {
     history_page: Option<Result<HistoryPage, String>>,
     history_page_task: Option<Task<()>>,
     history_rows: crate::rows::Rows,
+    /// The window is too narrow for every queue column.
+    narrow_list: bool,
     clearing_history: bool,
     /// First click on "Clear history" arms it; the second one deletes.
     confirm_clear_history: bool,
@@ -618,7 +640,7 @@ impl SvelpixApp {
             #[cfg(windows)]
             pinned: false,
             #[cfg(windows)]
-            start_at_logon: crate::logon_startup::enabled(),
+            start_at_logon: crate::logon_startup::mode(),
             language,
             notice,
             notice_shown: None,
@@ -632,6 +654,7 @@ impl SvelpixApp {
             history_page: None,
             history_page_task: None,
             history_rows: crate::rows::Rows::default(),
+            narrow_list: false,
             clearing_history: false,
             confirm_clear_history: false,
             _history_task: None,
@@ -896,6 +919,7 @@ impl SvelpixApp {
             ThemePref::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
         }
         crate::theme::apply(cx);
+        crate::theme::apply_scrollbars(self.settings.scrollbars, cx);
         if self.high_contrast() {
             crate::theme::apply_high_contrast(cx);
         }
@@ -1113,7 +1137,8 @@ impl SvelpixApp {
     }
 
     fn start_batch(&mut self, cx: &mut Context<Self>) {
-        if self.closing || self.batch_busy() || self.pending.is_empty() {
+        if self.closing || self.updates.installing() || self.batch_busy() || self.pending.is_empty()
+        {
             return;
         }
         let replacement = if self.settings.replace_originals {
@@ -1414,11 +1439,13 @@ impl SvelpixApp {
         }
     }
 
-    fn import_actions(&self, list: Worklist, cx: &Context<Self>) -> impl IntoElement {
+    fn import_actions(&self, list: Worklist, tight: bool, cx: &Context<Self>) -> impl IntoElement {
         let add_actions = h_flex()
+            .flex_wrap()
             .gap_2()
             .child(
                 Button::new("add-files")
+                    .when(tight, |b| b.small())
                     .icon(Icon::new(Symbol::ImagePlus))
                     .label(self.t("action-add-files"))
                     .tooltip_with_action(self.t("action-add-files"), &AddFiles, Some(KEY_CONTEXT))
@@ -1426,17 +1453,18 @@ impl SvelpixApp {
             )
             .child(
                 Button::new("add-folder")
+                    .when(tight, |b| b.small())
                     .icon(Icon::new(Symbol::FolderPlus))
                     .label(self.t("action-add-folder"))
                     .tooltip_with_action(self.t("action-add-folder"), &AddFolder, Some(KEY_CONTEXT))
                     .on_click(cx.listener(|this, _, _, cx| this.prompt_add(true, cx))),
             );
-        v_flex()
-            .gap_2()
-            .child(add_actions)
-            .when(list == Worklist::Convert, |actions| {
+        v_flex().max_w_full().gap_2().child(add_actions).when(
+            list == Worklist::Convert,
+            |actions| {
                 actions.child(
                     Button::new("copy-queue-files")
+                        .when(tight, |b| b.small())
                         .outline()
                         .icon(Icon::new(Symbol::Images))
                         .label(self.t("convert-copy-queue-files"))
@@ -1446,10 +1474,16 @@ impl SvelpixApp {
                         )
                         .on_click(cx.listener(|this, _, _, cx| this.copy_queue_files(cx))),
                 )
-            })
+            },
+        )
     }
 
-    fn render_drop_zone(&self, compact: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_drop_zone(
+        &self,
+        compact: bool,
+        tight: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme();
         let list = self.worklist();
         let (files, pending) = self.files(list);
@@ -1500,12 +1534,14 @@ impl SvelpixApp {
                                 "drop-hint"
                             })),
                     )
-                    .child(self.import_actions(list, cx))
+                    .child(self.import_actions(list, tight, cx))
                     .when(list == Worklist::Queue, |zone| {
                         zone.child(self.quick_toggles_tip(cx))
                     })
             })
-            .when(!empty, |zone| zone.child(self.render_queue(list, cx)))
+            .when(!empty, |zone| {
+                zone.child(self.render_queue(list, tight, cx))
+            })
             .drag_over::<ExternalPaths>(|style, _, _, cx| {
                 style.border_color(cx.theme().primary).bg(cx.theme().accent)
             })
@@ -1779,7 +1815,7 @@ impl SvelpixApp {
         ])
     }
 
-    fn render_summary(&self, cx: &App) -> impl IntoElement {
+    fn render_summary(&self, tight: bool, cx: &App) -> impl IntoElement {
         let s = &self.queue.summary;
         let theme = cx.theme();
         let has_sizes = s.original_bytes > 0;
@@ -1791,6 +1827,82 @@ impl SvelpixApp {
                 self.t("summary-none")
             }
         };
+        let counts = if s.skipped + s.cancelled + s.failed == 0 {
+            self.t_args("session-optimized", &[("count", Arg::from(s.optimized))])
+        } else {
+            self.t_args(
+                "session-counts",
+                &[
+                    ("optimized", Arg::from(s.optimized)),
+                    ("skipped", Arg::from(s.skipped)),
+                    ("cancelled", Arg::from(s.cancelled)),
+                    ("failed", Arg::from(s.failed)),
+                ],
+            )
+        };
+        if tight {
+            let percent = if has_sizes {
+                self.l10n.percent(s.savings_ratio()).into()
+            } else {
+                self.t("summary-none")
+            };
+            return v_flex()
+                .flex_shrink_0()
+                .gap_1()
+                .px_3()
+                .py_1p5()
+                .rounded_lg()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.group_box)
+                .child(
+                    h_flex()
+                        .gap_2()
+                        .flex_wrap()
+                        .child(
+                            h_flex()
+                                .gap_1()
+                                .child(
+                                    Icon::new(IconName::ChartPie)
+                                        .xsmall()
+                                        .text_color(theme.primary),
+                                )
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_weight(FontWeight::SEMIBOLD)
+                                        .child(self.t("session-title")),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(format!(
+                                    "{} → {}",
+                                    bytes(s.original_bytes),
+                                    bytes(s.output_bytes)
+                                )),
+                        )
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.success)
+                                .child(format!("{} ({percent})", bytes(s.saved_bytes))),
+                        )
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .text_right()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .truncate()
+                                .child(counts),
+                        ),
+                );
+        }
         let metric = |key, size, color: Hsla| {
             let fraction = if has_sizes {
                 size as f32 / s.original_bytes as f32
@@ -1814,19 +1926,6 @@ impl SvelpixApp {
                         .child(bytes(size)),
                 )
                 .child(track(fraction, color, theme.muted))
-        };
-        let counts = if s.skipped + s.cancelled + s.failed == 0 {
-            self.t_args("session-optimized", &[("count", Arg::from(s.optimized))])
-        } else {
-            self.t_args(
-                "session-counts",
-                &[
-                    ("optimized", Arg::from(s.optimized)),
-                    ("skipped", Arg::from(s.skipped)),
-                    ("cancelled", Arg::from(s.cancelled)),
-                    ("failed", Arg::from(s.failed)),
-                ],
-            )
         };
         let ring = div()
             .relative()
@@ -2291,7 +2390,12 @@ impl SvelpixApp {
             }
             _ => {}
         }
+        let narrow = self.narrow_list;
+        let (size_width, status_width) = column_widths(narrow);
         let mut badges = Vec::new();
+        if narrow && !format.is_empty() {
+            badges.push(format.to_string());
+        }
         if row.is_some_and(|r| r.hdr_to_sdr) {
             badges.push(self.l10n.t("badge-hdr-sdr"));
         } else if row.is_some_and(|r| r.hdr) {
@@ -2311,6 +2415,11 @@ impl SvelpixApp {
         }
         if row.is_some_and(|r| r.not_resized.is_some()) {
             badges.push(self.l10n.t("badge-not-resized"));
+        }
+        // The line under the name shortens when it does not fit, so the row
+        // tooltip repeats it. It already describes the compression.
+        if !badges.is_empty() {
+            tip = format!("{tip}\n{}", badges.join(" · "));
         }
         match compression {
             Some(Compression::Quality { quality, .. }) => badges.push(self.l10n.t_args(
@@ -2365,28 +2474,32 @@ impl SvelpixApp {
             .child(
                 v_flex()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(NAME_COLUMN_MIN_REMS))
                     .child(div().truncate().child(name.clone()))
                     .when(!badges.is_empty(), |file| {
                         file.child(
                             div()
                                 .text_xs()
+                                .truncate()
                                 .text_color(theme.muted_foreground)
                                 .child(badges.join(" · ")),
                         )
                     }),
             )
-            .child(
-                div()
-                    .w(rems(FORMAT_COLUMN_REMS))
-                    .flex_shrink_0()
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .child(format),
-            )
+            .when(!narrow, |el| {
+                el.child(
+                    div()
+                        .w(rems(FORMAT_COLUMN_REMS))
+                        .flex_shrink_0()
+                        .truncate()
+                        .text_right()
+                        .text_color(theme.muted_foreground)
+                        .child(format),
+                )
+            })
             .child(
                 v_flex()
-                    .w(rems(7.))
+                    .w(rems(size_width))
                     .text_right()
                     .when_some(bytes, |sizes, n| {
                         sizes.child(
@@ -2411,7 +2524,8 @@ impl SvelpixApp {
             )
             .child(
                 v_flex()
-                    .w(rems(STATUS_COLUMN_REMS))
+                    .w(rems(status_width))
+                    .min_w_0()
                     .gap_1()
                     .child(div().truncate().text_color(color).child(status))
                     .when_some(reason, |el, reason| {
@@ -2429,10 +2543,11 @@ impl SvelpixApp {
                         el.child(track(r.savings_ratio() as f32, theme.chart_2, theme.muted))
                     }),
             )
-            .when_some(preview, |el, r| {
-                let key = r.key;
-                let label = self.t_args("preview-open-row", &[("name", Arg::from(name.clone()))]);
-                el.child(
+            .map(|el| {
+                let button = preview.map(|r| {
+                    let key = r.key;
+                    let label =
+                        self.t_args("preview-open-row", &[("name", Arg::from(name.clone()))]);
                     Button::new(ElementId::from(format!("preview-{}-{}", key.0, key.1)))
                         .small()
                         .ghost()
@@ -2442,8 +2557,18 @@ impl SvelpixApp {
                         .on_click(cx.listener(move |this, _, window, cx| {
                             cx.stop_propagation();
                             this.open_preview(list, key, window, cx)
-                        })),
-                )
+                        }))
+                });
+                if narrow {
+                    el.children(button)
+                } else {
+                    el.child(
+                        div()
+                            .w(rems(PREVIEW_SLOT_REMS))
+                            .flex_shrink_0()
+                            .children(button),
+                    )
+                }
             })
             .when_some(key.clone(), |el, key| {
                 el.tab_index(0)
@@ -2464,7 +2589,12 @@ impl SvelpixApp {
         }
     }
 
-    fn render_queue(&self, list: Worklist, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render_queue(
+        &self,
+        list: Worklist,
+        tight: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let (files, pending) = self.files(list);
         let (id, total, scroll, title) = match list {
             Worklist::Queue => (
@@ -2487,30 +2617,52 @@ impl SvelpixApp {
             Some(bar) => bar.into_any_element(),
             None => header.into_any_element(),
         };
+        let header_row =
+            h_flex()
+                .px_4()
+                .py_3()
+                .gap_2()
+                .when(tight, |el| el.px_3().py_1p5().gap_1p5())
+                .flex_wrap()
+                .flex_shrink_0()
+                .justify_between()
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(
+                    self.t_args(title, &[("count", Arg::from(files.len() + pending.len()))]),
+                ))
+                .child(self.import_actions(list, tight, cx));
+        let toolbar_row = match list {
+            Worklist::Queue => self.render_queue_toolbar(tight, cx).into_any_element(),
+            Worklist::Convert => h_flex()
+                .px_4()
+                .pb_2()
+                .when(tight, |el| el.px_3().pb_1p5().flex_wrap())
+                .flex_shrink_0()
+                .child(self.render_sort_buttons(Worklist::Convert, cx))
+                .into_any_element(),
+        };
+        let top_controls = if tight {
+            v_flex()
+                .id(match list {
+                    Worklist::Queue => "queue-controls-scroll",
+                    Worklist::Convert => "convert-controls-scroll",
+                })
+                .flex_shrink_1()
+                .min_h_0()
+                .overflow_y_scroll()
+                .child(header_row)
+                .child(toolbar_row)
+                .into_any_element()
+        } else {
+            v_flex()
+                .flex_shrink_0()
+                .child(header_row)
+                .child(toolbar_row)
+                .into_any_element()
+        };
         v_flex()
             .flex_1()
             .min_h_0()
-            .child(
-                h_flex()
-                    .px_4()
-                    .py_3()
-                    .gap_2()
-                    .justify_between()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(
-                        self.t_args(title, &[("count", Arg::from(files.len() + pending.len()))]),
-                    ))
-                    .child(self.import_actions(list, cx)),
-            )
-            .map(|el| match list {
-                Worklist::Queue => el.child(self.render_queue_toolbar(cx)),
-                Worklist::Convert => el.child(
-                    h_flex()
-                        .px_4()
-                        .pb_2()
-                        .flex_shrink_0()
-                        .child(self.render_sort_buttons(Worklist::Convert, cx)),
-                ),
-            })
+            .child(top_controls)
             .child(columns)
             .when(total == 0, |el| {
                 el.child(div().p_4().text_sm().child(self.t(
@@ -2523,12 +2675,13 @@ impl SvelpixApp {
             })
             .when(total > 0, |el| {
                 // The scrollbar sits on a fixed parent: on the list itself it
-                // would scroll away with the rows.
+                // would scroll away with the rows. At high UI scale keep room
+                // for at least two full rows (3 rem each).
                 el.child(
                     div()
                         .relative()
                         .flex_1()
-                        .min_h_0()
+                        .min_h(rems(if tight { 6.5 } else { 0. }))
                         .child(
                             uniform_list(
                                 id,
@@ -2545,7 +2698,7 @@ impl SvelpixApp {
                         .vertical_scrollbar(scroll),
                 )
             })
-            .child(self.render_footer(list, cx))
+            .child(self.render_footer(list, tight, cx))
     }
 
     /// Notices are transient: each one is dismissed after a while, unless a
@@ -2609,7 +2762,7 @@ impl SvelpixApp {
         .with_priority(1)
     }
 
-    fn render_footer(&self, list: Worklist, cx: &Context<Self>) -> impl IntoElement {
+    fn render_footer(&self, list: Worklist, tight: bool, cx: &Context<Self>) -> impl IntoElement {
         let theme = cx.theme();
         let (files, pending) = self.files(list);
         let done = files.finished();
@@ -2620,6 +2773,7 @@ impl SvelpixApp {
             .flex_shrink_0()
             .p_3()
             .gap_2()
+            .when(tight, |el| el.p_2().gap_1p5().flex_wrap())
             .border_t_1()
             .border_color(theme.border)
             .child(
@@ -2874,6 +3028,7 @@ impl Render for SvelpixApp {
         if window.rem_size() != rem {
             window.set_rem_size(rem);
         }
+        self.narrow_list = window.viewport_size().width < rem * NARROW_LIST_WINDOW_REMS;
         self.measure_pending(cx);
         self.refresh_view();
         let theme = cx.theme();
@@ -3003,6 +3158,7 @@ impl Render for SvelpixApp {
             return root.child(panel.child(self.render_history(window, cx)));
         }
         let compact = window.viewport_size().height < window.rem_size() * 43.;
+        let tight = window.viewport_size().height < window.rem_size() * 35.;
         if self.page == Page::Settings {
             return root.child(self.render_settings_page(compact, window, cx));
         }
@@ -3010,7 +3166,7 @@ impl Render for SvelpixApp {
             return root.child(panel.child(self.render_preview(p, cx)));
         }
         if self.format_comparison.visible() {
-            return root.child(panel.child(self.render_format_comparison(cx)));
+            return root.child(panel.child(self.render_format_comparison(window, cx)));
         }
         if self.page == Page::Convert {
             return root.child(
@@ -3018,7 +3174,12 @@ impl Render for SvelpixApp {
                     .flex_1()
                     .min_h_0()
                     .items_stretch()
-                    .child(panel.min_w_0().child(self.render_drop_zone(compact, cx)))
+                    .child(
+                        panel
+                            .min_w_0()
+                            .when(tight, |el| el.p_2().gap_2())
+                            .child(self.render_drop_zone(compact, tight, cx)),
+                    )
                     .child(self.render_convert_controls(cx)),
             );
         }
@@ -3030,10 +3191,11 @@ impl Render for SvelpixApp {
                 panel
                     .min_w_0()
                     .gap_3()
+                    .when(tight, |el| el.p_2().gap_2())
                     .when(self.queue.summary.processed > 0, |el| {
-                        el.child(self.render_summary(cx))
+                        el.child(self.render_summary(tight, cx))
                     })
-                    .child(self.render_drop_zone(compact, cx)),
+                    .child(self.render_drop_zone(compact, tight, cx)),
             )
             .child(self.render_controls(compact, cx));
         root.child(workspace).when(self.quick_toggles, |el| {

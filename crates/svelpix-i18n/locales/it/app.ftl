@@ -437,17 +437,26 @@ compare-profile = Profilo di conversione
 compare-waiting = In attesa che termini il lotto delle cartelle monitorate…
 compare-reading = Lettura dell’originale…
 compare-original = Originale
+compare-original-format = Formato originale
+compare-picture = Immagine originale: { $name }
 compare-queued = In coda
 compare-running = Conversione in corso…
-compare-size-change =
+compare-column-size = Dimensione finale
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · { $change } più grande
-        [smaller] { $size } · { $change } più piccolo
-       *[same] { $size } · stesse dimensioni
+        [ascending] { $label }, ordine crescente
+       *[descending] { $label }, ordine decrescente
+    }
+compare-saving =
+    { $direction ->
+        [larger] { $change } più grande
+        [smaller] { $change } più piccolo
+       *[same] Stesse dimensioni
     }
 compare-exact = Pixel identici
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = Sotto l’obiettivo di { $score }
+compare-heic-colour-warning = I colori possono variare in altre app
 compare-smallest = Copia più piccola
 compare-preview = Anteprima
 compare-preview-format = Mostra anteprima in { $format }

@@ -66,7 +66,7 @@ impl SvelpixApp {
 
     pub(super) fn preview_savings(&mut self, list: Worklist, cx: &mut Context<Self>) {
         let files = self.files(list).1.to_vec();
-        if self.closing || self.batch_busy() || files.is_empty() {
+        if self.closing || self.updates.installing() || self.batch_busy() || files.is_empty() {
             return;
         }
         match self.list_request(list, files.clone()) {

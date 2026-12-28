@@ -112,6 +112,10 @@ impl SvelpixApp {
                     this.system_high_contrast = system;
                     this.apply_theme(window, cx);
                     cx.notify();
+                } else if this.settings.scrollbars
+                    == svelpix_runtime::settings::ScrollbarPref::System
+                {
+                    crate::theme::apply_scrollbars(this.settings.scrollbars, cx);
                 }
             }
         });
@@ -272,7 +276,8 @@ impl SvelpixApp {
                 let saved = settings
                     .saved_window_size
                     .filter(|_| settings.restore_window_size);
-                let maximized = settings.start_maximized && this.reopen_size.is_none();
+                let maximized =
+                    settings.start_mode == StartMode::Maximized && this.reopen_size.is_none();
                 let options = crate::window_options(this.reopen_size.or(saved), maximized, cx);
                 gpui_kit::open_window(options, cx, move |window, cx| {
                     view.update(cx, |this, cx| this.enter_window(window, cx));
@@ -396,8 +401,9 @@ impl SvelpixApp {
                         .checked(self.settings.tray_icon)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             this.settings.tray_icon = *checked;
-                            if !*checked && this.settings.start_mode == StartMode::Tray {
-                                this.settings.start_mode = StartMode::Minimized;
+                            #[cfg(windows)]
+                            if !*checked {
+                                this.ensure_sign_in_startup_reachable();
                             }
                             this.save();
                             cx.notify();
@@ -423,34 +429,28 @@ impl SvelpixApp {
                     cx.notify();
                 })),
         );
-        let start = h_flex()
-            .gap_3()
-            .text_sm()
-            .flex_wrap()
-            .child(self.info_label("settings-start-mode"))
-            .child(
-                h_flex().gap_1().flex_wrap().children(
-                    [
-                        (StartMode::Window, "start-mode-window"),
-                        (StartMode::Minimized, "start-mode-minimized"),
-                        (StartMode::Tray, "start-mode-tray"),
-                    ]
-                    .map(|(mode, key)| {
-                        let selected = self.settings.start_mode == mode;
-                        Button::new(key)
-                            .small()
-                            .label(self.t(key))
-                            .selected(selected)
-                            .toggled(selected)
-                            .disabled(mode == StartMode::Tray && !available)
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                this.settings.start_mode = mode;
-                                this.save();
-                                cx.notify();
-                            }))
-                    }),
-                ),
-            );
+        let start = self.info_row("settings-start-mode").child(
+            h_flex().gap_1().flex_wrap().children(
+                [
+                    (StartMode::Window, "start-mode-window"),
+                    (StartMode::Minimized, "start-mode-minimized"),
+                    (StartMode::Maximized, "start-mode-maximized"),
+                ]
+                .map(|(mode, key)| {
+                    let selected = self.settings.start_mode == mode;
+                    Button::new(key)
+                        .small()
+                        .label(self.t(key))
+                        .selected(selected)
+                        .toggled(selected)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.settings.start_mode = mode;
+                            this.save();
+                            cx.notify();
+                        }))
+                }),
+            ),
+        );
         [icon, close, start]
     }
 }

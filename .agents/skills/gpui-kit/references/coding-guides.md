@@ -18,8 +18,8 @@ exact signatures.
 
 ## Architecture at a glance
 
-<img class="architecture-light" src="/application-layers-light.svg?v=20260822-16" alt="GPUI application architecture layers">
-<img class="architecture-dark" src="/application-layers-dark.svg?v=20260822-16" alt="GPUI application architecture layers">
+<img class="architecture-light" src="https://raw.githubusercontent.com/longbridge/gpui-kit/v1.1.0/website/public/application-layers-light.svg" alt="GPUI application architecture layers">
+<img class="architecture-dark" src="https://raw.githubusercontent.com/longbridge/gpui-kit/v1.1.0/website/public/application-layers-dark.svg" alt="GPUI application architecture layers">
 
 Dependencies point downward. Higher layers own domain meaning and orchestration;
 lower layers own reusable presentation or behavior. Do not make a reusable

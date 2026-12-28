@@ -172,18 +172,25 @@ opens the menu:
 - **Quit** ends the app. While a batch or an update install is running, the
   window opens and asks first.
 
-Three options in Settings › Appearance control it:
+Three options in Settings › Appearance control it (plus **Start at Windows
+sign-in** on Windows):
 
 - **Show tray icon** is on by default. Turning it off removes the icon at once.
-  If the app was set to start hidden in the tray, it is set to start minimized.
+  On Windows, if **Start at Windows sign-in** was set to **Hidden in the
+  tray**, it switches to **Minimized**.
 - **Close to the tray** is off by default. When it is on, closing the window
   hides it, and running batches and watched folders go on. Use **Quit** in the
   tray menu, or Ctrl+Q (Cmd+Q) in the window, to end the app.
-- **When the app starts** shows the window, minimizes it, or hides it in the
-  tray. Opening files with the app always shows the window.
+- **Start at Windows sign-in** (Windows only) offers **Off** (default),
+  **Minimized** and **Hidden in the tray**. A sign-in launch follows only this
+  choice.
+- **When Svelpix starts** controls normal launches and offers **Show the
+  window**, **Minimized** and **Maximized**. Opening files with the app always
+  shows the window.
 
-The last two need the icon. Without it, closing the window quits and the app
-starts minimized instead of hidden. Some Linux desktops have no system tray;
+Closing to the tray and starting hidden in the tray need the icon. Without it,
+closing the window quits and a sign-in launch starts minimized instead of
+hidden. Some Linux desktops have no system tray;
 GNOME needs an extension such as *AppIndicator and KStatusNotifierItem
 Support*. If the tray goes away while the window is hidden, the window comes
 back after a few seconds.
@@ -642,18 +649,42 @@ Right-click an image in **Optimize** or **Convert** and choose **Compare
 formats**. You can also select one row and press **Ctrl+Shift+F**
 (**Cmd+Shift+F** on macOS).
 
+A thumbnail of the original stays above the results, upright and on a neutral
+grey that shows through transparent areas. It grows with the window. An image
+that cannot be shown says so, and the comparison still runs.
+
 The comparison uses the current Convert profile, resize, metadata, background
 and size settings. It shows the original once and converts the other formats at
 the same time, as many as the Processing settings and available memory allow. Pick another profile in the list above the results to compare with it.
 Only formats without a result for that profile are converted, and all results
 are kept until you close the comparison, so switching back is immediate. This
 does not change the Convert profile. Lossless uses Maximum Quality for formats that need a scored profile.
-Each accepted copy shows its size, the change from the original, and
-its SSIMULACRA2 score or an exact-pixel result. Scores and exactness are
+The results are a table with the original in its first row and one row for each
+other format. A gold star beside the format name marks the original.
+Each accepted copy shows its **Target size**, its **Savings** (the
+percentage smaller or larger than the original, and the difference in bytes)
+and its SSIMULACRA2 score or an exact-pixel result. Scores and exactness are
 measured against the prepared image when you resize or replace transparency.
-Skipped formats show the reason. A copy that Convert would keep although it
-misses the target score is labelled. The smallest accepted copy has a green label when all
-formats finish.
+Skipped formats show the reason in their row. A copy that Convert would keep
+although it misses the target score is labelled under its score.
+
+Click a column header to sort by it, and click it again to reverse the order.
+The table starts sorted by target size, smallest first. When you pick another
+column, names sort A–Z and sizes, savings and scores sort largest first, with
+exact pixels counted as the highest score. Rows without a value
+(queued, converting or skipped) stay at the bottom in both directions. The
+original stays at the top.
+
+Each accepted row is tinted by the size of its copy against the original:
+
+| Tint | Meaning |
+|---|---|
+| Red | Much larger: 25% or more above the original |
+| Gold | Larger, by less than 25% |
+| Green | Smaller |
+| Blue, with a trophy beside the format name and a **Smallest copy** label | The smallest copy of all, when it is smaller than the original. It appears once every format has finished, and equal sizes all get it |
+
+A copy of the same size, a skipped format and an unfinished one have no tint.
 
 Choose **Preview** to open the linked before/after viewer. Copies with different
 dimensions appear side by side. To use a format, choose **Convert** in its row
@@ -853,16 +884,22 @@ shown disabled.
 - **Appearance**: **Language** shows the resolved system language and all
   twelve available languages. **Theme**: *System* follows the system light/dark
   mode while the app runs; *Light* and *Dark* override it. Changes apply
-  immediately. **Save and restore window size** remembers the main window's
-  last size and whether it was maximized. **Start maximized** opens it
-  maximized on a normal launch. On Windows, **Start at Windows sign-in** is
-  off by default. Turn it on to start the app when you sign in to your Windows
-  account, minimized on the taskbar or hidden in the tray.
-  **Show tray icon**, **Close to the tray** and the way the app starts are
-  described under [Tray icon](#tray-icon).
+  immediately. **Scrollbars** applies across the app and defaults to *System*.
+  Windows follows **Always show scrollbars** in Accessibility. macOS follows
+  the effective **Show scroll bars** preference. On Linux, scrollbars reveal on
+  hover or while scrolling. Choose *Always show* to keep scrollbars visible
+  wherever content overflows, or *While scrolling* to hide them after scrolling.
+  **Save and restore window size** remembers the main window's
+  last size and whether it was maximized. On Windows, **Start at Windows
+  sign-in** defaults to **Off** and can also start the app **Minimized** on
+  the taskbar or **Hidden in the tray**. Uninstalling removes this startup
+  entry; updating keeps it. **Show tray icon**, **Close to the tray** and
+  **When Svelpix starts** (which offers **Show the window**, **Minimized** and
+  **Maximized** for normal launches) are described under
+  [Tray icon](#tray-icon).
   **Show profiles in a dropdown** changes the profile selector in
   Optimize, as does the button beside **Optimization profile**. **Save and restore window
-  size**, **Start maximized** and this option are off by default.
+  size** and this option are off by default.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
   [unsigned copies](#camera-content-credentials) and three opt-in output
   options, all off by default and applied to copies and replaced originals
@@ -919,7 +956,8 @@ shown disabled.
   settings** actions ask for confirmation. Import replaces preferences and
   profiles, clears watched folder configurations and saved window size, and
   never enables replacing originals. Reset appearance restores language, theme,
-  window, tray, profile display and accessibility options. Reset all settings
+  window, tray, profile display and accessibility options (and on Windows turns
+  **Start at Windows sign-in** off). Reset all settings
   also clears saved profiles and watched folder configurations. Photos,
   history records, and backup files are kept.
 - **Updates**: **Check for updates automatically** (on by default; see
@@ -986,8 +1024,11 @@ How it installs depends on how you installed the app:
 | macOS app | The app bundle is replaced after the app closes; you are asked for your password only if the Applications folder is not writable for you. |
 | Anything else (built from source, `cargo install`) | Only the release page is offered. |
 
-The update waits while a batch is running. Downloads are kept in a
-temporary folder and removed after the install or a day later.
+The update waits while a batch is running: the dialog says so, and you install
+once it has finished or you have stopped it. Watched folders start no batch
+while an update downloads and installs; new images wait, and are processed if
+the update is cancelled or fails. Downloads are kept in a temporary folder and
+removed after the install or a day later.
 
 ## Backups and recovery
 

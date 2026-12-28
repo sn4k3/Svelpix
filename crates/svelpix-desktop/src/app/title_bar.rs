@@ -39,6 +39,7 @@ impl SvelpixApp {
             .h(rems(2.75))
             .bg(theme.group_box)
             .border_color(theme.border)
+            .when(cfg!(windows), |bar| bar.window_controls(false))
             .child(
                 h_flex()
                     .gap_2()
@@ -129,8 +130,14 @@ impl SvelpixApp {
                         })),
                 )
         };
-        bar.on_close_window(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
-            .child(controls)
+        let bar = bar
+            .on_close_window(cx.listener(|this, _, window, cx| this.request_close(window, cx)))
+            .child(controls);
+        #[cfg(windows)]
+        let bar = bar.child(crate::window_controls::window_controls(
+            &self.l10n, window, cx,
+        ));
+        bar
     }
 }
 

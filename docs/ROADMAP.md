@@ -6,9 +6,24 @@ its result, or a recorded manual check. Version 0.1.0 shipped on 2026-12-18
 with Gates A to C. Version 1.0.0, dated 2026-12-23, adds multi-format
 optimization, HEIC through the system codecs and format conversion. Version
 1.1.0, dated 2026-12-25, adds size limits, names with placeholders, location
-removal, savings previews and animated PNG and WebP. Earlier
+removal, savings previews and animated PNG and WebP. Version 1.2.0, dated
+2026-12-28, adds watched folders in the desktop app, a tray icon, format
+comparison and Start at Windows sign-in. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-27.
+Last updated: 2026-12-28.
+
+## 1.2.0 release evidence (local, Windows 11 x64, 2026-12-28)
+
+| Command | Result |
+| --- | --- |
+| `cargo test --workspace` | pass (1 live GitHub test ignored by default) |
+| `cargo clippy --workspace --all-targets -- -D warnings` | pass |
+| `cargo fmt --all -- --check` | pass |
+| `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
+| `./scripts/check-branding.ps1 -RequirePublicRelease` | ok |
+| `./scripts/package-msi.ps1`, GitHub release workflow | not run yet |
+| MSI upgrade and uninstall from 1.1.0, Linux and macOS packages by hand | not recorded |
+| macOS tray icon | never built or run on macOS |
 
 ## 1.1.0 release evidence (local, Windows 11 x64, 2026-12-25)
 

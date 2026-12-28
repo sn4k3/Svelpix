@@ -118,6 +118,8 @@ impl SvelpixApp {
         self.backup_retention_input
             .update(cx, |s, cx| s.set_value(retention, window, cx));
         self.persist_queue();
+        #[cfg(windows)]
+        self.ensure_sign_in_startup_reachable();
         cx.notify();
     }
 
@@ -125,6 +127,9 @@ impl SvelpixApp {
         self.settings.reset_appearance();
         self.notice = Some(self.t("notice-appearance-reset"));
         self.settings_replaced(window, cx);
+        // Last, so that a failure here is what the notice says.
+        #[cfg(windows)]
+        self.reset_start_at_logon();
     }
 
     pub(super) fn reset_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -134,6 +139,9 @@ impl SvelpixApp {
         self.settings.reset_all();
         self.notice = Some(self.t("notice-settings-reset"));
         self.settings_replaced(window, cx);
+        // Last, so that a failure here is what the notice says.
+        #[cfg(windows)]
+        self.reset_start_at_logon();
     }
 
     fn export_settings_file(&mut self, cx: &mut Context<Self>) {
@@ -247,13 +255,6 @@ impl SvelpixApp {
                 .flex_wrap()
                 .child(div().min_w(rems(10.)).flex_1().child(self.t(key)))
         };
-        let info_row = |key: &'static str| {
-            h_flex()
-                .gap_3()
-                .text_sm()
-                .flex_wrap()
-                .child(self.info_label(key).min_w(rems(10.)))
-        };
         let note = |text: SharedString| {
             div()
                 .text_xs()
@@ -275,7 +276,7 @@ impl SvelpixApp {
                             .on_click(cx.listener(move |this, _, _, cx| this.set_scale(s, cx)))
                     }));
                 section("settings-section-accessibility", IconName::ALargeSmall)
-                    .child(info_row("settings-ui-scale").child(scale))
+                    .child(self.info_row("settings-ui-scale").child(scale))
                     .child(
                         row("settings-high-contrast").child(self.accessibility_choices(
                             "high-contrast",
@@ -384,9 +385,12 @@ impl SvelpixApp {
                             }))
                     }));
                 section("settings-section-processing", IconName::Cpu)
-                    .child(info_row("settings-resource-mode").child(modes))
-                    .child(info_row("settings-max-workers").child(workers))
-                    .child(info_row("settings-min-savings-percent").child(percents))
+                    .child(self.info_row("settings-resource-mode").child(modes))
+                    .child(self.info_row("settings-max-workers").child(workers))
+                    .child(
+                        self.info_row("settings-min-savings-percent")
+                            .child(percents),
+                    )
                     .child(row("settings-min-savings-size").child(kib))
                     .child(
                         v_flex()
@@ -456,7 +460,7 @@ impl SvelpixApp {
                         ("settings-codec-higher", presets[2]),
                     ];
                     v_flex().gap_1().child(toggle).child(
-                        info_row(key).pl_4().child(
+                        self.info_row(key).pl_4().child(
                             h_flex()
                                 .gap_1()
                                 .flex_wrap()

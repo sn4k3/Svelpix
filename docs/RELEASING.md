@@ -148,7 +148,9 @@ leave it off.
 Upgrades replace older versions through the `installer_upgrade_code`
 in `branding.toml`; downgrades are refused. Uninstall removes the program
 files, shortcuts, `PATH` entry and the `HKCU\Software\<slug>\Installer` key; it
-never touches settings, history, backups or photos. The publisher shown is
+never touches settings, history, backups or photos. It also runs the desktop
+app with `--remove-sign-in-startup`, which removes the Start at Windows sign-in
+entry if it starts that copy; upgrades skip this. The publisher shown is
 `[distribution] publisher` from `branding.toml` (PTRTECH).
 
 Component GUIDs are derived by the script (UUID v5 of the slug and component id in the

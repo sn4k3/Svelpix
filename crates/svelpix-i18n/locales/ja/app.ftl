@@ -433,17 +433,26 @@ compare-profile = 変換プロファイル
 compare-waiting = 監視フォルダーの一括処理が終わるまで待機中…
 compare-reading = 元の画像を読み込み中…
 compare-original = 元の画像
+compare-original-format = 元の形式
+compare-picture = 元の画像: { $name }
 compare-queued = 待機中
 compare-running = 変換中…
-compare-size-change =
+compare-column-size = 変換後のサイズ
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · { $change } 増加
-        [smaller] { $size } · { $change } 減少
-       *[same] { $size } · 同じサイズ
+        [ascending] { $label }、昇順
+       *[descending] { $label }、降順
+    }
+compare-saving =
+    { $direction ->
+        [larger] { $change } 増加
+        [smaller] { $change } 減少
+       *[same] 同じサイズ
     }
 compare-exact = 画素が完全に一致
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = 目標値 { $score } 未満
+compare-heic-colour-warning = ほかのアプリでは色が異なる場合があります
 compare-smallest = 最小のコピー
 compare-preview = プレビュー
 compare-preview-format = { $format } のプレビュー

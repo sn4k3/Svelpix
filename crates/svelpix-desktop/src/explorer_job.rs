@@ -38,6 +38,7 @@ use crate::explorer_menu::Command;
 use crate::instance::{Launch, Open};
 use crate::job::{Job, Outcome};
 use crate::model::{QueueModel, QueueRow, RowState};
+use crate::window_controls::window_controls;
 
 const TICK: Duration = Duration::from_millis(120);
 /// How long the result of a fully successful run stays on screen.
@@ -551,7 +552,9 @@ impl Render for JobWindow {
                 TitleBar::new()
                     .bg(theme.group_box)
                     .border_color(border)
-                    .child(identity().display_name.clone()),
+                    .window_controls(false)
+                    .child(identity().display_name.clone())
+                    .child(window_controls(&self.l10n, window, cx)),
             )
             .child(
                 div()

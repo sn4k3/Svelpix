@@ -162,12 +162,16 @@ def metainfo(path):
       <image>{e(raw)}desktop-04-convert2.png</image>
     </screenshot>
     <screenshot>
+      <caption>Comparing output formats by file size and quality</caption>
+      <image>{e(raw)}desktop-05-compare-formats.png</image>
+    </screenshot>
+    <screenshot>
       <caption>Session and history statistics</caption>
-      <image>{e(raw)}desktop-06-statistics.png</image>
+      <image>{e(raw)}desktop-07-statistics.png</image>
     </screenshot>
     <screenshot>
       <caption>Before and after comparison</caption>
-      <image>{e(raw)}desktop-07-compare1.jpg</image>
+      <image>{e(raw)}desktop-08-compare-quality1.jpg</image>
     </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>

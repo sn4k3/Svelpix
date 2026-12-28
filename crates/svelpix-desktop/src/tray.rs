@@ -8,7 +8,16 @@
 use async_channel::Sender;
 use svelpix_runtime::settings::{Settings, StartMode};
 
-use crate::instance::{Launch, Request};
+use crate::instance::{Launch, Request, SignInLaunch};
+
+/// How the main window actually opens for this launch.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaunchStart {
+    Window,
+    Minimized,
+    Maximized,
+    Tray,
+}
 
 /// An entry of the tray menu, or a click on the icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -44,17 +53,23 @@ pub struct Menu {
     pub quit: String,
 }
 
-/// How to open the window for this launch. Files are always shown, sign-in
-/// never opens a normal window, and without a tray icon the window is
-/// minimized instead of hidden.
-pub fn start_mode(settings: &Settings, launch: &Launch, tray: bool) -> StartMode {
+/// How to open the window for this launch.
+/// - Opening files always shows the window.
+/// - A sign-in launch follows only the sign-in choice, falling back to
+///   minimized if the tray icon is turned off or unavailable.
+/// - A normal launch follows only `settings.start_mode`.
+pub fn start_mode(settings: &Settings, launch: &Launch, tray: bool) -> LaunchStart {
     if !launch.paths.is_empty() {
-        return StartMode::Window;
+        return LaunchStart::Window;
     }
-    match settings.start_mode {
-        StartMode::Tray if !tray => StartMode::Minimized,
-        StartMode::Window if launch.start_minimized => StartMode::Minimized,
-        mode => mode,
+    match launch.sign_in {
+        Some(SignInLaunch::Tray) if settings.tray_icon && tray => LaunchStart::Tray,
+        Some(SignInLaunch::Tray | SignInLaunch::Minimized) => LaunchStart::Minimized,
+        None => match settings.start_mode {
+            StartMode::Window => LaunchStart::Window,
+            StartMode::Minimized => LaunchStart::Minimized,
+            StartMode::Maximized => LaunchStart::Maximized,
+        },
     }
 }
 
@@ -427,56 +442,106 @@ mod platform {
 mod tests {
     use super::*;
 
-    fn launch(files: usize, sign_in: bool) -> Launch {
+    fn launch(files: usize, sign_in: Option<SignInLaunch>) -> Launch {
         Launch {
             paths: vec!["photo.jpg".into(); files],
-            start_minimized: sign_in,
+            sign_in,
             ..Launch::default()
         }
     }
 
     #[test]
-    fn a_window_is_never_hidden_without_a_tray_icon() {
-        for start in [StartMode::Window, StartMode::Minimized, StartMode::Tray] {
-            let settings = Settings {
-                start_mode: start,
-                close_to_tray: true,
-                ..Settings::default()
-            };
-            for launch in [launch(0, false), launch(0, true), launch(1, false)] {
-                assert_ne!(start_mode(&settings, &launch, false), StartMode::Tray);
+    fn a_window_is_never_hidden_without_a_working_tray_icon() {
+        for start in [
+            StartMode::Window,
+            StartMode::Minimized,
+            StartMode::Maximized,
+        ] {
+            for tray_icon in [false, true] {
+                let settings = Settings {
+                    start_mode: start,
+                    tray_icon,
+                    close_to_tray: true,
+                    ..Settings::default()
+                };
+                for sign_in in [
+                    None,
+                    Some(SignInLaunch::Minimized),
+                    Some(SignInLaunch::Tray),
+                ] {
+                    assert_ne!(
+                        start_mode(&settings, &launch(0, sign_in), false),
+                        LaunchStart::Tray
+                    );
+                    assert_eq!(
+                        start_mode(&settings, &launch(1, sign_in), false),
+                        LaunchStart::Window
+                    );
+                }
+                assert!(!closes_to_tray(&settings, false));
             }
-            assert!(!closes_to_tray(&settings, false));
         }
+        // Even if the tray reports available, tray_icon = false still prevents hiding.
+        let settings = Settings {
+            tray_icon: false,
+            start_mode: StartMode::Maximized,
+            ..Settings::default()
+        };
+        assert_eq!(
+            start_mode(&settings, &launch(0, Some(SignInLaunch::Tray)), true),
+            LaunchStart::Minimized
+        );
     }
 
     #[test]
-    fn launch_follows_the_start_mode_except_for_files_and_sign_in() {
+    fn sign_in_and_normal_launches_follow_their_own_setting() {
         let with = |start_mode| Settings {
             start_mode,
+            tray_icon: true,
             ..Settings::default()
         };
-        let hidden = with(StartMode::Tray);
-        assert_eq!(
-            start_mode(&hidden, &launch(0, false), true),
-            StartMode::Tray
-        );
-        assert_eq!(start_mode(&hidden, &launch(0, true), true), StartMode::Tray);
-        // Files opened by the user must be seen.
-        assert_eq!(
-            start_mode(&hidden, &launch(2, false), true),
-            StartMode::Window
-        );
-        // Signing in stays unobtrusive with the default mode.
-        let normal = with(StartMode::Window);
-        assert_eq!(
-            start_mode(&normal, &launch(0, true), true),
-            StartMode::Minimized
-        );
-        assert_eq!(
-            start_mode(&normal, &launch(0, false), true),
-            StartMode::Window
-        );
+        for normal in [
+            StartMode::Window,
+            StartMode::Minimized,
+            StartMode::Maximized,
+        ] {
+            let settings = with(normal);
+            let expected_normal = match normal {
+                StartMode::Window => LaunchStart::Window,
+                StartMode::Minimized => LaunchStart::Minimized,
+                StartMode::Maximized => LaunchStart::Maximized,
+            };
+            assert_eq!(
+                start_mode(&settings, &launch(0, None), true),
+                expected_normal
+            );
+            assert_eq!(
+                start_mode(&settings, &launch(0, None), false),
+                expected_normal
+            );
+            // Sign-in ignores the normal start mode.
+            assert_eq!(
+                start_mode(&settings, &launch(0, Some(SignInLaunch::Minimized)), true),
+                LaunchStart::Minimized
+            );
+            assert_eq!(
+                start_mode(&settings, &launch(0, Some(SignInLaunch::Minimized)), false),
+                LaunchStart::Minimized
+            );
+            assert_eq!(
+                start_mode(&settings, &launch(0, Some(SignInLaunch::Tray)), true),
+                LaunchStart::Tray
+            );
+            assert_eq!(
+                start_mode(&settings, &launch(0, Some(SignInLaunch::Tray)), false),
+                LaunchStart::Minimized
+            );
+            // Opening files always shows the window.
+            assert_eq!(
+                start_mode(&settings, &launch(2, Some(SignInLaunch::Tray)), true),
+                LaunchStart::Window
+            );
+        }
     }
 
     #[test]

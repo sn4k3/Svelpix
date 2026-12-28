@@ -468,17 +468,26 @@ compare-profile = Perfil de conversão
 compare-waiting = À espera que o lote das pastas vigiadas termine…
 compare-reading = A ler o original…
 compare-original = Original
+compare-original-format = Formato original
+compare-picture = Imagem original: { $name }
 compare-queued = Em fila
 compare-running = A converter…
-compare-size-change =
+compare-column-size = Tamanho final
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · { $change } maior
-        [smaller] { $size } · { $change } mais pequeno
-       *[same] { $size } · mesmo tamanho
+        [ascending] { $label }, ordem crescente
+       *[descending] { $label }, ordem decrescente
+    }
+compare-saving =
+    { $direction ->
+        [larger] { $change } maior
+        [smaller] { $change } mais pequeno
+       *[same] Mesmo tamanho
     }
 compare-exact = Píxeis idênticos
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = Abaixo do objetivo de { $score }
+compare-heic-colour-warning = As cores podem variar noutras aplicações
 compare-smallest = Cópia mais pequena
 compare-preview = Pré-visualizar
 compare-preview-format = Pré-visualizar em { $format }

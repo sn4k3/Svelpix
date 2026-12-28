@@ -465,17 +465,26 @@ compare-profile = Convert profile
 compare-waiting = Waiting for the watched-folder batch to finish…
 compare-reading = Reading the original…
 compare-original = Original
+compare-original-format = Original format
+compare-picture = Original image: { $name }
 compare-queued = Queued
 compare-running = Converting…
-compare-size-change =
+compare-column-size = Target size
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · { $change } larger
-        [smaller] { $size } · { $change } smaller
-       *[same] { $size } · same size
+        [ascending] { $label }, sorted ascending
+       *[descending] { $label }, sorted descending
+    }
+compare-saving =
+    { $direction ->
+        [larger] { $change } larger
+        [smaller] { $change } smaller
+       *[same] Same size
     }
 compare-exact = Exact pixels
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = Below the target of { $score }
+compare-heic-colour-warning = Colours may differ in other apps
 compare-smallest = Smallest copy
 compare-preview = Preview
 compare-preview-format = Preview { $format }

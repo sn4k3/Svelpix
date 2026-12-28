@@ -19,6 +19,17 @@ const BATCH_SIZE: usize = 16;
 const RECENT_LIMIT: usize = 40;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
+/// Whether any batch runs: the user's, a watched one or a format comparison.
+fn any_batch(manual: bool, watched: &Watched, comparing: bool) -> bool {
+    manual || watched.running() || comparing
+}
+
+/// Whether no watched batch may start now. An update holds them from the
+/// download until the app quits, so arrivals stay queued.
+fn watched_waits(leaving: bool, update: &updates::UpdateState, batch_busy: bool) -> bool {
+    leaving || update.in_progress() || batch_busy
+}
+
 enum Event {
     Started(WatchOutput),
     Available(bool),
@@ -433,7 +444,11 @@ fn optimize(
 
 impl SvelpixApp {
     pub(super) fn batch_busy(&self) -> bool {
-        self.running.is_some() || self.watched.running() || self.format_comparison.busy()
+        any_batch(
+            self.running.is_some(),
+            &self.watched,
+            self.format_comparison.busy(),
+        )
     }
 
     /// Whether the start and preview buttons can be used: a watched batch
@@ -446,6 +461,14 @@ impl SvelpixApp {
     /// is running.
     pub(super) fn request(&mut self, request: Request, cx: &mut Context<Self>) {
         if self.closing || self.close_dialog {
+            return;
+        }
+        if self.updates.installing() {
+            self.notice = Some(self.t_args(
+                "update-installing",
+                &[("app", Arg::from(identity().display_name.as_str()))],
+            ));
+            cx.notify();
             return;
         }
         if self.watched.running() || self.format_comparison.busy() {
@@ -550,7 +573,8 @@ impl SvelpixApp {
     }
 
     pub(super) fn start_watched(&mut self, cx: &mut Context<Self>) {
-        let busy = self.closing || self.close_dialog || self.batch_busy();
+        let leaving = self.closing || self.close_dialog;
+        let busy = watched_waits(leaving, &self.updates.state, self.batch_busy());
         let Some((path, output, files)) = self.watched.take_ready(busy) else {
             return;
         };
@@ -1155,7 +1179,8 @@ impl SvelpixApp {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
+    use super::updates::{Next, UpdateState, after_download, tests::found};
     use super::*;
 
     fn file(path: &str, relative: &str) -> DiscoveredFile {
@@ -1204,6 +1229,65 @@ mod tests {
         let (_, files) = names(watched.take_ready(false));
         assert_eq!(files, ["new/a.jpg", "new/b.jpg"]);
         assert!(watched.take_ready(false).is_none());
+    }
+
+    fn run_batch(watched: &mut Watched) {
+        let (folder, _, files) = watched.take_ready(false).expect("batch");
+        watched.active = Some(CopyRun {
+            folder,
+            control: Arc::default(),
+            files,
+            done: 0,
+            _completion: Task::ready(()),
+        });
+    }
+
+    #[test]
+    fn an_update_is_not_installed_over_a_manual_or_watched_batch() {
+        let mut watched = watching(&["in"]);
+        assert!(!any_batch(false, &watched, false));
+        assert!(any_batch(true, &watched, false));
+        arrive(&mut watched, "in", &[file("a.jpg", "a.jpg")]);
+        run_batch(&mut watched);
+        assert!(any_batch(false, &watched, false));
+        for busy in [
+            any_batch(true, &Watched::default(), false),
+            watched.running(),
+        ] {
+            assert_eq!(after_download(false, busy), Next::Refuse);
+        }
+        assert_eq!(after_download(false, false), Next::Install);
+        assert_eq!(after_download(true, false), Next::Drop);
+    }
+
+    #[test]
+    fn arrivals_are_held_during_an_update_and_resume_when_it_does_not_finish() {
+        let mut watched = watching(&["in"]);
+        arrive(&mut watched, "in", &[file("a.jpg", "a.jpg")]);
+        for update in [
+            UpdateState::Downloading {
+                found: found(),
+                done: 0,
+                total: 1,
+            },
+            UpdateState::Installing(found()),
+        ] {
+            assert!(
+                watched
+                    .take_ready(watched_waits(false, &update, false))
+                    .is_none()
+            );
+        }
+        arrive(&mut watched, "in", &[file("b.jpg", "b.jpg")]);
+        // A cancelled download is offered again; a failure says why.
+        let cancelled = UpdateState::Available(found());
+        let failed = UpdateState::Failed {
+            message: "failed".into(),
+            found: Some(found()),
+        };
+        assert!(!watched_waits(false, &cancelled, false));
+        let (_, files) = names(watched.take_ready(watched_waits(false, &failed, false)));
+        assert_eq!(files, ["a.jpg", "b.jpg"]);
     }
 
     #[test]

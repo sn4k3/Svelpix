@@ -90,6 +90,16 @@ pub enum ThemePref {
     Dark,
 }
 
+/// Scrollbar visibility preference for the desktop app.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ScrollbarPref {
+    #[default]
+    System,
+    Always,
+    WhileScrolling,
+}
+
 /// A system accessibility preference that the user may override.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -139,16 +149,14 @@ pub enum BackupMode {
     None,
 }
 
-/// How the desktop window opens. Without a tray icon, `Tray` opens it
-/// minimized.
+/// How the desktop window opens on a normal launch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartMode {
     #[default]
     Window,
     Minimized,
-    /// Hidden, with only the tray icon.
-    Tray,
+    Maximized,
 }
 
 /// Suffix for same-folder copies without a name of their own: `-<slug>`.
@@ -361,26 +369,69 @@ fn watched_group_recursive() -> bool {
     true
 }
 
-/// Settings text with a [`WatchedGroup`], whose folders followed Optimize.
-fn with_watched_group(text: &str) -> Option<Settings> {
-    let mut table: toml::Table = toml::from_str(text).ok()?;
-    let group = table
-        .remove("watched_folders")
-        .filter(toml::Value::is_table)?;
-    let group: WatchedGroup = group.try_into().ok()?;
-    let mut settings: Settings = table.try_into().ok()?;
-    settings.watched_folders = group
-        .folders
-        .into_iter()
-        .map(|path| WatchedFolder {
-            enabled: group.enabled,
-            recursive: group.recursive,
-            initial_scan: group.initial_scan,
-            output_dir: group.output_dir.clone(),
-            ..settings.watched_folder(path)
-        })
-        .collect();
-    Some(settings)
+/// Deserialize settings text while migrating older layouts:
+/// - a `[watched_folders]` table from 1.2.0 dev builds becomes the folder list;
+/// - `start_maximized` and `start_mode = "tray"` fold into `start_mode`,
+///   preferring the visible window on conflict.
+///
+/// Returns the parsed settings and whether the old file had `start_mode = "tray"`
+/// (used on Windows to migrate an existing sign-in startup entry).
+fn deserialize_settings(text: &str) -> Result<(Settings, bool), toml::de::Error> {
+    let mut table: toml::Table = toml::from_str(text)?;
+    let watched_group = if table
+        .get("watched_folders")
+        .is_some_and(toml::Value::is_table)
+    {
+        table
+            .remove("watched_folders")
+            .map(|value| value.try_into::<WatchedGroup>())
+            .transpose()?
+    } else {
+        None
+    };
+    let start_maximized = match table.remove("start_maximized") {
+        Some(value) => Some(value.as_bool().ok_or_else(|| {
+            serde::de::Error::custom("invalid type for start_maximized, expected boolean")
+        })?),
+        None => None,
+    };
+    let raw_start_mode = match table.get("start_mode") {
+        Some(toml::Value::String(mode)) => Some(mode.clone()),
+        Some(_) => None,
+        None => None,
+    };
+    let start_mode_was_tray = raw_start_mode.as_deref() == Some("tray");
+    if start_mode_was_tray {
+        table.insert("start_mode".into(), toml::Value::String("window".into()));
+    }
+    let mut settings: Settings = table.try_into()?;
+    if let Some(group) = watched_group {
+        settings.watched_folders = group
+            .folders
+            .into_iter()
+            .map(|path| WatchedFolder {
+                enabled: group.enabled,
+                recursive: group.recursive,
+                initial_scan: group.initial_scan,
+                output_dir: group.output_dir.clone(),
+                ..settings.watched_folder(path)
+            })
+            .collect();
+    }
+    settings.start_mode = migrate_start_mode(raw_start_mode.as_deref(), start_maximized);
+    Ok((settings, start_mode_was_tray))
+}
+
+fn migrate_start_mode(raw_mode: Option<&str>, start_maximized: Option<bool>) -> StartMode {
+    match (raw_mode, start_maximized) {
+        (Some("window") | None, Some(true)) => StartMode::Maximized,
+        (Some("maximized"), _) => StartMode::Maximized,
+        // Conflicts (minimized + maximized, tray + maximized) fall back to the
+        // visible window. A normal start option of tray also becomes Window.
+        (Some("minimized"), Some(true)) | (Some("tray"), _) => StartMode::Window,
+        (Some("minimized"), _) => StartMode::Minimized,
+        _ => StartMode::Window,
+    }
 }
 
 /// Persisted settings.
@@ -390,6 +441,7 @@ pub struct Settings {
     pub schema_version: u32,
     pub language: LanguagePref,
     pub theme: ThemePref,
+    pub scrollbars: ScrollbarPref,
     pub profile: Profile,
     #[serde(default)]
     pub formats: FormatSet,
@@ -483,8 +535,6 @@ pub struct Settings {
     pub preview_maximize: bool,
     /// Keep the main window's restored size and maximized state on this device.
     pub restore_window_size: bool,
-    /// Open the main window maximized.
-    pub start_maximized: bool,
     /// Show an icon in the system tray (menu bar on macOS). On by default.
     pub tray_icon: bool,
     /// Closing the main window hides it while the tray icon is shown.
@@ -510,6 +560,7 @@ impl Default for Settings {
             schema_version: SETTINGS_SCHEMA_VERSION,
             language: LanguagePref::System,
             theme: ThemePref::System,
+            scrollbars: ScrollbarPref::System,
             profile: Profile::Balanced,
             formats: FormatSet::default(),
             codecs: svelpix_core::CodecOptions::default(),
@@ -553,7 +604,6 @@ impl Default for Settings {
             preview_slider: false,
             preview_maximize: true,
             restore_window_size: false,
-            start_maximized: false,
             tray_icon: true,
             close_to_tray: false,
             start_mode: StartMode::Window,
@@ -717,11 +767,11 @@ impl Settings {
         let d = Self::default();
         self.language = d.language;
         self.theme = d.theme;
+        self.scrollbars = d.scrollbars;
         self.ui_scale = d.ui_scale;
         self.high_contrast = d.high_contrast;
         self.reduced_motion = d.reduced_motion;
         self.restore_window_size = d.restore_window_size;
-        self.start_maximized = d.start_maximized;
         self.tray_icon = d.tray_icon;
         self.close_to_tray = d.close_to_tray;
         self.start_mode = d.start_mode;
@@ -920,19 +970,28 @@ impl SettingsStore {
 
     /// Load settings, recovering from any error with defaults and a warning.
     pub fn load(&self) -> (Settings, Option<SettingsWarning>) {
+        let (settings, warning, _) = self.load_with_legacy_tray();
+        (settings, warning)
+    }
+
+    /// Like [`Self::load`], also reporting whether the file contained the
+    /// removed `start_mode = "tray"` value so Windows can migrate its sign-in
+    /// startup entry.
+    pub fn load_with_legacy_tray(&self) -> (Settings, Option<SettingsWarning>, bool) {
         let text = match std::fs::read_to_string(&self.path) {
             Ok(t) => t,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return (Settings::default(), None);
+                return (Settings::default(), None, false);
             }
             Err(e) => {
                 return (
                     Settings::default(),
                     Some(SettingsWarning::Unreadable(e.to_string())),
+                    false,
                 );
             }
         };
-        let (settings, mut warning) = parse(&text);
+        let (settings, mut warning, legacy_tray) = parse_with_legacy_tray(&text);
         if let Some(SettingsWarning::Invalid(message)) = &mut warning {
             // Keep the damaged file for the user before the next save replaces it.
             let backup = self.path.with_file_name(INVALID_BACKUP_NAME);
@@ -941,7 +1000,7 @@ impl SettingsStore {
                 Err(e) => message.push_str(&format!(" (could not keep a copy: {e})")),
             }
         }
-        (settings, warning)
+        (settings, warning, legacy_tray)
     }
 
     /// Atomically write settings (temporary file + rename).
@@ -985,7 +1044,7 @@ pub fn import_settings(path: &Path) -> Result<Settings, String> {
         return Err("file too large for a settings export".into());
     }
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
-    let settings: Settings = toml::from_str(&text).map_err(|e| e.message().to_owned())?;
+    let (settings, _) = deserialize_settings(&text).map_err(|e| e.message().to_owned())?;
     if settings.schema_version > SETTINGS_SCHEMA_VERSION {
         return Err(format!(
             "settings schema {} is newer than supported ({SETTINGS_SCHEMA_VERSION})",
@@ -997,19 +1056,25 @@ pub fn import_settings(path: &Path) -> Result<Settings, String> {
 
 /// Parse settings text with migration and recovery.
 pub fn parse(text: &str) -> (Settings, Option<SettingsWarning>) {
-    match toml::from_str::<Settings>(text).or_else(|e| with_watched_group(text).ok_or(e)) {
-        Ok(mut s) => {
+    let (settings, warning, _) = parse_with_legacy_tray(text);
+    (settings, warning)
+}
+
+fn parse_with_legacy_tray(text: &str) -> (Settings, Option<SettingsWarning>, bool) {
+    match deserialize_settings(text) {
+        Ok((mut s, legacy_tray)) => {
             let warning = (s.schema_version > SETTINGS_SCHEMA_VERSION)
                 .then_some(SettingsWarning::NewerSchema(s.schema_version));
             // Schema 0 (pre-versioned) and 1 share the same fields; missing
             // fields take defaults via `#[serde(default)]`.
             s.schema_version = SETTINGS_SCHEMA_VERSION;
             s.sanitize();
-            (s, warning)
+            (s, warning, legacy_tray)
         }
         Err(e) => (
             Settings::default(),
             Some(SettingsWarning::Invalid(e.message().to_owned())),
+            false,
         ),
     }
 }
@@ -1218,22 +1283,21 @@ mod tests {
     fn window_preferences_round_trip_reset_and_stay_device_local() {
         let mut settings = Settings {
             restore_window_size: true,
-            start_maximized: true,
             profile_dropdown: true,
             saved_window_size: Some((1100, 840, true)),
             tray_icon: false,
             close_to_tray: true,
-            start_mode: StartMode::Tray,
+            start_mode: StartMode::Maximized,
             ..Settings::default()
         };
         let encoded = toml::to_string(&settings).expect("serialize");
+        assert!(!encoded.contains("start_maximized"));
         let loaded: Settings = toml::from_str(&encoded).expect("deserialize");
         assert_eq!(loaded.restore_window_size, settings.restore_window_size);
-        assert_eq!(loaded.start_maximized, settings.start_maximized);
         assert_eq!(loaded.profile_dropdown, settings.profile_dropdown);
         assert_eq!(loaded.saved_window_size, Some((1100, 840, true)));
         assert!(!loaded.tray_icon && loaded.close_to_tray);
-        assert_eq!(loaded.start_mode, StartMode::Tray);
+        assert_eq!(loaded.start_mode, StartMode::Maximized);
         assert_eq!(loaded.clone().for_import().saved_window_size, None);
 
         settings.saved_window_size = Some((0, 1, false));
@@ -1241,11 +1305,97 @@ mod tests {
         assert_eq!(settings.saved_window_size, None);
         settings.reset_appearance();
         assert!(!settings.restore_window_size);
-        assert!(!settings.start_maximized);
         assert!(!settings.profile_dropdown);
         assert_eq!(settings.saved_window_size, None);
         assert!(settings.tray_icon && !settings.close_to_tray);
         assert_eq!(settings.start_mode, StartMode::Window);
+    }
+
+    #[test]
+    fn migrates_legacy_start_settings_without_errors() {
+        let cases = [
+            // Released 1.1.0 (no start_mode, no tray fields).
+            ("schema_version = 2\n", StartMode::Window, false),
+            (
+                "schema_version = 2\nstart_maximized = false\n",
+                StartMode::Window,
+                false,
+            ),
+            (
+                "schema_version = 2\nstart_maximized = true\n",
+                StartMode::Maximized,
+                false,
+            ),
+            // Current 1.2.0 pre-release tree combinations.
+            (
+                "schema_version = 2\nstart_mode = 'window'\nstart_maximized = true\n",
+                StartMode::Maximized,
+                false,
+            ),
+            (
+                "schema_version = 2\nstart_mode = 'minimized'\nstart_maximized = false\n",
+                StartMode::Minimized,
+                false,
+            ),
+            (
+                "schema_version = 2\nstart_mode = 'minimized'\nstart_maximized = true\n",
+                StartMode::Window,
+                false,
+            ),
+            (
+                "schema_version = 2\nstart_mode = 'tray'\n",
+                StartMode::Window,
+                true,
+            ),
+            (
+                "schema_version = 2\nstart_mode = 'tray'\nstart_maximized = true\n",
+                StartMode::Window,
+                true,
+            ),
+            (
+                "schema_version = 2\nstart_mode = 'maximized'\n",
+                StartMode::Maximized,
+                false,
+            ),
+        ];
+        for (input, expected_mode, expected_legacy_tray) in cases {
+            let (settings, warning, legacy_tray) = parse_with_legacy_tray(input);
+            assert!(warning.is_none(), "unexpected warning for {input:?}");
+            assert_eq!(settings.start_mode, expected_mode, "for {input:?}");
+            assert_eq!(legacy_tray, expected_legacy_tray, "for {input:?}");
+            let written = toml::to_string_pretty(&settings).expect("serialize");
+            assert!(!written.contains("start_maximized"));
+            assert!(!written.contains("start_mode = \"tray\""));
+        }
+
+        // Import also migrates old files cleanly.
+        let dir = tempfile::tempdir().expect("tmp");
+        let export = dir.path().join("old-1.1.0.toml");
+        std::fs::write(&export, "schema_version = 2\nstart_maximized = true\n").expect("write");
+        assert_eq!(
+            import_settings(&export).expect("import").start_mode,
+            StartMode::Maximized
+        );
+        std::fs::write(&export, "schema_version = 2\nstart_mode = 'tray'\n").expect("write");
+        assert_eq!(
+            import_settings(&export).expect("import").start_mode,
+            StartMode::Window
+        );
+        std::fs::write(
+            &export,
+            "schema_version = 2\nstart_mode = 'minimized'\nstart_maximized = true\n",
+        )
+        .expect("write");
+        assert_eq!(
+            import_settings(&export).expect("import").start_mode,
+            StartMode::Window
+        );
+
+        // Invalid types/variants are still rejected cleanly.
+        let (_, warning) = parse("start_mode = 'bogus'");
+        assert!(matches!(warning, Some(SettingsWarning::Invalid(_))));
+        let (_, warning) = parse("start_maximized = 'yes'");
+        assert!(matches!(warning, Some(SettingsWarning::Invalid(_))));
     }
 
     #[test]
@@ -1451,6 +1601,14 @@ mod tests {
         let (loaded, warning) = store.load();
         assert!(warning.is_none());
         assert_eq!(loaded.watched_folders, settings.watched_folders);
+        // Migrating a removed start option keeps everything else.
+        let text = toml::to_string_pretty(&loaded).expect("serialize");
+        let migrated = parse(&format!("start_maximized = true\n{text}"));
+        let expected = Settings {
+            start_mode: StartMode::Maximized,
+            ..loaded
+        };
+        assert_eq!(migrated, (expected, None));
 
         settings.replace_watched_profile("Web", Some("Small"));
         let choice = |s: &Settings| s.watched_folders[0].profile.clone();
@@ -1493,6 +1651,7 @@ mod tests {
             output_dir: Some(dir.path().join("missing")),
             ui_scale: 500,
             theme: ThemePref::Dark,
+            scrollbars: ScrollbarPref::WhileScrolling,
             resource_mode: ResourceMode::Quiet,
             exclude: vec!["*.tmp".into(), "  ".into()],
             ..Settings::default()
@@ -1506,6 +1665,7 @@ mod tests {
         assert_eq!(imported.output_dir, None);
         assert_eq!(imported.ui_scale, UI_SCALE_RANGE.1);
         assert_eq!(imported.theme, ThemePref::Dark);
+        assert_eq!(imported.scrollbars, ScrollbarPref::WhileScrolling);
         assert_eq!(imported.resource_mode, ResourceMode::Quiet);
         assert_eq!(imported.exclude, vec!["*.tmp".to_owned()]);
 
@@ -1516,20 +1676,47 @@ mod tests {
     }
 
     #[test]
+    fn scrollbar_preference_loads_legacy_settings_and_round_trips() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("settings.toml"));
+        std::fs::write(store.path(), "schema_version = 2\ntheme = 'dark'").expect("legacy");
+        let (mut settings, warning) = store.load();
+        assert!(warning.is_none());
+        assert_eq!(settings.theme, ThemePref::Dark);
+        assert_eq!(settings.scrollbars, ScrollbarPref::System);
+
+        for pref in [
+            ScrollbarPref::Always,
+            ScrollbarPref::WhileScrolling,
+            ScrollbarPref::System,
+        ] {
+            settings.scrollbars = pref;
+            store.save(&settings).expect("save");
+            let (loaded, warning) = store.load();
+            assert!(warning.is_none());
+            assert_eq!(loaded.scrollbars, pref);
+        }
+    }
+
+    #[test]
     fn resets_keep_their_scope() {
         let mut s = Settings {
             theme: ThemePref::Dark,
+            scrollbars: ScrollbarPref::Always,
             ui_scale: 150,
             profile: Profile::Lossless,
             onboarding_complete: true,
             ..Settings::default()
         };
         s.reset_appearance();
+        assert_eq!(s.scrollbars, ScrollbarPref::System);
         assert_eq!(
             (s.theme, s.ui_scale, s.profile),
             (ThemePref::System, 100, Profile::Lossless)
         );
+        s.scrollbars = ScrollbarPref::WhileScrolling;
         s.reset_all();
+        assert_eq!(s.scrollbars, ScrollbarPref::System);
         assert_eq!(s.profile, Profile::Balanced);
         assert!(s.onboarding_complete);
     }

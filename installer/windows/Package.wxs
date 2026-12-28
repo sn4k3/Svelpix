@@ -25,6 +25,16 @@
     <Property Id="ARPURLINFOABOUT" Value="$(var.Homepage)" />
     <Property Id="ARPHELPLINK" Value="$(var.Homepage)" />
 
+    <!-- The app's own "Start at Windows sign-in" entry. The app removes it,
+         and only if it starts this copy. Not during an upgrade, which would
+         turn the option off. It runs before the program file is removed. -->
+    <CustomAction Id="RemoveSignInStartup" FileRef="DesktopExe" ExeCommand="--remove-sign-in-startup"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
+    <InstallExecuteSequence>
+      <Custom Action="RemoveSignInStartup" Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
     <StandardDirectory Id="LocalAppDataFolder">
       <Directory Id="ProgramsDir" Name="Programs">
         <Directory Id="INSTALLFOLDER" Name="$(var.Slug)" />

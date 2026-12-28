@@ -7,16 +7,39 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-28
+
+Watched folders in the desktop app, a tray icon, format comparison and Start
+at Windows sign-in.
+
 ### Added
 
+- **Compare formats** warns when a Windows HEIC copy may display different
+  colours in other apps, and **Convert** shows the same warning on Windows when
+  HEIC is selected.
+- **Start at Windows sign-in** in Settings › Appearance offers **Off**
+  (default), **Minimized** and **Hidden in the tray**. **When Svelpix starts**
+  offers **Show the window**, **Minimized** and **Maximized**, replacing the
+  separate **Start maximized** toggle. A sign-in launch follows only the
+  sign-in choice, and a normal launch follows only the normal choice; turning
+  off the tray icon switches sign-in from **Hidden in the tray** to
+  **Minimized**. **Reset all settings**, **Reset appearance** and restoring the
+  Appearance defaults turn sign-in startup off. Uninstalling removes the
+  startup entry; updating keeps it.
+- **Scrollbars** in Settings › Appearance lets you follow the system, always
+  show scrollbars or show them while scrolling.
 - **Restore section defaults** at the bottom of desktop Settings sections
   with preferences. The red icon button opens a confirmation prompt naming
   the section. Custom folders, profiles and saved records are kept.
 - Maintenance marks import and reset actions in red and asks for confirmation
   before replacing or resetting settings.
 - **Compare formats** for one image in Optimize or Convert, with file sizes,
-  quality scores and before/after previews. Switch the profile to compare
-  again, and send the image to Convert with the format you choose.
+  quality scores and before/after previews, under a thumbnail of the original
+  image. Switch the profile to compare again, and send the image to Convert
+  with the format you choose. The results are a table that starts with the
+  smallest target size on top and also sorts by format, savings or score, with
+  each row tinted by its size against the original. A gold star marks the
+  original format, and a trophy marks the smallest copy.
 - **Ko-fi** in the Help menu, under **Donate**.
 - **Watched folders** in desktop Settings. Optimize incoming images while the
   app is open, minimized or hidden in the tray. Each folder has its own switch, output folder,
@@ -25,7 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Tray icon** on Windows, macOS (menu bar) and Linux, with a menu to open the
   window, pause watched folders, check for updates, open Settings and quit.
   Settings › Appearance can turn the icon off, close the window to the tray
-  instead of quitting, and start the app minimized or hidden in the tray.
+  instead of quitting, and choose whether a normal launch shows the window,
+  starts minimized or starts maximized.
 - Profile dropdowns show each profile's icon.
 
 ### Fixed
@@ -34,6 +58,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   errors while respecting `--initial-scan`.
 - Watch mode retries locked photos and finds photos inside folders added or
   moved into a recursively watched folder.
+- Installing an update no longer cuts off a batch started while the update was
+  downloading. The update waits for you to try again, and watched folders hold
+  new images while it downloads and installs.
+- File names in the Optimize and Convert lists stay on one line at small window
+  sizes. A narrow window shows the format under the name.
+- The bar for selected images wraps onto more lines in a narrow window instead
+  of cutting off **Clear selection**.
+- The Optimize and Convert list headers wrap in narrow windows so their import
+  buttons stay visible.
+- The Optimize and Convert lists keep rows visible at large interface scales.
+- On Windows, screen readers name the Minimize, Maximize, Restore and Close
+  buttons in the app's language.
 
 ## [1.1.0] - 2026-12-25
 

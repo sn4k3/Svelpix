@@ -59,7 +59,11 @@ impl SvelpixApp {
     }
 
     pub(super) fn start_conversion(&mut self, cx: &mut Context<Self>) {
-        if self.closing || self.batch_busy() || self.pending_conversions.is_empty() {
+        if self.closing
+            || self.updates.installing()
+            || self.batch_busy()
+            || self.pending_conversions.is_empty()
+        {
             return;
         }
         let profile = self.settings.convert_profile();
@@ -469,6 +473,17 @@ impl SvelpixApp {
                     .when(!heic_available, |panel| {
                         panel.child(hint(self.t("convert-heic-unavailable")))
                     })
+                    .when(
+                        cfg!(windows) && heic_available && settings.format == ExportFormat::Heic,
+                        |panel| {
+                            panel.child(
+                                div()
+                                    .text_sm()
+                                    .text_color(theme.warning.blend(theme.foreground.opacity(0.45)))
+                                    .child(self.t("compare-heic-colour-warning")),
+                            )
+                        },
+                    )
                     .when(settings.format == ExportFormat::Png, |panel| {
                         panel.child(hint(self.t("convert-png-lossless")))
                     })

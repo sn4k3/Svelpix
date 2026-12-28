@@ -24,6 +24,14 @@ pub enum Open {
     Convert,
 }
 
+/// How a Windows sign-in launch asked the window to open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SignInLaunch {
+    Minimized,
+    Tray,
+}
+
 /// What a start of the app asks for; sent to the running app if there is one.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Launch {
@@ -33,7 +41,7 @@ pub struct Launch {
     /// Localized message to show with the files.
     pub notice: Option<String>,
     #[serde(default)]
-    pub start_minimized: bool,
+    pub sign_in: Option<SignInLaunch>,
 }
 
 /// What the running app is asked to do from outside its window.
@@ -89,7 +97,7 @@ fn acquire_in(
         Ok(()) => {}
         Err(TryLockError::Error(error)) => return Err(error),
         Err(TryLockError::WouldBlock) => {
-            if launch.start_minimized {
+            if launch.sign_in.is_some() {
                 return Ok(None);
             }
             let mut name = String::new();
@@ -184,7 +192,14 @@ mod tests {
         };
         assert!(
             start(&Launch {
-                start_minimized: true,
+                sign_in: Some(SignInLaunch::Minimized),
+                ..Launch::default()
+            })?
+            .is_none()
+        );
+        assert!(
+            start(&Launch {
+                sign_in: Some(SignInLaunch::Tray),
                 ..Launch::default()
             })?
             .is_none()

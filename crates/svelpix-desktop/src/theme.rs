@@ -1,7 +1,12 @@
 //! Shared surface, action and chart colors, applied after each GPUI mode change.
 #[cfg(windows)]
 use gpui_kit::Window;
-use gpui_kit::{App, Hsla, component::Theme, rgb};
+use gpui_kit::{
+    App, Hsla,
+    component::{Theme, scroll::ScrollbarMode},
+    rgb,
+};
+use svelpix_runtime::settings::ScrollbarPref;
 
 /// The same surface tokens drive the window and the small appearance previews.
 pub struct Surfaces {
@@ -21,6 +26,11 @@ pub fn surfaces(dark: bool) -> Surfaces {
     }
 }
 
+/// Gold for the original-format marker, with contrast on light and dark surfaces.
+pub fn original_format_gold(dark: bool) -> Hsla {
+    rgb(if dark { 0xffcf4a } else { 0x8c5c00 }).into()
+}
+
 /// Theme and contrast from the settings, for a window outside the main app.
 #[cfg(windows)]
 pub fn apply_settings(settings: &svelpix_runtime::Settings, window: &mut Window, cx: &mut App) {
@@ -32,8 +42,30 @@ pub fn apply_settings(settings: &svelpix_runtime::Settings, window: &mut Window,
         ThemePref::Dark => Theme::change(ThemeMode::Dark, Some(window), cx),
     }
     apply(cx);
+    apply_scrollbars(settings.scrollbars, cx);
     if settings.high_contrast.resolve(system_high_contrast()) {
         apply_high_contrast(cx);
+    }
+}
+
+pub fn apply_scrollbars(pref: ScrollbarPref, cx: &mut App) {
+    let mode = match pref {
+        ScrollbarPref::System => match (
+            cfg!(target_os = "windows"),
+            cfg!(target_os = "macos"),
+            cx.should_auto_hide_scrollbars(),
+        ) {
+            (true, _, false) | (_, true, false) => ScrollbarMode::Always,
+            (_, true, true) => ScrollbarMode::Scrolling,
+            // Windows reveals auto-hidden scrollbars on hover. Linux uses
+            // that same convention because GPUI has no desktop-wide preference.
+            _ => ScrollbarMode::Hover,
+        },
+        ScrollbarPref::Always => ScrollbarMode::Always,
+        ScrollbarPref::WhileScrolling => ScrollbarMode::Scrolling,
+    };
+    if Theme::global(cx).scrollbar_mode != mode {
+        Theme::set_scrollbar_mode(mode, cx);
     }
 }
 

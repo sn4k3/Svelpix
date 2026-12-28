@@ -465,17 +465,26 @@ compare-profile = Conversieprofiel
 compare-waiting = Wachten tot de batch voor bewaakte mappen klaar is…
 compare-reading = Origineel lezen…
 compare-original = Origineel
+compare-original-format = Oorspronkelijk formaat
+compare-picture = Originele afbeelding: { $name }
 compare-queued = In wachtrij
 compare-running = Converteren…
-compare-size-change =
+compare-column-size = Doelgrootte
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · { $change } groter
-        [smaller] { $size } · { $change } kleiner
-       *[same] { $size } · even groot
+        [ascending] { $label }, oplopend gesorteerd
+       *[descending] { $label }, aflopend gesorteerd
+    }
+compare-saving =
+    { $direction ->
+        [larger] { $change } groter
+        [smaller] { $change } kleiner
+       *[same] Even groot
     }
 compare-exact = Identieke pixels
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = Onder het doel van { $score }
+compare-heic-colour-warning = Kleuren kunnen in andere apps afwijken
 compare-smallest = Kleinste kopie
 compare-preview = Voorbeeld
 compare-preview-format = Voorbeeld van { $format } bekijken

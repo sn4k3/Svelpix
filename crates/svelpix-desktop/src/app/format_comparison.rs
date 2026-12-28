@@ -1,9 +1,15 @@
 //! Read-only format trials and the handoff to the Convert list. Results stay
 //! until the comparison closes, so each profile converts a format only once.
 //! Formats are converted at the same time, up to the workers of a batch.
+//! A thumbnail of the original shows which image the results belong to.
 
 use super::*;
+use std::cmp::Ordering as Sorted;
 use std::sync::atomic::AtomicBool;
+
+use gpui_kit::base::{Table, TableBody, TableCell, TableHead, TableHeader, TableRow};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{RenderImage, Role, Styled, Task};
 
 use svelpix_core::ExportFormat;
 use svelpix_core::export::Exported;
@@ -13,6 +19,125 @@ use svelpix_runtime::request::ProfileChoice;
 
 // Keep compressed copies only. Uncached results are converted again on demand.
 const COPY_CACHE_BYTES: usize = 128 * 1024 * 1024;
+/// A copy this much larger than the original, or more, is tinted as much larger.
+const MUCH_LARGER_PERCENT: u64 = 25;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Column {
+    Format,
+    Size,
+    Savings,
+    Score,
+}
+
+impl Column {
+    const ALL: [Self; 4] = [Self::Format, Self::Size, Self::Savings, Self::Score];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Format => "queue-col-format",
+            Self::Size => "compare-column-size",
+            Self::Savings => "queue-sort-savings",
+            Self::Score => "compare-column-score",
+        }
+    }
+
+    /// The same widths for the header and the rows.
+    fn style<E: Styled>(self, cell: E) -> E {
+        let cell = cell.flex().flex_col().min_w_0().px_2();
+        match self {
+            Self::Format => cell.w(rems(9.)).items_start(),
+            Self::Size => cell.w(rems(7.5)).items_end().text_right(),
+            Self::Savings => cell.w(rems(10.5)).items_end().text_right(),
+            Self::Score => cell.w(rems(10.)).items_end().text_right(),
+        }
+    }
+}
+
+/// The column the results are sorted by, the target size at first, smallest on
+/// top.
+#[derive(Clone, Copy)]
+struct Order {
+    column: Column,
+    reversed: bool,
+}
+
+impl Default for Order {
+    fn default() -> Self {
+        Self {
+            column: Column::Size,
+            reversed: true,
+        }
+    }
+}
+
+impl Order {
+    /// As in the file lists: names run A–Z, numbers largest first.
+    fn ascending(self) -> bool {
+        (self.column == Column::Format) != self.reversed
+    }
+
+    fn click(self, column: Column) -> Self {
+        Self {
+            column,
+            reversed: self.column == column && !self.reversed,
+        }
+    }
+
+    /// Rows without a value come last either way; ties run by format name.
+    fn compare(self, a: &SortKey, b: &SortKey) -> Sorted {
+        let directed = |order: Sorted| {
+            if self.ascending() {
+                order
+            } else {
+                order.reverse()
+            }
+        };
+        let values = |a: Option<f64>, b: Option<f64>| match (a, b) {
+            (Some(a), Some(b)) => directed(a.total_cmp(&b)),
+            (a, b) => b.is_some().cmp(&a.is_some()),
+        };
+        let size = |key: &SortKey| key.size.map(|size| size as f64);
+        let names = a.name.cmp(&b.name);
+        match self.column {
+            Column::Format => directed(names),
+            Column::Size => values(size(a), size(b)).then(names),
+            // The smaller the copy, the more it saves.
+            Column::Savings => values(size(a).map(|n| -n), size(b).map(|n| -n)).then(names),
+            Column::Score => values(a.score, b.score).then(names),
+        }
+    }
+}
+
+/// What a row is sorted by.
+struct SortKey {
+    /// The format name in lower case.
+    name: String,
+    size: Option<u64>,
+    /// Infinite for exact pixels.
+    score: Option<f64>,
+}
+
+/// The colour of a row, from the size of its copy against the original.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Tint {
+    MuchLarger,
+    Larger,
+    Smaller,
+    Smallest,
+}
+
+/// `smallest` is the size of the smallest copy, once every format is done.
+fn tint(size: u64, original: u64, smallest: Option<u64>) -> Option<Tint> {
+    let limit = u128::from(original) * u128::from(100 + MUCH_LARGER_PERCENT);
+    match size.cmp(&original) {
+        Sorted::Greater if u128::from(size) * 100 >= limit => Some(Tint::MuchLarger),
+        Sorted::Greater => Some(Tint::Larger),
+        Sorted::Less if smallest == Some(size) => Some(Tint::Smallest),
+        Sorted::Less => Some(Tint::Smaller),
+        Sorted::Equal => None,
+    }
+}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Work {
@@ -60,9 +185,13 @@ impl Session {
         }
     }
 
-    fn close(&mut self) {
+    /// Returns the picture, whose texture the window still holds.
+    fn close(&mut self) -> Option<Arc<RenderImage>> {
         self.cancel(|_| true);
-        self.view = None;
+        match self.view.take()?.picture {
+            Picture::Ready(image) => Some(image),
+            _ => None,
+        }
     }
 
     /// The next trial, while fewer than `limit` jobs compare.
@@ -98,6 +227,18 @@ struct Results {
     remaining_cache: usize,
     error: Option<ReasonCode>,
     selected: Option<ExportFormat>,
+    picture: Picture,
+    order: Order,
+}
+
+/// The original as shown above the results.
+enum Picture {
+    /// Dropped with the view, so a late picture cannot reach another one.
+    Loading {
+        _task: Option<Task<()>>,
+    },
+    Ready(Arc<RenderImage>),
+    Failed,
 }
 
 struct Trial {
@@ -119,6 +260,8 @@ impl Results {
             remaining_cache: COPY_CACHE_BYTES,
             error: None,
             selected: None,
+            picture: Picture::Loading { _task: None },
+            order: Order::default(),
         }
     }
 
@@ -168,21 +311,28 @@ impl Results {
         profile == self.profile || same_conversion(format, profile, self.profile, false)
     }
 
-    /// The smallest copy, once every format has its result.
-    fn smallest(&self) -> Option<ExportFormat> {
+    /// The size of the smallest copy, once every format has its result.
+    fn smallest(&self) -> Option<u64> {
         let mut smallest = None;
         for format in self.formats() {
             match self.outcome(format)? {
                 Outcome::Running => return None,
                 Outcome::Rejected(_) => {}
                 Outcome::Accepted(copy) => {
-                    if smallest.is_none_or(|(_, size)| copy.size < size) {
-                        smallest = Some((format, copy.size));
-                    }
+                    smallest = Some(smallest.map_or(copy.size, |size: u64| size.min(copy.size)));
                 }
             }
         }
-        smallest.map(|(format, _)| format)
+        smallest
+    }
+
+    fn sort_key(&self, format: ExportFormat, name: &str) -> SortKey {
+        let copy = self.accepted(format);
+        SortKey {
+            name: name.to_lowercase(),
+            size: copy.map(|copy| copy.size),
+            score: copy.map(|copy| copy.score.unwrap_or(f64::INFINITY)),
+        }
     }
 
     fn set(&mut self, format: ExportFormat, profile: Profile, outcome: Outcome) {
@@ -210,6 +360,7 @@ enum Outcome {
 struct Accepted {
     size: u64,
     score: Option<f64>,
+    heic_colour_warning: bool,
     bytes: Option<Arc<Vec<u8>>>,
 }
 
@@ -222,6 +373,11 @@ impl Accepted {
         Self {
             size: copy.output_bytes,
             score: (!exact).then_some(copy.score),
+            heic_colour_warning: cfg!(windows)
+                && copy.format == Some(ExportFormat::Heic)
+                && svelpix_codecs::lossless::heif::Heif::parse(&copy.bytes, false)
+                    .and_then(|image| image.has_unspecified_colour_matrix())
+                    .unwrap_or(false),
             bytes: None,
         }
     }
@@ -232,6 +388,7 @@ impl SvelpixApp {
         !self.closing
             && !self.close_dialog
             && self.editor.is_none()
+            && !self.updates.installing()
             && !self.format_comparison.busy()
             && self.can_request()
     }
@@ -254,8 +411,39 @@ impl SvelpixApp {
         ));
         self.watched.finish_current_batch();
         window.focus(&self.focus_handle, cx);
+        self.load_compared_picture(cx);
         self.start_format_comparison(cx);
         cx.notify();
+    }
+
+    /// Decode the thumbnail apart from the trials, which may have to wait.
+    fn load_compared_picture(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = &mut self.format_comparison.view else {
+            return;
+        };
+        let path = view.path.clone();
+        let heif_layout = self.l10n.t("reason-unsupported-operation");
+        let codec_unavailable = self.l10n.t("reason-codec-unavailable");
+        let decoded = cx
+            .background_executor()
+            .spawn(async move { preview::thumbnail(&path, &heif_layout, &codec_unavailable) });
+        let task = cx.spawn(async move |this, cx| {
+            let decoded = decoded.await;
+            let _ = this.update(cx, |this, cx| {
+                let Some(view) = &mut this.format_comparison.view else {
+                    return;
+                };
+                view.picture = match decoded {
+                    Ok(image) => Picture::Ready(image),
+                    Err(error) => {
+                        log::debug!("compared picture: {error}");
+                        Picture::Failed
+                    }
+                };
+                cx.notify();
+            });
+        });
+        view.picture = Picture::Loading { _task: Some(task) };
     }
 
     /// Show the results of another profile and convert what it lacks. The
@@ -335,16 +523,19 @@ impl SvelpixApp {
             let stop = cancel.clone();
             let result = cx
                 .background_executor()
-                .spawn(async move { source.convert(format, profile, &stop) })
+                .spawn(async move {
+                    source
+                        .convert(format, profile, &stop)
+                        .map(|copy| (Accepted::new(&copy), copy.bytes))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(view) = &mut this.format_comparison.view {
                     match result {
-                        Ok(copy) => {
-                            let mut accepted = Accepted::new(&copy);
-                            if copy.bytes.capacity() <= view.remaining_cache {
-                                view.remaining_cache -= copy.bytes.capacity();
-                                accepted.bytes = Some(Arc::new(copy.bytes));
+                        Ok((mut accepted, bytes)) => {
+                            if bytes.capacity() <= view.remaining_cache {
+                                view.remaining_cache -= bytes.capacity();
+                                accepted.bytes = Some(Arc::new(bytes));
                             }
                             view.set(format, profile, Outcome::Accepted(accepted));
                         }
@@ -387,7 +578,9 @@ impl SvelpixApp {
         if self.format_comparison.preview_target().is_some() {
             self.close_preview(window, cx);
         }
-        self.format_comparison.close();
+        if let Some(picture) = self.format_comparison.close() {
+            cx.drop_image(picture, Some(window));
+        }
         if resume {
             window.focus(&self.focus_handle, cx);
             self.resume_waiting_work(false, cx);
@@ -557,17 +750,15 @@ impl SvelpixApp {
         )
     }
 
-    pub(super) fn render_format_comparison(&self, cx: &Context<Self>) -> gpui_kit::Div {
+    pub(super) fn render_format_comparison(
+        &self,
+        window: &Window,
+        cx: &Context<Self>,
+    ) -> gpui_kit::Div {
         let Some(view) = &self.format_comparison.view else {
             return div();
         };
         let theme = cx.theme();
-        let smallest = view.smallest();
-        let file_size = |bytes| self.l10n.bytes(bytes);
-        let original = view
-            .source
-            .as_ref()
-            .map(|source| source.bytes().len() as u64);
         let render_label = |key| {
             div()
                 .text_sm()
@@ -586,185 +777,43 @@ impl SvelpixApp {
                     })
                 })
             });
-        let list = v_flex()
-            .id("compare-formats-list")
-            .role(Role::List)
-            .aria_label(self.t("compare-formats"))
-            .when_some(view.source.as_ref(), |list, source| {
-                let format = TARGETS
-                    .iter()
-                    .find(|f| f.image_format() == source.format())
-                    .map_or_else(
-                        || self.t("reason-unsupported-format"),
-                        |f| self.format_name(*f),
-                    );
-                let size = file_size(source.bytes().len() as u64);
-                let original = self.t("compare-original");
-                list.child(
-                    h_flex()
-                        .id("compare-original")
-                        .role(Role::ListItem)
-                        .aria_label(original)
-                        .aria_description(format!("{format}\n{size}"))
-                        .gap_3()
-                        .px_3()
-                        .py_2()
-                        .flex_wrap()
-                        .bg(theme.group_box)
-                        .child(
-                            div()
-                                .w(rems(7.))
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(format),
-                        )
-                        .child(render_label("compare-original"))
-                        .child(size),
-                )
-            })
-            .children(view.formats().map(|format| {
-                let label = self.format_name(format);
-                let status = match view.outcome(format) {
-                    None => Some(self.t("compare-queued")),
-                    Some(Outcome::Running) => Some(self.t("compare-running")),
-                    Some(Outcome::Rejected(reason)) => Some(self.t(&reason.l10n_key())),
-                    Some(Outcome::Accepted(_)) => None,
-                };
-                h_flex()
-                    .id(format!("compared-format-{}", format.id()))
-                    .role(Role::ListItem)
-                    .aria_label(label.clone())
-                    .min_h(rems(2.75))
-                    .gap_3()
-                    .px_3()
-                    .py_2()
-                    .flex_wrap()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .w(rems(7.))
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(label.clone()),
-                    )
-                    .when_some(status, |row, status| {
-                        row.aria_description(status.clone()).child(
-                            div()
-                                .id("format-status")
-                                .role(Role::Status)
-                                .aria_label(status.clone())
-                                .text_sm()
-                                .text_color(theme.muted_foreground)
-                                .child(status),
-                        )
-                    })
-                    .when_some(view.accepted(format), |row, copy| {
-                        let original = original.unwrap_or_default().max(1);
-                        let ratio = copy.size as f64 / original as f64 - 1.;
-                        let change = self.t_args(
-                            "compare-size-change",
-                            &[
-                                ("size", Arg::from(file_size(copy.size))),
-                                ("change", Arg::from(self.l10n.percent(ratio.abs()))),
-                                (
-                                    "direction",
-                                    Arg::from(if copy.size > original {
-                                        "larger"
-                                    } else if copy.size < original {
-                                        "smaller"
-                                    } else {
-                                        "same"
-                                    }),
-                                ),
-                            ],
-                        );
-                        let score = copy.score.map_or_else(
-                            || self.t("compare-exact"),
-                            |score| {
-                                self.t_args(
-                                    "compare-score",
-                                    &[("score", Arg::from(self.l10n.decimal(score, 2)))],
-                                )
-                            },
-                        );
-                        let below = view
-                            .source
-                            .as_ref()
-                            .map(|source| source.target_score(format, view.profile))
-                            .filter(|target| copy.score.is_some_and(|score| score < *target))
-                            .map(|target| {
-                                self.t_args(
-                                    "compare-below-target",
-                                    &[("score", Arg::from(self.l10n.decimal(target, 0)))],
-                                )
-                            });
-                        let smallest =
-                            (smallest == Some(format)).then(|| self.t("compare-smallest"));
-                        let description = [
-                            Some(change.as_ref()),
-                            Some(score.as_ref()),
-                            below.as_deref(),
-                            smallest.as_deref(),
-                        ]
-                        .into_iter()
-                        .flatten()
-                        .collect::<Vec<_>>()
-                        .join("\n");
-                        row.aria_description(description)
-                            .child(
-                                h_flex()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .flex_wrap()
-                                    .gap_3()
-                                    .text_sm()
-                                    .child(change)
-                                    .child(score)
-                                    .when_some(below, |row, label| {
-                                        row.child(div().text_color(theme.warning).child(label))
-                                    })
-                                    .when_some(smallest, |row, label| {
-                                        row.child(
-                                            div()
-                                                .px_2()
-                                                .rounded_md()
-                                                .border_1()
-                                                .border_color(theme.success.opacity(0.5))
-                                                .bg(theme.success.opacity(0.15))
-                                                .text_color(theme.success)
-                                                .child(label),
-                                        )
-                                    }),
-                            )
-                            .child(
-                                Button::new(format!("compare-preview-{}", format.id()))
-                                    .small()
-                                    .outline()
-                                    .label(self.t("compare-preview"))
-                                    .accessibility_label(self.t_args(
-                                        "compare-preview-format",
-                                        &[("format", Arg::from(label.to_string()))],
-                                    ))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.open_format_preview(format, window, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new(format!("compare-convert-{}", format.id()))
-                                    .small()
-                                    .outline()
-                                    .icon(Icon::new(Symbol::ArrowRightLeft))
-                                    .label(self.t("nav-convert"))
-                                    .accessibility_label(self.t_args(
-                                        "compare-convert-format",
-                                        &[("format", Arg::from(label.to_string()))],
-                                    ))
-                                    .tooltip(self.t("compare-use-format"))
-                                    .on_click(cx.listener(move |this, _, window, cx| {
-                                        this.use_compared_format(format, window, cx);
-                                    })),
-                            )
-                    })
-            }));
+        let table = self.render_compared_table(view, cx);
+        // The picture grows with the window and never crowds out the results.
+        let picture_height = (window.viewport_size().height * 0.22)
+            .max(window.rem_size() * 6.)
+            .min(window.rem_size() * 16.);
+        let picture_label =
+            self.t_args("compare-picture", &[("name", Arg::from(view.name.clone()))]);
+        let picture = div()
+            .id("compare-picture")
+            .role(Role::Image)
+            .aria_label(picture_label)
+            .flex_shrink_0()
+            .w(picture_height * 1.5)
+            .h(picture_height)
+            .p_1()
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_sm()
+            .text_center()
+            .rounded_md()
+            .border_1()
+            .border_color(theme.border)
+            .map(|el| match &view.picture {
+                Picture::Loading { .. } => el
+                    .text_color(theme.muted_foreground)
+                    .child(self.t("preview-loading")),
+                Picture::Failed => el
+                    .text_color(theme.muted_foreground)
+                    .child(self.t("compare-preview-unavailable")),
+                // The viewer's surround, so transparency looks the same.
+                Picture::Ready(image) => el.bg(rgb(PREVIEW_SURROUND)).child(
+                    img(image.clone())
+                        .size_full()
+                        .object_fit(ObjectFit::ScaleDown),
+                ),
+            });
         v_flex()
             .flex_1()
             .min_h_0()
@@ -772,19 +821,40 @@ impl SvelpixApp {
             .child(
                 h_flex()
                     .gap_3()
+                    .items_start()
+                    .child(picture)
                     .child(
                         v_flex()
                             .min_w_0()
                             .flex_1()
+                            .gap_2()
                             .child(
-                                div()
-                                    .id("compare-heading")
-                                    .role(Role::Heading)
-                                    .aria_label(self.t("compare-formats"))
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(self.t("compare-formats")),
+                                v_flex()
+                                    .child(
+                                        div()
+                                            .id("compare-heading")
+                                            .role(Role::Heading)
+                                            .aria_label(self.t("compare-formats"))
+                                            .font_weight(FontWeight::SEMIBOLD)
+                                            .child(self.t("compare-formats")),
+                                    )
+                                    .child(div().truncate().text_sm().child(view.name.clone())),
                             )
-                            .child(div().truncate().text_sm().child(view.name.clone())),
+                            .child(
+                                h_flex()
+                                    .flex_wrap()
+                                    .gap_3()
+                                    .child(render_label("compare-profile"))
+                                    .child(div().w(rems(18.)).max_w_full().child(
+                                        self.profile_picker(
+                                            "compare-profile",
+                                            view.choice.clone(),
+                                            self.conversion_profiles(true),
+                                            Self::compare_with_profile,
+                                            cx,
+                                        ),
+                                    )),
+                            ),
                     )
                     .child(
                         Button::new("close-format-comparison")
@@ -796,18 +866,6 @@ impl SvelpixApp {
                             })),
                     ),
             )
-            .child(
-                h_flex()
-                    .gap_3()
-                    .child(render_label("compare-profile"))
-                    .child(div().w(rems(18.)).child(self.profile_picker(
-                        "compare-profile",
-                        view.choice.clone(),
-                        self.conversion_profiles(true),
-                        Self::compare_with_profile,
-                        cx,
-                    ))),
-            )
             .when_some(info, |el, info| {
                 el.child(
                     div()
@@ -818,7 +876,388 @@ impl SvelpixApp {
                         .child(info),
                 )
             })
-            .child(div().flex_1().min_h_0().child(list.overflow_y_scrollbar()))
+            .child(table)
+    }
+
+    /// The results as a table: the original first, then a row per format.
+    fn render_compared_table(&self, view: &Results, cx: &Context<Self>) -> Table {
+        let theme = cx.theme();
+        let header = Column::ALL.into_iter().enumerate().fold(
+            TableRow::new("compare-columns", 1)
+                .flex()
+                .items_center()
+                .py_1()
+                .border_b_1()
+                .border_color(theme.border),
+            |row, (index, column)| {
+                let title = self.t(column.key());
+                let active = view.order.column == column;
+                let ascending = view.order.ascending();
+                let name = if active {
+                    self.t_args(
+                        "compare-sorted",
+                        &[
+                            ("label", Arg::from(title.to_string())),
+                            (
+                                "direction",
+                                Arg::from(if ascending { "ascending" } else { "descending" }),
+                            ),
+                        ],
+                    )
+                } else {
+                    title.clone()
+                };
+                let button = Button::new(column.key())
+                    .ghost()
+                    .xsmall()
+                    .compact()
+                    .label(title)
+                    .accessibility_label(name)
+                    .when(active, |button| {
+                        button.child(
+                            Icon::new(if ascending {
+                                IconName::SortAscending
+                            } else {
+                                IconName::SortDescending
+                            })
+                            .xsmall(),
+                        )
+                    })
+                    .text_color(if active {
+                        theme.foreground
+                    } else {
+                        theme.muted_foreground
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(view) = &mut this.format_comparison.view {
+                            view.order = view.order.click(column);
+                            cx.notify();
+                        }
+                    }));
+                let head = TableHead::new(("compare-head", index), index + 1);
+                row.child(column.style(head).child(button))
+            },
+        );
+        let mut formats: Vec<_> = view
+            .formats()
+            .map(|format| {
+                let key = view.sort_key(format, &self.format_name(format));
+                (key, format)
+            })
+            .collect();
+        formats.sort_by(|a, b| view.order.compare(&a.0, &b.0));
+        let smallest = view.smallest();
+        let original = view.source.as_ref().map(|source| {
+            let size = self.l10n.bytes(source.bytes().len() as u64);
+            self.render_original_row(source, size, cx)
+        });
+        let first = 2 + usize::from(original.is_some());
+        let body = TableBody::new("compare-formats-list")
+            .flex()
+            .flex_col()
+            .children(original)
+            .children(formats.into_iter().enumerate().map(|(index, (_, format))| {
+                self.render_compared_row(view, format, first + index, smallest, cx)
+            }));
+        Table::new("compare-table")
+            .accessibility_label(self.t("compare-formats"))
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h_0()
+            .child(TableHeader::new("compare-header").child(header))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .child(v_flex().child(body).overflow_y_scrollbar()),
+            )
+    }
+
+    /// The original stays above the sorted results.
+    fn render_original_row(
+        &self,
+        source: &ComparisonSource,
+        size: String,
+        cx: &Context<Self>,
+    ) -> TableRow {
+        let theme = cx.theme();
+        let target = TARGETS
+            .iter()
+            .copied()
+            .find(|f| f.image_format() == source.format());
+        let format = target.map_or_else(
+            || self.t("reason-unsupported-format"),
+            |f| self.format_name(f),
+        );
+        let original = self.t("compare-original");
+        TableRow::new("compare-original", 2)
+            .aria_label(original.clone())
+            .aria_description(format!("{format}\n{size}"))
+            .flex()
+            .items_center()
+            .min_h(rems(2.75))
+            .py_1()
+            .bg(theme.group_box)
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                Column::Format
+                    .style(TableCell::new("original-format", 1))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format)
+                            .when(target.is_some(), |name| {
+                                let label = self.t("compare-original-format");
+                                name.child(
+                                    div()
+                                        .id("original-format-star")
+                                        .role(Role::Image)
+                                        .aria_label(label.clone())
+                                        .tooltip(move |window, cx| {
+                                            Tooltip::new(label.clone()).build(window, cx)
+                                        })
+                                        .child(Icon::new(IconName::Star).small().text_color(
+                                            crate::theme::original_format_gold(theme.is_dark()),
+                                        )),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(original),
+                    ),
+            )
+            .child(
+                Column::Size
+                    .style(TableCell::new("original-size", 2))
+                    .text_sm()
+                    .child(size),
+            )
+    }
+
+    fn render_compared_row(
+        &self,
+        view: &Results,
+        format: ExportFormat,
+        row_index: usize,
+        smallest: Option<u64>,
+        cx: &Context<Self>,
+    ) -> TableRow {
+        let theme = cx.theme();
+        let label = self.format_name(format);
+        let copy = view.accepted(format);
+        let original = view
+            .source
+            .as_ref()
+            .map_or(1, |source| source.bytes().len() as u64)
+            .max(1);
+        let tint = copy.and_then(|copy| tint(copy.size, original, smallest));
+        let colour = tint.map(|tint| match tint {
+            Tint::MuchLarger => theme.red,
+            Tint::Larger => theme.yellow,
+            Tint::Smaller => theme.green,
+            Tint::Smallest => theme.blue,
+        });
+        // Strong enough to tell apart, faint enough to read on.
+        let shade = if theme.is_dark() { 0.14 } else { 0.11 };
+        let background = colour.map(|colour| colour.opacity(shade));
+        let hover = colour.map_or(theme.muted.opacity(0.6), |colour| {
+            colour.opacity(shade * 1.8)
+        });
+        let badge = (tint == Some(Tint::Smallest)).then(|| self.t("compare-smallest"));
+        let row = TableRow::new(format!("compared-format-{}", format.id()), row_index)
+            .aria_label(label.clone())
+            .flex()
+            .items_center()
+            .min_h(rems(2.75))
+            .py_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .when_some(background, |row, colour| row.bg(colour))
+            .hover(move |style| style.bg(hover))
+            .child(
+                Column::Format
+                    .style(TableCell::new("format", 1))
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(label.clone())
+                            .when_some(badge.clone(), |name, badge| {
+                                name.child(
+                                    div()
+                                        .id(format!("smallest-copy-prize-{}", format.id()))
+                                        .role(Role::Image)
+                                        .aria_label(badge.clone())
+                                        .tooltip(move |window, cx| {
+                                            Tooltip::new(badge.clone()).build(window, cx)
+                                        })
+                                        .child(
+                                            Icon::new(Symbol::Trophy)
+                                                .small()
+                                                .text_color(theme.primary),
+                                        ),
+                                )
+                            }),
+                    )
+                    .when_some(badge.clone(), |cell, badge| {
+                        cell.child(
+                            div()
+                                .px_1()
+                                .rounded_md()
+                                .border_1()
+                                .border_color(theme.blue)
+                                .text_xs()
+                                .child(badge),
+                        )
+                    }),
+            );
+        let Some(copy) = copy else {
+            // No result: the message takes the rest of the row.
+            let status = match view.outcome(format) {
+                Some(Outcome::Rejected(reason)) => self.t(&reason.l10n_key()),
+                Some(_) => self.t("compare-running"),
+                None => self.t("compare-queued"),
+            };
+            return row.aria_description(status.clone()).child(
+                TableCell::new("message", 2)
+                    .flex_1()
+                    .min_w_0()
+                    .px_2()
+                    .child(
+                        div()
+                            .id("format-status")
+                            .role(Role::Status)
+                            .aria_label(status.clone())
+                            .text_sm()
+                            .text_color(theme.muted_foreground)
+                            .child(status),
+                    ),
+            );
+        };
+        let size = self.l10n.bytes(copy.size);
+        let ratio = copy.size as f64 / original as f64 - 1.;
+        let direction = match copy.size.cmp(&original) {
+            Sorted::Greater => "larger",
+            Sorted::Less => "smaller",
+            Sorted::Equal => "same",
+        };
+        let change = self.t_args(
+            "compare-saving",
+            &[
+                ("change", Arg::from(self.l10n.percent(ratio.abs()))),
+                ("direction", Arg::from(direction)),
+            ],
+        );
+        let difference = (copy.size != original).then(|| {
+            let sign = if copy.size > original { '+' } else { '−' };
+            format!("{sign}{}", self.l10n.bytes(copy.size.abs_diff(original)))
+        });
+        let score = copy.score.map_or_else(
+            || self.t("compare-exact"),
+            |score| self.l10n.decimal(score, 2).into(),
+        );
+        let below = view
+            .source
+            .as_ref()
+            .map(|source| source.target_score(format, view.profile))
+            .filter(|target| copy.score.is_some_and(|score| score < *target))
+            .map(|target| {
+                self.t_args(
+                    "compare-below-target",
+                    &[("score", Arg::from(self.l10n.decimal(target, 0)))],
+                )
+            });
+        let colour_warning = copy
+            .heic_colour_warning
+            .then(|| self.t("compare-heic-colour-warning"));
+        let description = [
+            Some(size.as_str()),
+            Some(change.as_ref()),
+            difference.as_deref(),
+            Some(score.as_ref()),
+            below.as_deref(),
+            colour_warning.as_deref(),
+            badge.as_deref(),
+        ]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("\n");
+        // Darkened or lightened to stay readable on a tinted row.
+        let caution = theme.warning.blend(theme.foreground.opacity(0.45));
+        row.aria_description(description)
+            .text_sm()
+            .child(Column::Size.style(TableCell::new("size", 2)).child(size))
+            .child(
+                Column::Savings
+                    .style(TableCell::new("savings", 3))
+                    .child(change)
+                    .when_some(difference, |cell, difference| {
+                        cell.child(
+                            div()
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(difference),
+                        )
+                    }),
+            )
+            .child(
+                Column::Score
+                    .style(TableCell::new("score", 4))
+                    .child(score)
+                    .when_some(below, |cell, below| {
+                        cell.child(div().text_xs().text_color(caution).child(below))
+                    })
+                    .when_some(colour_warning, |cell, warning| {
+                        cell.child(div().w_full().text_xs().text_color(caution).child(warning))
+                    }),
+            )
+            .child(
+                TableCell::new("actions", 5)
+                    .flex()
+                    .flex_1()
+                    .flex_wrap()
+                    .justify_end()
+                    .min_w_0()
+                    .gap_2()
+                    .pl_2()
+                    // Clear of the scrollbar.
+                    .pr_4()
+                    .child(
+                        Button::new(format!("compare-preview-{}", format.id()))
+                            .small()
+                            .outline()
+                            .label(self.t("compare-preview"))
+                            .accessibility_label(self.t_args(
+                                "compare-preview-format",
+                                &[("format", Arg::from(label.to_string()))],
+                            ))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.open_format_preview(format, window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new(format!("compare-convert-{}", format.id()))
+                            .small()
+                            .outline()
+                            .icon(Icon::new(Symbol::ArrowRightLeft))
+                            .label(self.t("nav-convert"))
+                            .accessibility_label(self.t_args(
+                                "compare-convert-format",
+                                &[("format", Arg::from(label.to_string()))],
+                            ))
+                            .tooltip(self.t("compare-use-format"))
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.use_compared_format(format, window, cx);
+                            })),
+                    ),
+            )
     }
 
     fn format_name(&self, format: ExportFormat) -> SharedString {
@@ -871,6 +1310,7 @@ mod tests {
                 let copy = Accepted {
                     size: 100 + formats.len() as u64,
                     score: (!format.always_lossless()).then_some(90.),
+                    heic_colour_warning: false,
                     bytes: None,
                 };
                 view.set(format, profile, Outcome::Accepted(copy));
@@ -879,7 +1319,7 @@ mod tests {
             formats
         };
         assert_eq!(compare(&mut view).len(), TARGETS.len() - 1);
-        assert_eq!(view.smallest(), Some(ExportFormat::Png));
+        assert_eq!(view.smallest(), Some(100));
 
         view.profile = Profile::HighCompression;
         assert_eq!(view.smallest(), None);
@@ -912,5 +1352,78 @@ mod tests {
             session.begin(Work::Trial(format, profile));
         }
         assert_eq!(session.jobs.len(), 4);
+    }
+
+    fn sorted(order: Order) -> Vec<&'static str> {
+        let rows = [
+            ("webp", Some(300), Some(85.)),
+            ("tiff", None, None),
+            ("png", Some(900), Some(f64::INFINITY)),
+            ("bmp", None, None),
+            ("avif", Some(300), Some(90.)),
+            ("jxl", Some(200), Some(85.)),
+        ];
+        let mut rows: Vec<_> = rows
+            .map(|(name, size, score)| {
+                let key = SortKey {
+                    name: name.into(),
+                    size,
+                    score,
+                };
+                (key, name)
+            })
+            .into();
+        rows.sort_by(|a, b| order.compare(&a.0, &b.0));
+        rows.into_iter().map(|(_, name)| name).collect()
+    }
+
+    #[test]
+    fn results_sort_by_numbers_with_missing_values_last() {
+        let order = Order::default();
+        assert!(order.column == Column::Size && order.ascending());
+        assert_eq!(sorted(order), ["jxl", "avif", "webp", "png", "bmp", "tiff"]);
+        let format = order.click(Column::Format);
+        assert_eq!(
+            sorted(format),
+            ["avif", "bmp", "jxl", "png", "tiff", "webp"]
+        );
+        assert_eq!(
+            sorted(format.click(Column::Format)),
+            ["webp", "tiff", "png", "jxl", "bmp", "avif"]
+        );
+        let size = order.click(Column::Size);
+        assert_eq!(sorted(size), ["png", "avif", "webp", "jxl", "bmp", "tiff"]);
+        assert_eq!(sorted(size.click(Column::Size)), sorted(order));
+        let savings = size.click(Column::Savings);
+        assert_eq!(
+            sorted(savings),
+            ["jxl", "avif", "webp", "png", "bmp", "tiff"]
+        );
+        assert_eq!(
+            sorted(savings.click(Column::Savings)),
+            ["png", "avif", "webp", "jxl", "bmp", "tiff"]
+        );
+        let score = order.click(Column::Score);
+        assert_eq!(sorted(score), ["png", "avif", "jxl", "webp", "bmp", "tiff"]);
+        assert_eq!(
+            sorted(score.click(Column::Score)),
+            ["jxl", "webp", "avif", "png", "bmp", "tiff"]
+        );
+    }
+
+    #[test]
+    fn rows_are_tinted_by_size_against_the_original() {
+        let smallest = Some(50);
+        assert_eq!(tint(125, 100, smallest), Some(Tint::MuchLarger));
+        assert_eq!(tint(124, 100, smallest), Some(Tint::Larger));
+        assert_eq!(tint(101, 100, smallest), Some(Tint::Larger));
+        assert_eq!(tint(100, 100, smallest), None);
+        assert_eq!(tint(99, 100, smallest), Some(Tint::Smaller));
+        assert_eq!(tint(50, 100, smallest), Some(Tint::Smallest));
+        assert_eq!(tint(50, 100, None), Some(Tint::Smaller), "still running");
+        // The smallest copy is not smaller than the original.
+        assert_eq!(tint(100, 100, Some(100)), None);
+        assert_eq!(tint(110, 100, Some(110)), Some(Tint::Larger));
+        assert_eq!(tint(u64::MAX, u64::MAX - 1, None), Some(Tint::Larger));
     }
 }

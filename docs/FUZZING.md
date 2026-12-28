@@ -58,8 +58,8 @@ files were copied into each target's corpus:
   `ftyp`, trailing data, and an MPF primary plus secondary image; bare TIFF
   EXIF headers (big and little endian) for `exif_orientation`; tiny PNG, GIF,
   TIFF, WebP (VP8L header only), and AVIF, HEIC and JXL signature stubs.
-- Project media: the first 16 KB of `desktop-07-compare1.jpg`
-  and `desktop-08-compare2.jpg` in `media/screenshots/`, and
+- Project media: the first 16 KB of `desktop-08-compare-quality1.jpg`
+  and `desktop-08-compare-quality2.jpg` in `media/screenshots/`, and
   `media/svelpix-app-icon.png` and `svelpix-dark-theme.png`.
 
 ### Limits of this run

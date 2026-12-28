@@ -838,6 +838,31 @@ impl Render for Inspector {
                     .into_any_element()
             }
         };
+        let title_bar = TitleBar::new()
+            .bg(theme.group_box)
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex()
+                    .flex_1()
+                    .min_w_0()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        img(self.logo.clone())
+                            .size_5()
+                            .flex_shrink_0()
+                            .object_fit(ObjectFit::Contain),
+                    )
+                    .child(div().min_w_0().truncate().child(self.title.clone())),
+            );
+        #[cfg(windows)]
+        let title_bar =
+            title_bar
+                .window_controls(false)
+                .child(crate::window_controls::window_controls(
+                    &self.l10n, window, cx,
+                ));
         div()
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::key))
@@ -850,26 +875,7 @@ impl Render for Inspector {
             .bg(theme.background)
             .text_color(theme.foreground)
             .text_sm()
-            .child(
-                TitleBar::new()
-                    .bg(theme.group_box)
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                img(self.logo.clone())
-                                    .size_5()
-                                    .flex_shrink_0()
-                                    .object_fit(ObjectFit::Contain),
-                            )
-                            .child(div().min_w_0().truncate().child(self.title.clone())),
-                    ),
-            )
+            .child(title_bar)
             .child(self.render_header(cx))
             .when(matches!(self.content, Content::Ready { .. }), |el| {
                 el.child(self.render_preview(window, cx))

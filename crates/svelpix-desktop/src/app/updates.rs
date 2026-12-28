@@ -10,11 +10,12 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::*;
 use gpui_kit::component::progress::Progress;
-use gpui_kit::component::scroll::{Scrollbar, ScrollbarMode};
+use gpui_kit::component::scroll::Scrollbar;
 use gpui_kit::component::text::TextView;
 use svelpix_core::identity::{ENGINE_VERSION, links};
 use svelpix_update::{
-    Arch, Asset, Client, InstallKind, Release, Source, changelog, newer_releases, select_asset,
+    Arch, Asset, Client, Downloaded, InstallKind, Release, Source, changelog, newer_releases,
+    select_asset,
 };
 
 /// Time between automatic checks.
@@ -60,6 +61,34 @@ pub(super) struct Updates {
     _timer: Option<Task<()>>,
 }
 
+impl UpdateState {
+    /// Downloading or installing a release (a check alone does not count).
+    /// Watched folders start no batch meanwhile: the app quits at the end.
+    pub(super) fn in_progress(&self) -> bool {
+        matches!(self, Self::Downloading { .. } | Self::Installing(_))
+    }
+}
+
+/// What to do with a downloaded release.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Next {
+    Install,
+    /// A batch is running: quitting would cut it off.
+    Refuse,
+    /// The download was cancelled, or the user is quitting.
+    Drop,
+}
+
+pub(super) fn after_download(cancelled: bool, batch_busy: bool) -> Next {
+    if cancelled {
+        Next::Drop
+    } else if batch_busy {
+        Next::Refuse
+    } else {
+        Next::Install
+    }
+}
+
 impl Updates {
     pub(super) fn new() -> Self {
         Self {
@@ -80,12 +109,14 @@ impl Updates {
         )
     }
 
-    /// Downloading or installing a release (a check alone does not count).
+    /// Downloading or installing a release.
     pub(super) fn in_progress(&self) -> bool {
-        matches!(
-            self.state,
-            UpdateState::Downloading { .. } | UpdateState::Installing(_)
-        )
+        self.state.in_progress()
+    }
+
+    /// The installer is at work: nothing new may start.
+    pub(super) fn installing(&self) -> bool {
+        matches!(self.state, UpdateState::Installing(_))
     }
 
     /// Cancel a download. An install already under way finishes.
@@ -96,7 +127,7 @@ impl Updates {
 
 enum Progressed {
     Bytes(u64, u64),
-    Installing,
+    Downloaded(Result<Downloaded, svelpix_update::Error>),
     Done(Result<(), svelpix_update::Error>),
 }
 
@@ -268,7 +299,7 @@ impl SvelpixApp {
         let Some(asset) = found.asset.clone() else {
             return;
         };
-        if self.running.is_some() {
+        if self.batch_busy() {
             self.notice = Some(self.t("update-wait-batch"));
             cx.notify();
             return;
@@ -278,7 +309,6 @@ impl SvelpixApp {
         };
         let found = found.clone();
         let release = found.latest.clone();
-        let kind = self.updates.kind.clone();
         let cancel = Arc::new(AtomicBool::new(false));
         self.updates.cancel = cancel.clone();
         self.updates.state = UpdateState::Downloading {
@@ -303,21 +333,34 @@ impl SvelpixApp {
                     },
                     &cancel,
                 );
-                let result = downloaded.and_then(|d| {
-                    let _ = tx.send_blocking(Progressed::Installing);
-                    let exe = std::env::current_exe().ok();
-                    let installed = svelpix_update::install(&d, &kind, exe.as_deref());
-                    if installed.is_err() {
-                        d.discard();
-                    }
-                    installed.map(drop)
-                });
-                let _ = tx.send_blocking(Progressed::Done(result));
+                let _ = tx.send_blocking(Progressed::Downloaded(downloaded));
             })
             .detach();
+        self.follow_update(rx, cx);
+    }
+
+    /// Install on a worker, once nothing would be cut off by quitting.
+    fn run_install(&mut self, downloaded: Downloaded, cx: &mut Context<Self>) {
+        let kind = self.updates.kind.clone();
+        let (tx, rx) = async_channel::unbounded::<Progressed>();
+        cx.background_executor()
+            .spawn(async move {
+                let exe = std::env::current_exe().ok();
+                let installed = svelpix_update::install(&downloaded, &kind, exe.as_deref());
+                if installed.is_err() {
+                    downloaded.discard();
+                }
+                let _ = tx.send_blocking(Progressed::Done(installed.map(drop)));
+            })
+            .detach();
+        self.follow_update(rx, cx);
+    }
+
+    fn follow_update(&mut self, rx: async_channel::Receiver<Progressed>, cx: &mut Context<Self>) {
         self.updates._task = Some(cx.spawn(async move |this, cx| {
             while let Ok(message) = rx.recv().await {
-                let finished = matches!(message, Progressed::Done(_));
+                // The download ends one task and may start the next.
+                let finished = matches!(message, Progressed::Downloaded(_) | Progressed::Done(_));
                 if this
                     .update(cx, |this, cx| this.update_progressed(message, cx))
                     .is_err()
@@ -338,23 +381,74 @@ impl SvelpixApp {
                 return;
             }
         };
+        let mut install = None;
         self.updates.state = match message {
             Progressed::Bytes(done, total) => UpdateState::Downloading { found, done, total },
-            Progressed::Installing => UpdateState::Installing(found),
+            Progressed::Downloaded(Ok(downloaded)) => {
+                let cancelled = self.closing || self.updates.cancel.load(Ordering::Relaxed);
+                match after_download(cancelled, self.batch_busy()) {
+                    Next::Install => {
+                        install = Some(downloaded);
+                        UpdateState::Installing(found)
+                    }
+                    Next::Refuse => {
+                        downloaded.discard();
+                        self.notice = Some(self.t("update-wait-batch"));
+                        self.updates.dialog = true;
+                        UpdateState::Available(found)
+                    }
+                    Next::Drop => {
+                        downloaded.discard();
+                        UpdateState::Available(found)
+                    }
+                }
+            }
             Progressed::Done(Ok(())) => {
                 // The installer or the new version starts once we exit.
-                cx.quit();
+                self.quit_for_update(cx);
                 UpdateState::Installing(found)
             }
-            Progressed::Done(Err(svelpix_update::Error::Cancelled)) => {
+            Progressed::Downloaded(Err(svelpix_update::Error::Cancelled))
+            | Progressed::Done(Err(svelpix_update::Error::Cancelled)) => {
                 UpdateState::Available(found)
             }
-            Progressed::Done(Err(e)) => UpdateState::Failed {
+            Progressed::Downloaded(Err(e)) | Progressed::Done(Err(e)) => UpdateState::Failed {
                 message: self.update_error(&e),
                 found: Some(found),
             },
         };
+        if let Some(downloaded) = install {
+            self.run_install(downloaded, cx);
+        } else if !self.updates.in_progress() {
+            // Failed or cancelled: take up what waited.
+            self.start_format_comparison(cx);
+            self.resume_waiting_work(true, cx);
+        }
         cx.notify();
+    }
+
+    /// Quit, after any batch that is still running.
+    fn quit_for_update(&mut self, cx: &mut Context<Self>) {
+        if !self.batch_busy() {
+            cx.quit();
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(UI_TICK).await;
+                let done = this.update(cx, |this, cx| {
+                    let idle = !this.batch_busy();
+                    if idle {
+                        cx.quit();
+                    }
+                    idle
+                });
+                if done.unwrap_or(true) {
+                    break;
+                }
+            }
+        })
+        .detach();
     }
 
     fn skip_update(&mut self, cx: &mut Context<Self>) {
@@ -512,6 +606,14 @@ impl SvelpixApp {
                 ) {
                     body = body.child(div().text_color(muted).child(self.t("update-admin-prompt")));
                 }
+                let busy = self.batch_busy();
+                if can_install && busy {
+                    body = body.child(
+                        div()
+                            .text_color(theme.warning)
+                            .child(self.t("update-wait-batch")),
+                    );
+                }
                 buttons = buttons
                     .child(
                         Button::new("update-skip")
@@ -535,6 +637,7 @@ impl SvelpixApp {
                                 .primary()
                                 .icon(Icon::new(Symbol::Download))
                                 .label(self.t("update-install"))
+                                .disabled(busy)
                                 .on_click(cx.listener(|this, _, _, cx| this.install_update(cx))),
                         )
                     });
@@ -704,15 +807,31 @@ impl SvelpixApp {
                                 found.changelog.clone(),
                             )),
                     )
-                    // Always visible: the default one hides until the pointer
-                    // is over it, so nothing showed there is more to read.
-                    .child(
-                        div().absolute().inset_0().child(
-                            Scrollbar::vertical(&self.updates.notes_scroll)
-                                .mode(ScrollbarMode::Always)
-                                .viewport_from_layout(),
-                        ),
-                    ),
+                    .child(div().absolute().inset_0().child(
+                        Scrollbar::vertical(&self.updates.notes_scroll).viewport_from_layout(),
+                    )),
             )
+    }
+}
+
+#[cfg(test)]
+pub(super) mod tests {
+    use super::*;
+
+    pub(in crate::app) fn found() -> Box<Found> {
+        Box::new(Found {
+            latest: Release {
+                version: semver::Version::new(9, 0, 0),
+                tag: "v9.0.0".into(),
+                name: String::new(),
+                notes: String::new(),
+                url: String::new(),
+                prerelease: false,
+                published_at: None,
+                assets: Vec::new(),
+            },
+            changelog: "".into(),
+            asset: None,
+        })
     }
 }

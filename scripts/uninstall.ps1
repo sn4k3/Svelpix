@@ -142,6 +142,23 @@ function Remove-ExplorerMenu {
     }
 }
 
+# The "Start at Windows sign-in" entry, when the program it starts is gone.
+# Another copy that is still there keeps its own.
+function Remove-SignInStartup {
+    $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
+    $values = Get-ItemProperty -LiteralPath $key -ErrorAction SilentlyContinue
+    if ($null -eq $values -or -not $values.PSObject.Properties[$ApplicationName]) { return }
+    $pattern = '^"(?<program>[^"]+\\' + [regex]::Escape("$DesktopProcess.exe") + ')" (?:--start-minimized|--sign-in-minimized|--sign-in-tray)$'
+    if ([string] $values.$ApplicationName -notmatch $pattern) { return }
+    if (Test-Path -LiteralPath $Matches['program']) { return }
+    try {
+        Remove-ItemProperty -LiteralPath $key -Name $ApplicationName
+        Register-Removed 'the Windows sign-in startup entry'
+    } catch {
+        Register-Failure 'the Windows sign-in startup entry' $_.Exception.Message
+    }
+}
+
 if ($Help -or $Command -in 'help', '-h', '--help', '/?') { Show-Help; return }
 if ($Command -ne 'uninstall') { throw "Unknown command '$Command'. Run with -Help." }
 
@@ -150,6 +167,7 @@ Uninstall-WinGet
 Uninstall-Msi
 if ($Portable) { Remove-PortableFolder }
 Remove-ExplorerMenu
+Remove-SignInStartup
 
 $data = if ($env:SVELPIX_CONFIG_DIR) { $env:SVELPIX_CONFIG_DIR } else { Join-Path $env:APPDATA $ApplicationSlug }
 if ($script:Removed -eq 0 -and $script:Failed -eq 0) {

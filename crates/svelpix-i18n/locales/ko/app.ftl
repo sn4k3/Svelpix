@@ -456,17 +456,26 @@ compare-profile = 변환 프로필
 compare-waiting = 감시 폴더의 일괄 작업이 끝나기를 기다리는 중…
 compare-reading = 원본을 읽는 중…
 compare-original = 원본
+compare-original-format = 원본 형식
+compare-picture = 원본 이미지: { $name }
 compare-queued = 대기 중
 compare-running = 변환 중…
-compare-size-change =
+compare-column-size = 대상 크기
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · { $change } 증가
-        [smaller] { $size } · { $change } 감소
-       *[same] { $size } · 같은 크기
+        [ascending] { $label }, 오름차순 정렬
+       *[descending] { $label }, 내림차순 정렬
+    }
+compare-saving =
+    { $direction ->
+        [larger] { $change } 증가
+        [smaller] { $change } 감소
+       *[same] 같은 크기
     }
 compare-exact = 픽셀 일치
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = 목표 점수 { $score } 미만
+compare-heic-colour-warning = 다른 앱에서는 색상이 다르게 보일 수 있습니다
 compare-smallest = 가장 작은 사본
 compare-preview = 미리 보기
 compare-preview-format = { $format } 미리 보기

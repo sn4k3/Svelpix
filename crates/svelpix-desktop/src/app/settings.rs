@@ -7,6 +7,7 @@ use gpui_kit::component::{
     searchable_list::SearchableListItem,
 };
 use gpui_kit::{Anchor, AppContext as _, Entity};
+use svelpix_runtime::settings::ScrollbarPref;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Group {
@@ -84,7 +85,7 @@ macro_rules! section_preferences {
             Group::Appearance => $fields!(
                 language,
                 theme,
-                start_maximized,
+                scrollbars,
                 restore_window_size,
                 tray_icon,
                 close_to_tray,
@@ -366,20 +367,48 @@ impl SvelpixApp {
             .child(switch.accessibility_label(label))
     }
 
+    /// A label with its (i) button and, on the same line, room for the
+    /// choices. They move below the label when the line is too narrow.
+    pub(super) fn info_row(&self, key: &str) -> gpui_kit::Div {
+        h_flex()
+            .gap_3()
+            .text_sm()
+            .flex_wrap()
+            .child(self.info_label(key).min_w(rems(10.)))
+    }
+
     #[cfg(windows)]
     fn logon_startup_row(&self, cx: &Context<Self>) -> gpui_kit::Div {
-        let key = "settings-start-at-logon";
+        use crate::logon_startup::LogonStart;
+
+        let available = self.settings.tray_icon && self.tray.available();
+        let current = self.start_at_logon.as_ref().ok().copied();
+        let choices = [
+            (LogonStart::Off, "settings-off"),
+            (LogonStart::Minimized, "start-mode-minimized"),
+            (LogonStart::Tray, "start-mode-tray"),
+        ];
         v_flex()
             .gap_1()
             .child(
-                self.info_switch_row(
-                    key,
-                    Switch::new(key)
-                        .checked(matches!(self.start_at_logon, Ok(true)))
-                        .disabled(self.start_at_logon.is_err())
-                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                            this.set_start_at_logon(*checked);
-                            cx.notify();
+                self.info_row("settings-start-at-logon").child(
+                    h_flex()
+                        .gap_1()
+                        .flex_wrap()
+                        .children(choices.map(|(mode, label)| {
+                            let selected = current == Some(mode);
+                            let disabled = self.start_at_logon.is_err()
+                                || (mode == LogonStart::Tray && !available);
+                            Button::new(("start-at-logon", mode as usize))
+                                .small()
+                                .label(self.t(label))
+                                .selected(selected)
+                                .toggled(selected)
+                                .disabled(disabled)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.set_start_at_logon(mode);
+                                    cx.notify();
+                                }))
                         })),
                 ),
             )
@@ -394,12 +423,25 @@ impl SvelpixApp {
     }
 
     #[cfg(windows)]
-    fn set_start_at_logon(&mut self, enabled: bool) {
-        match crate::logon_startup::set_enabled(enabled) {
-            Ok(()) => self.start_at_logon = Ok(enabled),
+    pub(super) fn set_start_at_logon(&mut self, mode: crate::logon_startup::LogonStart) {
+        match crate::logon_startup::set_mode(mode) {
+            Ok(()) => self.start_at_logon = Ok(mode),
             Err(error) => {
                 log::warn!("could not change Windows startup registration: {error}");
                 self.notice = Some(self.t("settings-start-at-logon-error"));
+            }
+        }
+    }
+
+    #[cfg(windows)]
+    pub(super) fn ensure_sign_in_startup_reachable(&mut self) {
+        if self.settings.tray_icon {
+            return;
+        }
+        if let Ok(current) = self.start_at_logon {
+            let next = crate::logon_startup::when_tray_disabled(current);
+            if next != current {
+                self.set_start_at_logon(next);
             }
         }
     }
@@ -502,10 +544,22 @@ impl SvelpixApp {
                 this.dismiss_restore_section(window, cx);
             })
         };
+        let detail = self.t(detail);
+        #[cfg(windows)]
+        let detail = if matches!(
+            change,
+            SettingsChange::ResetAll
+                | SettingsChange::ResetAppearance
+                | SettingsChange::Section(Group::Appearance)
+        ) {
+            format!("{detail} {}", self.t("settings-reset-all-startup")).into()
+        } else {
+            detail
+        };
         Self::render_alert_with_close(
             "settings-restore-section-dialog",
             title,
-            self.t(detail),
+            detail,
             [
                 Button::new("settings-restore-cancel")
                     .small()
@@ -550,7 +604,14 @@ impl SvelpixApp {
 
     #[cfg(windows)]
     fn start_at_logon_needs_reset(&self) -> bool {
-        matches!(&self.start_at_logon, Ok(enabled) if *enabled != crate::logon_startup::DEFAULT_ENABLED)
+        matches!(&self.start_at_logon, Ok(mode) if *mode != crate::logon_startup::LogonStart::DEFAULT)
+    }
+
+    #[cfg(windows)]
+    pub(super) fn reset_start_at_logon(&mut self) {
+        if self.start_at_logon_needs_reset() {
+            self.set_start_at_logon(crate::logon_startup::LogonStart::DEFAULT);
+        }
     }
 
     fn restore_section(&mut self, group: Group, window: &mut Window, cx: &mut Context<Self>) {
@@ -563,9 +624,7 @@ impl SvelpixApp {
                 self.refresh_language(window, cx);
                 self.sync_language_picker(window, cx);
                 #[cfg(windows)]
-                if self.start_at_logon_needs_reset() {
-                    self.set_start_at_logon(crate::logon_startup::DEFAULT_ENABLED);
-                }
+                self.reset_start_at_logon();
             }
             Group::Accessibility => {
                 self.apply_theme(window, cx);
@@ -673,6 +732,34 @@ impl SvelpixApp {
                     .on_click(
                         cx.listener(move |this, _, window, cx| this.set_theme(pref, window, cx)),
                     )
+            }),
+        )
+    }
+
+    fn scrollbar_choices(&self, cx: &Context<Self>) -> impl IntoElement {
+        h_flex().gap_1().flex_wrap().children(
+            [
+                (ScrollbarPref::System, "settings-scrollbars-system"),
+                (ScrollbarPref::Always, "settings-scrollbars-always"),
+                (
+                    ScrollbarPref::WhileScrolling,
+                    "settings-scrollbars-while-scrolling",
+                ),
+            ]
+            .into_iter()
+            .map(|(pref, key)| {
+                let selected = self.settings.scrollbars == pref;
+                Button::new(key)
+                    .small()
+                    .label(self.t(key))
+                    .selected(selected)
+                    .toggled(selected)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.settings.scrollbars = pref;
+                        this.save();
+                        crate::theme::apply_scrollbars(pref, cx);
+                        cx.notify();
+                    }))
             }),
         )
     }
@@ -884,62 +971,57 @@ impl SvelpixApp {
                         ),
                 )
                 .children({
+                    let [icon, close, start] = self.tray_settings(cx);
                     #[cfg(windows)]
-                    let startup = Some(self.logon_startup_row(cx));
+                    let rows = [
+                        Some(icon),
+                        Some(close),
+                        Some(self.logon_startup_row(cx)),
+                        Some(start),
+                    ];
                     #[cfg(not(windows))]
-                    let startup = None::<gpui_kit::Div>;
-                    startup
+                    let rows = [Some(icon), Some(close), None, Some(start)];
+                    rows.into_iter().flatten()
                 })
-                .children(self.tray_settings(cx))
+                .child(toggle(
+                    "settings-restore-window-size",
+                    Switch::new("settings-restore-window-size")
+                        .checked(self.settings.restore_window_size)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.settings.restore_window_size = *checked;
+                            if !*checked {
+                                this.settings.saved_window_size = None;
+                            }
+                            this.save();
+                            cx.notify();
+                        })),
+                ))
+                .child(
+                    self.info_row("settings-scrollbars")
+                        .child(self.scrollbar_choices(cx)),
+                )
                 .child(
                     self.info_switch_row(
-                        "settings-start-maximized",
-                        Switch::new("settings-start-maximized")
-                            .checked(self.settings.start_maximized)
+                        "settings-profile-dropdown",
+                        Switch::new("settings-profile-dropdown")
+                            .checked(self.settings.profile_dropdown)
                             .on_change(cx.listener(|this, checked: &bool, _, cx| {
-                                this.settings.start_maximized = *checked;
+                                this.settings.profile_dropdown = *checked;
                                 this.save();
                                 cx.notify();
                             })),
                     ),
                 )
-                .children(
-                    [
-                        (
-                            "settings-restore-window-size",
-                            self.settings.restore_window_size,
-                            (|s: &mut Settings, value: bool| {
-                                s.restore_window_size = value;
-                                if !value {
-                                    s.saved_window_size = None;
-                                }
-                            }) as fn(&mut Settings, bool),
-                        ),
-                        (
-                            "settings-profile-dropdown",
-                            self.settings.profile_dropdown,
-                            |s, value| s.profile_dropdown = value,
-                        ),
-                        (
-                            "settings-preview-maximize",
-                            self.settings.preview_maximize,
-                            |s, value| s.preview_maximize = value,
-                        ),
-                    ]
-                    .into_iter()
-                    .map(|(key, checked, set)| {
-                        toggle(
-                            key,
-                            Switch::new(key).checked(checked).on_change(cx.listener(
-                                move |this, checked: &bool, _, cx| {
-                                    set(&mut this.settings, *checked);
-                                    this.save();
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    }),
-                ),
+                .child(toggle(
+                    "settings-preview-maximize",
+                    Switch::new("settings-preview-maximize")
+                        .checked(self.settings.preview_maximize)
+                        .on_change(cx.listener(|this, checked: &bool, _, cx| {
+                            this.settings.preview_maximize = *checked;
+                            this.save();
+                            cx.notify();
+                        })),
+                )),
             Group::Optimization => section("settings-section-queue", IconName::Settings2)
                 .child(
                     h_flex()
@@ -1063,10 +1145,10 @@ mod tests {
         let mut edited = Settings {
             language: LanguagePref::Explicit("fr".into()),
             theme: ThemePref::Dark,
+            scrollbars: ScrollbarPref::Always,
             tray_icon: false,
             close_to_tray: true,
             start_mode: StartMode::Minimized,
-            start_maximized: true,
             restore_window_size: true,
             saved_window_size: Some((1200, 900, false)),
             profile_dropdown: true,
@@ -1109,10 +1191,10 @@ mod tests {
                 Group::Appearance => {
                     expected.language = defaults.language.clone();
                     expected.theme = defaults.theme;
+                    expected.scrollbars = defaults.scrollbars;
                     expected.tray_icon = defaults.tray_icon;
                     expected.close_to_tray = defaults.close_to_tray;
                     expected.start_mode = defaults.start_mode;
-                    expected.start_maximized = defaults.start_maximized;
                     expected.restore_window_size = defaults.restore_window_size;
                     expected.saved_window_size = defaults.saved_window_size;
                     expected.profile_dropdown = defaults.profile_dropdown;

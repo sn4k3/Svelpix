@@ -365,6 +365,39 @@ fn declared(native: &Heif<'_>, colour: signal::ColourSignal) -> Option<Vec<u8>> 
 }
 
 #[test]
+fn unspecified_colour_matrix_respects_container_signalling() {
+    let Some(encoded) = fixture() else { return };
+    let native = Heif::parse(&encoded, false).expect("system codec source");
+    let tile = &native.items[&native.primary];
+    let configuration = native.properties[tile.configuration.expect("hvcC")].body;
+    let signal = signal::read(configuration, native.dimensions).expect("fixture VUI");
+    let bare = tile_file(&native.properties, tile, None).expect("no container colour");
+    assert_eq!(
+        Heif::parse(&bare, false)
+            .expect("parse bare image")
+            .has_unspecified_colour_matrix()
+            .expect("read bare image colour"),
+        signal.colour.matrix == 2
+    );
+
+    for (matrix, unspecified) in [(1, false), (2, true)] {
+        let colr = boxed(
+            b"colr",
+            &[b'n', b'c', b'l', b'x', 0, 1, 0, 13, 0, matrix, 128],
+        );
+        let colour = bmff::take(&mut colr.as_slice()).expect("NCLX property");
+        let tagged = tile_file(&native.properties, tile, Some(colour)).expect("tagged image");
+        assert_eq!(
+            Heif::parse(&tagged, false)
+                .expect("parse tagged image")
+                .has_unspecified_colour_matrix()
+                .expect("read tagged image colour"),
+            unspecified
+        );
+    }
+}
+
+#[test]
 fn declare_rewrites_only_the_colour_fields() {
     let Some(encoded) = fixture() else { return };
     let native = Heif::parse(&encoded, false).expect("system codec source");

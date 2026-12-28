@@ -445,17 +445,26 @@ compare-profile = 轉換設定檔
 compare-waiting = 正在等候監看資料夾的批次完成…
 compare-reading = 正在讀取原始影像…
 compare-original = 原始影像
+compare-original-format = 原始格式
+compare-picture = 原始影像：{ $name }
 compare-queued = 排隊中
 compare-running = 正在轉換…
-compare-size-change =
+compare-column-size = 目標大小
+compare-column-score = SSIMULACRA2
+compare-sorted =
     { $direction ->
-        [larger] { $size } · 增加 { $change }
-        [smaller] { $size } · 減少 { $change }
-       *[same] { $size } · 大小相同
+        [ascending] { $label }，遞增排序
+       *[descending] { $label }，遞減排序
+    }
+compare-saving =
+    { $direction ->
+        [larger] 增加 { $change }
+        [smaller] 減少 { $change }
+       *[same] 大小相同
     }
 compare-exact = 像素完全相同
-compare-score = SSIMULACRA2 · { $score }
 compare-below-target = 低於目標分數 { $score }
+compare-heic-colour-warning = 色彩在其他應用程式中可能不同
 compare-smallest = 最小副本
 compare-preview = 預覽
 compare-preview-format = 預覽 { $format }

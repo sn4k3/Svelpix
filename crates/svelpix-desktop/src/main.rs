@@ -20,40 +20,64 @@ mod preview;
 mod rows;
 mod theme;
 mod tray;
+#[cfg(windows)]
+mod window_controls;
 
 use std::ffi::OsString;
 
+use crate::tray::LaunchStart;
 use gpui_kit::TaskExt as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use instance::Launch;
+use instance::{Launch, SignInLaunch};
 use svelpix_core::identity;
-use svelpix_runtime::settings::StartMode;
 use svelpix_runtime::{Settings, SettingsStore};
 
 fn main() -> std::io::Result<()> {
     logging::init();
+    // The uninstaller's request: no window, and no running instance involved.
+    #[cfg(windows)]
+    if std::env::args_os().skip(1).eq([logon_startup::REMOVE_ARG]) {
+        return logon_startup::remove_own();
+    }
     // Before anything else (single instance lock, windows): may replace
     // the process.
     #[cfg(target_os = "linux")]
     gpu_fallback::reexec_if_software_only();
     let args = std::env::args_os().skip(1);
     #[cfg(windows)]
-    let launch = {
+    let (launch, legacy_sign_in_arg) = {
         let args: Vec<_> = args.collect();
         match args.as_slice() {
-            [flag] if flag == logon_startup::ARG => Launch {
-                start_minimized: true,
-                ..Launch::default()
-            },
+            [flag] if flag == logon_startup::MINIMIZED_ARG => (
+                Launch {
+                    sign_in: Some(SignInLaunch::Minimized),
+                    ..Launch::default()
+                },
+                false,
+            ),
+            [flag] if flag == logon_startup::TRAY_ARG => (
+                Launch {
+                    sign_in: Some(SignInLaunch::Tray),
+                    ..Launch::default()
+                },
+                false,
+            ),
+            [flag] if flag == logon_startup::LEGACY_ARG => (
+                Launch {
+                    sign_in: Some(SignInLaunch::Minimized),
+                    ..Launch::default()
+                },
+                true,
+            ),
             [flag, request] if flag == svelpix_shell::REQUEST_ARG => {
                 match explorer_job::handle(request.as_ref())? {
                     // The click was for the app itself.
-                    Some(launch) => launch,
+                    Some(launch) => (launch, false),
                     None => return Ok(()),
                 }
             }
-            _ => launch_from(args),
+            _ => (launch_from(args), false),
         }
     };
     #[cfg(not(windows))]
@@ -63,13 +87,46 @@ fn main() -> std::io::Result<()> {
         return Ok(());
     };
     let store = SettingsStore::default_location();
-    let (settings, warning) = store
-        .as_ref()
-        .map_or((Settings::default(), None), SettingsStore::load);
+    let (settings, warning, legacy_tray) = store.as_ref().map_or(
+        (Settings::default(), None, false),
+        SettingsStore::load_with_legacy_tray,
+    );
     if let Some(w) = &warning {
         eprintln!("warning: {w}");
     }
     let recovered = warning.is_some();
+    #[cfg(windows)]
+    let launch = {
+        let mut launch = launch;
+        let migrated = match logon_startup::rewrite_own_legacy(legacy_tray, settings.tray_icon) {
+            Ok(migrated) => migrated,
+            Err(error) => {
+                log::warn!("could not migrate legacy Windows startup entry: {error}");
+                None
+            }
+        };
+        if legacy_sign_in_arg {
+            let next = migrated.unwrap_or_else(|| {
+                logon_startup::migrated_legacy_mode(legacy_tray, settings.tray_icon)
+            });
+            launch.sign_in = Some(match next {
+                logon_startup::LogonStart::Tray => SignInLaunch::Tray,
+                logon_startup::LogonStart::Minimized | logon_startup::LogonStart::Off => {
+                    SignInLaunch::Minimized
+                }
+            });
+        }
+        if migrated.is_some()
+            && legacy_tray
+            && let Some(store) = &store
+            && let Err(error) = store.save(&settings)
+        {
+            log::warn!("could not save migrated settings: {error}");
+        }
+        launch
+    };
+    #[cfg(not(windows))]
+    let _ = legacy_tray;
     if let Some(store) = &store
         && settings.backup_retention_days > 0
     {
@@ -119,10 +176,10 @@ fn main() -> std::io::Result<()> {
             .saved_window_size
             .filter(|_| settings.restore_window_size);
         let options = WindowOptions {
-            focus: start == StartMode::Window,
+            focus: matches!(start, LaunchStart::Window | LaunchStart::Maximized),
             // Linux has no hidden windows; the app closes it again.
-            show: start != StartMode::Tray || cfg!(target_os = "linux"),
-            ..window_options(saved, settings.start_maximized, cx)
+            show: start != LaunchStart::Tray || cfg!(target_os = "linux"),
+            ..window_options(saved, start == LaunchStart::Maximized, cx)
         };
         let external = app::External {
             launch,
@@ -132,7 +189,7 @@ fn main() -> std::io::Result<()> {
         #[cfg(target_os = "linux")]
         let initial = options.window_bounds.map(|bounds| bounds.get_bounds().size);
         gpui_kit::open_window(options, cx, move |window, cx| {
-            if start == StartMode::Minimized {
+            if start == LaunchStart::Minimized {
                 // Queue minimization before Windows shows the first frame.
                 window.minimize_window();
             }
@@ -142,7 +199,7 @@ fn main() -> std::io::Result<()> {
                     store,
                     recovered,
                     external,
-                    start == StartMode::Tray,
+                    start == LaunchStart::Tray,
                     window,
                     cx,
                 );

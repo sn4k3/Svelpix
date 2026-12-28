@@ -614,6 +614,7 @@ impl SvelpixApp {
             Worklist::Convert => self.convert_sort,
         };
         let foreground = theme.foreground;
+        let (size_width, status_width) = column_widths(self.narrow_list);
         let column = |sort: QueueSort, title: &str| {
             let title = self.t(title);
             let active = order.sort == sort;
@@ -658,25 +659,34 @@ impl SvelpixApp {
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(rems(NAME_COLUMN_MIN_REMS))
                     .child(column(QueueSort::Name, "queue-col-file")),
             )
-            .child(
-                div()
-                    .w(rems(FORMAT_COLUMN_REMS))
-                    .child(column(QueueSort::Format, "queue-col-format")),
-            )
+            // A narrow list shows the format under the name; the sort buttons
+            // above the list still order by it.
+            .when(!self.narrow_list, |el| {
+                el.child(
+                    h_flex()
+                        .w(rems(FORMAT_COLUMN_REMS))
+                        .justify_end()
+                        .child(column(QueueSort::Format, "queue-col-format")),
+                )
+            })
             .child(
                 h_flex()
-                    .w(rems(7.))
+                    .w(rems(size_width))
                     .justify_end()
                     .child(column(QueueSort::Size, "queue-col-size")),
             )
             .child(
                 div()
-                    .w(rems(STATUS_COLUMN_REMS))
+                    .w(rems(status_width))
+                    .min_w_0()
                     .child(column(QueueSort::Savings, "queue-col-status")),
             )
+            .when(!self.narrow_list, |el| {
+                el.child(div().w(rems(PREVIEW_SLOT_REMS)).flex_shrink_0())
+            })
     }
 
     /// Order buttons for one list; each list keeps its own order.
@@ -687,6 +697,7 @@ impl SvelpixApp {
         };
         h_flex()
             .gap_1()
+            .flex_wrap()
             .child(
                 Icon::new(IconName::SortAscending)
                     .xsmall()
@@ -706,9 +717,10 @@ impl SvelpixApp {
             }))
     }
 
-    pub(super) fn render_queue_toolbar(&self, cx: &Context<Self>) -> impl IntoElement {
+    pub(super) fn render_queue_toolbar(&self, tight: bool, cx: &Context<Self>) -> impl IntoElement {
         let filters = h_flex()
             .gap_1()
+            .flex_wrap()
             .children(QueueFilter::ALL.into_iter().map(|f| {
                 Button::new(f.key())
                     .xsmall()
@@ -726,10 +738,11 @@ impl SvelpixApp {
             .px_4()
             .pb_2()
             .gap_3()
+            .when(tight, |el| el.px_3().pb_1p5().gap_1p5())
             .flex_wrap()
             .flex_shrink_0()
             .child(
-                div().w(rems(13.)).child(
+                div().w(rems(if tight { 10. } else { 13. })).child(
                     Input::new(&self.search)
                         .small()
                         .cleanable(true)
@@ -753,15 +766,19 @@ impl SvelpixApp {
         let theme = cx.theme();
         let removable = self.can_remove(list);
         Some(
-            // Same height as the column header it replaces.
+            // As high as the column header it replaces; a narrow window
+            // wraps the buttons onto more lines, spaced like the padding.
             h_flex()
                 .px_4()
-                .h_8()
-                .gap_2()
+                .py_1p5()
+                .min_h_8()
+                .gap_x_2()
+                .gap_y_1p5()
+                .flex_wrap()
                 .flex_shrink_0()
                 .bg(theme.accent)
                 .text_sm()
-                .child(div().flex_1().child(self.t_args(
+                .child(div().flex_grow(1.).whitespace_nowrap().child(self.t_args(
                     "queue-selected",
                     &[("count", Arg::from(selection.keys.len()))],
                 )))
@@ -804,7 +821,7 @@ impl SvelpixApp {
                 .child(
                     Button::new("selection-clear")
                         .xsmall()
-                        .ghost()
+                        .icon(IconName::Close)
                         .label(self.t("action-clear-selection"))
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.selection_mut(list).clear();

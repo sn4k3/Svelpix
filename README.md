@@ -71,16 +71,21 @@ The same engine runs in a desktop app, a command line tool and a local
   <img src="media/screenshots/desktop-04-convert2.png" width="49%" alt="Converting JPEG photos to JPEG XL: source and target formats, before and after sizes and the status of each file">
 </p>
 <p align="center">
-  <img src="media/screenshots/desktop-05-inspect.png" width="60%" alt="The Inspect window for a JPEG photo: preview, file and image properties, compression, encoder and whether it can be optimized">
+  <img src="media/screenshots/desktop-05-compare-formats.png" alt="Compare formats for a JPEG photo of a shark, with the original marked by a star, the smallest copy marked by a trophy, and a table sorted by target size">
+  <br>
+  Compare formats by file size and quality before converting.
 </p>
 <p align="center">
-  <img src="media/screenshots/desktop-06-statistics.png" alt="Statistics for the session and the local history: results, space saved, lossless versus re-encoded share and per-photo savings">
+  <img src="media/screenshots/desktop-06-inspect.png" width="60%" alt="The Inspect window for a JPEG photo: preview, file and image properties, compression, encoder and whether it can be optimized">
 </p>
 <p align="center">
-  <img src="media/screenshots/desktop-07-compare1.jpg" alt="Comparing the original and the optimized copy with a slider">
+  <img src="media/screenshots/desktop-07-statistics.png" alt="Statistics for the session and the local history: results, space saved, lossless versus re-encoded share and per-photo savings">
 </p>
 <p align="center">
-  <img src="media/screenshots/desktop-08-compare2.jpg" alt="Side-by-side comparison with linked zoom and pan">
+  <img src="media/screenshots/desktop-08-compare-quality1.jpg" alt="Comparing the original and the optimized copy with a slider">
+</p>
+<p align="center">
+  <img src="media/screenshots/desktop-08-compare-quality2.jpg" alt="Side-by-side comparison with linked zoom and pan">
 </p>
 
 ## Why Svelpix

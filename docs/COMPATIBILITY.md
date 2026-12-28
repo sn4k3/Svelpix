@@ -106,7 +106,10 @@ and minimum-savings checks still apply.
 HEIC format conversion requires a working system encoder and decoder. It
 writes scored 8-bit RGB and skips sources carrying alpha. RGB ICC, EXIF and
 XMP are carried in the HEIF container. If requested metadata cannot be
-preserved, conversion skips the file and reports the affected fields.
+preserved, conversion skips the file and reports the affected fields. On
+Windows, the WIC HEVC encoder converts RGB with BT.709 full range but
+declares an unspecified colour matrix, so other viewers that assume a
+different matrix (such as BT.601) may display different colours.
 
 | Conversion target | Copy |
 | --- | --- |

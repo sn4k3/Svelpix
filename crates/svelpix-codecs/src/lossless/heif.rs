@@ -693,6 +693,23 @@ impl<'a> Heif<'a> {
         })
     }
 
+    /// Whether any image tile leaves its YCbCr-to-RGB matrix unspecified.
+    /// A container NCLX declaration takes precedence over the HEVC signal.
+    pub fn has_unspecified_colour_matrix(&self) -> Result<bool, Error> {
+        let primary_colour = self.items[&self.primary].property(&self.properties, b"colr")?;
+        for id in &self.tiles {
+            let tile = &self.items[id];
+            let dimensions = tile.dimensions.ok_or(INVALID)?;
+            let configuration = tile.configuration.ok_or(INVALID)?;
+            let signal = signal::read(self.properties[configuration].body, dimensions)?;
+            let colour = tile.property(&self.properties, b"colr")?.or(primary_colour);
+            if signal.effective_colour(colour).matrix == 2 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     /// Edit every EXIF and XMP item of the file this was parsed from (`data`)
     /// in place; `None` when nothing changed.
     pub fn edit_metadata(

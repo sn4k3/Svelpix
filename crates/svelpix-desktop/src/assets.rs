@@ -45,7 +45,8 @@ icon_assets!(
         Sparkles,
         SquareChevronDown,
         SquareSplitHorizontal,
-        Trash
+        Trash,
+        Trophy
     ]
 );
 
