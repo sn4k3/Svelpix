@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Optimize Ultra HDR JPEGs with an understated main-image size when the HDR data can be verified. Copies can keep HDR with a corrected index or use SDR only.
+
 ## [1.2.0] - 2026-12-28
 
 Watched folders in the desktop app, a tray icon, format comparison and Start

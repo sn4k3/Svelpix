@@ -27,8 +27,9 @@
 //! one ISO 21496-1 segment per image (no extended XMP), attribute-form XMP
 //! properties, an 8-bit gray or RGB Huffman gain map, shared or per-channel
 //! ISO parameters, an SDR base rendition, sizes and MPF offsets that match the
-//! bytes exactly, except the camera-specific primary size repaired for
-//! verified vivo files. XMP is never parsed as XML.
+//! bytes exactly. An understated primary size is accepted for an independently
+//! located, contiguous XMP gain map or the verified vivo layout. XMP is never
+//! parsed as XML.
 
 use std::ops::Range;
 
@@ -110,7 +111,7 @@ pub struct UltraHdr {
     pub camera_segments: usize,
     /// Validated camera C2PA APP11 envelope. Re-encoding invalidates it.
     pub credential: Option<Range<usize>>,
-    /// Input-only camera quirk. Never allow this in a retargeted output.
+    /// Input-only primary size mismatch. Never allow this in a retargeted output.
     pub stale_primary_size: bool,
     /// Every byte after the primary image's EOI (padding, gain map and camera trailer).
     pub trailing: Range<usize>,
@@ -214,8 +215,9 @@ pub fn parse(data: &[u8], inv: &JpegInventory) -> Result<UltraHdr, GainMapError>
         .checked_add(e1_size as usize)
         .filter(|&end| end < trailing.end && hdrgm_xmp.is_some() && primary_iso == Some(&[0; 4]))
         .and_then(|end| crate::vivo::recognize(data, inv, end, e0_size as usize));
-    let stale_primary_size = e0_size as usize != inv.eoi_end;
-    if e0_offset != 0 || (stale_primary_size && vivo.is_none()) {
+    let primary_size = e0_size as usize;
+    let stale_primary_size = primary_size != inv.eoi_end;
+    if e0_offset != 0 || primary_size == 0 || primary_size > inv.eoi_end {
         return Err(GainMapError::Mpf(
             "primary entry does not describe the primary image",
         ));
@@ -254,6 +256,16 @@ pub fn parse(data: &[u8], inv: &JpegInventory) -> Result<UltraHdr, GainMapError>
                 "gain-map entry does not locate the data after the image",
             ))?,
     };
+    // For ordinary JPEGs with a short primary size, require independent
+    // agreement from XMP and account for the entire tail as one JPEG.
+    if stale_primary_size
+        && vivo.is_none()
+        && (hdrgm_xmp.is_none() || video_len != 0 || padding != 0)
+    {
+        return Err(GainMapError::Mpf(
+            "primary entry does not describe the primary image",
+        ));
+    }
     let gain_map = trailing.start + padding..map_end;
     let expected_offset = gain_map.start.checked_sub(mpf.base);
     if expected_offset != Some(e1_offset as usize) || e1_size as usize != gain_map.len() {
@@ -433,7 +445,7 @@ fn directory_padding(primary_xmp: &str, trailing: usize) -> Result<usize, GainMa
             "second item is not a JPEG gain map",
         ));
     }
-    if map.padding.is_some() {
+    if map.padding.is_some_and(|p| p != 0) {
         return Err(GainMapError::Directory("padding on the gain-map item"));
     }
     let length = map
@@ -886,7 +898,12 @@ pub mod fixture {
     /// MPF index inserted after SOI, followed by `padding` zero bytes and
     /// the gain-map image `map_image` (from [`gain_map`]).
     pub fn ultra_hdr(primary: &[u8], map_image: &[u8], padding: usize) -> Vec<u8> {
-        ultra_hdr_with_video(primary, map_image, padding, None)
+        ultra_hdr_with_directory(primary, map_image, padding, "", None)
+    }
+
+    /// Ultra HDR with an explicit zero padding attribute on the gain-map item.
+    pub fn ultra_hdr_with_zero_map_padding(primary: &[u8], map_image: &[u8]) -> Vec<u8> {
+        ultra_hdr_with_directory(primary, map_image, 0, " Item:Padding=\"0\"", None)
     }
 
     /// Ultra HDR motion photo: [`ultra_hdr`] with Motion Photo XMP, a third
@@ -897,13 +914,14 @@ pub mod fixture {
         padding: usize,
         video: &[u8],
     ) -> Vec<u8> {
-        ultra_hdr_with_video(primary, map_image, padding, Some(video))
+        ultra_hdr_with_directory(primary, map_image, padding, "", Some(video))
     }
 
-    fn ultra_hdr_with_video(
+    fn ultra_hdr_with_directory(
         primary: &[u8],
         map_image: &[u8],
         padding: usize,
+        map_padding: &str,
         video: Option<&[u8]>,
     ) -> Vec<u8> {
         let pad = if padding > 0 {
@@ -931,7 +949,7 @@ pub mod fixture {
             &format!(
                 "<Container:Directory><rdf:Seq>\
                  <rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"Primary\" Item:Mime=\"image/jpeg\"{pad}/></rdf:li>\
-                 <rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"{}\"/></rdf:li>\
+                 <rdf:li rdf:parseType=\"Resource\"><Container:Item Item:Semantic=\"GainMap\" Item:Mime=\"image/jpeg\" Item:Length=\"{}\"{map_padding}/></rdf:li>\
                  {video_item}</rdf:Seq></Container:Directory>",
                 map_image.len()
             ),
@@ -1197,6 +1215,40 @@ mod tests {
         let mut m = minimal_jpeg(&[(0xE1, crate::motion::fixture::xmp(video.len(), None))]);
         m.extend_from_slice(&video);
         assert_eq!(check(&m), Err(GainMapError::NotUltraHdr));
+    }
+
+    #[test]
+    fn short_primary_size_requires_a_complete_contiguous_xmp_gain_map() {
+        let primary = minimal_jpeg(&[]);
+        let map = gain_map(&minimal_jpeg(&[]), PARAMS);
+        let iso_map = with_iso(&minimal_jpeg(&[]), &iso_body(false));
+        let mut map_with_tail = map.clone();
+        map_with_tail.push(0);
+
+        for (mut data, expected) in [
+            (
+                ultra_hdr_iso(&primary, &iso_map, false),
+                GainMapError::Mpf("primary entry does not describe the primary image"),
+            ),
+            (
+                ultra_hdr(&primary, &map, 1),
+                GainMapError::Mpf("primary entry does not describe the primary image"),
+            ),
+            (
+                fixture::ultra_hdr_motion(&primary, &map, 0, &crate::motion::fixture::mp4()),
+                GainMapError::Mpf("primary entry does not describe the primary image"),
+            ),
+            (
+                ultra_hdr(&primary, &map_with_tail, 0),
+                GainMapError::Image("data after the gain map"),
+            ),
+        ] {
+            let inv = JpegInventory::parse(&data).expect("primary JPEG");
+            let (mpf, _) = mpf_index(&data, &inv).expect("MPF index");
+            let short = u32::try_from(inv.eoi_end - 1).expect("small fixture");
+            write_u32(&mut data, mpf.entries + 4, short, mpf.little_endian).expect("entry");
+            assert_eq!(parse(&data, &inv), Err(expected));
+        }
     }
 
     #[test]

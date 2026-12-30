@@ -81,6 +81,13 @@ parameters in hdrgm XMP, ISO 21496-1, or both:
   2026-12-16 amendment (gain map item between the primary and the video;
   both parsers must agree on every range).
 
+An explicit zero padding value on the XMP gain-map item is treated as absent.
+For ordinary two-image files, an understated, nonzero MPF primary size is
+accepted only if the parsed end of the primary JPEG, the MPF gain-map offset
+and size, and the XMP directory locate the same complete gain-map JPEG. It
+must follow the primary immediately and end at EOF. The existing verified
+vivo layout has its own rules for accounting for the camera trailer.
+
 Everything else (at the time: multi-channel or per-channel maps, now covered
 by the RGB extension above; Adobe/Apple variants
 without this directory or ISO metadata, depth maps, extra MPF images,

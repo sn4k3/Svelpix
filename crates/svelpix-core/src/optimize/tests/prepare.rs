@@ -229,6 +229,113 @@ fn ultra_hdr() -> Vec<u8> {
     )
 }
 
+fn ultra_hdr_with_short_index() -> (Vec<u8>, gainmap::UltraHdr) {
+    let mut base = tagged_photo();
+    let xmp = JpegInventory::parse(&base)
+        .expect("JPEG")
+        .segments
+        .into_iter()
+        .find(|s| s.kind == SegmentKind::Xmp)
+        .expect("standalone XMP");
+    // The gain-map fixture supplies the single XMP packet for the primary.
+    base.drain(xmp.range);
+    let base = fixture::with_iso(&base, &[0; 4]);
+    let map = fixture::with_iso(
+        &fixture::gain_map(&source_jpeg(85), fixture::PARAMS),
+        &fixture::iso_body(false),
+    );
+    let mut data = fixture::ultra_hdr_with_zero_map_padding(&base, &map);
+    let inv = JpegInventory::parse(&data).expect("JPEG");
+    let hdr = gainmap::parse(&data, &inv).expect("valid with explicit zero map padding");
+    let short = u32::try_from(inv.eoi_end - 13).expect("small fixture");
+    data[hdr.mpf.entries + 4..hdr.mpf.entries + 8].copy_from_slice(&short.to_le_bytes());
+    (data, hdr)
+}
+
+#[test]
+fn short_primary_index_can_be_repaired_or_discarded() {
+    let (src, before) = ultra_hdr_with_short_index();
+    let src_inv = JpegInventory::parse(&src).expect("JPEG");
+    assert!(
+        gainmap::parse(&src, &src_inv)
+            .expect("HDR")
+            .stale_primary_size
+    );
+
+    let kept = optimized(run_with(&src, &policy(false, false)));
+    let inv = JpegInventory::parse(&kept.bytes).expect("JPEG");
+    let after = gainmap::parse(&kept.bytes, &inv).expect("valid Ultra HDR output");
+    assert!(!after.stale_primary_size);
+    assert_eq!(after.gain_map, inv.eoi_end..kept.bytes.len());
+    assert_eq!(src[before.gain_map], kept.bytes[after.gain_map]);
+
+    let sdr = optimized(run_with(&src, &policy(false, true)));
+    let inv = JpegInventory::parse(&sdr.bytes).expect("JPEG");
+    assert!(inv.trailing.is_empty());
+    assert!(!inspect(&sdr.bytes, &Default::default()).hdr_detected);
+    assert_eq!(inv.icc_profile(&sdr.bytes), src_inv.icc_profile(&src));
+    for kind in [SegmentKind::Exif, SegmentKind::Iptc, SegmentKind::Comment] {
+        let original = src_inv
+            .segments
+            .iter()
+            .find(|s| s.kind == kind)
+            .expect("source tag");
+        let payload = &src[original.payload.clone()];
+        assert!(
+            inv.segments
+                .iter()
+                .any(|s| { s.kind == kind && &sdr.bytes[s.payload.clone()] == payload }),
+            "{kind:?} must survive byte for byte"
+        );
+        if kind == SegmentKind::Exif {
+            assert_eq!(svelpix_container::exif::orientation(&payload[6..]), Some(6));
+        }
+    }
+}
+
+#[test]
+fn short_primary_index_does_not_allow_inconsistent_gain_maps() {
+    let (src, hdr) = ultra_hdr_with_short_index();
+    let edit_entry = |offset, value: usize| {
+        let mut data = src.clone();
+        let at = hdr.mpf.entries + offset;
+        data[at..at + 4]
+            .copy_from_slice(&u32::try_from(value).expect("small fixture").to_le_bytes());
+        data
+    };
+    let mut padded = src.clone();
+    let attr = b"Item:Padding=\"0\"";
+    let at = padded
+        .windows(attr.len())
+        .position(|w| w == attr)
+        .expect("map padding");
+    padded[at + attr.len() - 2] = b'1';
+    let mut trailing = src.clone();
+    trailing.push(0);
+
+    for (name, data) in [
+        (
+            "bad MPF offset",
+            edit_entry(24, hdr.gain_map.start - hdr.mpf.base + 1),
+        ),
+        ("bad MPF length", edit_entry(20, hdr.gain_map.len() - 1)),
+        (
+            "overstated primary size",
+            edit_entry(4, hdr.gain_map.start + 1),
+        ),
+        ("nonzero map padding", padded),
+        ("extra trailing data", trailing),
+    ] {
+        for discard in [false, true] {
+            assert!(
+                matches!(run_with(&data, &policy(false, discard)),
+                    OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedHdrVariant),
+                "{name}, discard HDR: {discard}"
+            );
+        }
+    }
+}
+
 #[test]
 fn discarding_hdr_writes_a_plain_sdr_jpeg() {
     let src = ultra_hdr();

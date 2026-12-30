@@ -725,7 +725,12 @@ Skips are a safety feature, not errors. Common reasons:
   gain map is kept byte-for-byte, and the HDR result must pass the same
   quality check. Files from Google's reference encoder (libultrahdr) were
   tested. The app supports gray and RGB gain maps with shared parameters,
-  plus RGB maps with per-channel ISO parameters. The tested vivo X200 Ultra
+  plus RGB maps with per-channel ISO parameters. If an Ultra HDR JPEG records
+  a main image size that is too small, the app can still make an HDR or SDR
+  copy when the index and photo metadata both locate a complete gain map
+  immediately after the main image, with nothing left over. A zero padding
+  value on the gain map is accepted. Missing HDR data, conflicting locations
+  or unsupported HDR layouts can still cause a skip. The tested vivo X200 Ultra
   layout keeps its RGB gain map, camera settings, QTI records and camera
   album trailer. The app corrects the MPF image size and offset on the copy.
   Photos from that camera without a gain map (such as 200 MP shots) keep the
