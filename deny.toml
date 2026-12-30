@@ -16,9 +16,7 @@ targets = [
 
 [advisories]
 # Fail on vulnerabilities and unmaintained/unsound notices unless reviewed.
-ignore = [
-    { id = "RUSTSEC-2026-0724", reason = "The pinned gpui-kit 1.1.0 Linux backend (ashpd and accesskit_unix) and ksni require zbus 5.x. No patched 5.x release exists, and the 6.x copy is patched at 6.9.0. Remove this exception once GPUI's Linux dependencies move to patched zbus and ksni no longer requires the affected line." },
-]
+ignore = []
 
 [licenses]
 # Permissive licenses accepted without per-crate review.

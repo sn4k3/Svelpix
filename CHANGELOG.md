@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - Optimize Ultra HDR JPEGs with an understated main-image size when the HDR data can be verified. Copies can keep HDR with a corrected index or use SDR only.
+- Update the Linux `zbus` and `zvariant` dependencies to address RUSTSEC-2026-0740 and RUSTSEC-2026-0741, and remove the resolved RUSTSEC-2026-0724 audit exception.
 
 ## [1.2.0] - 2026-12-28
 
