@@ -571,6 +571,26 @@ fn an_icon_shows_the_whole_vector_after_the_size_rules() {
     }
 }
 
+/// Found by fuzzing: sizing the layer of an enormous shape overflowed.
+#[test]
+fn an_enormous_shape_in_a_layer_does_not_overflow() {
+    let data = square(concat!(
+        "<marker id=\"m\" markerWidth=\"3\" markerHeight=\"8\">",
+        "<path d=\"M0 0L3 322222222222222222222\"/></marker>",
+        "<filter id=\"f\"><feGaussianBlur stdDeviation=\"2\"/></filter>",
+        "<g filter=\"url(#f)\"><polyline marker-end=\"url(#m)\" stroke=\"#000\" ",
+        "points=\"1,1 5,5 9,1\"/></g>",
+    ));
+    if let ExportOutcome::Skipped(skipped) = convert(&data, &png_options()) {
+        assert_eq!(
+            skipped.reason,
+            ReasonCode::ResourceLimit,
+            "{}",
+            skipped.detail
+        );
+    }
+}
+
 #[test]
 fn transparency_needs_a_background_where_the_target_has_none() {
     let data = square(HALVES);

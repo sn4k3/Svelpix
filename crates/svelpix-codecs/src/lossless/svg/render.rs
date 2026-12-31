@@ -450,7 +450,11 @@ fn covered(rect: tiny_skia::Rect, transform: tiny_skia::Transform, canvas: (u32,
         let limit = limit as f32;
         (high.clamp(0., limit) - low.clamp(0., limit)).ceil() as u64 + 1
     };
-    side(rect.left(), rect.right(), canvas.0) * side(rect.top(), rect.bottom(), canvas.1)
+    side(rect.left(), rect.right(), canvas.0).saturating_mul(side(
+        rect.top(),
+        rect.bottom(),
+        canvas.1,
+    ))
 }
 
 impl Cost {
@@ -522,13 +526,17 @@ impl Cost {
             covered(bounds, transform, canvas)
         } else {
             // A filtered layer may reach two canvases past each side.
-            let limit = u64::from(canvas.0) * u64::from(canvas.1) * 25;
+            let limit = (u64::from(canvas.0) * u64::from(canvas.1)).saturating_mul(25);
             bounds.transform(transform).map_or(limit, |r| {
                 ((f64::from(r.width()).ceil() * f64::from(r.height()).ceil()) as u64).min(limit)
             })
         };
         let size = bounds.transform(transform).map_or(canvas, |r| {
-            let side = |v: f32, limit: u32| (v.ceil() as u32 + 4).min(limit.saturating_mul(5));
+            let side = |v: f32, limit: u32| {
+                (v.ceil() as u32)
+                    .saturating_add(4)
+                    .min(limit.saturating_mul(5))
+            };
             (side(r.width(), canvas.0), side(r.height(), canvas.1))
         });
         let bytes = area.saturating_mul(4);
@@ -540,7 +548,7 @@ impl Cost {
                 .to_rect()
                 .transform(transform)
                 .map_or(area, |r| {
-                    let limit = u64::from(canvas.0) * u64::from(canvas.1) * 25;
+                    let limit = (u64::from(canvas.0) * u64::from(canvas.1)).saturating_mul(25);
                     ((f64::from(r.width()).ceil() * f64::from(r.height()).ceil()) as u64).min(limit)
                 });
             for node in filter.nodes() {
