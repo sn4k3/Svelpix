@@ -1,9 +1,43 @@
 # Fuzzing
 
-Status: **short libFuzzer runs of the targets below, no findings.** This records
+Status: **short libFuzzer runs of the targets below; one finding, fixed.** This records
 what was run and what it found. It is not a claim that the parsers are free of
 defects. Targets and their purpose are listed in
 [fuzz/README.md](../fuzz/README.md).
+
+## Campaign 2026-12-31: added formats
+
+A copy of the branch that adds SVG, ICO, TGA, QOI, Netpbm, AVIF transparency
+and multi-page TIFF, in a `rust:1.100.1-trixie` container on Docker Desktop
+(kernel `6.18.58.1-microsoft-standard-WSL2`), with `rustc 1.103.0-nightly
+(528ecff3e 2026-12-30)`, `cargo-fuzz 0.13.2`, gcc 14.2.0 and clang 19.1.7,
+AddressSanitizer and debug assertions on. The `rust:1.100.1-bookworm` image
+does not work on this kernel: the AddressSanitizer of its compilers loops
+during the native builds.
+
+The seven targets ran at the same time, one worker each, with
+`-rss_limit_mb=2048 -timeout=30 -max_len=65536`: 600 seconds for `svg`, `ico`,
+`avif_alpha` and `tiff_pages` and 300 seconds for `tga`, `qoi` and `pnm`, from
+small generated seeds.
+
+| Target | Executions | Cov (edges) | Ft (features) | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| `svg` (run again after the fix) | 280,214 | 22,199 | 79,832 | 576 MB |
+| `ico` | 20,280,169 | 1,178 | 1,783 | 516 MB |
+| `avif_alpha` | 2,140,977 | 25,082 | 81,857 | 492 MB |
+| `tiff_pages` | 1,337,763 | 4,180 | 17,040 | 362 MB |
+| `tga` | 12,248,675 | 490 | 782 | 495 MB |
+| `qoi` | 9,904,701 | 304 | 859 | 474 MB |
+| `pnm` | 14,094,015 | 927 | 2,381 | 502 MB |
+
+**Finding.** After about 524,000 inputs `svg` panicked on an integer overflow
+while Svelpix estimated what drawing a filtered group would cost: a shape with
+an enormous coordinate. A release build would have wrapped and underestimated
+the cost. The arithmetic now saturates
+(`an_enormous_shape_in_a_layer_does_not_overflow` in
+`svelpix-core/tests/svg.rs`), the crashing input passes, and the second `svg`
+run found nothing. No other crash, timeout or out-of-memory. These runs are
+short, and the C libraries behind some codecs have no coverage instrumentation.
 
 ## Campaign 2026-12-21
 
