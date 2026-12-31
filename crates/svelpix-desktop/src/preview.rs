@@ -409,7 +409,12 @@ fn any_picture(path: &Path) -> Option<PreviewImage> {
     // These are only shown through the engine's own checks.
     if matches!(
         reader.format(),
-        Some(image::ImageFormat::Tga | image::ImageFormat::Pnm | image::ImageFormat::Qoi)
+        Some(
+            image::ImageFormat::Ico
+                | image::ImageFormat::Tga
+                | image::ImageFormat::Pnm
+                | image::ImageFormat::Qoi
+        )
     ) {
         return None;
     }
@@ -806,6 +811,28 @@ mod tests {
                     .all(|pixel| *pixel == [10, 20, 170, 255])
             );
         }
+    }
+
+    #[test]
+    fn an_icon_the_engine_refuses_is_not_shown_by_the_plain_decoder() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let picture = image::RgbaImage::from_pixel(16, 16, image::Rgba([200, 0, 0, 255]));
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        picture
+            .write_to(&mut bytes, image::ImageFormat::Png)
+            .expect("PNG");
+        let entry = bytes.into_inner();
+        let mut icon = vec![0, 0, 1, 0, 1, 0, 16, 16, 0, 0, 1, 0, 32, 0];
+        icon.extend((entry.len() as u32).to_le_bytes());
+        icon.extend(22_u32.to_le_bytes());
+        icon.extend(&entry);
+        let path = dir.path().join("icon.ico");
+        std::fs::write(&path, &icon).expect("write");
+        assert!(thumbnail(&path, "", "").is_ok());
+        // Data after the last entry: the engine refuses the file.
+        icon.extend(b"hidden");
+        std::fs::write(&path, &icon).expect("write");
+        assert!(thumbnail(&path, "", "").is_err());
     }
 
     #[test]

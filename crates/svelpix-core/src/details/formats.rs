@@ -454,7 +454,8 @@ pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
             number(document.page_info().len() as u32),
         ));
         found.size = document.page_info().next().map(|(size, _)| size);
-        for (index, (_, method)) in document.page_info().enumerate() {
+        // The report is not virtualized, so a long scan lists its first pages.
+        for (index, (_, method)) in document.page_info().take(64).enumerate() {
             let method = match exif::compression(method) {
                 Some("Uncompressed") => key("inspect-uncompressed"),
                 Some(name) => raw(name),
