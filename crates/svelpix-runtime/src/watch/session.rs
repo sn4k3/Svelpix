@@ -2,9 +2,12 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
+
+use svelpix_core::{OptimizationPolicy, ReasonCode, sniff_format};
 
 use super::{WatchConfig, is_directory, path_under};
 use crate::history::{HistoryError, unix_now};
@@ -20,9 +23,18 @@ pub struct WatchSession {
     processed: HashSet<String>,
     outputs: Arc<HashMap<String, String>>,
     sources: Arc<crate::originals::KnownSources>,
+    ignore_disabled: bool,
 }
 
 impl WatchSession {
+    /// Treat a file of a switched-off format as if it had not arrived: no
+    /// result, no history record and nothing remembered about it.
+    #[must_use]
+    pub fn ignoring_disabled_formats(mut self) -> Self {
+        self.ignore_disabled = true;
+        self
+    }
+
     /// With `folder`, only sources handled in that folder count as processed:
     /// another folder can use other settings for the same image.
     pub fn from_history(
@@ -80,6 +92,7 @@ impl WatchSession {
             processed,
             outputs: Arc::new(outputs),
             sources: Arc::new(sources),
+            ignore_disabled: false,
         }
     }
 
@@ -90,8 +103,12 @@ impl WatchSession {
         control: &BatchControl,
         on_result: &(dyn Fn(&FileResult) + Sync),
     ) -> Vec<FileResult> {
+        let ignore_disabled = self.ignore_disabled;
+        let policy = &request.policy;
         request.files.retain(|file| {
-            if control.cancel.load(Ordering::Relaxed) {
+            if control.cancel.load(Ordering::Relaxed)
+                || (ignore_disabled && oversized_and_disabled(&file.path, policy))
+            {
                 return false;
             }
             File::open(&file.path)
@@ -109,7 +126,10 @@ impl WatchSession {
         request.known_sources = Arc::clone(&self.sources);
         let results = Mutex::new(Vec::new());
         crate::run_batch(&request, control, &|event| {
-            if let BatchEvent::Finished(result) = event {
+            // The batch detects the format from the bytes it would process.
+            if let BatchEvent::Finished(result) = event
+                && !(ignore_disabled && result.reason == Some(ReasonCode::FormatDisabled))
+            {
                 on_result(&result);
                 if let Ok(mut results) = results.lock() {
                     results.push(*result);
@@ -157,6 +177,23 @@ impl WatchSession {
         }
         Ok(())
     }
+}
+
+/// The batch skips a file over the size limit without reading it. Its start
+/// still shows most formats, so a switched-off one is not reported for its size.
+fn oversized_and_disabled(path: &Path, policy: &OptimizationPolicy) -> bool {
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    if !file
+        .metadata()
+        .is_ok_and(|meta| meta.len() > policy.limits.max_file_bytes)
+    {
+        return false;
+    }
+    let mut head = Vec::new();
+    file.take(64 * 1024).read_to_end(&mut head).is_ok()
+        && !policy.formats.enabled(sniff_format(&head))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

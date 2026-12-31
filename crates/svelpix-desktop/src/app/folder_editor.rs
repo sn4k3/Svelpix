@@ -3,9 +3,13 @@
 
 use super::backups;
 use super::copy_options::{CopiesOf, CopyOptions};
+use super::preferences::alphabetical_formats;
 use super::profiles::Editor;
 use super::*;
+use gpui_kit::component::alert::Alert;
+use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::radio::{Radio, RadioGroup};
+use svelpix_core::ImageFormat;
 use svelpix_runtime::BackupMode;
 use svelpix_runtime::naming;
 use svelpix_runtime::request::ProfileChoice;
@@ -221,6 +225,96 @@ impl SvelpixApp {
         })
     }
 
+    fn folder_formats(&self, folder: &WatchedFolder, cx: &Context<Self>) -> gpui_kit::Div {
+        let theme = cx.theme();
+        let formats = alphabetical_formats()
+            .into_iter()
+            .filter(|format| format.supports_optimization());
+        let bulk_button = |key: &'static str, checked| {
+            Button::new(key)
+                .small()
+                .outline()
+                .label(self.t(key))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    let app_formats = this.settings.formats;
+                    if let Some(editor) = this.folder_editor_mut() {
+                        for format in ImageFormat::SWITCHABLE {
+                            if app_formats.enabled(format) && format.supports_optimization() {
+                                editor.draft.formats.set(format, checked);
+                            }
+                        }
+                        cx.notify();
+                    }
+                }))
+        };
+        v_flex()
+            .gap_2()
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(self.t("settings-section-formats")),
+            )
+            .child(
+                h_flex()
+                    .gap_2()
+                    .flex_wrap()
+                    .child(bulk_button("watch-formats-all", true))
+                    .child(bulk_button("watch-formats-none", false)),
+            )
+            .child(
+                h_flex()
+                    .items_start()
+                    .flex_wrap()
+                    .gap_x_4()
+                    .gap_y_3()
+                    .children(formats.map(|format| {
+                        let key = format!("settings-format-{}", format.id());
+                        let label = self.t(&key);
+                        let available = self.settings.formats.enabled(format);
+                        let hint = self.t("watch-format-disabled");
+                        let accessible = if available {
+                            label.clone()
+                        } else {
+                            format!("{label}. {hint}").into()
+                        };
+                        let checkbox =
+                            Checkbox::new(ElementId::from(format!("watch-{}", format.id())))
+                                .small()
+                                .label(label.clone())
+                                .checked(available && folder.formats.enabled(format))
+                                .disabled(!available)
+                                .accessibility_label(accessible)
+                                .on_change(cx.listener(move |this, checked: &bool, _, cx| {
+                                    if let Some(editor) = this.folder_editor_mut() {
+                                        editor.draft.formats.set(format, *checked);
+                                        cx.notify();
+                                    }
+                                }));
+                        v_flex()
+                            .w(rems(9.))
+                            .gap_1()
+                            .text_sm()
+                            .child(
+                                h_flex()
+                                    .gap_1()
+                                    .child(checkbox)
+                                    .child(self.info_hint(&key, label)),
+                            )
+                            .when(!available, |el| {
+                                el.child(div().text_color(theme.muted_foreground).child(hint))
+                            })
+                    })),
+            )
+            .when(!self.settings.watched_has_formats(folder), |el| {
+                el.child(
+                    Alert::new("watch-formats-empty", self.t("watch-formats-empty"))
+                        .icon(IconName::TriangleAlert)
+                        .small(),
+                )
+            })
+    }
+
     /// Replace the originals, with what happens to them, or the output folder.
     fn folder_output(&self, folder: &WatchedFolder, cx: &Context<Self>) -> gpui_kit::Div {
         let theme = cx.theme();
@@ -321,6 +415,15 @@ impl SvelpixApp {
                     muted(self.t("watch-replace-no-backup")).text_color(theme.danger)
                 }
             })
+            .when(
+                mode == BackupMode::None
+                    && [ImageFormat::Svg, ImageFormat::Ico]
+                        .into_iter()
+                        .any(|format| {
+                            folder.formats.enabled(format) && self.settings.formats.enabled(format)
+                        }),
+                |el| el.child(muted(self.t("watch-source-no-backup")).text_color(theme.danger)),
+            )
     }
 
     pub(super) fn render_folder_editor(
@@ -407,6 +510,8 @@ impl SvelpixApp {
             .flex_1()
             .min_w(rems(20.))
             .gap_3()
+            .child(self.folder_formats(folder, cx))
+            .child(div().h(px(1.)).bg(theme.border))
             .child(switch_row(
                 self.t("watch-recursive"),
                 Switch::new("watch-recursive")

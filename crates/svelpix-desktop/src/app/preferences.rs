@@ -23,8 +23,8 @@ fn next_scale(current: u16, direction: i8) -> u16 {
 
 /// The format switches sorted by format name (names are the same in every
 /// language).
-fn alphabetical_formats() -> [svelpix_core::ImageFormat; svelpix_core::ImageFormat::SWITCHABLE.len()]
-{
+pub(super) fn alphabetical_formats()
+-> [svelpix_core::ImageFormat; svelpix_core::ImageFormat::SWITCHABLE.len()] {
     let mut formats = svelpix_core::ImageFormat::SWITCHABLE;
     formats.sort_by_key(|format| format.name());
     formats

@@ -317,6 +317,8 @@ impl ConvertSettings {
 pub struct WatchedFolder {
     pub path: PathBuf,
     pub enabled: bool,
+    /// Folder choices are independent of the app-wide format switches.
+    pub formats: FormatSet,
     pub recursive: bool,
     /// Also process images already there when watching starts.
     pub initial_scan: bool,
@@ -710,11 +712,23 @@ impl Settings {
         }
     }
 
+    /// Whether this folder can optimize any of its selected formats.
+    pub fn watched_has_formats(&self, folder: &WatchedFolder) -> bool {
+        svelpix_core::ImageFormat::SWITCHABLE
+            .into_iter()
+            .any(|format| {
+                self.formats.enabled(format)
+                    && folder.formats.enabled(format)
+                    && format.supports_optimization()
+            })
+    }
+
     /// A new watched folder, starting with the current Optimize settings.
     pub fn watched_folder(&self, path: PathBuf) -> WatchedFolder {
         WatchedFolder {
             path,
             enabled: true,
+            formats: FormatSet::default(),
             recursive: true,
             initial_scan: false,
             output_dir: None,
@@ -1592,6 +1606,10 @@ mod tests {
         settings.watched_folders = vec![
             WatchedFolder {
                 output_dir: Some(dir.path().join("Optimized")),
+                formats: FormatSet {
+                    jpeg: false,
+                    ..FormatSet::default()
+                },
                 replace_originals: true,
                 backup_mode: BackupMode::Trash,
                 backup_folder: Some(dir.path().join("Photo backups")),
@@ -1628,6 +1646,31 @@ mod tests {
         // A profile that is gone falls back to the built-in selection.
         settings.sanitize();
         assert_eq!(choice(&settings), ProfileChoice::Builtin(Profile::Balanced));
+    }
+
+    #[test]
+    fn watched_formats_default_on_for_old_files_and_missing_formats() {
+        let (settings, warning) = parse(
+            "[[watched_folders]]\npath = 'old'\n\
+             [[watched_folders]]\npath = 'edited'\n\
+             [watched_folders.formats]\njpeg = false\nfuture_format = false",
+        );
+        assert!(warning.is_none());
+        assert_eq!(settings.watched_folders[0].formats, FormatSet::default());
+        assert_eq!(
+            settings.watched_folders[1].formats,
+            FormatSet {
+                jpeg: false,
+                ..FormatSet::default()
+            }
+        );
+
+        let mut folder = settings.watched_folder("new".into());
+        assert!(settings.watched_has_formats(&folder));
+        for format in svelpix_core::ImageFormat::SWITCHABLE {
+            folder.formats.set(format, false);
+        }
+        assert!(!settings.watched_has_formats(&folder));
     }
 
     #[test]

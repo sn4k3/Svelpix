@@ -231,6 +231,130 @@ fn watched_copies_skip_sources_in_private_history() {
     assert_eq!(without_history.len(), 1);
 }
 
+#[test]
+fn watched_format_exclusions_use_content_and_leave_originals_and_history_alone() {
+    use svelpix_core::ImageFormat::{Jpeg, Png};
+    use svelpix_runtime::watch::{WatchOutput, WatchSession};
+
+    let dir = tempfile::tempdir().expect("tmp");
+    let root = svelpix_runtime::paths::resolve(dir.path()).expect("root");
+    let path = root.join("photo.png");
+    let photo = jpeg(100);
+    std::fs::write(&path, &photo).expect("photo");
+
+    let mut settings = svelpix_runtime::Settings::default();
+    let mut folder = settings.watched_folder(root.clone());
+    folder.replace_originals = true;
+    folder.formats.set(Jpeg, false);
+
+    let in_place = Arc::new(svelpix_runtime::InPlace {
+        journal: svelpix_runtime::Journal::open(&root.join("journal.sqlite3")).expect("journal"),
+        backup_dir: Some(root.join("backups")),
+    });
+    let mut session = WatchSession::replacing(None, &in_place.journal, true, &root)
+        .expect("watch session")
+        .ignoring_disabled_formats();
+    let request = |settings: &svelpix_runtime::Settings,
+                   folder: &svelpix_runtime::settings::WatchedFolder| {
+        let mut req = settings
+            .watched_request(folder, WatchOutput::Replace)
+            .expect("request");
+        req.in_place = Some(Arc::clone(&in_place));
+        req.files.push(svelpix_runtime::DiscoveredFile {
+            path: path.clone(),
+            relative: "photo.png".into(),
+        });
+        req
+    };
+    let mut run = |settings: &svelpix_runtime::Settings,
+                   folder: &svelpix_runtime::settings::WatchedFolder| {
+        session.run(request(settings, folder), &BatchControl::default(), &|_| {})
+    };
+
+    assert!(folder.formats.enabled(Png));
+    let excluded = run(&settings, &folder);
+    assert!(excluded.is_empty());
+    assert_eq!(std::fs::read(&path).expect("original"), photo);
+    assert!(
+        in_place
+            .journal
+            .list(1)
+            .expect("journal entries")
+            .is_empty()
+    );
+    assert!(!root.join("backups").exists());
+    let mut history = History::open_in_memory().expect("history");
+    WatchSession::record(
+        &mut history,
+        &RunContext {
+            interface: "desktop",
+            profile: settings.selected_profile(),
+            privacy_mode: false,
+        },
+        &excluded,
+        None,
+    )
+    .expect("record");
+    assert!(history.recent(1).expect("recent").is_empty());
+
+    folder.formats.set(Jpeg, true);
+    settings.formats.set(Jpeg, false);
+    assert!(run(&settings, &folder).is_empty());
+    assert_eq!(std::fs::read(&path).expect("original"), photo);
+    assert!(
+        in_place
+            .journal
+            .list(1)
+            .expect("journal entries")
+            .is_empty()
+    );
+
+    // With nothing ticked the folder takes no file at all.
+    settings.formats.set(Jpeg, true);
+    let mut nothing = folder.clone();
+    for format in svelpix_core::ImageFormat::SWITCHABLE {
+        nothing.formats.set(format, false);
+    }
+    assert!(run(&settings, &nothing).is_empty());
+    assert_eq!(std::fs::read(&path).expect("original"), photo);
+
+    // A file over the size limit is told apart by its start: not reported
+    // when its format is off, reported as too large when it is on.
+    for (ticked, expected) in [(false, None), (true, Some(ReasonCode::ResourceLimit))] {
+        folder.formats.set(Jpeg, ticked);
+        let mut req = request(&settings, &folder);
+        req.policy.limits.max_file_bytes = 16;
+        let results = WatchSession::default().ignoring_disabled_formats().run(
+            req,
+            &BatchControl::default(),
+            &|_| {},
+        );
+        assert_eq!(results.first().and_then(|result| result.reason), expected);
+    }
+
+    // A session that was not asked to ignore them, as on the command line,
+    // still reports a switched-off format.
+    folder.formats.set(Jpeg, false);
+    let reported = WatchSession::default().run(
+        request(&settings, &folder),
+        &BatchControl::default(),
+        &|_| {},
+    );
+    assert_eq!(
+        reported.first().and_then(|result| result.reason),
+        Some(ReasonCode::FormatDisabled)
+    );
+    assert_eq!(std::fs::read(&path).expect("original"), photo);
+    folder.formats.set(Jpeg, true);
+
+    // A later arrival can be considered as soon as both switches are on.
+    // PNG is still off, so an extension-based filter would miss this file.
+    folder.formats.set(Png, false);
+    let allowed = run(&settings, &folder);
+    assert_eq!(allowed.len(), 1);
+    assert_eq!(allowed[0].format, Jpeg);
+}
+
 /// Each result arrives as a changed file: taking it again would lose quality
 /// every time, so this must hold without a history or a comment in the file.
 #[test]

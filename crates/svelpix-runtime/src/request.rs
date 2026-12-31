@@ -297,8 +297,16 @@ impl Settings {
             WatchOutput::Folder(path) => (false, Some(path)),
             WatchOutput::Replace => (true, None),
         };
+        let mut formats = self.formats;
+        for format in svelpix_core::ImageFormat::SWITCHABLE {
+            formats.set(
+                format,
+                formats.enabled(format) && folder.formats.enabled(format),
+            );
+        }
         let settings = Self {
             replace_originals,
+            formats,
             copy_destination: CopyDestination::Folder,
             output_dir,
             active_custom: match folder.profile {

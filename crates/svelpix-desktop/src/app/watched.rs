@@ -356,6 +356,9 @@ fn optimize(
     ) else {
         return Completed::Results(Vec::new(), Outcome::default());
     };
+    if !settings.watched_has_formats(options) {
+        return Completed::Results(Vec::new(), Outcome::default());
+    }
     let (current, config) = match scope.config() {
         Ok(current) => current,
         Err(error) => return Completed::Wait(destination_key(error)),
@@ -418,6 +421,8 @@ fn optimize(
         }
         None => WatchSession::from_history(history.as_ref(), reoptimize, Some(folder)),
     };
+    // An unticked format is none of this folder's business.
+    session = session.ignoring_disabled_formats();
     let mut results = session.run(request, control, &|_| image_done());
     if let Some(in_place) = &in_place {
         if options.backup_mode == BackupMode::Trash {

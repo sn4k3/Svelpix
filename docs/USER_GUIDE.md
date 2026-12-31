@@ -105,14 +105,24 @@ select **Add folder…** again. Each folder has its own:
 - **Include subfolders** (on) and **Also process images already in the
   folder** (off),
 - optimization profile, resize, largest file size and name,
+- **Formats** checkboxes for the types of images it can optimize,
 - switches for metadata, location, HDR and the other Optimize options.
 
 A new folder starts with the current Optimize settings. Later changes in
-Optimize do not affect it. Formats, minimum savings, excluded names and the
-number of photos at once are shared with Optimize.
+Optimize do not affect it. Minimum savings, excluded names and the number of
+photos at once are shared with Optimize.
 
-Folders also pick up SVG and ICO files, which includes web assets and icons.
-Turn those formats off in **Settings** if a folder should leave them alone.
+All formats are selected by default, including for folders you already watch.
+Use **Select all** or **Clear all** to change the available checkboxes at once.
+Formats turned off in **Settings → Formats** are unavailable in every folder.
+Their folder choices take effect again when you turn them back on in Settings.
+Files are matched by their contents and excluded files stay out of history.
+A folder with no available format selected does nothing.
+
+Saving a format change applies to the next batch without rescanning the folder.
+Turning a format back on applies when files arrive or change. To pick up
+existing files, use **Also process images already in the folder** when watching
+starts. For command-line watching, use the existing `--disable-format` option.
 
 In the list, the switch turns one folder on or off. The open folder icon opens
 the watched folder and the folder with an arrow opens its output folder. A
@@ -132,7 +142,8 @@ default a verified backup is saved first, in the backup folder configured in
 Optimize. To use a different location for this watched folder, select
 **Back up to a folder** and click **Choose folder…**. The app creates a
 `svelpix-backups` subfolder there. You can send the backup to the trash
-instead, or keep none. Resize,
+instead, or keep none. If SVG or ICO is selected, the folder warns you that
+these source files may be rewritten without a backup. Resize,
 largest file size and name apply to copies only. Replaced images are not
 optimized again, and neither are originals you restore from a backup. Copies in
 the output folder the watched folder used before are left alone. See

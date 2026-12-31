@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Watched folder formats.** Choose which image formats each folder processes.
+  Files of an unticked format are left alone and stay out of history. Settings
+  can still turn a format off across the app; watched folders no longer list
+  those files as skipped.
 - **AVIF with transparency.** Convert to AVIF keeps transparency exactly (8-bit
   alpha, up to 35.6 megapixels), and Auto and Compare formats offer AVIF for
   transparent images. Optimizing a transparent AVIF keeps its alpha image byte
