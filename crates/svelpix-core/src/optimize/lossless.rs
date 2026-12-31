@@ -14,7 +14,7 @@ use svelpix_codecs::lossless::{
     heif::Heif,
     jxl::Jxl,
     png::{Apng, Png},
-    tiff::Tiff,
+    tiff::{Tiff, TiffDocument},
     webp::{AnimatedWebp, Webp},
 };
 
@@ -50,6 +50,7 @@ pub(super) enum Raster<'a> {
     AnimatedWebp(AnimatedWebp<'a>),
     Avif(Box<Avif<'a>>),
     Tiff(Tiff<'a>),
+    TiffPages(TiffDocument<'a>),
     Jxl(Box<Jxl<'a>>),
     Heif(Box<Heif<'a>>),
 }
@@ -66,7 +67,12 @@ impl<'a> Raster<'a> {
                 result => result.map(Self::Png),
             },
             ImageFormat::Gif => Gif::parse(data).map(Self::Gif),
-            ImageFormat::Tiff => Tiff::parse(data).map(Self::Tiff),
+            ImageFormat::Tiff => match Tiff::parse(data) {
+                Err(Error::Unsupported("multi-page TIFF")) => {
+                    TiffDocument::parse(data).map(Self::TiffPages)
+                }
+                result => result.map(Self::Tiff),
+            },
             ImageFormat::Webp => match Webp::parse(data) {
                 Err(Error::Unsupported("animated WebP")) => {
                     AnimatedWebp::parse(data).map(Self::AnimatedWebp)
@@ -99,6 +105,7 @@ impl<'a> Raster<'a> {
             Self::Png(p) => (p.width, p.height),
             Self::Apng(p) => p.dimensions,
             Self::Tiff(t) => t.dimensions,
+            Self::TiffPages(t) => t.page_info().next().map_or((0, 0), |(size, _)| size),
             Self::Webp(w) => w.dimensions,
             Self::AnimatedWebp(w) => w.dimensions,
             Self::Avif(avif) => avif.dimensions,
@@ -170,6 +177,10 @@ fn inspect_with_probe(
                         ReasonCode::ResourceLimit,
                         "pixel count exceeds limit".into(),
                     ))
+                } else if let Raster::TiffPages(tiff) = &raster {
+                    tiff.check_limits(limits.max_pixels, limits.memory_budget_bytes)
+                        .err()
+                        .map(|error| (reason(&error), error.to_string()))
                 } else if raster.animation_work(pixels) > PIXEL_LIMIT {
                     Some((
                         ReasonCode::ResourceLimit,
@@ -348,6 +359,7 @@ pub(super) fn optimize(
             ),
             Raster::Gif(gif) => gif.optimize(budget, policy.strip_metadata, stamp, cancelled),
             Raster::Tiff(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),
+            Raster::TiffPages(tiff) => tiff.optimize(budget, policy.strip_metadata, cancelled),
             Raster::Webp(webp) => {
                 webp.encode(&webp.decode()?, 100, exif_rewrite(policy.strip_metadata))
             }
@@ -367,7 +379,13 @@ pub(super) fn optimize(
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
-    accept(source, bytes, original.len() as u64, stamp, policy, cancel)
+    let original_bytes =
+        if inspection.format == ImageFormat::Tiff && TiffDocument::has_pages(source) {
+            copy.data.len()
+        } else {
+            original.len()
+        };
+    accept(source, bytes, original_bytes as u64, stamp, policy, cancel)
 }
 
 /// Validate a re-encoded `bytes` against `source` and accept it. `stamp` is
@@ -471,6 +489,7 @@ pub(crate) fn checks(
                 Err(Error::Unsupported("animated PNG"))
             ),
             ImageFormat::Webp => svelpix_codecs::lossless::webp::has_animation_flag(original),
+            ImageFormat::Tiff => TiffDocument::has_pages(original),
             _ => false,
         } {
         match crate::location::clean(original, policy, || {
@@ -553,6 +572,12 @@ pub(crate) fn checks(
                 .then(|| a.samples_equal(&b, budget, || cancel.load(Ordering::Relaxed)))
                 .transpose()?;
             Ok((exact, metadata, stamp))
+        }
+        (Raster::TiffPages(a), Raster::TiffPages(b)) => {
+            let metadata = a.metadata_equal(&b, policy.strip_metadata);
+            let exact =
+                metadata && a.samples_equal(&b, budget, || cancel.load(Ordering::Relaxed))?;
+            Ok((Some(exact), metadata, None))
         }
         (Raster::Tiff(a), Raster::Tiff(b)) => Ok((
             Some(a.dimensions == b.dimensions && a.decode(budget)? == b.decode(budget)?),

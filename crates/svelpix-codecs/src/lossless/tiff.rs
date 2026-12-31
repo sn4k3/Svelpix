@@ -11,6 +11,9 @@ use crate::resize::{Samples, from8, to8};
 use flate2::{Compression, write::ZlibEncoder};
 use tiff::decoder::{Decoder, Limits};
 
+mod pages;
+pub use pages::TiffDocument;
+
 const INVALID: Error = Error::Invalid("TIFF");
 const LAYOUT: Error = Error::Layout("unrelocatable TIFF metadata");
 const STORAGE: [u16; 9] = [259, 273, 278, 279, 317, 322, 323, 324, 325];
@@ -76,6 +79,23 @@ struct Layout {
 }
 
 impl Layout {
+    fn parse(data: &[u8]) -> Result<Self, Error> {
+        let header = data.first_chunk::<8>().ok_or(INVALID)?;
+        let order = match &header[..2] {
+            b"II" => Order::Little,
+            b"MM" => Order::Big,
+            _ => return Err(INVALID),
+        };
+        let big = match order.short(&header[2..])? {
+            42 => false,
+            // Offsets are 8 bytes wide.
+            43 if order.short(&header[4..])? == 8 && order.short(&header[6..])? == 0 => true,
+            43 => return Err(LAYOUT),
+            _ => return Err(INVALID),
+        };
+        Ok(Self { order, big })
+    }
+
     fn header_len(self) -> usize {
         if self.big { 16 } else { 8 }
     }
@@ -197,6 +217,15 @@ impl<'a> Reader<'a> {
         offset: usize,
         parent: u16,
     ) -> Result<(Directory<'a>, usize), Error> {
+        self.read_ifd(offset, parent, false)
+    }
+
+    fn read_ifd(
+        &mut self,
+        offset: usize,
+        parent: u16,
+        linked: bool,
+    ) -> Result<(Directory<'a>, usize), Error> {
         let order = self.order;
         let layout = Layout {
             order,
@@ -215,7 +244,7 @@ impl<'a> Reader<'a> {
         }
         let table = self.block(offset, head + n * size + tail)?;
         let next = usize_of(layout.offset(&table[head + n * size..])?)?;
-        if next != 0 && !self.conversion {
+        if next != 0 && !self.conversion && !linked {
             return Err(if parent == 0 {
                 Error::Unsupported("multi-page TIFF")
             } else {
@@ -380,20 +409,8 @@ impl<'a> Tiff<'a> {
     }
 
     fn parse_with_metadata(data: &'a [u8], conversion: bool) -> Result<Self, Error> {
-        let header = data.first_chunk::<8>().ok_or(INVALID)?;
-        let order = match &header[..2] {
-            b"II" => Order::Little,
-            b"MM" => Order::Big,
-            _ => return Err(INVALID),
-        };
-        let big = match order.short(&header[2..])? {
-            42 => false,
-            // Offsets are 8 bytes wide.
-            43 if order.short(&header[4..])? == 8 && order.short(&header[6..])? == 0 => true,
-            43 => return Err(LAYOUT),
-            _ => return Err(INVALID),
-        };
-        let layout = Layout { order, big };
+        let layout = Layout::parse(data)?;
+        let Layout { order, big } = layout;
         let mut reader = Reader {
             data,
             order,

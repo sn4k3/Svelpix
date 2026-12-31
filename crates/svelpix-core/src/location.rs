@@ -4,7 +4,9 @@
 //! rule and check applies to the cleaned file. The finished output is then
 //! read again on its own: one that still names a location is refused.
 
-use svelpix_codecs::lossless::{Block, Error, avif::Avif, gif, heif::Heif, jxl, png, webp};
+use svelpix_codecs::lossless::{
+    Block, Error, avif::Avif, gif, heif::Heif, jxl, png, tiff::TiffDocument, webp,
+};
 use svelpix_container::location;
 
 use crate::formats;
@@ -37,7 +39,7 @@ pub(crate) fn clean(
     if !policy.strip_location {
         return Ok(None);
     }
-    remove(data).map_err(|failure| {
+    remove_with_policy(data, Some(policy)).map_err(|failure| {
         let inspection = inspect();
         let capability = &inspection.capability;
         let failure = match capability.reason {
@@ -50,6 +52,13 @@ pub(crate) fn clean(
 
 /// `data` without its location, or `None` when it has none.
 pub(crate) fn remove(data: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
+    remove_with_policy(data, None)
+}
+
+fn remove_with_policy(
+    data: &[u8],
+    policy: Option<&OptimizationPolicy>,
+) -> Result<Option<Vec<u8>>, Failure> {
     let layout =
         |e: location::LocationError| (ReasonCode::UnsupportedMetadataLayout, e.to_string());
     let coded = |r: Result<Option<Vec<u8>>, Error>| {
@@ -57,6 +66,27 @@ pub(crate) fn remove(data: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
     };
     match sniff_format(data) {
         ImageFormat::Jpeg => location::jpeg(data).map_err(layout),
+        ImageFormat::Tiff if TiffDocument::has_pages(data) => coded((|| {
+            if policy.is_some_and(|p| data.len() as u64 > p.limits.max_file_bytes) {
+                return Err(Error::Resource("file too large"));
+            }
+            let tiff = TiffDocument::parse(data)?;
+            if let Some(policy) = policy {
+                tiff.check_limits(policy.limits.max_pixels, policy.limits.memory_budget_bytes)?;
+            }
+            tiff.remove_location(|tag, bytes| {
+                if bytes.len() as u64 > TEXT_LIMIT {
+                    return Err(Error::Resource("TIFF location metadata block too large"));
+                }
+                match tag {
+                    700 => location::xmp(bytes),
+                    33723 => location::iptc(bytes),
+                    34377 => location::photoshop(bytes),
+                    _ => return Err(Error::Layout("unknown TIFF metadata block")),
+                }
+                .map_err(|e| Error::Layout(e.0))
+            })
+        })()),
         ImageFormat::Tiff => {
             let mut out = data.to_vec();
             Ok(location::exif(&mut out).map_err(layout)?.then_some(out))

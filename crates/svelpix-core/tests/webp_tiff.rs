@@ -748,7 +748,7 @@ fn tiff_refuses_unsafe_layouts_and_malformed_inputs() {
     skipped(&dng, &policy(), ReasonCode::UnsupportedOperation);
     let mut pages = source.clone();
     pages[10 + 12 * usize::from(source[8])] = 8;
-    skipped(&pages, &policy(), ReasonCode::UnsupportedOperation);
+    skipped(&pages, &policy(), ReasonCode::UnsupportedMetadataLayout);
     // BigTIFF with no directory, or with 4-byte offsets.
     skipped(b"II+\0\x08\0\0\0", &policy(), ReasonCode::InvalidContainer);
     skipped(

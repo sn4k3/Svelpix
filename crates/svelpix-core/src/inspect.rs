@@ -271,6 +271,15 @@ pub struct Inspection {
 }
 
 impl Inspection {
+    /// The memory estimate for a multi-page TIFF, which may have a larger later page.
+    pub fn tiff_document_memory(&self, data: &[u8]) -> Option<u64> {
+        use svelpix_codecs::lossless::tiff::TiffDocument;
+        if self.format != ImageFormat::Tiff || !TiffDocument::has_pages(data) {
+            return None;
+        }
+        Some(TiffDocument::parse(data).ok()?.working_memory())
+    }
+
     /// Reserve the same working set in the batch scheduler and the codec gates.
     pub fn raster_memory(format: ImageFormat, width: u32, height: u32, bytes: u64) -> u64 {
         use crate::policy::{Profile, estimate_job_memory};
