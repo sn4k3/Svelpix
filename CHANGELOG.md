@@ -24,7 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **SVG and SVGZ.** Optimize removes editor leftovers, comments and white
   space and shortens numbers; copies are compared element by element and drawn
   before they are accepted. Convert draws them at a chosen size. Nothing outside
-  the file is read, and scripted files are not optimized.
+  the file is read, and scripted files are not optimized. Numbers in
+  `transform`, `viewBox` and position lists stay separated, as SVG 1.1
+  requires.
 - **ICO.** Lossless optimization that keeps every size, and **Convert** and
   `export --format ico` to create Windows icons. An SVG with no size set is
   drawn at 256 pixels for its icon, so it gets every size.

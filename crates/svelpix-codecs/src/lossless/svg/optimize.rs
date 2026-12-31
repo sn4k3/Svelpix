@@ -216,12 +216,14 @@ impl Svg {
         let value = attribute.value();
         let new = match attribute.name() {
             "d" => path(value, decimals),
-            "points" => list(value, decimals, false),
+            "points" => list(value, decimals, false, true),
             "x" | "y" | "x1" | "y1" | "x2" | "y2" | "cx" | "cy" | "fx" | "fy" | "dx" | "dy" => {
-                list(value, decimals, false)
+                list(value, decimals, false, false)
             }
-            "r" | "rx" | "ry" | "width" | "height" | "stroke-width" => list(value, decimals, true),
-            "viewBox" => list(value, None, false),
+            "r" | "rx" | "ry" | "width" | "height" | "stroke-width" => {
+                list(value, decimals, true, false)
+            }
+            "viewBox" => list(value, None, false, false),
             "transform" | "gradientTransform" | "patternTransform" => transform(value),
             _ => None,
         }?;
@@ -370,7 +372,8 @@ fn rounded(value: f64, decimals: i32) -> String {
     tidy(&format!("{value:.*}", decimals.max(0) as usize))
 }
 
-/// Numbers written one after another with as few separators as possible.
+/// Path data written with as few separators as possible. Other number lists
+/// may not be joined like this; see [`list`].
 #[derive(Default)]
 struct Joined {
     text: String,
@@ -397,10 +400,13 @@ impl Joined {
     }
 }
 
-/// A list of numbers, each with an optional unit. `size` keeps a value that
-/// rounding would turn into nothing.
-fn list(value: &str, decimals: Option<i32>, size: bool) -> Option<String> {
-    let mut out = Joined::default();
+/// A list of numbers, each with an optional unit, one space apart: SVG 1.1
+/// requires a separator. Only in `points` may the negative second number of a
+/// pair follow the first directly. `size` keeps a value that rounding would
+/// turn into nothing.
+fn list(value: &str, decimals: Option<i32>, size: bool, points: bool) -> Option<String> {
+    let mut out = String::new();
+    let mut second = false;
     let mut rest = value.trim_matches([' ', '\t', '\r', '\n']);
     while !rest.is_empty() {
         let length = number_length(rest.as_bytes())?;
@@ -423,18 +429,19 @@ fn list(value: &str, decimals: Option<i32>, size: bool) -> Option<String> {
             }
             _ => exact,
         };
-        out.number(&short);
-        if !unit.is_empty() {
-            out.text.push_str(unit);
-            out.pointed = false;
+        if !out.is_empty() && !(points && second && short.starts_with('-')) {
+            out.push(' ');
         }
+        out.push_str(&short);
+        out.push_str(unit);
+        second = !second;
         rest = after.trim_start_matches([' ', '\t', '\r', '\n']);
         rest = rest
             .strip_prefix(',')
             .unwrap_or(rest)
             .trim_start_matches([' ', '\t', '\r', '\n']);
     }
-    Some(out.text)
+    Some(out)
 }
 
 /// A transform list, with its numbers tidied but never rounded.
@@ -453,7 +460,7 @@ fn transform(value: &str) -> Option<String> {
         }
         out.push_str(name);
         out.push('(');
-        out.push_str(&list(arguments, None, false)?);
+        out.push_str(&list(arguments, None, false, false)?);
         out.push(')');
         rest = after.trim_start_matches([' ', ',', '\t', '\r', '\n']);
     }
@@ -628,6 +635,36 @@ mod tests {
         for broken in ["L1 1", "M1", "M0 0 X", "M0 0a1 1 0 2 1 1 1", "M0 0z1"] {
             assert_eq!(path(broken, None), None, "{broken}");
         }
+    }
+
+    #[test]
+    fn number_lists_keep_their_separators() {
+        for (from, to) in [
+            ("translate(-52 -50)", "translate(-52 -50)"),
+            ("scale(0.50,-0.50)", "scale(.5 -.5)"),
+            ("scale(0.50 0.50)", "scale(.5 .5)"),
+            ("rotate(-45.0, -4.0, -.5)", "rotate(-45 -4 -.5)"),
+            ("skewX(-10.0),skewY(-.50)", "skewX(-10) skewY(-.5)"),
+            (
+                "matrix(1.0 -0.5 .5 1.0 -2.0 -0.50)",
+                "matrix(1 -.5 .5 1 -2 -.5)",
+            ),
+        ] {
+            assert_eq!(transform(from).as_deref(), Some(to), "{from}");
+        }
+        assert_eq!(
+            list("-8.0 -8.0 64 64", None, false, false).as_deref(),
+            Some("-8 -8 64 64")
+        );
+        assert_eq!(
+            list("1px, -2px, .5 .5", None, false, false).as_deref(),
+            Some("1px -2px .5 .5")
+        );
+        // Within a point, but not between points or before a bare `.`.
+        assert_eq!(
+            list("1.5,-4.0 -2.0,0.50 .5,-0.50", None, false, true).as_deref(),
+            Some("1.5-4 -2 .5 .5-.5")
+        );
     }
 
     #[test]

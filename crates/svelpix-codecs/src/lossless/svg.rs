@@ -285,6 +285,33 @@ mod tests {
         "}",
     ];
 
+    /// SVG 1.1 requires a separator between transform arguments, also before
+    /// a `-` or `.`.
+    #[test]
+    fn transforms_keep_their_separators() {
+        let source = br##"<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="-8.0 -8.0 64 64"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x2="32" gradientTransform="translate(-4.0, -0.50) scale(0.50 0.50)"><stop stop-color="red"/><stop offset="1" stop-color="blue"/></linearGradient><pattern id="p" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45.0 -4.0 -4.0) skewX(-10.0) skewY(-0.50)"><rect width="4" height="4" fill="green"/></pattern></defs><g transform="matrix(1.0 -0.0 0.0 1.0 -2.0 -0.50)"><rect width="24" height="24" fill="url(#g)"/><polygon points="30.0,-4.0 40.0,0.50 30.0,-0.50" fill="url(#p)"/></g></svg>"##;
+        let cancel = AtomicBool::new(false);
+        let svg = Svg::parse(source).expect("parse");
+        for rounding in [false, true] {
+            let out = svg.optimize(rounding, false).expect("optimize");
+            for kept in [
+                r#"viewBox="-8 -8 64 64""#,
+                r#"gradientTransform="translate(-4 -.5) scale(.5 .5)""#,
+                r#"patternTransform="rotate(45 -4 -4) skewX(-10) skewY(-.5)""#,
+                r#"transform="matrix(1 0 0 1 -2 -.5)""#,
+                r#"points="30-4 40 .5 30-.5""#,
+            ] {
+                assert!(out.contains(kept), "{kept} in {out}");
+            }
+            let copy = Svg::parse(out.as_bytes()).expect("reparse");
+            assert_eq!(copy.optimize(rounding, false).expect("again"), out);
+            let verdict = svg
+                .verify(&copy, rounding, false, 1 << 30, 1 << 22, &cancel)
+                .expect("verify");
+            assert_eq!(verdict.drawn, Ok(true));
+        }
+    }
+
     /// Random edits of valid documents: nothing may panic, and what the
     /// optimizer writes must stay readable.
     #[test]
