@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use gpui_kit::RenderImage;
 use image::{Frame, ImageBuffer, ImageDecoder as _, Rgba};
-use svelpix_codecs::{ColorProfile, DecodedImage, PixelLayout, decode_jpeg};
+use svelpix_codecs::{ColorProfile, DecodedImage, PixelLayout, Samples, decode_jpeg};
 use svelpix_container::jpeg::JpegInventory;
 use svelpix_core::{ImageFormat, ReasonCode, ResourceLimits, inspect};
 
@@ -138,6 +138,28 @@ pub fn load_bytes(
             .into_rgba8();
         return Ok(Arc::new(prepare_rgba(rgba)));
     }
+    if matches!(
+        info.format,
+        ImageFormat::Svg
+            | ImageFormat::Ico
+            | ImageFormat::Tga
+            | ImageFormat::Qoi
+            | ImageFormat::Pnm
+            | ImageFormat::Jp2
+    ) {
+        // Always rendered by the engine: GPUI never gets the file itself.
+        let source = svelpix_core::formats::preview(info.format, data, &limits, cancel)
+            .map_err(|(_, detail)| detail)?;
+        let image = sdr_rgba(&source.samples, source.icc.as_deref())?;
+        let mut image = image::DynamicImage::ImageRgba8(image);
+        if let Some(orientation) = source
+            .orientation
+            .and_then(|value| image::metadata::Orientation::from_exif(value as u8))
+        {
+            image.apply_orientation(orientation);
+        }
+        return Ok(Arc::new(prepare_rgba(image.into_rgba8())));
+    }
     if info.format == ImageFormat::Bmp {
         info.dimensions
             .ok_or_else(|| info.capability.detail.unwrap_or_default())?;
@@ -145,28 +167,7 @@ pub fn load_bytes(
         let samples = source
             .samples(limits.memory_budget_bytes)
             .map_err(|e| e.to_string())?;
-        let decoded = samples.metric_image().map_err(|e| e.to_string())?;
-        let rgb = match source.icc.and_then(|icc| ColorProfile::from_icc(icc).ok()) {
-            Some(profile) => profile.to_srgb8(&decoded).map_err(|e| e.to_string())?,
-            None => decoded,
-        };
-        let rgba = rgb
-            .pixels
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .zip(samples.data.chunks_exact(samples.channels))
-            .flat_map(|(rgb, pixel)| {
-                let alpha = if samples.alpha {
-                    svelpix_codecs::resize::to8(pixel[3])
-                } else {
-                    255
-                };
-                [rgb[0], rgb[1], rgb[2], alpha]
-            })
-            .collect();
-        let image = ImageBuffer::from_raw(samples.width, samples.height, rgba)
-            .ok_or_else(|| "invalid BMP preview".to_owned())?;
+        let image = sdr_rgba(&samples, source.icc)?;
         return Ok(Arc::new(prepare_rgba(image)));
     }
     if info.format == ImageFormat::Jxl {
@@ -386,6 +387,13 @@ fn any_picture(path: &Path) -> Option<PreviewImage> {
         .ok()?
         .with_guessed_format()
         .ok()?;
+    // These are only shown through the engine's own checks.
+    if matches!(
+        reader.format(),
+        Some(image::ImageFormat::Tga | image::ImageFormat::Pnm | image::ImageFormat::Qoi)
+    ) {
+        return None;
+    }
     let mut bounds = image::Limits::default();
     bounds.max_alloc = Some(limits.memory_budget_bytes);
     reader.limits(bounds);
@@ -411,6 +419,39 @@ pub fn load_pair(
         load_one(source, heif_layout, codec_unavailable)?,
         load_one(output, heif_layout, codec_unavailable)?,
     ))
+}
+
+/// 8-bit sRGB pixels of `samples`, read with `icc` when the engine can use it.
+fn sdr_rgba(samples: &Samples, icc: Option<&[u8]>) -> Result<image::RgbaImage, String> {
+    let decoded = samples.metric_image().map_err(|e| e.to_string())?;
+    let shown = match icc.and_then(|icc| ColorProfile::from_icc(icc).ok()) {
+        Some(profile) => profile.to_srgb8(&decoded).map_err(|e| e.to_string())?,
+        None => decoded,
+    };
+    let colours = if shown.layout == PixelLayout::Gray {
+        1
+    } else {
+        3
+    };
+    let rgba = shown
+        .pixels
+        .chunks_exact(colours)
+        .zip(samples.data.chunks_exact(samples.channels))
+        .flat_map(|(pixel, sample)| {
+            let alpha = if samples.alpha {
+                svelpix_codecs::resize::to8(sample[samples.channels - 1])
+            } else {
+                255
+            };
+            if colours == 1 {
+                [pixel[0], pixel[0], pixel[0], alpha]
+            } else {
+                [pixel[0], pixel[1], pixel[2], alpha]
+            }
+        })
+        .collect();
+    ImageBuffer::from_raw(samples.width, samples.height, rgba)
+        .ok_or_else(|| "invalid preview".to_owned())
 }
 
 fn prepare(

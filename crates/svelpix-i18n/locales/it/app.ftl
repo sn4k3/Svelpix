@@ -335,7 +335,8 @@ update-error-elevation = Servono i diritti di amministratore e non è disponibil
 update-error-install = Installazione non riuscita ({ $detail }). La versione attuale non è cambiata.
 profile-formats =
     La qualità e la ricerca adattiva si applicano ad AVIF, HEIC, JPEG, JPEG XL con perdita e WebP con perdita.
-    GIF, JPEG XL senza perdita, PNG, TIFF e WebP senza perdita restano senza perdita.
+    GIF, JPEG XL senza perdita, ICO, PNG, TIFF e WebP senza perdita restano senza perdita.
+    SVG resta esatto con Senza perdita; gli altri profili possono arrotondarne i numeri.
 
 nav-convert = Converti
 convert-files = File da convertire ({ $count })
@@ -369,6 +370,7 @@ convert-target-format-hint =
     BMP: vecchi programmi Windows; non compresso e pesante.
     GIF: grafica semplice e animazioni, fino a 256 colori.
     HEIC: foto per dispositivi Apple.
+    ICO: icone per programmi, siti web e collegamenti.
     JPEG: foto che si aprono ovunque.
     JPEG XL: la qualità migliore per le dimensioni; ancora poche app lo aprono.
     PNG: screenshot, loghi e trasparenza, senza perdita.
@@ -380,6 +382,8 @@ convert-quality-range = Qualità adattiva · { $low }–{ $high }
 convert-png-lossless = Il PNG è sempre senza perdita. Le animazioni GIF e WebP diventano APNG con gli stessi pixel e le dimensioni originali.
 convert-tiff-lossless = Il TIFF è sempre senza perdita.
 convert-bmp-lossless = BMP usa RGB a 8 bit non compresso e può mantenere la trasparenza.
+convert-ico-hint = Le icone ricevono ciascuna delle dimensioni 256, 128, 64, 48, 32, 24 e 16 per cui l’immagine è abbastanza grande. Un’immagine non quadrata viene centrata in un quadrato trasparente. Attiva «{ settings-strip-metadata }» per i file con EXIF o XMP.
+convert-svg-hint = I file SVG vengono disegnati alla dimensione data dalle impostazioni di ridimensionamento e possono essere ingranditi. Il testo usa i font installati su questo computer; un file che richiede un font mancante viene ignorato.
 convert-alpha-hint = Le immagini con trasparenza verranno saltate.
 convert-discard-hdr-hint = Usa la base SDR delle foto Ultra HDR JPEG e Apple HEIF con gain map supportate e scarta la gain map. Se disattivato, queste foto vengono saltate.
 convert-replace-transparency-hint = Riempie le aree trasparenti con il colore scelto, così la copia è completamente opaca. Se disattivato, la trasparenza viene mantenuta quando il formato di destinazione la supporta; altrimenti l’immagine viene saltata.
@@ -388,7 +392,7 @@ convert-strip-metadata-hint = Esclude dalle copie i dati EXIF e XMP (fotocamera,
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = Rimuove dalle copie il luogo in cui sono state scattate le foto e mantiene gli altri metadati. Una foto la cui posizione non può essere rimossa in sicurezza viene saltata. Testi come didascalie e parole chiave non vengono controllati.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Aggiunge alle copie JPEG, PNG e GIF un breve commento che indica che sono state convertite con { $app }, con versione, formato di destinazione e dimensioni. Aiuta a riconoscere le copie convertite, anche in altri strumenti. Il commento occupa circa 60 byte. Le copie WebP, AVIF, JPEG XL, HEIC, TIFF e BMP non lo ricevono.
+convert-comment-hint = Aggiunge alle copie JPEG, PNG e GIF un breve commento che indica che sono state convertite con { $app }, con versione, formato di destinazione e dimensioni. Aiuta a riconoscere le copie convertite, anche in altri strumenti. Il commento occupa circa 60 byte. Le copie WebP, AVIF, JPEG XL, HEIC, TIFF, BMP e ICO non lo ricevono.
 
 statistics-conversions = Conversioni
 statistics-conversions-none = Nessuna conversione di formato finora.

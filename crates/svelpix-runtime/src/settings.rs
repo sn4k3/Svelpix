@@ -1511,6 +1511,19 @@ mod tests {
         assert_eq!(legacy.codecs.avif_speed, 8);
         assert_eq!(legacy.codecs.jxl_effort, None);
         assert!(legacy.formats.jpeg);
+        // A format table written before these formats existed keeps them on.
+        let (older, warning) = parse("schema_version = 2\n[formats]\njpeg = true\nbmp = false");
+        assert!(warning.is_none());
+        for format in [
+            svelpix_core::ImageFormat::Svg,
+            svelpix_core::ImageFormat::Ico,
+            svelpix_core::ImageFormat::Tga,
+            svelpix_core::ImageFormat::Qoi,
+            svelpix_core::ImageFormat::Pnm,
+            svelpix_core::ImageFormat::Jp2,
+        ] {
+            assert!(older.formats.enabled(format), "{format:?}");
+        }
         let (mut settings, warning) = parse("schema_version = 2\n[formats]\ngif = false");
         assert!(warning.is_none());
         assert_eq!(

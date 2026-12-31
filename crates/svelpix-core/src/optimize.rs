@@ -232,7 +232,7 @@ pub struct OptimizeResult {
     pub outcome: OptimizeOutcome,
 }
 
-fn skip(
+pub(crate) fn skip(
     reason: ReasonCode,
     detail: impl Into<String>,
     evaluated: Vec<CandidateSummary>,
@@ -687,6 +687,12 @@ fn optimize_source(
         | crate::ImageFormat::Avif
         | crate::ImageFormat::Heif
         | crate::ImageFormat::Jxl => lossless::optimize(data, policy, cancel, &inspection, copy),
+        crate::ImageFormat::Svg => {
+            crate::formats::svg::optimize(data, policy, cancel, &inspection, copy)
+        }
+        crate::ImageFormat::Ico => {
+            crate::formats::ico::optimize(data, policy, cancel, &inspection, copy)
+        }
         _ => skip(
             inspection
                 .capability
@@ -1198,7 +1204,11 @@ fn run(
     })
 }
 
-fn check(id: &'static str, status: CheckStatus, detail: Option<String>) -> ValidationCheck {
+pub(crate) fn check(
+    id: &'static str,
+    status: CheckStatus,
+    detail: Option<String>,
+) -> ValidationCheck {
     ValidationCheck { id, status, detail }
 }
 

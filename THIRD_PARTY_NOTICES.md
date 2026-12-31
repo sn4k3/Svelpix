@@ -329,6 +329,58 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
+### SVG, JPEG 2000 and other added formats
+
+Declared for the formats added after 1.2.0. A build links a crate only once
+its format uses it.
+
+- `usvg` and `resvg` 0.51.0 (Apache-2.0 OR MIT) read and render SVG, with
+  `roxmltree` 0.21.3 (MIT OR Apache-2.0), `tiny-skia` and `tiny-skia-path`
+  0.12.0 (BSD-3-Clause, notice below) and, for text, `fontdb` 0.24.0 (MIT),
+  `harfrust` 0.16.2 (MIT) and `skrifa` 0.50.0 (MIT OR Apache-2.0).
+- `hayro-jpeg2000` 0.6.0 (Apache-2.0 OR MIT) decodes JPEG 2000.
+- `image` 0.25.10 (MIT OR Apache-2.0) decodes TGA, QOI and Netpbm, with `qoi`
+  0.4.1 (MIT or Apache-2.0) for QOI.
+- `gamut-av1` 0.6.0, `gamut-bitstream` 0.3.0, `gamut-color` 4.0.0,
+  `gamut-core` 4.0.0 and `gamut-dsp` 3.0.0 (MIT OR Apache-2.0) code the AVIF
+  alpha plane.
+- `fax` 0.2.7 (MIT) codes TIFF Group 4 strips.
+
+The tiny-skia notice follows.
+
+```text
+Copyright (c) 2011 Google Inc. All rights reserved.
+Copyright (c) 2020 Yevhenii Reizner All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+  * Redistributions of source code must retain the above copyright
+    notice, this list of conditions and the following disclaimer.
+
+  * Redistributions in binary form must reproduce the above copyright
+    notice, this list of conditions and the following disclaimer in
+    the documentation and/or other materials provided with the
+    distribution.
+
+  * Neither the name of the copyright holder nor the names of its
+    contributors may be used to endorse or promote products derived
+    from this software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ### PNG and GIF codecs
 
 - `oxipng` 10.2.1 (MIT) recompresses PNG image data. Its library build uses

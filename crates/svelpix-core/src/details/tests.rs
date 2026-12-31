@@ -184,7 +184,8 @@ fn gif() -> Vec<u8> {
 fn converted() -> Vec<(ImageFormat, Vec<u8>)> {
     ExportFormat::ALL
         .into_iter()
-        .filter(|f| *f != ExportFormat::Jpeg && f.supported())
+        // Icons are described by their own module and tests.
+        .filter(|f| !matches!(f, ExportFormat::Jpeg | ExportFormat::Ico) && f.supported())
         .map(|format| {
             if format == ExportFormat::Gif {
                 return (ImageFormat::Gif, gif());
@@ -263,7 +264,14 @@ fn damaged_files_never_panic() {
                 ImageFormat::Tiff => formats::tiff(data, &mut found),
                 ImageFormat::Avif | ImageFormat::Heif => formats::bmff(data, &mut found),
                 ImageFormat::Jxl => formats::jxl(data, &mut found),
-                ImageFormat::Unknown => None,
+                // These have their own modules and tests.
+                ImageFormat::Svg
+                | ImageFormat::Ico
+                | ImageFormat::Tga
+                | ImageFormat::Qoi
+                | ImageFormat::Pnm
+                | ImageFormat::Jp2
+                | ImageFormat::Unknown => None,
             };
             found.exif.as_deref().map(exif::read);
             found.xmp.iter().for_each(|x| drop(text::xmp(x)));

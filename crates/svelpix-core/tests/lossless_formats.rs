@@ -87,7 +87,9 @@ fn disabled_jpeg_skips_before_parsing() {
 
 #[test]
 fn disabled_formats_take_priority_over_support_and_parsing() {
-    let signatures: [&[u8]; 7] = [
+    let mut icon = vec![0, 0, 1, 0, 1, 0];
+    icon.extend([0; 16]);
+    let signatures: [&[u8]; 14] = [
         b"\x89PNG\r\n\x1a\n",
         b"RIFF\0\0\0\0WEBP",
         b"\0\0\0\0ftypavif",
@@ -95,6 +97,13 @@ fn disabled_formats_take_priority_over_support_and_parsing() {
         b"\xff\x0a",
         b"II*\0",
         b"GIF89a",
+        b"BM",
+        b"<svg/>",
+        &icon,
+        b"\0\0\x02\0\0\0\0\0\0\0\0\0\x01\0\x01\0\x18\0\x01\x02\x03",
+        b"qoif",
+        b"P6 1 1 255 abc",
+        b"\xff\x4f\xff\x51",
     ];
     for (format, source) in ImageFormat::OPTIONAL.into_iter().zip(signatures) {
         let mut formats = FormatSet::default();

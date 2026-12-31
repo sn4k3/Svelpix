@@ -33,8 +33,8 @@ use crate::optimize::{CheckStatus, Skipped, ValidationCheck, ValidationReport};
 use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
 
-mod conversion;
-mod raster;
+pub(crate) mod conversion;
+pub(crate) mod raster;
 
 /// Conversion targets. [`ExportFormat::Auto`] is not a file format: it
 /// tries compatible size-optimized formats and keeps the smallest copy.
@@ -52,13 +52,15 @@ pub enum ExportFormat {
     Gif,
     Tiff,
     Bmp,
+    /// An icon with the usual sizes, up to 256 pixels. Always lossless.
+    Ico,
     /// Smallest accepted copy among the supported formats.
     Auto,
 }
 
 impl ExportFormat {
     /// Every file format a conversion can write (not [`Self::Auto`]).
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::Jpeg,
         Self::Avif,
         Self::Jxl,
@@ -68,6 +70,7 @@ impl ExportFormat {
         Self::Tiff,
         Self::Bmp,
         Self::Heic,
+        Self::Ico,
     ];
 
     pub fn id(self) -> &'static str {
@@ -81,13 +84,18 @@ impl ExportFormat {
             Self::Gif => "gif",
             Self::Tiff => "tiff",
             Self::Bmp => "bmp",
+            Self::Ico => "ico",
             Self::Auto => "auto",
         }
     }
 
     /// Whether this build can write the format.
     pub fn supported(self) -> bool {
-        self != Self::Heic || svelpix_codecs::lossless::heif::availability().is_ok()
+        match self {
+            Self::Heic => svelpix_codecs::lossless::heif::availability().is_ok(),
+            Self::Ico => crate::formats::ico::CAN_CREATE,
+            _ => true,
+        }
     }
 
     /// Formats this target writes: itself, or the candidates for [`Self::Auto`].
@@ -95,7 +103,7 @@ impl ExportFormat {
         match self {
             Self::Auto => Self::ALL
                 .into_iter()
-                .filter(|f| !matches!(f, Self::Tiff | Self::Bmp) && f.supported())
+                .filter(|f| !matches!(f, Self::Tiff | Self::Bmp | Self::Ico) && f.supported())
                 .collect(),
             format => vec![format],
         }
@@ -114,12 +122,12 @@ impl ExportFormat {
     pub fn supports_lossless(self) -> bool {
         matches!(
             self,
-            Self::Png | Self::Jxl | Self::Webp | Self::Tiff | Self::Bmp | Self::Auto
+            Self::Png | Self::Jxl | Self::Webp | Self::Tiff | Self::Bmp | Self::Ico | Self::Auto
         )
     }
 
     pub fn always_lossless(self) -> bool {
-        matches!(self, Self::Png | Self::Tiff | Self::Bmp)
+        matches!(self, Self::Png | Self::Tiff | Self::Bmp | Self::Ico)
     }
 
     /// Whether transparency can be kept. GIF keeps only fully transparent
@@ -127,7 +135,14 @@ impl ExportFormat {
     pub fn supports_alpha(self) -> bool {
         matches!(
             self,
-            Self::Png | Self::Jxl | Self::Webp | Self::Gif | Self::Tiff | Self::Bmp | Self::Auto
+            Self::Png
+                | Self::Jxl
+                | Self::Webp
+                | Self::Gif
+                | Self::Tiff
+                | Self::Bmp
+                | Self::Ico
+                | Self::Auto
         )
     }
 
@@ -153,6 +168,7 @@ impl ExportFormat {
             Self::Gif => ImageFormat::Gif,
             Self::Tiff => ImageFormat::Tiff,
             Self::Bmp => ImageFormat::Bmp,
+            Self::Ico => ImageFormat::Ico,
             Self::Auto => ImageFormat::Unknown,
         }
     }
@@ -694,7 +710,11 @@ fn skip(reason: ReasonCode, detail: impl Into<String>) -> ExportOutcome {
     })
 }
 
-fn check(id: &'static str, status: CheckStatus, detail: Option<String>) -> ValidationCheck {
+pub(crate) fn check(
+    id: &'static str,
+    status: CheckStatus,
+    detail: Option<String>,
+) -> ValidationCheck {
     ValidationCheck { id, status, detail }
 }
 

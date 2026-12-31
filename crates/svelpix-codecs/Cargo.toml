@@ -20,6 +20,16 @@ jxl-bitstream.workspace = true
 jxl-oxide-common.workspace = true
 brotli-decompressor.workspace = true
 av1oxide.workspace = true
+gamut-av1.workspace = true
+gamut-color.workspace = true
+gamut-core.workspace = true
+hayro-jpeg2000.workspace = true
+fax.workspace = true
+# TGA, QOI and PNM sources, behind our own structural checks.
+image = { workspace = true, features = ["pnm", "qoi", "tga"] }
+roxmltree.workspace = true
+usvg = { workspace = true, features = ["text", "system-fonts", "memmap-fonts"] }
+resvg = { workspace = true, features = ["text", "system-fonts", "memmap-fonts", "raster-images"] }
 rav1e.workspace = true
 webp.workspace = true
 libwebp-sys.workspace = true

@@ -1,13 +1,14 @@
 //! Settings and request construction for the Convert page.
 
 use super::*;
+use crate::model::format_from_extension;
 use gpui_kit::base::{ColorPickerEvent, ColorPickerState};
 use gpui_kit::component::Side;
 use gpui_kit::component::color_picker::ColorPicker;
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::radio::{Radio, RadioGroup};
 use gpui_kit::{AppContext as _, Rgba};
-use svelpix_core::ExportFormat;
+use svelpix_core::{ExportFormat, ImageFormat};
 use svelpix_runtime::request::ProfileChoice;
 use svelpix_runtime::settings::ConvertSettings;
 
@@ -36,6 +37,8 @@ pub(super) fn select_profile(settings: &mut ConvertSettings, choice: ProfileChoi
 pub(crate) fn format_choices(l10n: &Localizer) -> Vec<(ExportFormat, String)> {
     let mut formats: Vec<_> = ExportFormat::ALL
         .into_iter()
+        // Not offered before this build can write icons.
+        .filter(|format| *format != ExportFormat::Ico || format.supported())
         .chain([ExportFormat::Auto])
         .map(|format| {
             let name = l10n.t(&format!("settings-format-{}", format.id()));
@@ -493,6 +496,15 @@ impl SvelpixApp {
                     .when(settings.format == ExportFormat::Bmp, |panel| {
                         panel.child(hint(self.t("convert-bmp-lossless")))
                     })
+                    .when(settings.format == ExportFormat::Ico, |panel| {
+                        panel.child(hint(self.t("convert-ico-hint")))
+                    })
+                    .when(
+                        self.pending_conversions
+                            .iter()
+                            .any(|path| format_from_extension(path) == Some(ImageFormat::Svg)),
+                        |panel| panel.child(hint(self.t("convert-svg-hint"))),
+                    )
                     .when(settings.format == ExportFormat::Auto, |panel| {
                         panel.child(hint(self.t("convert-auto-hint")))
                     })

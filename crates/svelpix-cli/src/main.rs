@@ -1134,6 +1134,7 @@ enum FormatArg {
     Gif,
     Tiff,
     Bmp,
+    Ico,
     Auto,
 }
 
@@ -1296,6 +1297,7 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         FormatArg::Gif => ExportFormat::Gif,
         FormatArg::Tiff => ExportFormat::Tiff,
         FormatArg::Bmp => ExportFormat::Bmp,
+        FormatArg::Ico => ExportFormat::Ico,
         FormatArg::Auto => ExportFormat::Auto,
     };
     if !format.supported() {

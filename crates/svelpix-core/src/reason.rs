@@ -54,10 +54,20 @@ pub enum ReasonCode {
     ConversionAlphaUnsupported,
     /// No acceptable copy fits the requested file size.
     SizeLimitNotMet,
+    /// A font the image names is not installed, so it would render
+    /// differently.
+    FontUnavailable,
+    /// The image needs a file or address outside itself, which is never
+    /// fetched.
+    ExternalReference,
+    /// The image holds scripts or animation that a copy could not reproduce.
+    ActiveContent,
+    /// The file holds several images and the operation keeps only one.
+    MultipleImagesUnsupported,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 36] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -90,6 +100,10 @@ impl ReasonCode {
         Self::ConversionSameFormat,
         Self::ConversionAlphaUnsupported,
         Self::SizeLimitNotMet,
+        Self::FontUnavailable,
+        Self::ExternalReference,
+        Self::ActiveContent,
+        Self::MultipleImagesUnsupported,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -127,6 +141,10 @@ impl ReasonCode {
             Self::ConversionSameFormat => "CONVERSION_SAME_FORMAT",
             Self::ConversionAlphaUnsupported => "CONVERSION_ALPHA_UNSUPPORTED",
             Self::SizeLimitNotMet => "SIZE_LIMIT_NOT_MET",
+            Self::FontUnavailable => "FONT_UNAVAILABLE",
+            Self::ExternalReference => "EXTERNAL_REFERENCE",
+            Self::ActiveContent => "ACTIVE_CONTENT",
+            Self::MultipleImagesUnsupported => "MULTIPLE_IMAGES_UNSUPPORTED",
         }
     }
 

@@ -1,10 +1,12 @@
 //! Read-only source inspection and the per-file capability decision.
 
 use serde::Serialize;
+use svelpix_codecs::lossless::{ico, jp2, pnm, qoi, svg, tga};
 use svelpix_container::jpeg::{FrameCoding, JpegInventory};
 use svelpix_container::quant::{QualityEstimate, estimate_quality};
 use svelpix_container::{ContainerSignals, analyze, gainmap, motion};
 
+use crate::formats;
 use crate::policy::{OptimizationPolicy, ResourceLimits};
 use crate::reason::ReasonCode;
 
@@ -22,11 +24,20 @@ pub enum ImageFormat {
     Gif,
     /// Conversion source and target.
     Bmp,
+    /// SVG and SVGZ.
+    Svg,
+    Ico,
+    /// Conversion source only, like the three below.
+    Tga,
+    Qoi,
+    Pnm,
+    /// JPEG 2000, a JP2 file or a raw codestream.
+    Jp2,
     Unknown,
 }
 
 impl ImageFormat {
-    pub const OPTIONAL: [Self; 8] = [
+    pub const OPTIONAL: [Self; 14] = [
         Self::Png,
         Self::Webp,
         Self::Avif,
@@ -35,10 +46,16 @@ impl ImageFormat {
         Self::Tiff,
         Self::Gif,
         Self::Bmp,
+        Self::Svg,
+        Self::Ico,
+        Self::Tga,
+        Self::Qoi,
+        Self::Pnm,
+        Self::Jp2,
     ];
 
     /// Recognized formats that the processing policy can disable.
-    pub const SWITCHABLE: [Self; 9] = [
+    pub const SWITCHABLE: [Self; 15] = [
         Self::Jpeg,
         Self::Png,
         Self::Webp,
@@ -48,6 +65,12 @@ impl ImageFormat {
         Self::Tiff,
         Self::Gif,
         Self::Bmp,
+        Self::Svg,
+        Self::Ico,
+        Self::Tga,
+        Self::Qoi,
+        Self::Pnm,
+        Self::Jp2,
     ];
 
     pub fn id(self) -> &'static str {
@@ -61,17 +84,51 @@ impl ImageFormat {
             Self::Tiff => "tiff",
             Self::Gif => "gif",
             Self::Bmp => "bmp",
+            Self::Svg => "svg",
+            Self::Ico => "ico",
+            Self::Tga => "tga",
+            Self::Qoi => "qoi",
+            Self::Pnm => "pnm",
+            Self::Jp2 => "jp2",
             Self::Unknown => "unknown",
         }
     }
 
     pub fn supports_optimization(self) -> bool {
-        if self == Self::Heif {
-            return svelpix_codecs::lossless::heif::availability().is_ok();
+        match self {
+            Self::Heif => svelpix_codecs::lossless::heif::availability().is_ok(),
+            Self::Svg => formats::svg::SUPPORTS_OPTIMIZATION,
+            Self::Ico => formats::ico::SUPPORTS_OPTIMIZATION,
+            _ => matches!(
+                self,
+                Self::Jpeg
+                    | Self::Png
+                    | Self::Gif
+                    | Self::Webp
+                    | Self::Tiff
+                    | Self::Avif
+                    | Self::Jxl
+            ),
         }
+    }
+
+    /// Whether files of this format are read at all.
+    pub fn supports_inspection(self) -> bool {
+        self.supports_optimization()
+            || match self {
+                Self::Heif | Self::Bmp => true,
+                Self::Tga | Self::Qoi | Self::Pnm => formats::simple::SUPPORTS_INSPECTION,
+                Self::Jp2 => formats::jp2::SUPPORTS_INSPECTION,
+                _ => false,
+            }
+    }
+
+    /// Formats that can be converted but never optimized: their inspection
+    /// keeps `UNSUPPORTED_FORMAT` and still gives the dimensions.
+    pub(crate) fn is_conversion_only(self) -> bool {
         matches!(
             self,
-            Self::Jpeg | Self::Png | Self::Gif | Self::Webp | Self::Tiff | Self::Avif | Self::Jxl
+            Self::Bmp | Self::Tga | Self::Qoi | Self::Pnm | Self::Jp2
         )
     }
 
@@ -87,6 +144,12 @@ impl ImageFormat {
             Self::Tiff => "TIFF",
             Self::Gif => "GIF",
             Self::Bmp => "BMP",
+            Self::Svg => "SVG",
+            Self::Ico => "ICO",
+            Self::Tga => "TGA",
+            Self::Qoi => "QOI",
+            Self::Pnm => "PNM",
+            Self::Jp2 => "JPEG 2000",
             Self::Unknown => "?",
         }
     }
@@ -119,6 +182,19 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Bmp
     } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
         ImageFormat::Gif
+    } else if jp2::sniff(data) {
+        ImageFormat::Jp2
+    } else if qoi::sniff(data) {
+        ImageFormat::Qoi
+    } else if pnm::sniff(data) {
+        ImageFormat::Pnm
+    } else if ico::sniff(data) {
+        ImageFormat::Ico
+    } else if svg::sniff(data) {
+        ImageFormat::Svg
+    } else if tga::sniff(data) {
+        // Last: it has no magic number.
+        ImageFormat::Tga
     } else {
         ImageFormat::Unknown
     }
@@ -204,10 +280,9 @@ impl Inspection {
             ImageFormat::Webp => base
                 .saturating_add(pixels.saturating_mul(72))
                 .saturating_add(bytes.saturating_mul(2)),
-            ImageFormat::Avif => base
-                .saturating_add(32 << 20)
-                .saturating_add(pixels.saturating_mul(160))
-                .saturating_add(bytes.saturating_mul(4)),
+            ImageFormat::Avif => {
+                crate::optimize::lossless::avif::raster_memory(base, pixels, bytes)
+            }
             ImageFormat::Heif => base
                 .saturating_add(32 << 20)
                 .saturating_add(pixels.saturating_mul(176))
@@ -219,11 +294,22 @@ impl Inspection {
             ImageFormat::Tiff => base
                 .saturating_add(pixels.saturating_mul(16))
                 .saturating_add(bytes.saturating_mul(2)),
+            ImageFormat::Svg => formats::svg::raster_memory(base, pixels, bytes),
+            ImageFormat::Ico => formats::ico::raster_memory(base, pixels, bytes),
+            ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
+                formats::simple::raster_memory(format, base, pixels, bytes)
+            }
+            ImageFormat::Jp2 => formats::jp2::raster_memory(base, pixels, bytes),
             _ => base,
         }
     }
 
-    fn unsupported(format: ImageFormat, len: usize, reason: ReasonCode, detail: String) -> Self {
+    pub(crate) fn unsupported(
+        format: ImageFormat,
+        len: usize,
+        reason: ReasonCode,
+        detail: String,
+    ) -> Self {
         Self {
             format,
             file_bytes: len as u64,
@@ -232,8 +318,7 @@ impl Inspection {
             hdr_detected: false,
             motion_detected: false,
             capability: Capability {
-                inspect: matches!(format, ImageFormat::Heif | ImageFormat::Bmp)
-                    || format.supports_optimization(),
+                inspect: format.supports_inspection(),
                 optimize_same_format: false,
                 reason: Some(reason),
                 detail: Some(detail),
@@ -284,7 +369,13 @@ pub(crate) fn inspect_with_stamp_check(
         | ImageFormat::Avif
         | ImageFormat::Heif
         | ImageFormat::Jxl => crate::optimize::lossless::inspect(format, data, policy, check_stamp),
-        _ => Inspection::unsupported(
+        ImageFormat::Svg => formats::svg::inspect(data, policy),
+        ImageFormat::Ico => formats::ico::inspect(data, policy),
+        ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
+            formats::simple::inspect(format, data, policy)
+        }
+        ImageFormat::Jp2 => formats::jp2::inspect(data, policy),
+        ImageFormat::Unknown => Inspection::unsupported(
             format,
             data.len(),
             ReasonCode::UnsupportedFormat,
@@ -560,6 +651,85 @@ mod tests {
         assert_eq!(sniff_format(b"\x89PNG\r\n\x1a\n...."), ImageFormat::Png);
         assert_eq!(sniff_format(b"RIFF\0\0\0\0WEBPVP8 "), ImageFormat::Webp);
         assert_eq!(sniff_format(b"hello"), ImageFormat::Unknown);
+    }
+
+    #[test]
+    fn sniffs_the_added_formats() {
+        use ImageFormat as F;
+        let tga = [
+            0u8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 1, 2, 3,
+        ];
+        let tga_rle = [
+            0u8, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1, 0, 24, 0, 0x81, 1, 2, 3,
+        ];
+        let tga_footer = [&[0u8; 26][..], b"TRUEVISION-XFILE.\0"].concat();
+        let mut ico = vec![0u8, 0, 1, 0, 1, 0];
+        ico.extend([0; 16]);
+        let svgz = [
+            // gzip of `<svg/>`
+            0x1fu8, 0x8b, 8, 0, 0, 0, 0, 0, 2, 0xff, 0xb3, 0x29, 0x2e, 0x4b, 0xd7, 0xb7, 0x03, 0x00,
+            0x49, 0xfb, 0xb9, 0xac, 0x06, 0x00, 0x00, 0x00,
+        ];
+        for (data, format) in [
+            (&b"\0\0\0\x0cjP  \r\n\x87\n\0\0\0\x14ftypjp2 "[..], F::Jp2),
+            (b"\xff\x4f\xff\x51\0\x29", F::Jp2),
+            (b"qoif\0\0\0\x01\0\0\0\x01\x03\0", F::Qoi),
+            (b"P1\n1 1\n0\n", F::Pnm),
+            (b"P6 1 1 255 abc", F::Pnm),
+            (b"P7\nWIDTH 1\n", F::Pnm),
+            (&ico, F::Ico),
+            (b"<svg/>", F::Svg),
+            (b"<svg xmlns=\"http://www.w3.org/2000/svg\"></svg>", F::Svg),
+            (
+                b"\xef\xbb\xbf  <?xml version=\"1.0\"?>\n<!-- <html> -->\n<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"a>b.dtd\">\n<svg:svg >",
+                F::Svg,
+            ),
+            (b"<!DOCTYPE svg [<!-- it's ] > --><!ENTITY a \">\">]><svg>", F::Svg),
+            (&svgz, F::Svg),
+            (&tga, F::Tga),
+            (&tga_rle, F::Tga),
+            (&tga_footer, F::Tga),
+        ] {
+            assert_eq!(sniff_format(data), format, "{data:?}");
+        }
+    }
+
+    #[test]
+    fn near_misses_stay_unknown() {
+        // A cursor, whose header is close to both an icon and a TGA.
+        let mut cur = vec![0u8, 0, 2, 0, 1, 0, 16, 16];
+        cur.extend([0; 14]);
+        // A TGA one byte short, one byte long and with an overrunning packet.
+        let tga = [
+            0u8, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 1, 2,
+        ];
+        let long = [&tga[..], &[3, 4]].concat();
+        let overrun = [
+            0u8, 0, 10, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 0, 24, 0, 0x81, 1, 2, 3,
+        ];
+        // Gzip of `<a/>`.
+        let gzip = [
+            0x1fu8, 0x8b, 8, 0, 0, 0, 0, 0, 2, 0xff, 0xb3, 0x49, 0xd4, 0xb7, 0x03, 0x00, 0xd4,
+            0x1c, 0xd1, 0x01, 0x04, 0x00, 0x00, 0x00,
+        ];
+        for data in [
+            &cur[..],
+            &tga,
+            &long,
+            &overrun,
+            &gzip,
+            b"<?xml version=\"1.0\"?><plist><svg/></plist>",
+            b"<!doctype html><html><svg></svg></html>",
+            b"<svgx/>",
+            b"<!-- unclosed <svg>",
+            b"\x1f\x8b\x08",
+            b"\0\0\x01\0\x00\0",
+            b"P8\n1 1\n",
+            b"PF\n1 1\n",
+            b"P1abc",
+        ] {
+            assert_eq!(sniff_format(data), ImageFormat::Unknown, "{data:?}");
+        }
     }
 
     #[test]

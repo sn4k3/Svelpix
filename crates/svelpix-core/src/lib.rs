@@ -3,6 +3,7 @@
 
 pub mod details;
 pub mod export;
+pub mod formats;
 pub mod identity;
 pub mod inspect;
 mod location;

@@ -1,5 +1,5 @@
 //! Shared inspection and validation for raster codecs.
-mod avif;
+pub(crate) mod avif;
 mod heif;
 mod jxl;
 mod webp;
@@ -20,6 +20,7 @@ use svelpix_codecs::lossless::{
 
 use svelpix_container::exif;
 
+use crate::formats;
 use crate::inspect::{Capability, ImageFormat, Inspection};
 use crate::policy::{OptimizationPolicy, Profile};
 use crate::validate::{
@@ -366,8 +367,22 @@ pub(super) fn optimize(
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
-    let validation =
-        validate_with_source_size(source, &bytes, policy, cancel, original.len() as u64);
+    accept(source, bytes, original.len() as u64, stamp, policy, cancel)
+}
+
+/// Validate a re-encoded `bytes` against `source` and accept it. `stamp` is
+/// the optimization comment the output must carry, if any, and
+/// `original_bytes` the size of the file before any cleaning.
+pub(crate) fn accept(
+    source: &[u8],
+    bytes: Vec<u8>,
+    original_bytes: u64,
+    stamp: Option<&str>,
+    policy: &OptimizationPolicy,
+    cancel: &AtomicBool,
+) -> OptimizeOutcome {
+    let cancelled = || cancel.load(Ordering::Relaxed);
+    let validation = validate_with_source_size(source, &bytes, policy, cancel, original_bytes);
     if cancelled() {
         return skip(ReasonCode::Cancelled, "cancelled", Vec::new());
     }
@@ -492,6 +507,16 @@ pub(crate) fn checks(
     }
     if format == ImageFormat::Webp {
         webp::validate(original, candidate, policy, out, &mut checks, cancel);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
+    if format == ImageFormat::Svg {
+        formats::svg::checks(original, candidate, policy, out, &mut checks, cancel);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
+    if format == ImageFormat::Ico {
+        formats::ico::checks(original, candidate, policy, out, &mut checks, cancel);
         push_savings(policy, out, &mut checks);
         return checks;
     }

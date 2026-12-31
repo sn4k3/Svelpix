@@ -89,27 +89,27 @@ pub struct Report {
     pub sections: Vec<Section>,
 }
 
-fn key(key: &'static str) -> Value {
+pub(crate) fn key(key: &'static str) -> Value {
     Value::Text(Text::Key(key))
 }
 
-fn raw(text: impl Into<String>) -> Value {
+pub(crate) fn raw(text: impl Into<String>) -> Value {
     Value::Text(Text::Raw(text.into()))
 }
 
-fn number(value: impl Into<f64>) -> Value {
+pub(crate) fn number(value: impl Into<f64>) -> Value {
     Value::Number {
         value: value.into(),
         decimals: 0,
     }
 }
 
-fn yes_no(yes: bool) -> Value {
+pub(crate) fn yes_no(yes: bool) -> Value {
     key(if yes { "inspect-yes" } else { "inspect-no" })
 }
 
 /// A row with a translated label.
-fn row(label: &'static str, value: Value) -> Row {
+pub(crate) fn row(label: &'static str, value: Value) -> Row {
     Row {
         label: Text::Key(label),
         value,
@@ -117,7 +117,7 @@ fn row(label: &'static str, value: Value) -> Row {
 }
 
 /// A row whose label is a technical name.
-fn named(label: impl Into<String>, value: Value) -> Row {
+pub(crate) fn named(label: impl Into<String>, value: Value) -> Row {
     Row {
         label: Text::Raw(label.into()),
         value,
@@ -126,44 +126,44 @@ fn named(label: impl Into<String>, value: Value) -> Row {
 
 /// What a format reader found.
 #[derive(Debug, Default)]
-struct Found {
-    size: Option<(u32, u32)>,
+pub(crate) struct Found {
+    pub(crate) size: Option<(u32, u32)>,
     /// The container shows the image turned by 90°.
-    turned: bool,
-    color: Option<Text>,
-    channels: Option<u32>,
+    pub(crate) turned: bool,
+    pub(crate) color: Option<Text>,
+    pub(crate) channels: Option<u32>,
     /// Bits per channel.
-    depth: Option<u32>,
-    alpha: Option<bool>,
-    frames: Option<u32>,
-    seconds: Option<f64>,
+    pub(crate) depth: Option<u32>,
+    pub(crate) alpha: Option<bool>,
+    pub(crate) frames: Option<u32>,
+    pub(crate) seconds: Option<f64>,
     /// How often an animation plays; 0 is endless.
-    plays: Option<u32>,
+    pub(crate) plays: Option<u32>,
     /// More rows for the image section.
-    image: Vec<Row>,
-    method: Option<Text>,
-    lossless: Option<bool>,
-    compression: Vec<Row>,
+    pub(crate) image: Vec<Row>,
+    pub(crate) method: Option<Text>,
+    pub(crate) lossless: Option<bool>,
+    pub(crate) compression: Vec<Row>,
     /// Bytes of compressed pixels.
-    coded: Option<u64>,
-    encoder: Vec<Row>,
-    hdr: Vec<Row>,
+    pub(crate) coded: Option<u64>,
+    pub(crate) encoder: Vec<Row>,
+    pub(crate) hdr: Vec<Row>,
     /// Comments and named texts.
-    texts: Vec<Row>,
+    pub(crate) texts: Vec<Row>,
     /// TIFF structures, without a container-specific prefix.
-    exif: Option<Vec<u8>>,
-    xmp: Vec<Vec<u8>>,
+    pub(crate) exif: Option<Vec<u8>>,
+    pub(crate) xmp: Vec<Vec<u8>>,
     /// Bytes decompressed so far.
-    inflated: u64,
-    icc: Option<Vec<u8>>,
-    iptc: Option<Vec<u8>>,
-    quant: Vec<Table>,
-    huffman: Vec<Table>,
-    structure: Vec<Row>,
+    pub(crate) inflated: u64,
+    pub(crate) icc: Option<Vec<u8>>,
+    pub(crate) iptc: Option<Vec<u8>>,
+    pub(crate) quant: Vec<Table>,
+    pub(crate) huffman: Vec<Table>,
+    pub(crate) structure: Vec<Row>,
 }
 
 impl Found {
-    fn part(&mut self, name: impl Into<String>, offset: usize, bytes: usize) {
+    pub(crate) fn part(&mut self, name: impl Into<String>, offset: usize, bytes: usize) {
         if self.structure.len() < MAX_ROWS {
             self.structure.push(named(
                 name,
@@ -175,7 +175,7 @@ impl Found {
         }
     }
 
-    fn text(&mut self, name: impl Into<String>, bytes: &[u8]) {
+    pub(crate) fn text(&mut self, name: impl Into<String>, bytes: &[u8]) {
         if self.texts.len() >= MAX_ROWS {
             return;
         }
@@ -187,7 +187,7 @@ impl Found {
 
     /// Decompress a zlib block within what is left of the file's budget, so
     /// that many small blocks cannot add up either.
-    fn inflate(&mut self, packed: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn inflate(&mut self, packed: &[u8]) -> Option<Vec<u8>> {
         let left = MAX_METADATA.saturating_sub(self.inflated);
         if left == 0 {
             return None;
@@ -297,7 +297,11 @@ pub fn facts(data: &[u8]) -> Facts {
     let exif = found.exif.as_deref();
     let turned = match format {
         // Other containers store their rotation themselves.
-        ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Webp | ImageFormat::Tiff => {
+        ImageFormat::Jpeg
+        | ImageFormat::Png
+        | ImageFormat::Webp
+        | ImageFormat::Tiff
+        | ImageFormat::Jp2 => {
             matches!(
                 exif.and_then(svelpix_container::exif::orientation),
                 Some(5..=8)
@@ -327,6 +331,12 @@ fn read(data: &[u8]) -> (ImageFormat, Found) {
         ImageFormat::Tiff => formats::tiff(data, &mut found),
         ImageFormat::Avif | ImageFormat::Heif => formats::bmff(data, &mut found),
         ImageFormat::Jxl => formats::jxl(data, &mut found),
+        ImageFormat::Svg => crate::formats::svg::details(data, &mut found),
+        ImageFormat::Ico => crate::formats::ico::details(data, &mut found),
+        ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
+            crate::formats::simple::details(format, data, &mut found)
+        }
+        ImageFormat::Jp2 => crate::formats::jp2::details(data, &mut found),
         ImageFormat::Unknown => None,
     };
     (format, found)

@@ -147,6 +147,12 @@ pub enum OptionalFormat {
     Tiff,
     Gif,
     Bmp,
+    Svg,
+    Ico,
+    Tga,
+    Qoi,
+    Pnm,
+    Jp2,
 }
 
 fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
@@ -162,6 +168,12 @@ fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
             OptionalFormat::Tiff => ImageFormat::Tiff,
             OptionalFormat::Gif => ImageFormat::Gif,
             OptionalFormat::Bmp => ImageFormat::Bmp,
+            OptionalFormat::Svg => ImageFormat::Svg,
+            OptionalFormat::Ico => ImageFormat::Ico,
+            OptionalFormat::Tga => ImageFormat::Tga,
+            OptionalFormat::Qoi => ImageFormat::Qoi,
+            OptionalFormat::Pnm => ImageFormat::Pnm,
+            OptionalFormat::Jp2 => ImageFormat::Jp2,
         };
         formats.set(format, false);
     }
@@ -501,7 +513,9 @@ pub enum ExportFormatId {
     Gif,
     Tiff,
     Bmp,
-    /// Keeps the smallest accepted copy, excluding TIFF and BMP.
+    /// An icon with the usual sizes, up to 256 pixels.
+    Ico,
+    /// Keeps the smallest accepted copy, excluding TIFF, BMP and ICO.
     Auto,
 }
 
@@ -944,8 +958,7 @@ impl SvelpixServer {
                     FormatCapability {
                         format: format.id().into(),
                         can_disable: true,
-                        inspect: supported
-                            || matches!(format, ImageFormat::Heif | ImageFormat::Bmp),
+                        inspect: format.supports_inspection(),
                         optimize_same_format: supported,
                         hdr_gain_map: if jpeg { "ultra_hdr_v1" } else { "unsupported" }.into(),
                         motion_photo: if jpeg {
@@ -1271,6 +1284,7 @@ impl SvelpixServer {
             ExportFormatId::Gif => ExportFormat::Gif,
             ExportFormatId::Tiff => ExportFormat::Tiff,
             ExportFormatId::Bmp => ExportFormat::Bmp,
+            ExportFormatId::Ico => ExportFormat::Ico,
             ExportFormatId::Auto => ExportFormat::Auto,
         };
         if !format.supported() {
@@ -1465,6 +1479,20 @@ pub fn serve_stdio_blocking(config: &McpConfig) -> Result<(), McpServeError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn requests_name_every_format() {
+        for format in ImageFormat::SWITCHABLE {
+            let id: OptionalFormat = serde_json::from_value(format.id().into())
+                .unwrap_or_else(|e| panic!("{format:?}: {e}"));
+            assert!(!enabled_formats(&[id]).enabled(format), "{format:?}");
+        }
+        for format in ExportFormat::ALL {
+            let id: ExportFormatId = serde_json::from_value(format.id().into())
+                .unwrap_or_else(|e| panic!("{format:?}: {e}"));
+            assert_eq!(serde_json::to_value(id).expect("id"), format.id());
+        }
+    }
 
     impl SvelpixServer {
         async fn optimize_t(
@@ -1922,7 +1950,13 @@ mod tests {
                 assert!(format.inspect);
                 assert!(format.lossless);
             }
-            let expected = if format.format == "heif" {
+            // Added formats are switched on by their own modules.
+            let added = [ImageFormat::Svg, ImageFormat::Ico]
+                .into_iter()
+                .find(|added| added.id() == format.format);
+            let expected = if let Some(added) = added {
+                added.supports_optimization()
+            } else if format.format == "heif" {
                 assert!(format.inspect);
                 assert!(!format.lossless);
                 svelpix_codecs::lossless::heif::availability().is_ok()

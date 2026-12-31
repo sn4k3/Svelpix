@@ -11,6 +11,9 @@ use super::{
 
 pub use coding::Raster;
 
+// Lossless coding of the alpha plane.
+use gamut_av1 as _;
+
 /// Encode a still opaque AVIF with the existing scored AV1 encoder.
 pub fn encode(
     image: &crate::DecodedImage,

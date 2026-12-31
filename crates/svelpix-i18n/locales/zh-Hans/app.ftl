@@ -331,7 +331,8 @@ update-error-elevation = 需要管理员权限，但没有可用的密码提示�
 update-error-install = 安装失败（{ $detail }）。当前版本未改变。
 profile-formats =
     质量和自适应搜索适用于 AVIF、HEIC、JPEG、有损 JPEG XL 和有损 WebP。
-    GIF、无损 JPEG XL、PNG、TIFF 和无损 WebP 始终保持无损。
+    GIF、无损 JPEG XL、ICO、PNG、TIFF 和无损 WebP 始终保持无损。
+    SVG 在无损配置下保持精确；其他配置文件可能会舍入其中的数值。
 
 nav-convert = 转换
 convert-files = 待转换文件（{ $count }）
@@ -365,6 +366,7 @@ convert-target-format-hint =
     BMP：旧版 Windows 程序；未压缩，体积大。
     GIF：简单图形和动画，最多 256 色。
     HEIC：用于 Apple 设备的照片。
+    ICO：用于程序、网站和快捷方式的图标。
     JPEG：在任何地方都能打开的照片。
     JPEG XL：同等大小下画质最佳；目前支持的应用较少。
     PNG：截图、标志和透明背景，无损。
@@ -376,6 +378,8 @@ convert-quality-range = 自适应质量 · { $low }–{ $high }
 convert-png-lossless = PNG 始终使用无损压缩。GIF 和 WebP 动画可按原尺寸转换为像素完全一致的 APNG。
 convert-tiff-lossless = TIFF 始终使用无损压缩。
 convert-bmp-lossless = BMP 使用未压缩的 8 位 RGB，可保留透明度。
+convert-ico-hint = 图标会包含 256、128、64、48、32、24 和 16 中图像尺寸足够大的各个尺寸。非正方形图像会居中放在透明正方形上。含 EXIF 或 XMP 的文件请开启“{ settings-strip-metadata }”。
+convert-svg-hint = SVG 文件按调整大小设置给出的尺寸绘制，并且可以放大。文字使用本机安装的字体；缺少所需字体的文件会跳过。
 convert-alpha-hint = 含透明区域的图像将被跳过。
 convert-discard-hdr-hint = 使用受支持的 Ultra HDR JPEG 和 Apple HEIF 增益图照片的 SDR 基础图像，并丢弃增益图。关闭时将跳过这些照片。
 convert-replace-transparency-hint = 用所选颜色填充透明区域，使副本完全不透明。关闭时，如果目标格式支持透明度则保留，否则跳过该图像。
@@ -384,7 +388,7 @@ convert-strip-metadata-hint = 副本中不包含 EXIF 和 XMP（相机、日期�
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = 从副本中移除拍摄地点并保留其他元数据。无法安全移除位置的照片会被跳过。不检查说明和关键字等文本。
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = 在 JPEG、PNG 和 GIF 副本中添加一条简短注释，说明它们由 { $app } 转换，并注明版本、目标格式和尺寸。这有助于识别转换后的副本，其他工具也能使用。注释约占 60 字节。WebP、AVIF、JPEG XL 、HEIC、TIFF 和 BMP 副本不会添加。
+convert-comment-hint = 在 JPEG、PNG 和 GIF 副本中添加一条简短注释，说明它们由 { $app } 转换，并注明版本、目标格式和尺寸。这有助于识别转换后的副本，其他工具也能使用。注释约占 60 字节。WebP、AVIF、JPEG XL 、HEIC、TIFF、BMP 和 ICO 副本不会添加。
 
 statistics-conversions = 格式转换
 statistics-conversions-none = 尚未转换任何文件格式。

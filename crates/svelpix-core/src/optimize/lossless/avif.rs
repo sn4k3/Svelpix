@@ -296,3 +296,10 @@ pub(super) fn checks(
         ));
     }
 }
+
+/// Working memory of one file; `base` is the estimate of a lossless job.
+pub(crate) fn raster_memory(base: u64, pixels: u64, bytes: u64) -> u64 {
+    base.saturating_add(32 << 20)
+        .saturating_add(pixels.saturating_mul(160))
+        .saturating_add(bytes.saturating_mul(4))
+}

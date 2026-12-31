@@ -7,6 +7,7 @@
 use svelpix_codecs::lossless::{Block, Error, avif::Avif, gif, heif::Heif, jxl, png, webp};
 use svelpix_container::location;
 
+use crate::formats;
 use crate::inspect::{ImageFormat, Inspection, sniff_format};
 use crate::optimize::{CheckStatus, ValidationCheck, ValidationReport, lossless::reason};
 use crate::policy::OptimizationPolicy;
@@ -75,8 +76,15 @@ pub(crate) fn remove(data: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
                 .or_else(|_| Heif::parse(data, true))
                 .and_then(|h| h.edit_metadata(data, &mut edit)),
         ),
-        // BMP has no metadata; an unknown format is refused by inspection.
-        ImageFormat::Bmp | ImageFormat::Unknown => Ok(None),
+        ImageFormat::Svg => formats::svg::remove_location(data, &mut edit),
+        ImageFormat::Ico => formats::ico::remove_location(data, &mut edit),
+        ImageFormat::Jp2 => formats::jp2::remove_location(data, &mut edit),
+        // These have no metadata; an unknown format is refused by inspection.
+        ImageFormat::Bmp
+        | ImageFormat::Tga
+        | ImageFormat::Qoi
+        | ImageFormat::Pnm
+        | ImageFormat::Unknown => Ok(None),
     }
 }
 

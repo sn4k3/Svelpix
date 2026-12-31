@@ -43,11 +43,13 @@ fn all_conversion_targets_round_trip() {
     let photo = photo_samples();
     let png = svelpix_codecs::lossless::png::encode(&photo, 8, 0, &Metadata::default(), None)
         .expect("fixture");
-    // GIF and HEIC have dedicated tests.
-    for format in ExportFormat::ALL
-        .into_iter()
-        .filter(|&f| !matches!(f, ExportFormat::Heic | ExportFormat::Gif))
-    {
+    // GIF, HEIC and ICO have dedicated tests.
+    for format in ExportFormat::ALL.into_iter().filter(|&f| {
+        !matches!(
+            f,
+            ExportFormat::Heic | ExportFormat::Gif | ExportFormat::Ico
+        )
+    }) {
         let mut options = conversion_options(format);
         options.lossless = format.supports_lossless();
         let source = if format == ExportFormat::Png {

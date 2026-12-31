@@ -333,6 +333,12 @@ pub struct FormatSet {
     pub tiff: bool,
     pub gif: bool,
     pub bmp: bool,
+    pub svg: bool,
+    pub ico: bool,
+    pub tga: bool,
+    pub qoi: bool,
+    pub pnm: bool,
+    pub jp2: bool,
 }
 
 impl Default for FormatSet {
@@ -347,6 +353,12 @@ impl Default for FormatSet {
             tiff: true,
             gif: true,
             bmp: true,
+            svg: true,
+            ico: true,
+            tga: true,
+            qoi: true,
+            pnm: true,
+            jp2: true,
         }
     }
 }
@@ -368,6 +380,12 @@ impl FormatSet {
             F::Tiff => Some(&self.tiff),
             F::Gif => Some(&self.gif),
             F::Bmp => Some(&self.bmp),
+            F::Svg => Some(&self.svg),
+            F::Ico => Some(&self.ico),
+            F::Tga => Some(&self.tga),
+            F::Qoi => Some(&self.qoi),
+            F::Pnm => Some(&self.pnm),
+            F::Jp2 => Some(&self.jp2),
             F::Unknown => None,
         }
     }
@@ -388,6 +406,12 @@ impl FormatSet {
             F::Tiff => self.tiff = enabled,
             F::Gif => self.gif = enabled,
             F::Bmp => self.bmp = enabled,
+            F::Svg => self.svg = enabled,
+            F::Ico => self.ico = enabled,
+            F::Tga => self.tga = enabled,
+            F::Qoi => self.qoi = enabled,
+            F::Pnm => self.pnm = enabled,
+            F::Jp2 => self.jp2 = enabled,
             F::Unknown => {}
         }
     }

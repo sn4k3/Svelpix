@@ -22,6 +22,7 @@ use super::{
     ExportGeometry, ExportOptions, ExportOutcome, Exported, MIN_FITTED_SCORE, QUALITY_RANGE, check,
     fidelity, plan_geometry, skip,
 };
+use crate::formats;
 use crate::inspect::ImageFormat;
 use crate::optimize::lossless::{exif_rewrite, reason};
 use crate::optimize::{CheckStatus, ValidationReport};
@@ -29,17 +30,17 @@ use crate::policy::OptimizationPolicy;
 use crate::reason::ReasonCode;
 use crate::search::QualitySearch;
 
-pub(super) type Failure = (ReasonCode, String);
+pub(crate) type Failure = (ReasonCode, String);
 
-pub(super) fn failure(error: Error) -> Failure {
+pub(crate) fn failure(error: Error) -> Failure {
     (reason(&error), error.to_string())
 }
 
-pub(super) fn codec(error: svelpix_codecs::CodecError) -> Failure {
+pub(crate) fn codec(error: svelpix_codecs::CodecError) -> Failure {
     (ReasonCode::EncodeFailed, error.to_string())
 }
 
-pub(super) fn metric(error: svelpix_codecs::CodecError) -> Failure {
+pub(crate) fn metric(error: svelpix_codecs::CodecError) -> Failure {
     (ReasonCode::DecodeFailed, error.to_string())
 }
 
@@ -94,6 +95,12 @@ pub(super) fn source_geometry(
             // HEIF displays through `irot`; only a quarter turn swaps the axes.
             (w, h, (heif.quarter_turns() % 2 == 1).then_some(6))
         }
+        ImageFormat::Svg => formats::svg::dimensions(data)?,
+        ImageFormat::Ico => formats::ico::dimensions(data)?,
+        ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
+            formats::simple::dimensions(format, data)?
+        }
+        ImageFormat::Jp2 => formats::jp2::dimensions(data)?,
         _ => {
             return Err((ReasonCode::UnsupportedFormat, format.name().to_string()));
         }
@@ -114,7 +121,12 @@ pub(super) fn planned(
             "image sides above 65535 pixels cannot be resized".into(),
         ));
     };
-    Ok((plan_geometry(w, h, orientation, options), w, h))
+    let geometry = if format == ImageFormat::Svg {
+        formats::svg::plan(w, h, options)
+    } else {
+        plan_geometry(w, h, orientation, options)
+    };
+    Ok((geometry, w, h))
 }
 
 pub(super) struct Encoded {
@@ -290,7 +302,7 @@ pub(super) fn lossless(bytes: Vec<u8>, exact: bool) -> Result<Encoded, Failure> 
     })
 }
 
-pub(super) fn profile(icc: Option<&[u8]>) -> Result<Option<ColorProfile>, Failure> {
+pub(crate) fn profile(icc: Option<&[u8]>) -> Result<Option<ColorProfile>, Failure> {
     icc.map(ColorProfile::from_icc)
         .transpose()
         .map_err(|e| (ReasonCode::UnsupportedColorProfile, e.to_string()))
@@ -560,6 +572,12 @@ fn export(
                 let score = reference.ssimulacra2(&shown).map_err(metric)?;
                 Ok((bytes, score))
             })?
+        }
+        ImageFormat::Svg | ImageFormat::Ico => {
+            return Err((
+                ReasonCode::UnsupportedOperation,
+                format!("{} cannot be resized in its own format", format.name()),
+            ));
         }
         _ => {
             return Err((ReasonCode::UnsupportedFormat, format.name().to_string()));

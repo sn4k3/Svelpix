@@ -27,9 +27,10 @@ use super::raster::{
     visible,
 };
 use super::{
-    ExportFormat, ExportOptions, ExportOutcome, ExportResult, Exported, check, check_limit,
-    encode_repacked, fidelity, plan_geometry, skip, turns_axes,
+    ExportFormat, ExportGeometry, ExportOptions, ExportOutcome, ExportResult, Exported, check,
+    check_limit, encode_repacked, fidelity, plan_geometry, skip, turns_axes,
 };
+use crate::formats;
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationReport};
 use crate::policy::{CustomProfile, OptimizationPolicy, Profile, Sampling};
@@ -348,12 +349,19 @@ fn convert(
     }
 
     let budget = policy.limits.memory_budget_bytes;
-    let (source_width, source_height) = inspection
-        .jpeg
-        .as_ref()
-        .map(|j| (u32::from(j.width), u32::from(j.height)))
-        .or(inspection.dimensions)
-        .ok_or((R::InvalidContainer, "missing source dimensions".into()))?;
+    // A vector is rendered at the planned size instead of being resampled.
+    let vector = inspection.format == ImageFormat::Svg;
+    let (source_width, source_height) = if vector {
+        let (width, height, _) = formats::svg::dimensions(data)?;
+        (width, height)
+    } else {
+        inspection
+            .jpeg
+            .as_ref()
+            .map(|j| (u32::from(j.width), u32::from(j.height)))
+            .or(inspection.dimensions)
+            .ok_or((R::InvalidContainer, "missing source dimensions".into()))?
+    };
     let size_limit = || {
         (
             R::ResourceLimit,
@@ -391,16 +399,36 @@ fn convert(
     };
     let source_bytes = prepared.as_ref().map_or(data, |p| p.data.as_ref());
     let strip = policy.strip_metadata;
-    let (mut source, depth, mut metadata, orientation) = decode_source(
-        inspection.format,
-        source_bytes,
-        strip,
-        discard,
-        budget,
-        cancel,
-    )?;
+    let too_large = |geometry: &ExportGeometry| {
+        Inspection::raster_memory(
+            target.image_format(),
+            u32::from(geometry.width),
+            u32::from(geometry.height),
+            data.len() as u64,
+        ) > budget
+    };
+    let rendered = vector.then(|| formats::svg::plan(width, height, options));
+    if rendered.as_ref().is_some_and(too_large) {
+        return Err(size_limit());
+    }
+    let (mut source, depth, mut metadata, orientation) = match &rendered {
+        Some(geometry) => {
+            formats::svg::decode_source(source_bytes, Some(geometry), strip, budget, cancel)?
+        }
+        None => decode_source(
+            inspection.format,
+            source_bytes,
+            strip,
+            discard,
+            budget,
+            cancel,
+        )?,
+    };
     metadata.icc = metadata.icc.map(declared_icc);
-    if (source.width, source.height) != (source_width, source_height) {
+    let expected = rendered.map_or((source_width, source_height), |geometry| {
+        (u32::from(geometry.width), u32::from(geometry.height))
+    });
+    if (source.width, source.height) != expected {
         return Err((
             R::DecodeFailed,
             "source dimensions disagree with its header".into(),
@@ -440,12 +468,29 @@ fn convert(
             "GIF keeps only fully transparent or fully opaque pixels".into(),
         ));
     }
-    let geometry = plan_geometry(width, height, orientation, options);
+    let geometry = rendered.unwrap_or_else(|| plan_geometry(width, height, orientation, options));
     let (out_w, out_h) = (u32::from(geometry.width), u32::from(geometry.height));
-    if Inspection::raster_memory(target.image_format(), out_w, out_h, data.len() as u64) > budget {
+    if too_large(&geometry) {
         return Err(size_limit());
     }
-    let mut resized = if geometry.is_unchanged(width, height) {
+    if target == ExportFormat::Ico {
+        // The icon writer resamples every size from the source itself.
+        return formats::ico::encode(
+            formats::ico::Input {
+                source_format: inspection.format,
+                original_bytes: data.len() as u64,
+                samples: source,
+                depth,
+                metadata,
+                orientation,
+                geometry,
+            },
+            options,
+            policy,
+            cancel,
+        );
+    }
+    let mut resized = if rendered.is_some() || geometry.is_unchanged(width, height) {
         source
     } else {
         let mut resized = resize_samples(&source, geometry.crop, out_w, out_h).map_err(codec)?;
@@ -638,6 +683,10 @@ fn convert(
             ExportFormat::Webp => {
                 webp::encode(&resized, exact, quality, &metadata).map_err(failure)
             }
+            ExportFormat::Ico => Err((
+                R::UnsupportedOperation,
+                "icons are written from the source sizes".into(),
+            )),
             ExportFormat::Avif => {
                 let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
                 avif::encode(
@@ -876,8 +925,14 @@ fn convert(
                 "resize",
                 CheckStatus::Passed,
                 Some(format!(
-                    "{width}x{height} -> {}x{}; never upscaled",
-                    resized.width, resized.height
+                    "{width}x{height} -> {}x{}; {}",
+                    resized.width,
+                    resized.height,
+                    if vector {
+                        "rendered from the vector at this size"
+                    } else {
+                        "never upscaled"
+                    }
                 )),
             ),
             check("full_resolution_decode", CheckStatus::Passed, None),
@@ -945,6 +1000,7 @@ fn sure_to_be_larger(
         ImageFormat::Jpeg | ImageFormat::Heif | ImageFormat::Avif => true,
         ImageFormat::Webp => Webp::parse(data).is_ok_and(|webp| !webp.lossless),
         ImageFormat::Jxl => Jxl::parse(data).is_ok_and(|jxl| jxl.uses_xyb()),
+        ImageFormat::Jp2 => formats::jp2::is_lossy(data),
         _ => false,
     }
 }
@@ -953,7 +1009,7 @@ fn check_capability(inspection: &Inspection) -> Result<(), Failure> {
     if let Some(reason) = inspection.capability.reason.filter(|&reason| {
         reason != R::AlreadyOptimized
             && !(reason == R::UnsupportedFormat
-                && inspection.format == ImageFormat::Bmp
+                && inspection.format.is_conversion_only()
                 && inspection.dimensions.is_some())
     }) {
         return Err((
@@ -1181,6 +1237,12 @@ fn decode_source(
                 None,
             )
         }
+        ImageFormat::Svg => formats::svg::decode_source(data, None, strip, budget, cancel)?,
+        ImageFormat::Ico => formats::ico::decode_source(data, strip, budget, cancel)?,
+        ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
+            formats::simple::decode_source(format, data, strip, budget, cancel)?
+        }
+        ImageFormat::Jp2 => formats::jp2::decode_source(data, strip, budget, cancel)?,
         ImageFormat::Unknown => {
             return Err((R::UnsupportedFormat, format.name().into()));
         }
@@ -1372,7 +1434,7 @@ fn normalize_exif(tiff: &mut [u8]) {
     }
 }
 
-fn orient(mut image: Samples, orientation: u16) -> Samples {
+pub(crate) fn orient(mut image: Samples, orientation: u16) -> Samples {
     let (w, h) = (image.width as usize, image.height as usize);
     let (ow, oh) = if turns_axes(Some(orientation)) {
         (h, w)
