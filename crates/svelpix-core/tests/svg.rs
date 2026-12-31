@@ -528,6 +528,49 @@ fn size_rules_may_enlarge_a_vector() {
     }));
 }
 
+/// Four coloured quarters of a square.
+fn quarters(edge: u32) -> Vec<u8> {
+    let half = edge / 2;
+    let body: String = [
+        (0, 0, "#f00"),
+        (half, 0, "#0f0"),
+        (0, half, "#00f"),
+        (half, half, "#000"),
+    ]
+    .map(|(x, y, fill)| {
+        format!("<rect x=\"{x}\" y=\"{y}\" width=\"{half}\" height=\"{half}\" fill=\"{fill}\"/>")
+    })
+    .concat();
+    svg(&format!("viewBox=\"0 0 {edge} {edge}\""), &body)
+}
+
+/// The icon is cut from the rendered picture once, whatever size it was
+/// rendered at.
+#[test]
+fn an_icon_shows_the_whole_vector_after_the_size_rules() {
+    // Enlarged, shrunk and left at its own size.
+    for (edge, long_edge, largest) in [(16, 256, 256), (512, 64, 64), (48, 0, 48)] {
+        let mut options = ExportOptions::conversion(ExportFormat::Ico);
+        options.rules.long_edge = long_edge;
+        let out = converted(&quarters(edge), &options);
+        let icon = svelpix_codecs::lossless::ico::Icon::parse(&out.bytes).expect("icon");
+        for entry in icon.entries() {
+            let samples = entry.picture.samples(1 << 26).expect("entry");
+            let size = samples.width as usize;
+            assert!(size <= largest, "{size} of {largest}");
+            let at = |x: usize, y: usize| -> Vec<u16> {
+                samples.data[(y * size + x) * 4..][..3].to_vec()
+            };
+            let (near, far) = (size / 4, size - 1 - size / 4);
+            assert_eq!(at(near, near), [u16::MAX, 0, 0], "{edge}: {size}");
+            assert_eq!(at(far, near), [0, u16::MAX, 0], "{edge}: {size}");
+            assert_eq!(at(near, far), [0, 0, u16::MAX], "{edge}: {size}");
+            assert_eq!(at(far, far), [0, 0, 0], "{edge}: {size}");
+        }
+        assert_eq!(usize::from(out.width), largest);
+    }
+}
+
 #[test]
 fn transparency_needs_a_background_where_the_target_has_none() {
     let data = square(HALVES);

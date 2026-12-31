@@ -510,7 +510,20 @@ fn convert(
         return Err(size_limit());
     }
     if target == ExportFormat::Ico {
-        // The icon writer resamples every size from the source itself.
+        // The icon writer resamples every size from the source itself. A
+        // rendered vector is already cropped, so all of it is the source.
+        let geometry = match rendered {
+            Some(planned) => ExportGeometry {
+                crop: svelpix_codecs::Rect {
+                    x: 0,
+                    y: 0,
+                    width: planned.width,
+                    height: planned.height,
+                },
+                ..planned
+            },
+            None => geometry,
+        };
         return formats::ico::encode(
             formats::ico::Input {
                 source_format: inspection.format,
