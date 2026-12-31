@@ -1,4 +1,6 @@
-//! Conservative single-image AVIF item parsing and replacement.
+//! Conservative single-image AVIF item parsing and replacement. The image may
+//! have one straight (not premultiplied) alpha plane.
+mod alpha;
 mod coding;
 pub const DEFAULT_SPEED: u8 = 8;
 
@@ -9,10 +11,8 @@ use super::{
     bmff::{self, BoxRef},
 };
 
+pub use alpha::{CodedAlpha, MAX_PIXELS as MAX_ALPHA_PIXELS, Plane as AlphaPlane};
 pub use coding::Raster;
-
-// Lossless coding of the alpha plane.
-use gamut_av1 as _;
 
 /// Encode a still opaque AVIF with the existing scored AV1 encoder.
 pub fn encode(
@@ -21,13 +21,31 @@ pub fn encode(
     speed: u8,
     metadata: &Metadata,
 ) -> Result<Vec<u8>, Error> {
-    let raster = Raster::from_rgb(image, metadata.icc.is_some())?;
+    encode_with_alpha(image, quantizer, speed, metadata, None)
+}
+
+/// [`encode`] with an alpha plane, which is written as it was coded. The
+/// colour is then 10-bit, grayscale too.
+pub fn encode_with_alpha(
+    image: &crate::DecodedImage,
+    quantizer: u8,
+    speed: u8,
+    metadata: &Metadata,
+    alpha: Option<&CodedAlpha>,
+) -> Result<Vec<u8>, Error> {
+    if alpha.is_some_and(|alpha| alpha.dimensions != (image.width, image.height)) {
+        return Err(INVALID);
+    }
+    let raster = Raster::from_rgb(image, metadata.icc.is_some(), alpha.is_some())?;
     let (payload, configuration) = raster.encode(quantizer, speed)?;
     let exif = metadata
         .exif
         .as_ref()
         .map(|bytes| [&[0; 4], bytes.as_slice()].concat());
     let mut items: Vec<(&[u8; 4], &[u8], &[u8])> = vec![(b"av01", b"Color\0", &payload)];
+    if let Some(alpha) = alpha {
+        items.push((b"av01", b"Alpha\0", &alpha.payload));
+    }
     if let Some(bytes) = &exif {
         items.push((b"Exif", b"Exif\0", bytes));
     }
@@ -41,7 +59,11 @@ pub fn encode(
     push(&mut properties, b"ispe", &[[0; 4], width, height].concat())?;
     push(&mut properties, b"av1C", &configuration)?;
     let (pixi, matrix): (&[u8], u8) = if image.layout == crate::PixelLayout::Gray {
-        (b"\0\0\0\0\x01\x08", 1)
+        if alpha.is_some() {
+            (b"\0\0\0\0\x01\x0a", 1)
+        } else {
+            (b"\0\0\0\0\x01\x08", 1)
+        }
     } else {
         (b"\0\0\0\0\x03\x0a\x0a\x0a", 6)
     };
@@ -61,6 +83,15 @@ pub fn encode(
         ipma[10] += 1;
         ipma.push(5);
     }
+    if let Some(alpha) = alpha {
+        // The image size property is shared; the other three are its own.
+        let used = ipma[10];
+        push(&mut properties, b"av1C", &alpha.configuration)?;
+        push(&mut properties, b"auxC", &[&[0; 4], alpha::URN].concat())?;
+        push(&mut properties, b"pixi", b"\0\0\0\0\x01\x0a")?;
+        ipma[7] = 2;
+        ipma.extend([0, 2, 4, 1, 0x80 | (used + 1), used + 2, used + 3]);
+    }
     let mut iprp = Vec::new();
     push(&mut iprp, b"ipco", &properties)?;
     push(&mut iprp, b"ipma", &ipma)?;
@@ -72,7 +103,8 @@ pub fn encode(
         let info = [b"\x02\0\0\0".as_slice(), &id, &[0; 2], *kind, name].concat();
         push(&mut iinf, b"infe", &info)?;
         if index > 0 {
-            push(&mut iref, b"cdsc", &[id, [0, 1], [0, 1]].concat())?;
+            let relation = if *kind == b"av01" { b"auxl" } else { b"cdsc" };
+            push(&mut iref, relation, &[id, [0, 1], [0, 1]].concat())?;
         }
     }
     let make_meta = |mut offset: u64| -> Result<Vec<u8>, Error> {
@@ -114,6 +146,7 @@ pub fn encode(
 
 const INVALID: Error = Error::Invalid("AVIF");
 const ITEMS: Error = Error::Unsupported("AVIF item layout");
+const ADDITIONAL: Error = Error::Unsupported("AVIF auxiliary or additional image");
 const BOX: Error = Error::Auxiliary("unknown AVIF box or property");
 
 fn be(bytes: &[u8]) -> u64 {
@@ -153,6 +186,7 @@ fn push(out: &mut Vec<u8>, kind: &[u8; 4], bytes: &[u8]) -> Result<(), Error> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     Image,
+    Alpha,
     Exif,
     Xmp,
 }
@@ -178,10 +212,19 @@ pub struct Avif<'a> {
     associations: BoxRef<'a>,
     property_container: Vec<BoxRef<'a>>,
     configuration: usize,
+    alpha: Option<AlphaItem>,
     pub dimensions: (u32, u32),
     pub icc: Option<&'a [u8]>,
     pub nclx: Option<[u16; 4]>,
     pub transformed: bool,
+    coded: av1oxide::bitstream::seq_header::SequenceHeader,
+}
+
+#[derive(Debug)]
+struct AlphaItem {
+    item: usize,
+    /// Index of its `av1C` property.
+    configuration: usize,
     coded: av1oxide::bitstream::seq_header::SequenceHeader,
 }
 
@@ -258,7 +301,7 @@ impl<'a> Avif<'a> {
         }) {
             return Err(Error::Hdr("AVIF gain map"));
         }
-        if !(1..=3).contains(&count) {
+        if !(1..=4).contains(&count) {
             return Err(ITEMS);
         }
         let mut infos = Vec::new();
@@ -288,7 +331,7 @@ impl<'a> Avif<'a> {
                     return Err(Error::Unsupported("AVIF derived image"));
                 }
                 b"av01" if id == primary_id => Kind::Image,
-                b"av01" => return Err(Error::Unsupported("AVIF auxiliary or additional image")),
+                b"av01" => Kind::Alpha,
                 b"Exif" if mime.is_empty() => Kind::Exif,
                 b"mime"
                     if matches!(mime, b"application/rdf+xml\0" | b"application/rdf+xml\0\0") =>
@@ -298,7 +341,11 @@ impl<'a> Avif<'a> {
                 _ => return Err(ITEMS),
             };
             if infos.iter().any(|&(_, other, _)| kind == other) {
-                return Err(ITEMS);
+                return Err(if kind == Kind::Alpha {
+                    ADDITIONAL
+                } else {
+                    ITEMS
+                });
             }
             infos.push((id, kind, entry.raw));
         }
@@ -316,8 +363,13 @@ impl<'a> Avif<'a> {
             data,
         )?;
         let primary_id = items[primary].id;
-        if let Some(iref) = unique(&meta, b"iref")? {
-            references(iref, &items, primary_id)?;
+        let auxiliary_item = items.iter().position(|item| item.kind == Kind::Alpha);
+        let linked = match unique(&meta, b"iref")? {
+            Some(iref) => references(iref, &items, primary_id)?,
+            None => false,
+        };
+        if auxiliary_item.is_some() && !linked {
+            return Err(ADDITIONAL);
         }
 
         let property_container = boxes(unique(&meta, b"iprp")?.ok_or(INVALID)?.body)?;
@@ -326,31 +378,37 @@ impl<'a> Avif<'a> {
         }
         let properties = boxes(unique(&property_container, b"ipco")?.ok_or(INVALID)?.body)?;
         let associations = unique(&property_container, b"ipma")?.ok_or(INVALID)?;
-        let associated = associated_properties(associations.body, primary_id, properties.len())?;
-        if associated.len() != properties.len() {
+        let associated = associated_properties(associations.body, properties.len())?;
+        let of = |id| {
+            associated
+                .iter()
+                .find(|(item, _)| *item == id)
+                .map(|(_, indices)| indices.as_slice())
+        };
+        let colour = of(primary_id).ok_or(ITEMS)?;
+        let auxiliary = match auxiliary_item {
+            Some(index) => of(items[index].id).ok_or(ITEMS)?,
+            None => &[],
+        };
+        if associated.len() != 1 + usize::from(auxiliary_item.is_some())
+            || (1..=properties.len())
+                .any(|index| !colour.contains(&index) && !auxiliary.contains(&index))
+        {
             return Err(ITEMS);
-        }
-        let ispe = unique(&properties, b"ispe")?.ok_or(INVALID)?.body;
-        if ispe.len() != 12 || ispe[..4] != [0; 4] {
-            return Err(INVALID);
-        }
-        let dimensions = (be(&ispe[4..8]) as u32, be(&ispe[8..]) as u32);
-        if dimensions.0 == 0 || dimensions.1 == 0 {
-            return Err(INVALID);
         }
 
         let mut icc = None;
         let mut nclx = None;
-        let mut configuration = None;
         let mut transformed = false;
         for (index, property) in properties.iter().enumerate() {
+            let of_colour = colour.contains(&(index + 1));
+            let of_alpha = auxiliary.contains(&(index + 1));
             match &property.kind {
                 b"ispe" => {}
                 b"pixi" if property.body.starts_with(&[0; 4]) => {}
-                b"av1C" if property.body.len() == 4 && property.body[0] == 0x81 => {
-                    if configuration.replace(index).is_some() {
-                        return Err(INVALID);
-                    }
+                b"av1C" if property.body.len() == 4 && property.body[0] == 0x81 => {}
+                b"colr" if of_alpha => {
+                    return Err(Error::Unsupported("AVIF alpha with a colour description"));
                 }
                 b"colr" => {
                     let (kind, color) = property.body.split_first_chunk::<4>().ok_or(INVALID)?;
@@ -373,6 +431,9 @@ impl<'a> Avif<'a> {
                         _ => return Err(BOX),
                     }
                 }
+                // Depth maps, gain maps and other auxiliaries stay refused.
+                b"auxC"
+                    if !of_colour && property.body.strip_prefix(&[0; 4]) == Some(alpha::URN) => {}
                 b"auxC" => return Err(Error::Unsupported("AVIF auxiliary image")),
                 b"clli" | b"mdcv" => return Err(Error::Hdr("HDR AVIF properties")),
                 b"irot" | b"imir" if property.body.len() == 1 => transformed = true,
@@ -381,7 +442,20 @@ impl<'a> Avif<'a> {
                 _ => return Err(BOX),
             }
         }
-        let configuration = configuration.ok_or(INVALID)?;
+        let ispe = item_property(&properties, colour, b"ispe")?
+            .ok_or(INVALID)?
+            .1
+            .body;
+        if ispe.len() != 12 || ispe[..4] != [0; 4] {
+            return Err(INVALID);
+        }
+        let dimensions = (be(&ispe[4..8]) as u32, be(&ispe[8..]) as u32);
+        if dimensions.0 == 0 || dimensions.1 == 0 {
+            return Err(INVALID);
+        }
+        let configuration = item_property(&properties, colour, b"av1C")?
+            .ok_or(INVALID)?
+            .0;
         let item = &items[primary];
         let coded = coding::check_obus(item.bytes)?;
         if matches!(coded.trc, 16 | 18) {
@@ -395,17 +469,47 @@ impl<'a> Avif<'a> {
                 "AVIF coded dimensions or picture sequence",
             ));
         }
-        if let Some(pixi) = unique(&properties, b"pixi")? {
-            let count = if coded.monochrome { 1 } else { 3 };
-            if pixi.body.len() != 5 + count
-                || pixi.body[4] as usize != count
-                || pixi.body[5..]
-                    .iter()
-                    .any(|&depth| depth != 8 + 2 * coded.hbd)
-            {
-                return Err(ITEMS);
+        check_depth(&properties, colour, &coded)?;
+
+        let alpha = match auxiliary_item {
+            Some(index) => {
+                let size = item_property(&properties, auxiliary, b"ispe")?.ok_or(INVALID)?;
+                if size.1.body != ispe {
+                    return Err(Error::Unsupported("AVIF alpha size differs from the image"));
+                }
+                item_property(&properties, auxiliary, b"auxC")?.ok_or(ADDITIONAL)?;
+                let (configuration, record) =
+                    item_property(&properties, auxiliary, b"av1C")?.ok_or(INVALID)?;
+                let header = coding::check_obus(items[index].bytes)?;
+                coding::check_alpha_header(&header, record.body, dimensions)?;
+                if header.hbd != coded.hbd {
+                    return Err(Error::Unsupported(
+                        "AVIF alpha depth differs from the image",
+                    ));
+                }
+                check_depth(&properties, auxiliary, &header)?;
+                // A transform on one plane alone would misalign the two.
+                let transforms = |indices: &[usize]| {
+                    indices
+                        .iter()
+                        .map(|&index| properties[index - 1])
+                        .filter(|p| matches!(&p.kind, b"irot" | b"imir" | b"clap" | b"pasp"))
+                        .map(|p| p.raw)
+                        .collect::<Vec<_>>()
+                };
+                if transforms(colour) != transforms(auxiliary) {
+                    return Err(Error::Unsupported(
+                        "AVIF alpha transforms differ from the image",
+                    ));
+                }
+                Some(AlphaItem {
+                    item: index,
+                    configuration,
+                    coded: header,
+                })
             }
-        }
+            None => None,
+        };
 
         for (method, storage) in [(0, mdat), (1, idat)] {
             if let Some(storage) = storage {
@@ -438,6 +542,7 @@ impl<'a> Avif<'a> {
             associations,
             property_container,
             configuration,
+            alpha,
             dimensions,
             icc,
             nclx,
@@ -451,9 +556,21 @@ impl<'a> Avif<'a> {
         let blocks = self.items.iter().filter_map(|item| match item.kind {
             Kind::Exif => Some((super::Block::Exif, super::bare_exif(exif_tiff(item.bytes)?))),
             Kind::Xmp => Some((super::Block::Xmp, item.bytes)),
-            Kind::Image => None,
+            Kind::Image | Kind::Alpha => None,
         });
         super::edit_slices(self.data, blocks, edit)
+    }
+
+    /// Whether the image has an alpha plane.
+    pub fn has_alpha(&self) -> bool {
+        self.alpha.is_some()
+    }
+
+    /// The alpha plane's coded bytes, which optimizing never changes.
+    pub fn alpha_data(&self) -> Option<&'a [u8]> {
+        self.alpha
+            .as_ref()
+            .map(|alpha| self.items[alpha.item].bytes)
     }
 
     pub fn exif_tiff(&self) -> Option<&'a [u8]> {
@@ -554,6 +671,8 @@ impl<'a> Avif<'a> {
                 let minimal;
                 let bytes = match (item.kind, rewrite) {
                     (Kind::Image, _) => payload,
+                    // The alpha plane is always kept byte for byte.
+                    (Kind::Alpha, _) => item.bytes,
                     (Kind::Xmp, Some(_)) => continue,
                     (Kind::Exif, Some(rewrite)) => {
                         let Some(tiff) = exif_tiff(item.bytes).and_then(rewrite) else {
@@ -573,6 +692,15 @@ impl<'a> Avif<'a> {
         let mut ipco = Vec::new();
         for (index, prop) in self.properties.iter().enumerate() {
             if index == self.configuration {
+                let shared = self
+                    .alpha
+                    .as_ref()
+                    .is_some_and(|alpha| alpha.configuration == index);
+                if shared && prop.body != configuration {
+                    return Err(Error::Unsupported(
+                        "AVIF image and alpha share one coding configuration",
+                    ));
+                }
                 push(&mut ipco, b"av1C", configuration)?;
             } else if let (b"ispe", Some((width, height))) = (&prop.kind, size) {
                 let body = [[0; 4], width.to_be_bytes(), height.to_be_bytes()].concat();
@@ -775,7 +903,8 @@ fn exif_tiff(bytes: &[u8]) -> Option<&[u8]> {
     rest.get(u32::from_be_bytes(*offset) as usize..)
 }
 
-fn references(reference: BoxRef<'_>, items: &[Item<'_>], primary: u32) -> Result<(), Error> {
+/// Check every item reference; whether the alpha item is linked to the image.
+fn references(reference: BoxRef<'_>, items: &[Item<'_>], primary: u32) -> Result<bool, Error> {
     let (version, rest) = reference.body.split_first_chunk::<4>().ok_or(INVALID)?;
     let id_len = match version {
         [0, 0, 0, 0] => 2,
@@ -783,58 +912,113 @@ fn references(reference: BoxRef<'_>, items: &[Item<'_>], primary: u32) -> Result
         _ => return Err(ITEMS),
     };
     let mut seen = Vec::new();
+    let mut linked = false;
     for relation in boxes(rest)? {
         if relation.kind == *b"dimg" {
             return Err(Error::Unsupported("AVIF derived image"));
         }
-        if relation.kind != *b"cdsc" {
-            return Err(ITEMS);
+        if relation.kind == *b"prem" {
+            return Err(Error::Unsupported("premultiplied AVIF alpha"));
         }
         let mut fields = relation.body;
         let from = read(&mut fields, id_len)? as u32;
-        if read(&mut fields, 2)? != 1
+        let item = items.iter().find(|i| i.id == from).ok_or(ITEMS)?;
+        let expected = match item.kind {
+            Kind::Image => return Err(ITEMS),
+            Kind::Alpha if relation.kind != *b"auxl" => return Err(ADDITIONAL),
+            Kind::Alpha => b"auxl",
+            Kind::Exif | Kind::Xmp => b"cdsc",
+        };
+        if relation.kind != *expected
+            || read(&mut fields, 2)? != 1
             || read(&mut fields, id_len)? as u32 != primary
             || !fields.is_empty()
-            || from == primary
             || seen.contains(&from)
-            || !items.iter().any(|i| i.id == from)
         {
             return Err(ITEMS);
         }
+        linked |= item.kind == Kind::Alpha;
         seen.push(from);
     }
-    Ok(())
+    Ok(linked)
 }
 
+/// The property associations of at most the image and its alpha plane.
 fn associated_properties(
     mut fields: &[u8],
-    primary: u32,
     property_count: usize,
-) -> Result<Vec<usize>, Error> {
+) -> Result<Vec<(u32, Vec<usize>)>, Error> {
     let (header, rest) = fields.split_first_chunk::<4>().ok_or(INVALID)?;
     fields = rest;
-    if header[0] > 1 || header[1..3] != [0, 0] || header[3] > 1 || read(&mut fields, 4)? != 1 {
+    if header[0] > 1 || header[1..3] != [0, 0] || header[3] > 1 {
         return Err(ITEMS);
     }
-    if read(&mut fields, if header[0] == 0 { 2 } else { 4 })? as u32 != primary {
+    let entries = read(&mut fields, 4)?;
+    if !(1..=2).contains(&entries) {
         return Err(ITEMS);
     }
-    let count = read(&mut fields, 1)?;
     let (width, mask) = if header[3] == 1 {
         (2, 0x7fff)
     } else {
         (1, 0x7f)
     };
-    let mut indices = Vec::new();
-    for _ in 0..count {
-        let index = (read(&mut fields, width)? & mask) as usize;
-        if index == 0 || index > property_count || indices.contains(&index) {
+    let mut result: Vec<(u32, Vec<usize>)> = Vec::new();
+    for _ in 0..entries {
+        let item = read(&mut fields, if header[0] == 0 { 2 } else { 4 })? as u32;
+        if result.iter().any(|&(other, _)| other == item) {
             return Err(ITEMS);
         }
-        indices.push(index);
+        let count = read(&mut fields, 1)?;
+        let mut indices = Vec::new();
+        for _ in 0..count {
+            let index = (read(&mut fields, width)? & mask) as usize;
+            if index == 0 || index > property_count || indices.contains(&index) {
+                return Err(ITEMS);
+            }
+            indices.push(index);
+        }
+        result.push((item, indices));
     }
     if !fields.is_empty() {
         return Err(INVALID);
     }
-    Ok(indices)
+    Ok(result)
+}
+
+/// The one property of `kind` among an item's, with its position.
+fn item_property<'a>(
+    properties: &[BoxRef<'a>],
+    indices: &[usize],
+    kind: &[u8; 4],
+) -> Result<Option<(usize, BoxRef<'a>)>, Error> {
+    let mut matching = indices
+        .iter()
+        .map(|&index| (index - 1, properties[index - 1]))
+        .filter(|(_, property)| &property.kind == kind);
+    let first = matching.next();
+    if matching.next().is_some() {
+        return Err(INVALID);
+    }
+    Ok(first)
+}
+
+/// An item's `pixi`, when present, must agree with its sequence header.
+fn check_depth(
+    properties: &[BoxRef<'_>],
+    indices: &[usize],
+    coded: &av1oxide::bitstream::seq_header::SequenceHeader,
+) -> Result<(), Error> {
+    let Some((_, pixi)) = item_property(properties, indices, b"pixi")? else {
+        return Ok(());
+    };
+    let count = if coded.monochrome { 1 } else { 3 };
+    if pixi.body.len() != 5 + count
+        || pixi.body[4] as usize != count
+        || pixi.body[5..]
+            .iter()
+            .any(|&depth| depth != 8 + 2 * coded.hbd)
+    {
+        return Err(ITEMS);
+    }
+    Ok(())
 }

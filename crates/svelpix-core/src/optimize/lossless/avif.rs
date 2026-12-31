@@ -36,7 +36,8 @@ impl Reference {
             .map(ColorProfile::from_icc)
             .transpose()
             .map_err(|e| (ReasonCode::UnsupportedColorProfile, e.to_string()))?;
-        let image = raster.rgb();
+        // Colour hidden under a transparent pixel never counts.
+        let image = raster.visible_rgb();
         if color.as_ref().is_some_and(|profile| {
             profile.is_gray() != (image.layout == svelpix_codecs::PixelLayout::Gray)
         }) {
@@ -150,13 +151,14 @@ pub(super) fn optimize(
                 .map_err(failure)?;
             let output = Avif::parse(&bytes).map_err(failure)?;
             let candidate = output.decode().map_err(failure)?;
-            if raster.signal != candidate.signal {
+            if raster.signal != candidate.signal || raster.alpha() != candidate.alpha() {
                 return Err((
                     ReasonCode::UnsupportedOperation,
-                    "AVIF encoder changed the sample format or colour signalling".into(),
+                    "AVIF encoder changed the sample format, colour signalling or transparency"
+                        .into(),
                 ));
             }
-            let (score, worst, passed) = reference.measure(&candidate.rgb(), "AVIF")?;
+            let (score, worst, passed) = reference.measure(&candidate.visible_rgb(), "AVIF")?;
             let size = bytes.len() as u64;
             let summary = CandidateSummary {
                 candidate: Candidate::AvifReencode { quality },
@@ -281,8 +283,19 @@ pub(super) fn checks(
         if !identical_signal {
             return Ok(());
         }
+        if raster.alpha().is_some() || other.alpha().is_some() {
+            let exact = raster.alpha() == other.alpha();
+            record(
+                "transparency_exact",
+                exact,
+                ReasonCode::QualityThresholdNotMet,
+            );
+            if !exact {
+                return Ok(());
+            }
+        }
         let reference = Reference::new(&a, &raster, policy.profile)?;
-        let (score, worst, passed) = reference.measure(&other.rgb(), "AVIF")?;
+        let (score, worst, passed) = reference.measure(&other.visible_rgb(), "AVIF")?;
         out.threshold = Some(reference.threshold);
         out.score = Some(score);
         out.worst_region_score = worst;

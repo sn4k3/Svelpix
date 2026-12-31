@@ -770,11 +770,9 @@ fn conversion_keeps_an_unreachable_score_or_skips_a_larger_copy_on_request() {
 fn conversion_refuses_transparency_animation_and_same_format() {
     let png = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
     let policy = OptimizationPolicy::default();
-    for format in [ExportFormat::Jpeg, ExportFormat::Avif] {
-        let skipped =
-            run(&png, &conversion_options(format), &policy).expect_err("transparent source");
-        assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
-    }
+    let skipped = run(&png, &conversion_options(ExportFormat::Jpeg), &policy)
+        .expect_err("transparent source");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
     for format in [ExportFormat::Webp, ExportFormat::Jxl] {
         let result = exported(
             &png,

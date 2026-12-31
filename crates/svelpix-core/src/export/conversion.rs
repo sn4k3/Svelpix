@@ -434,6 +434,17 @@ fn convert(
             "source dimensions disagree with its header".into(),
         ));
     }
+    // AVIF copies code alpha from exact 8-bit values, and these targets store
+    // no more than 8 bits of an AVIF source's alpha.
+    let eight_bit_alpha = target == ExportFormat::Avif
+        || (inspection.format == ImageFormat::Avif
+            && !matches!(
+                target,
+                ExportFormat::Png | ExportFormat::Tiff | ExportFormat::Jxl
+            ));
+    if inspection.format == ImageFormat::Avif && eight_bit_alpha {
+        quantize_alpha(&mut source);
+    }
     if options.background.is_some()
         && inspection.format == ImageFormat::Webp
         && source.alpha
@@ -466,6 +477,16 @@ fn convert(
         return Err((
             R::ConversionAlphaUnsupported,
             "GIF keeps only fully transparent or fully opaque pixels".into(),
+        ));
+    }
+    if target == ExportFormat::Avif
+        && background.is_none()
+        && source.alpha().any(|a| a != u16::MAX)
+        && source.alpha().any(|a| a % 257 != 0)
+    {
+        return Err((
+            R::ConversionAlphaUnsupported,
+            "AVIF copies keep transparency from exact 8-bit values only".into(),
         ));
     }
     let geometry = rendered.unwrap_or_else(|| plan_geometry(width, height, orientation, options));
@@ -501,6 +522,9 @@ fn convert(
     };
     if let Some(orientation @ 2..=8) = orientation {
         resized = orient(resized, orientation);
+    }
+    if eight_bit_alpha && background.is_none() {
+        quantize_alpha(&mut resized);
     }
     let mut profile_converted = false;
     let depth = if let Some(background) = background {
@@ -612,6 +636,24 @@ fn convert(
     } else {
         None
     };
+    // Coded once; every quality trial writes the same plane. An image that is
+    // opaque everywhere gets none.
+    let coded_alpha = (target == ExportFormat::Avif && resized.alpha().any(|a| a != u16::MAX))
+        .then(|| {
+            let plane: Vec<u8> = resized.alpha().map(svelpix_codecs::resize::to8).collect();
+            avif::CodedAlpha::encode(&plane, geometry.width, geometry.height).map_err(|error| {
+                match error {
+                    svelpix_codecs::lossless::Error::Resource(_) => {
+                        (R::ResourceLimit, error.to_string())
+                    }
+                    _ => (R::ConversionAlphaUnsupported, error.to_string()),
+                }
+            })
+        })
+        .transpose()?;
+    if cancelled() {
+        return Err((R::Cancelled, "cancelled".into()));
+    }
     let custom = options
         .custom
         .map(|profile| profile.for_format(target.image_format()));
@@ -689,11 +731,12 @@ fn convert(
             )),
             ExportFormat::Avif => {
                 let quantizer = 1 + (u16::from(100 - quality) * 254 / 99) as u8;
-                avif::encode(
+                avif::encode_with_alpha(
                     &resized.metric_image().map_err(metric)?,
                     quantizer,
                     policy.codecs.avif_speed,
                     &metadata,
+                    coded_alpha.as_ref(),
                 )
                 .map_err(failure)
             }
@@ -795,6 +838,17 @@ fn convert(
         } else {
             decode_other(bytes)?
         };
+        let mut samples = samples;
+        if let Some(alpha) = &coded_alpha {
+            if !samples.alpha().eq(alpha.expected()) {
+                return Err((
+                    R::ConversionAlphaUnsupported,
+                    "the AVIF copy does not decode to the source transparency".into(),
+                ));
+            }
+            // The plane is exact; compare it as the 8-bit values it came from.
+            quantize_alpha(&mut samples);
+        }
         if changed.into_iter().any(|changed| changed) {
             let fields = ["ICC", "EXIF", "XMP"]
                 .into_iter()
@@ -948,6 +1002,11 @@ fn convert(
             },
         ],
     };
+    if coded_alpha.is_some() {
+        validation
+            .checks
+            .push(check("transparency_exact", CheckStatus::Passed, None));
+    }
     if let Some(prepared) = &prepared {
         crate::optimize::note_preparation(&mut validation, prepared);
     } else if discard {
@@ -1039,6 +1098,18 @@ fn alpha_equal(a: &Samples, b: &Samples) -> bool {
         (true, false) => a.alpha().all(|v| v == u16::MAX),
         (false, true) => b.alpha().all(|v| v == u16::MAX),
         (false, false) => true,
+    }
+}
+
+/// Round the alpha channel, and only it, to 8 bits.
+fn quantize_alpha(image: &mut Samples) {
+    use svelpix_codecs::resize::{from8, to8};
+    if !image.alpha {
+        return;
+    }
+    let channels = image.channels;
+    for pixel in image.data.chunks_exact_mut(channels) {
+        pixel[channels - 1] = from8(to8(pixel[channels - 1]));
     }
 }
 

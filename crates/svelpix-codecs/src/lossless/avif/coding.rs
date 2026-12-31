@@ -2,7 +2,7 @@
 use av1oxide::{Config as DecodeConfig, Decoder, Packet, bitstream::seq_header as av1};
 use rav1e::prelude::*;
 
-use super::{Avif, Error, INVALID};
+use super::{Avif, Error, INVALID, alpha};
 use crate::{DecodedImage, PixelLayout, Rect, resample_plane};
 
 const COLOR: Error = Error::Color("unsupported AVIF colour signalling");
@@ -25,6 +25,7 @@ pub struct Raster {
     planes: Vec<Vec<u16>>,
     rgb_signal: [u16; 4],
     use_icc: bool,
+    alpha: Option<alpha::Plane>,
 }
 
 pub(super) fn check_obus(mut stream: &[u8]) -> Result<av1::SequenceHeader, Error> {
@@ -65,6 +66,122 @@ pub(super) fn check_obus(mut stream: &[u8]) -> Result<av1::SequenceHeader, Error
         }
     }
     sequence.filter(|_| frame).ok_or(INVALID)
+}
+
+/// The sequence header of an alpha item: one full-range monochrome still of
+/// the image's size, matching its `av1C`.
+pub(super) fn check_alpha_header(
+    coded: &av1::SequenceHeader,
+    configuration: &[u8],
+    dimensions: (u32, u32),
+) -> Result<(), Error> {
+    if !coded.monochrome || configuration.get(2).is_none_or(|&flags| flags & 0x10 == 0) {
+        return Err(Error::Unsupported("AVIF alpha plane is not monochrome"));
+    }
+    if coded.color_range != 1 {
+        return Err(Error::Unsupported("limited-range AVIF alpha"));
+    }
+    if coded.film_grain_present {
+        return Err(Error::Unsupported("AVIF film grain signalling"));
+    }
+    if (coded.max_width as u32, coded.max_height as u32) != dimensions || !coded.still_picture {
+        return Err(Error::Unsupported(
+            "AVIF coded dimensions or picture sequence",
+        ));
+    }
+    Ok(())
+}
+
+fn decoder_error(error: av1oxide::Error) -> Error {
+    Error::Decode(error.to_string())
+}
+
+/// Decode one AV1 still into its planes, bounded by the declared size.
+fn decode_planes(
+    payload: &[u8],
+    width: usize,
+    height: usize,
+    depth: usize,
+    sampling: ChromaSampling,
+) -> Result<Vec<Vec<u16>>, Error> {
+    let pixels = width * height;
+    let mut decoder = Decoder::new(DecodeConfig {
+        n_threads: 1,
+        max_frame_delay: 1,
+        frame_size_limit: pixels as u64,
+        allocation_limit: Some(pixels.saturating_mul(64).saturating_add(32 << 20)),
+        ..DecodeConfig::default()
+    })
+    .map_err(decoder_error)?;
+    decoder
+        .send_packet(&Packet::new(payload))
+        .map_err(decoder_error)?;
+    let frame = decoder
+        .receive_frame()
+        .map_err(decoder_error)?
+        .ok_or(INVALID)?;
+    let expected_planes = if sampling == ChromaSampling::Cs400 {
+        1
+    } else {
+        3
+    };
+    if (frame.width(), frame.height()) != (width, height)
+        || frame.bit_depth().bits() as usize != depth
+        || frame.planes().len() != expected_planes
+        || decoder.receive_frame().map_err(decoder_error)?.is_some()
+    {
+        return Err(INVALID);
+    }
+    let mut planes = Vec::new();
+    let (dx, dy) = subsampling(sampling);
+    for (i, plane) in frame.planes().iter().enumerate() {
+        let (w, h) = if i == 0 {
+            (width, height)
+        } else {
+            (width.div_ceil(dx), height.div_ceil(dy))
+        };
+        if (plane.width(), plane.height()) != (w, h) {
+            return Err(INVALID);
+        }
+        let mut samples = Vec::with_capacity(w * h);
+        for y in 0..h {
+            let row = plane.row(y).ok_or(INVALID)?;
+            if depth == 8 {
+                samples.extend(row.iter().copied().map(u16::from));
+            } else {
+                samples.extend(
+                    row.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .copied()
+                        .map(u16::from_le_bytes),
+                );
+            }
+        }
+        if samples.len() != w * h {
+            return Err(INVALID);
+        }
+        planes.push(samples);
+    }
+    Ok(planes)
+}
+
+pub(super) fn decode_alpha_plane(
+    payload: &[u8],
+    width: usize,
+    height: usize,
+    depth: usize,
+) -> Result<alpha::Plane, Error> {
+    let mut planes = decode_planes(payload, width, height, depth, ChromaSampling::Cs400)?;
+    let samples = planes.pop().ok_or(INVALID)?;
+    let plane = alpha::Plane {
+        depth: depth as u8,
+        samples,
+    };
+    if plane.samples.iter().any(|&v| v > plane.max()) {
+        return Err(INVALID);
+    }
+    Ok(plane)
 }
 
 impl Avif<'_> {
@@ -140,69 +257,28 @@ impl Avif<'_> {
             return Err(COLOR);
         }
         let (width, height) = (usize::from(dimensions.0), usize::from(dimensions.1));
-        let pixels = width * height;
-        let error = |e: av1oxide::Error| Error::Decode(e.to_string());
-        let mut decoder = Decoder::new(DecodeConfig {
-            n_threads: 1,
-            max_frame_delay: 1,
-            frame_size_limit: pixels as u64,
-            allocation_limit: Some(pixels.saturating_mul(64).saturating_add(32 << 20)),
-            ..DecodeConfig::default()
-        })
-        .map_err(error)?;
-        decoder
-            .send_packet(&Packet::new(self.items[self.primary].bytes))
-            .map_err(error)?;
-        let frame = decoder.receive_frame().map_err(error)?.ok_or(INVALID)?;
-        let expected_planes = if sampling == ChromaSampling::Cs400 {
-            1
-        } else {
-            3
-        };
-        if (frame.width(), frame.height()) != (width, height)
-            || frame.bit_depth().bits() as usize != depth
-            || frame.planes().len() != expected_planes
-            || decoder.receive_frame().map_err(error)?.is_some()
-        {
-            return Err(INVALID);
-        }
-        let mut planes = Vec::new();
-        let (dx, dy) = subsampling(sampling);
-        for (i, plane) in frame.planes().iter().enumerate() {
-            let (w, h) = if i == 0 {
-                (width, height)
-            } else {
-                (width.div_ceil(dx), height.div_ceil(dy))
-            };
-            if (plane.width(), plane.height()) != (w, h) {
-                return Err(INVALID);
-            }
-            let mut samples = Vec::with_capacity(w * h);
-            for y in 0..h {
-                let row = plane.row(y).ok_or(INVALID)?;
-                if depth == 8 {
-                    samples.extend(row.iter().copied().map(u16::from));
-                } else {
-                    samples.extend(
-                        row.as_chunks::<2>()
-                            .0
-                            .iter()
-                            .copied()
-                            .map(u16::from_le_bytes),
-                    );
-                }
-            }
-            if samples.len() != w * h {
-                return Err(INVALID);
-            }
-            planes.push(samples);
-        }
+        let planes = decode_planes(
+            self.items[self.primary].bytes,
+            width,
+            height,
+            depth,
+            sampling,
+        )?;
+        let alpha = self
+            .alpha
+            .as_ref()
+            .map(|alpha| {
+                let depth = usize::from(8 + 2 * alpha.coded.hbd);
+                decode_alpha_plane(self.items[alpha.item].bytes, width, height, depth)
+            })
+            .transpose()?;
         Ok(Raster {
             dimensions,
             signal,
             planes,
             rgb_signal,
             use_icc: self.icc.is_some(),
+            alpha,
         })
     }
 }
@@ -235,7 +311,14 @@ impl Raster {
     /// resolution. At the same SSIMULACRA2 score that made photos 11-20%
     /// smaller than coding the 8-bit RGB planes, and the extra bits keep the
     /// conversion to YCbCr from rounding visibly.
-    pub(super) fn from_rgb(image: &DecodedImage, use_icc: bool) -> Result<Self, Error> {
+    ///
+    /// `ten_bit_gray` codes a grayscale image at 10 bits, the depth an alpha
+    /// plane has to share.
+    pub(super) fn from_rgb(
+        image: &DecodedImage,
+        use_icc: bool,
+        ten_bit_gray: bool,
+    ) -> Result<Self, Error> {
         let dimensions = (image.width, image.height);
         let gray = image.layout == PixelLayout::Gray;
         if !(1..=8192).contains(&image.width) || !(1..=8192).contains(&image.height) {
@@ -252,7 +335,7 @@ impl Raster {
             MatrixCoefficients::BT601
         };
         let signal = Signal {
-            depth: if gray { 8 } else { 10 },
+            depth: if gray && !ten_bit_gray { 8 } else { 10 },
             sampling: if gray {
                 ChromaSampling::Cs400
             } else {
@@ -264,7 +347,10 @@ impl Raster {
             transfer: TransferCharacteristics::SRGB,
             matrix,
         };
-        let planes = if gray {
+        let planes = if gray && ten_bit_gray {
+            let wide = |&v: &u8| ((u32::from(v) * 1023 + 127) / 255) as u16;
+            vec![image.pixels.iter().map(wide).collect()]
+        } else if gray {
             vec![image.pixels.iter().copied().map(u16::from).collect()]
         } else {
             let count = image.pixels.len() / 3;
@@ -287,6 +373,7 @@ impl Raster {
             planes,
             rgb_signal: [1, 13, matrix as u16, 1],
             use_icc,
+            alpha: None,
         })
     }
 
@@ -297,6 +384,11 @@ impl Raster {
     /// Crop to `crop` (luma pixels) and resample every plane to `width` x
     /// `height` in its coded values; chroma keeps its subsampling.
     pub fn resampled(&self, crop: Rect, width: u16, height: u16) -> Result<Raster, Error> {
+        if self.alpha.is_some() {
+            return Err(Error::Unsupported(
+                "AVIF with transparency cannot be resized in its own format",
+            ));
+        }
         let (dx, dy) = subsampling(self.signal.sampling);
         let max = ((1u32 << self.signal.depth) - 1) as u16;
         let (sw, sh) = (
@@ -333,8 +425,34 @@ impl Raster {
             planes,
             rgb_signal: self.rgb_signal,
             use_icc: self.use_icc,
+            alpha: None,
         })
     }
+
+    pub fn alpha(&self) -> Option<&alpha::Plane> {
+        self.alpha.as_ref()
+    }
+
+    /// [`Self::rgb`] as it is seen: colour under fully transparent pixels is
+    /// black, so hidden colour never counts in a score.
+    pub fn visible_rgb(&self) -> DecodedImage {
+        let mut image = self.rgb();
+        if let Some(alpha) = &self.alpha {
+            let channels = if image.layout == PixelLayout::Gray {
+                1
+            } else {
+                3
+            };
+            for (pixel, &a) in image.pixels.chunks_exact_mut(channels).zip(&alpha.samples) {
+                if a == 0 {
+                    pixel.fill(0);
+                }
+            }
+        }
+        image
+    }
+
+    /// The colour alone; see [`Self::alpha`] and [`Self::visible_rgb`].
     pub fn rgb(&self) -> DecodedImage {
         let (width, height) = self.dimensions;
         DecodedImage {
@@ -349,21 +467,37 @@ impl Raster {
         }
     }
 
-    /// Decode to RGB without reducing high-depth AVIF to eight bits.
+    /// Decode to RGB, with any alpha, without reducing high depths to eight
+    /// bits.
     pub fn conversion_samples(&self) -> (crate::Samples, u32) {
-        let depth = if self.signal.depth == 8 { 8 } else { 16 };
+        let eight = |plane: &alpha::Plane| plane.depth == 8;
+        let depth = if self.signal.depth == 8 && self.alpha.as_ref().is_none_or(eight) {
+            8
+        } else {
+            16
+        };
         let (width, height) = self.dimensions;
+        let mut data = if self.signal.depth == 8 {
+            self.rgb_pixels(|value| crate::resize::from8((value * 255.0).round() as u8))
+        } else {
+            self.rgb_pixels(|value| (value * 65535.0).round() as u16)
+        };
+        let mut channels = if self.planes.len() == 1 { 1 } else { 3 };
+        if let Some(alpha) = &self.alpha {
+            data = data
+                .chunks_exact(channels)
+                .zip(alpha.to16())
+                .flat_map(|(pixel, a)| pixel.iter().copied().chain([a]))
+                .collect();
+            channels += 1;
+        }
         (
             crate::Samples {
                 width: u32::from(width),
                 height: u32::from(height),
-                channels: if self.planes.len() == 1 { 1 } else { 3 },
-                alpha: false,
-                data: if depth == 8 {
-                    self.rgb_pixels(|value| crate::resize::from8((value * 255.0).round() as u8))
-                } else {
-                    self.rgb_pixels(|value| (value * 65535.0).round() as u16)
-                },
+                channels,
+                alpha: self.alpha.is_some(),
+                data,
             },
             depth,
         )
@@ -524,7 +658,7 @@ mod tests {
 
     fn raster(width: u16, height: u16, sampling: ChromaSampling) -> Raster {
         let image = crate::synthetic::photo_like(width, height);
-        let mut raster = Raster::from_rgb(&image, false).expect("raster");
+        let mut raster = Raster::from_rgb(&image, false, false).expect("raster");
         let (dx, dy) = subsampling(sampling);
         if sampling != ChromaSampling::Cs444 {
             raster.signal.sampling = sampling;
@@ -560,7 +694,7 @@ mod tests {
             layout: PixelLayout::Rgb,
             pixels,
         };
-        let raster = Raster::from_rgb(&image, false).expect("raster");
+        let raster = Raster::from_rgb(&image, false, false).expect("raster");
         let off = |back: &DecodedImage| {
             let pairs = back.pixels.iter().zip(&image.pixels);
             pairs.map(|(a, b)| a.abs_diff(*b)).max()

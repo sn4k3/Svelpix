@@ -264,7 +264,7 @@ pub fn load_bytes(
         if source.transformed {
             return Err("AVIF preview cannot apply image transforms".to_owned());
         }
-        let image = source.decode().map_err(|e| e.to_string())?.rgb();
+        let raster = source.decode().map_err(|e| e.to_string())?;
         let color = source
             .icc
             .map(ColorProfile::from_icc)
@@ -274,6 +274,15 @@ pub fn load_bytes(
             .exif_tiff()
             .and_then(svelpix_container::exif::orientation)
             .unwrap_or(1);
+        if raster.alpha().is_some() {
+            let (samples, _) = raster.conversion_samples();
+            let mut image = image::DynamicImage::ImageRgba8(sdr_rgba(&samples, source.icc)?);
+            if let Some(orientation) = image::metadata::Orientation::from_exif(orientation as u8) {
+                image.apply_orientation(orientation);
+            }
+            return Ok(Arc::new(prepare_rgba(image.into_rgba8())));
+        }
+        let image = raster.rgb();
         return prepare(&image, orientation, color.as_ref()).map(Arc::new);
     }
     let jpeg = info
