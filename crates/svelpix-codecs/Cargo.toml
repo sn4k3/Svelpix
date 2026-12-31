@@ -23,7 +23,6 @@ av1oxide.workspace = true
 gamut-av1.workspace = true
 gamut-color.workspace = true
 gamut-core.workspace = true
-hayro-jpeg2000.workspace = true
 fax.workspace = true
 # TGA, QOI and PNM sources, behind our own structural checks.
 image = { workspace = true, features = ["pnm", "qoi", "tga"] }

@@ -329,7 +329,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### SVG, JPEG 2000 and other added formats
+### SVG and other added formats
 
 Declared for the formats added after 1.2.0. A build links a crate only once
 its format uses it.
@@ -338,7 +338,6 @@ its format uses it.
   `roxmltree` 0.21.3 (MIT OR Apache-2.0), `tiny-skia` and `tiny-skia-path`
   0.12.0 (BSD-3-Clause, notice below) and, for text, `fontdb` 0.24.0 (MIT),
   `harfrust` 0.16.2 (MIT) and `skrifa` 0.50.0 (MIT OR Apache-2.0).
-- `hayro-jpeg2000` 0.6.0 (Apache-2.0 OR MIT) decodes JPEG 2000.
 - `image` 0.25.10 (MIT OR Apache-2.0) decodes TGA, QOI and Netpbm, with `qoi`
   0.4.1 (MIT or Apache-2.0) for QOI.
 - `gamut-av1` 0.6.0, `gamut-bitstream` 0.3.0, `gamut-color` 4.0.0,

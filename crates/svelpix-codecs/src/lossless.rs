@@ -7,7 +7,6 @@ pub mod bmp;
 pub mod gif;
 pub mod heif;
 pub mod ico;
-pub mod jp2;
 pub mod jxl;
 pub mod png;
 pub mod pnm;

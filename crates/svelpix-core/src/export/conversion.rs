@@ -1000,7 +1000,6 @@ fn sure_to_be_larger(
         ImageFormat::Jpeg | ImageFormat::Heif | ImageFormat::Avif => true,
         ImageFormat::Webp => Webp::parse(data).is_ok_and(|webp| !webp.lossless),
         ImageFormat::Jxl => Jxl::parse(data).is_ok_and(|jxl| jxl.uses_xyb()),
-        ImageFormat::Jp2 => formats::jp2::is_lossy(data),
         _ => false,
     }
 }
@@ -1242,7 +1241,6 @@ fn decode_source(
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::decode_source(format, data, strip, budget, cancel)?
         }
-        ImageFormat::Jp2 => formats::jp2::decode_source(data, strip, budget, cancel)?,
         ImageFormat::Unknown => {
             return Err((R::UnsupportedFormat, format.name().into()));
         }

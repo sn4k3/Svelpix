@@ -78,7 +78,6 @@ pub(crate) fn remove(data: &[u8]) -> Result<Option<Vec<u8>>, Failure> {
         ),
         ImageFormat::Svg => formats::svg::remove_location(data, &mut edit),
         ImageFormat::Ico => formats::ico::remove_location(data, &mut edit),
-        ImageFormat::Jp2 => formats::jp2::remove_location(data, &mut edit),
         // These have no metadata; an unknown format is refused by inspection.
         ImageFormat::Bmp
         | ImageFormat::Tga

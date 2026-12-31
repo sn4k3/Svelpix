@@ -1,7 +1,7 @@
 //! Read-only source inspection and the per-file capability decision.
 
 use serde::Serialize;
-use svelpix_codecs::lossless::{ico, jp2, pnm, qoi, svg, tga};
+use svelpix_codecs::lossless::{ico, pnm, qoi, svg, tga};
 use svelpix_container::jpeg::{FrameCoding, JpegInventory};
 use svelpix_container::quant::{QualityEstimate, estimate_quality};
 use svelpix_container::{ContainerSignals, analyze, gainmap, motion};
@@ -27,17 +27,15 @@ pub enum ImageFormat {
     /// SVG and SVGZ.
     Svg,
     Ico,
-    /// Conversion source only, like the three below.
+    /// Conversion source only, like the two below.
     Tga,
     Qoi,
     Pnm,
-    /// JPEG 2000, a JP2 file or a raw codestream.
-    Jp2,
     Unknown,
 }
 
 impl ImageFormat {
-    pub const OPTIONAL: [Self; 14] = [
+    pub const OPTIONAL: [Self; 13] = [
         Self::Png,
         Self::Webp,
         Self::Avif,
@@ -51,11 +49,10 @@ impl ImageFormat {
         Self::Tga,
         Self::Qoi,
         Self::Pnm,
-        Self::Jp2,
     ];
 
     /// Recognized formats that the processing policy can disable.
-    pub const SWITCHABLE: [Self; 15] = [
+    pub const SWITCHABLE: [Self; 14] = [
         Self::Jpeg,
         Self::Png,
         Self::Webp,
@@ -70,7 +67,6 @@ impl ImageFormat {
         Self::Tga,
         Self::Qoi,
         Self::Pnm,
-        Self::Jp2,
     ];
 
     pub fn id(self) -> &'static str {
@@ -89,7 +85,6 @@ impl ImageFormat {
             Self::Tga => "tga",
             Self::Qoi => "qoi",
             Self::Pnm => "pnm",
-            Self::Jp2 => "jp2",
             Self::Unknown => "unknown",
         }
     }
@@ -118,7 +113,6 @@ impl ImageFormat {
             || match self {
                 Self::Heif | Self::Bmp => true,
                 Self::Tga | Self::Qoi | Self::Pnm => formats::simple::SUPPORTS_INSPECTION,
-                Self::Jp2 => formats::jp2::SUPPORTS_INSPECTION,
                 _ => false,
             }
     }
@@ -126,10 +120,7 @@ impl ImageFormat {
     /// Formats that can be converted but never optimized: their inspection
     /// keeps `UNSUPPORTED_FORMAT` and still gives the dimensions.
     pub(crate) fn is_conversion_only(self) -> bool {
-        matches!(
-            self,
-            Self::Bmp | Self::Tga | Self::Qoi | Self::Pnm | Self::Jp2
-        )
+        matches!(self, Self::Bmp | Self::Tga | Self::Qoi | Self::Pnm)
     }
 
     /// Conventional format name (identical in every language).
@@ -149,7 +140,6 @@ impl ImageFormat {
             Self::Tga => "TGA",
             Self::Qoi => "QOI",
             Self::Pnm => "PNM",
-            Self::Jp2 => "JPEG 2000",
             Self::Unknown => "?",
         }
     }
@@ -182,8 +172,6 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Bmp
     } else if at(0, b"GIF87a") || at(0, b"GIF89a") {
         ImageFormat::Gif
-    } else if jp2::sniff(data) {
-        ImageFormat::Jp2
     } else if qoi::sniff(data) {
         ImageFormat::Qoi
     } else if pnm::sniff(data) {
@@ -299,7 +287,6 @@ impl Inspection {
             ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
                 formats::simple::raster_memory(format, base, pixels, bytes)
             }
-            ImageFormat::Jp2 => formats::jp2::raster_memory(base, pixels, bytes),
             _ => base,
         }
     }
@@ -374,7 +361,6 @@ pub(crate) fn inspect_with_stamp_check(
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::inspect(format, data, policy)
         }
-        ImageFormat::Jp2 => formats::jp2::inspect(data, policy),
         ImageFormat::Unknown => Inspection::unsupported(
             format,
             data.len(),
@@ -671,9 +657,7 @@ mod tests {
             0x49, 0xfb, 0xb9, 0xac, 0x06, 0x00, 0x00, 0x00,
         ];
         for (data, format) in [
-            (&b"\0\0\0\x0cjP  \r\n\x87\n\0\0\0\x14ftypjp2 "[..], F::Jp2),
-            (b"\xff\x4f\xff\x51\0\x29", F::Jp2),
-            (b"qoif\0\0\0\x01\0\0\0\x01\x03\0", F::Qoi),
+            (&b"qoif\0\0\0\x01\0\0\0\x01\x03\0"[..], F::Qoi),
             (b"P1\n1 1\n0\n", F::Pnm),
             (b"P6 1 1 255 abc", F::Pnm),
             (b"P7\nWIDTH 1\n", F::Pnm),
@@ -727,6 +711,9 @@ mod tests {
             b"P8\n1 1\n",
             b"PF\n1 1\n",
             b"P1abc",
+            // JPEG 2000 is not supported.
+            b"\0\0\0\x0cjP  \r\n\x87\n\0\0\0\x14ftypjp2 ",
+            b"\xff\x4f\xff\x51\0\x29",
         ] {
             assert_eq!(sniff_format(data), ImageFormat::Unknown, "{data:?}");
         }

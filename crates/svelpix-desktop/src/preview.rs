@@ -145,7 +145,6 @@ pub fn load_bytes(
             | ImageFormat::Tga
             | ImageFormat::Qoi
             | ImageFormat::Pnm
-            | ImageFormat::Jp2
     ) {
         // Always rendered by the engine: GPUI never gets the file itself.
         let source = svelpix_core::formats::preview(info.format, data, &limits, cancel)

@@ -28,7 +28,6 @@ pub const IMAGE_EXTENSION_GROUPS: &[(svelpix_core::ImageFormat, &[&str])] = {
         (Tga, &["tga"]),
         (Qoi, &["qoi"]),
         (Pnm, &["ppm", "pgm", "pbm", "pnm", "pam"]),
-        (Jp2, &["jp2", "j2k", "j2c", "jpc", "jpx"]),
     ]
 };
 
@@ -275,9 +274,9 @@ mod tests {
         assert_eq!(
             extensions,
             [
-                "apng", "avif", "bmp", "dib", "dng", "gif", "heic", "heif", "ico", "j2c", "j2k",
-                "jfif", "jp2", "jpc", "jpe", "jpeg", "jpg", "jpx", "jxl", "pam", "pbm", "pgm",
-                "png", "pnm", "ppm", "qoi", "svg", "svgz", "tga", "tif", "tiff", "webp",
+                "apng", "avif", "bmp", "dib", "dng", "gif", "heic", "heif", "ico", "jfif", "jpe",
+                "jpeg", "jpg", "jxl", "pam", "pbm", "pgm", "png", "pnm", "ppm", "qoi", "svg",
+                "svgz", "tga", "tif", "tiff", "webp",
             ]
         );
         for extension in extensions {

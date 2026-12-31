@@ -270,7 +270,6 @@ fn damaged_files_never_panic() {
                 | ImageFormat::Tga
                 | ImageFormat::Qoi
                 | ImageFormat::Pnm
-                | ImageFormat::Jp2
                 | ImageFormat::Unknown => None,
             };
             found.exif.as_deref().map(exif::read);

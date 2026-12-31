@@ -122,13 +122,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "jp2"
-path = "fuzz_targets/jp2.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "tiff_pages"
 path = "fuzz_targets/tiff_pages.rs"
 test = false

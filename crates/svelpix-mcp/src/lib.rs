@@ -152,7 +152,6 @@ pub enum OptionalFormat {
     Tga,
     Qoi,
     Pnm,
-    Jp2,
 }
 
 fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
@@ -173,7 +172,6 @@ fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
             OptionalFormat::Tga => ImageFormat::Tga,
             OptionalFormat::Qoi => ImageFormat::Qoi,
             OptionalFormat::Pnm => ImageFormat::Pnm,
-            OptionalFormat::Jp2 => ImageFormat::Jp2,
         };
         formats.set(format, false);
     }

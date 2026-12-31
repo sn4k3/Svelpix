@@ -3623,12 +3623,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hayro-jpeg2000"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a290bb5f51468fc428edf8099674e85ce10fdf5257d9b3cc144a3b7eb94f1776"
-
-[[package]]
 name = "heapless"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7722,7 +7716,6 @@ dependencies = [
  "gamut-color",
  "gamut-core",
  "gif",
- "hayro-jpeg2000",
  "image",
  "image-webp",
  "jpeg-encoder",

@@ -16,7 +16,7 @@ needs a nightly toolchain.
 | `tiff` | Classic TIFF and BigTIFF parsing, metadata and budgeted decoding |
 | `drop_unknown` | Drop unrecognised metadata for GIF, WebP and JPEG XL, and GIF XMP reading and writing |
 | `avif_alpha` | AVIF container parsing (alpha items to come) |
-| `svg`, `ico`, `tga`, `qoi`, `pnm`, `jp2` | Detection and inspection of each added format (placeholders until their parsers exist) |
+| `svg`, `ico`, `tga`, `qoi`, `pnm` | Detection and inspection of each added format (placeholders until their parsers exist) |
 | `tiff_pages` | TIFF parsing (multi-page to come) |
 
 ```powershell

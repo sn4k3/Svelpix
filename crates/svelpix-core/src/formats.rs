@@ -7,7 +7,6 @@
 //! `UNSUPPORTED_FORMAT`.
 
 pub(crate) mod ico;
-pub(crate) mod jp2;
 pub(crate) mod simple;
 pub(crate) mod svg;
 
@@ -37,8 +36,8 @@ pub struct Preview {
     pub orientation: Option<u16>,
 }
 
-/// Decode an SVG, ICO, TGA, QOI, PNM or JPEG 2000 source for display. The
-/// error text is shown in place of the picture.
+/// Decode an SVG, ICO, TGA, QOI or PNM source for display. The error text is
+/// shown in place of the picture.
 pub fn preview(
     format: ImageFormat,
     data: &[u8],
@@ -51,7 +50,6 @@ pub fn preview(
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             simple::preview(format, data, limits, cancel)
         }
-        ImageFormat::Jp2 => jp2::preview(data, limits, cancel),
         _ => Err(not_enabled(format)),
     }
 }

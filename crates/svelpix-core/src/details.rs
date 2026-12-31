@@ -297,11 +297,7 @@ pub fn facts(data: &[u8]) -> Facts {
     let exif = found.exif.as_deref();
     let turned = match format {
         // Other containers store their rotation themselves.
-        ImageFormat::Jpeg
-        | ImageFormat::Png
-        | ImageFormat::Webp
-        | ImageFormat::Tiff
-        | ImageFormat::Jp2 => {
+        ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Webp | ImageFormat::Tiff => {
             matches!(
                 exif.and_then(svelpix_container::exif::orientation),
                 Some(5..=8)
@@ -336,7 +332,6 @@ fn read(data: &[u8]) -> (ImageFormat, Found) {
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             crate::formats::simple::details(format, data, &mut found)
         }
-        ImageFormat::Jp2 => crate::formats::jp2::details(data, &mut found),
         ImageFormat::Unknown => None,
     };
     (format, found)

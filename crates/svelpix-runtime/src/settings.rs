@@ -1520,7 +1520,6 @@ mod tests {
             svelpix_core::ImageFormat::Tga,
             svelpix_core::ImageFormat::Qoi,
             svelpix_core::ImageFormat::Pnm,
-            svelpix_core::ImageFormat::Jp2,
         ] {
             assert!(older.formats.enabled(format), "{format:?}");
         }

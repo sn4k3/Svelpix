@@ -164,6 +164,8 @@ Last updated: 2026-12-28.
   (it is under Show more options). That needs a signed package identity
   ([0019](adr/0019-explorer-context-menu.md)).
 - Multi-page TIFF, HDR AVIF and RAW stay out of scope for now.
+- JPEG 2000 is left out: `hayro-jpeg2000` 0.6.0 opened a truncated codestream
+  in strict mode without an error and changed pixels (2026-12-30).
 
 ### Planned features
 

@@ -100,7 +100,6 @@ pub(super) fn source_geometry(
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::dimensions(format, data)?
         }
-        ImageFormat::Jp2 => formats::jp2::dimensions(data)?,
         _ => {
             return Err((ReasonCode::UnsupportedFormat, format.name().to_string()));
         }
