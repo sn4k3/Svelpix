@@ -45,6 +45,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The reason codes `FONT_UNAVAILABLE`, `EXTERNAL_REFERENCE`, `ACTIVE_CONTENT`
   and `MULTIPLE_IMAGES_UNSUPPORTED`, and format switches for SVG, ICO, TGA, QOI
   and Netpbm in Settings, the CLI and MCP.
+- **Remove metadata and discard HDR for AI assistants.** MCP plan, optimize and
+  export requests take `strip_metadata` and `discard_hdr`.
+- **Transparency colour and unrecognised data on export.** `export
+  --background` and `--drop-unknown-metadata`, and the MCP `background` and
+  `drop_unknown_metadata` fields, for conversions.
+- **Saved profiles in the command line and MCP server.** `--profile` and the
+  MCP `profile` field take the name of a custom profile saved in the app, and
+  `get_capabilities` lists them under `custom_profiles`.
 
 ### Changed
 
@@ -57,6 +65,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The command line and MCP guides no longer say HEIC is unavailable on macOS
+  and Linux.
 - Inspect counts every page of a multi-page TIFF in its size and compression
   figures, not only the first.
 - **Remove metadata** now also removes the description, software, author,

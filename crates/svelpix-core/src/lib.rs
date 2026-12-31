@@ -17,8 +17,8 @@ pub mod validate;
 
 pub use export::{
     AspectRatio, ExportFormat, ExportGeometry, ExportOptions, ExportOutcome, ExportPreset,
-    ExportResult, Exported, MIN_FITTED_SCORE, RESIZE_PRESETS, ResizeRules, export, plan_geometry,
-    planned_geometry, resize_preset,
+    ExportResult, Exported, MIN_FITTED_SCORE, RESIZE_PRESETS, ResizeRules, export, parse_colour,
+    plan_geometry, planned_geometry, resize_preset,
 };
 pub use identity::{Identity, identity};
 pub use inspect::{Capability, ImageFormat, Inspection, JpegDescriptor, inspect, sniff_format};

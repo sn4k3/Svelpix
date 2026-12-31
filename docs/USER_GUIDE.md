@@ -1,8 +1,8 @@
 # User guide
 
 Svelpix optimizes and converts JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL, SVG,
-ICO, ICNS and supported HEIC images on Windows, and converts BMP, TGA, QOI and Netpbm
-files. The desktop app saves same-format copies by
+ICO, ICNS and, with the system codecs, supported HEIC images, and converts BMP,
+TGA, QOI and Netpbm files. The desktop app saves same-format copies by
 default; [Convert](#converting-image-formats) writes them in another format.
 See [format capabilities](COMPATIBILITY.md#format-capabilities) for the formats
 and variants it can process. For the command line, see [CLI.md](CLI.md).

@@ -67,7 +67,7 @@ are processed locally. HEIC uses the codecs installed on the system. See
   `--allow-replace` and an explicit request. The app builds the configuration
   locally and keeps its folder and permission choices in memory. It applies
   when you copy it into your MCP client. Responses contain paths, sizes,
-  reason codes and scores. The agent's own privacy terms apply to what it
+  reason codes, scores and the names of your saved profiles. The agent's own privacy terms apply to what it
   receives.
 - **Map links.** In the Inspect window, choosing a map site opens it in your
   browser with the photo's coordinates in the link, so that site receives

@@ -146,6 +146,49 @@ impl From<ProfileArg> for Profile {
     }
 }
 
+/// What `--profile` names: a built-in profile, or else a custom profile saved
+/// in the desktop app, by its exact name, with that name.
+pub(crate) fn resolve_profile(
+    name: &str,
+    l10n: &Localizer,
+) -> Result<(Profile, Option<String>), ExitCode> {
+    if let Ok(built_in) = ProfileArg::from_str(name, false) {
+        return Ok((built_in.into(), None));
+    }
+    let settings = SettingsStore::default_location().map_or_else(Default::default, |store| {
+        let (settings, warning) = store.load();
+        if let Some(warning) = warning {
+            eprintln!("{warning}");
+        }
+        settings
+    });
+    if let Some((_, custom)) = settings.named_profiles().find(|(saved, _)| *saved == name) {
+        return Ok((Profile::Custom(custom), Some(name.to_owned())));
+    }
+    let available: Vec<String> = ProfileArg::value_variants()
+        .iter()
+        .filter_map(ValueEnum::to_possible_value)
+        .map(|value| value.get_name().to_owned())
+        .chain(
+            settings
+                .named_profiles()
+                .map(|(saved, _)| saved.to_owned())
+                .filter(|saved| ProfileArg::from_str(saved, false).is_err()),
+        )
+        .collect();
+    eprintln!(
+        "{}",
+        l10n.t_args(
+            "cli-profile-unknown",
+            &[
+                ("name", Arg::from(name)),
+                ("ids", Arg::from(available.join(", "))),
+            ]
+        )
+    );
+    Err(ExitCode::from(EXIT_USAGE))
+}
+
 #[derive(Args, Debug)]
 struct OptimizeArgs {
     /// Files and/or folders.
@@ -154,9 +197,11 @@ struct OptimizeArgs {
     /// Output folder (required unless --dry-run or --replace). Relative folder layout is preserved.
     #[arg(long, short)]
     output: Option<PathBuf>,
-    /// Optimization profile.
-    #[arg(long, value_enum, default_value = "balanced")]
-    profile: ProfileArg,
+    /// Optimization profile: lossless, maximum-quality, balanced,
+    /// high-compression, maximum-compression, web-sharing or the name of a
+    /// profile saved in the app.
+    #[arg(long, default_value = "balanced")]
+    profile: String,
     /// Recurse into folders (default).
     #[arg(long, overrides_with = "no_recursive")]
     recursive: bool,
@@ -365,6 +410,7 @@ fn main() -> ExitCode {
                 },
                 allow_write,
                 history,
+                profile_store: SettingsStore::default_location(),
             };
             match svelpix_mcp::serve_stdio_blocking(&cfg) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -1059,6 +1105,10 @@ fn cmd_optimize(args: &OptimizeArgs, l10n: &Localizer) -> ExitCode {
     if let Err(code) = args.batch.check(l10n) {
         return code;
     }
+    let (profile, custom_name) = match resolve_profile(&args.profile, l10n) {
+        Ok(resolved) => resolved,
+        Err(code) => return code,
+    };
     let in_place = if args.replace && !args.dry_run {
         match open_in_place(!args.no_backup, l10n) {
             Ok(inp) => Some(Arc::new(inp)),
@@ -1067,8 +1117,8 @@ fn cmd_optimize(args: &OptimizeArgs, l10n: &Localizer) -> ExitCode {
     } else {
         None
     };
-    let profile = Profile::from(args.profile);
     let req = BatchRequest {
+        profile_name: custom_name,
         roots: args.paths.clone(),
         recursive: !args.no_recursive,
         output_dir: args.output.clone(),
@@ -1153,6 +1203,13 @@ struct ExportArgs {
     /// Convert to a target format. Without this option, keep the source format.
     #[arg(long, value_enum)]
     format: Option<FormatArg>,
+    /// Replace transparency with this colour, written #RRGGBB.
+    #[arg(long, value_name = "COLOUR", value_parser = parse_colour, requires = "format")]
+    background: Option<[u8; 3]>,
+    /// Drop unrecognised data, such as private camera segments, instead of
+    /// skipping the file.
+    #[arg(long, requires = "format")]
+    drop_unknown_metadata: bool,
     /// Require exact conversion, including GIF from an animated source.
     #[arg(long, requires = "format")]
     lossless: bool,
@@ -1215,6 +1272,10 @@ fn parse_score(s: &str) -> Result<f64, String> {
         Ok(v) if (50.0..=100.0).contains(&v) => Ok(v),
         _ => Err("expected a number from 50 to 100".into()),
     }
+}
+
+fn parse_colour(s: &str) -> Result<[u8; 3], String> {
+    svelpix_core::parse_colour(s).ok_or_else(|| "expected a colour such as #FFFFFF".into())
 }
 
 /// `500KB`, `2 MB`, `1.5MiB` or a number of bytes.
@@ -1335,8 +1396,8 @@ fn cmd_export(args: &ExportArgs, l10n: &Localizer) -> ExitCode {
         optimize_fallback: false,
         convert,
         lossless: args.lossless,
-        background: None,
-        drop_unknown_metadata: false,
+        background: args.background,
+        drop_unknown_metadata: args.drop_unknown_metadata,
         always_convert: false,
         require_smaller: false,
         max_bytes: args.max_size,

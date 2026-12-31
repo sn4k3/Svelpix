@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use clap::Args;
 use serde::Serialize;
 use svelpix_core::optimize::{CheckStatus, EngineInfo};
-use svelpix_core::{OptimizationPolicy, Profile, RESULT_SCHEMA_VERSION, validate};
+use svelpix_core::{OptimizationPolicy, RESULT_SCHEMA_VERSION, validate};
 use svelpix_i18n::{Arg, Localizer};
 use svelpix_runtime::history::unix_now;
 use svelpix_runtime::watch::{WatchConfig, WatchSession, watch};
@@ -18,8 +18,8 @@ use svelpix_runtime::{
 };
 
 use crate::{
-    BatchOpts, CodecOpts, EXIT_FAILURE, EXIT_USAGE, EXIT_VALIDATION, FormatOpts, ProfileArg,
-    display_path, human_line, open_history, print_json, warn_history,
+    BatchOpts, CodecOpts, EXIT_FAILURE, EXIT_USAGE, EXIT_VALIDATION, FormatOpts, display_path,
+    human_line, open_history, print_json, resolve_profile, warn_history,
 };
 
 #[derive(Args, Debug)]
@@ -34,8 +34,8 @@ pub struct ValidateArgs {
     /// Candidate to compare with the original.
     pub candidate: PathBuf,
     /// Profile whose thresholds apply.
-    #[arg(long, value_enum, default_value = "balanced")]
-    pub profile: ProfileArg,
+    #[arg(long, default_value = "balanced")]
+    pub profile: String,
     /// Accept a candidate without the camera's C2PA credentials.
     #[arg(long)]
     pub unsigned_copies: bool,
@@ -61,10 +61,14 @@ fn read_limited(path: &Path, max: u64) -> Result<Vec<u8>, String> {
 }
 
 pub fn cmd_validate(args: &ValidateArgs, l10n: &Localizer) -> ExitCode {
+    let (profile, _) = match resolve_profile(&args.profile, l10n) {
+        Ok(resolved) => resolved,
+        Err(code) => return code,
+    };
     let policy = OptimizationPolicy {
         formats: args.formats.enabled(),
         strip_metadata: args.strip_metadata,
-        profile: Profile::from(args.profile),
+        profile,
         unsigned_copies: args.unsigned_copies,
         ..Default::default()
     };
@@ -149,8 +153,8 @@ pub struct BenchmarkArgs {
     #[arg(long, short)]
     pub output: PathBuf,
     /// Profile to measure.
-    #[arg(long, value_enum, default_value = "balanced")]
-    pub profile: ProfileArg,
+    #[arg(long, default_value = "balanced")]
+    pub profile: String,
     #[command(flatten)]
     pub batch: BatchOpts,
     #[command(flatten)]
@@ -187,11 +191,14 @@ pub fn cmd_benchmark(args: &BenchmarkArgs, l10n: &Localizer) -> ExitCode {
     if let Err(code) = args.batch.check(l10n) {
         return code;
     }
+    let (profile, _) = match resolve_profile(&args.profile, l10n) {
+        Ok(resolved) => resolved,
+        Err(code) => return code,
+    };
     if let Err(e) = std::fs::create_dir_all(&args.output) {
         eprintln!("error: {e}");
         return ExitCode::from(EXIT_FAILURE);
     }
-    let profile = Profile::from(args.profile);
     let workers = args.batch.workers();
     let req = BatchRequest {
         roots: args.paths.clone(),
@@ -285,8 +292,8 @@ pub struct WatchArgs {
     #[arg(long, short)]
     pub output: PathBuf,
     /// Optimization profile.
-    #[arg(long, value_enum, default_value = "balanced")]
-    pub profile: ProfileArg,
+    #[arg(long, default_value = "balanced")]
+    pub profile: String,
     /// Do not watch subfolders.
     #[arg(long)]
     pub no_recursive: bool,
@@ -321,13 +328,16 @@ pub fn cmd_watch(args: &WatchArgs, l10n: &Localizer) -> ExitCode {
     if let Err(code) = args.batch.check(l10n) {
         return code;
     }
+    let (profile, _) = match resolve_profile(&args.profile, l10n) {
+        Ok(resolved) => resolved,
+        Err(code) => return code,
+    };
     if let Err(e) = std::fs::create_dir_all(&args.output) {
         eprintln!("error: {e}");
         return ExitCode::from(EXIT_FAILURE);
     }
     let output =
         svelpix_runtime::paths::resolve(&args.output).unwrap_or_else(|_| args.output.clone());
-    let profile = Profile::from(args.profile);
     let mut history = open_history(l10n);
     let mut session = WatchSession::from_history(
         history.as_ref().map(|(h, _)| h),

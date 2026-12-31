@@ -780,6 +780,17 @@ fn check_limit(image: &mut Exported, options: &ExportOptions) -> Result<(), rast
     Ok(())
 }
 
+/// An sRGB colour written `#RRGGBB`, with or without the `#`, as used by
+/// [`ExportOptions::background`].
+pub fn parse_colour(text: &str) -> Option<[u8; 3]> {
+    let hex = text.strip_prefix('#').unwrap_or(text);
+    if hex.len() != 6 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(hex, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
+}
+
 /// Export one in-memory image. `policy` supplies the resource limits.
 pub fn export(
     data: &[u8],

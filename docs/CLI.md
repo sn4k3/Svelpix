@@ -52,7 +52,7 @@ including the marker inventory summary and `capability`) or `error`.
 | Option | Meaning |
 | --- | --- |
 | `-o, --output <DIR>` | Output folder. Required unless `--dry-run` or `--replace`. The input layout is mirrored under it, starting with each input folder's name. |
-| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `high-compression`, `maximum-compression`, `web-sharing`. |
+| `--profile <P>` | `lossless` (pixel-exact only), `maximum-quality`, `balanced` (default), `high-compression`, `maximum-compression`, `web-sharing`, or the name of a [saved profile](#saved-profiles). |
 | `--recursive` / `--no-recursive` | Recurse into subfolders (default: recursive). Links and junctions are never followed. |
 | `--dry-run` | Run the full search in memory; write nothing. Status `would_optimize`. |
 | `--no-clobber-fail` | If the output name exists, fail with `OUTPUT_COLLISION` instead of adding ` (1)` before the source extension. Either way, an existing file with exactly the same bytes is reused: the file is skipped with `IDENTICAL_OUTPUT_EXISTS` and `output_path` points to it. |
@@ -91,6 +91,14 @@ allows unsigned copies. The validation report for an affected copy includes
 `content_credentials_omitted` and `retained_metadata_byte_exact`. The app
 neither authenticates the camera signature nor signs the new image.
 
+<a id="saved-profiles"></a>`--profile` on `optimize`, `validate`, `benchmark` and `watch` also takes the
+name of a custom profile saved in the desktop app, written exactly, including
+case (`--profile "My web"`). A built-in name wins over a saved profile of the
+same name. Profiles are read from the settings folder of the current user, or
+from `SVELPIX_CONFIG_DIR` when it is set. An unknown name ends the run with
+exit code 2 and lists the available names. JSON output reports a saved profile
+as `custom`; `{profile}` in `--name` gives its name.
+
 Human output example:
 
 ```text
@@ -121,8 +129,9 @@ to allow dropping a supported Apple gain map. The original SDR base is scored.
 In-place replacement works for supported inputs. Resized copies keep the
 source format (see [COMPATIBILITY.md](COMPATIBILITY.md#resizing) for supported inputs).
 Disabled formats report
-`FORMAT_DISABLED`. Enabled HEIC reports `CODEC_UNAVAILABLE` when the required
-Windows codecs are unavailable or the platform is macOS or Linux.
+`FORMAT_DISABLED`. Enabled HEIC reports `CODEC_UNAVAILABLE` when the system
+codecs it needs are missing or do not work: the Store extensions on Windows,
+ImageIO on macOS, or libheif and its plugins on Linux.
 
 `optimize` keeps each frame rectangle, delay and loop count in APNG and
 animated WebP. APNG is always lossless. For animated WebP, Lossless keeps
@@ -188,6 +197,8 @@ conversion defaults to the original dimensions.
 | `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp`, `ico` or `icns`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP, ICO, ICNS and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
 | `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF, BMP, ICO or ICNS. PNG, TIFF, BMP, ICO and ICNS always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. For still images, `auto` tries PNG, WebP and JPEG XL in lossless mode. GIF is also available for exact animation conversion. |
 | `--max-size <SIZE>` | Largest copy to write, as for `optimize`. The quality drops below `--min-score` if necessary, never under 50. Lossless copies over the limit are skipped with `SIZE_LIMIT_NOT_MET`. |
+| `--background <#RRGGBB>` | Replace transparency with this colour (the `#` may be left out; quote it in shells that treat `#` as a comment). Needs `--format`. Sources in the target format without transparency still skip with `CONVERSION_SAME_FORMAT`. |
+| `--drop-unknown-metadata` | Remove unrecognised data (private JPEG application segments, such as camera data, unknown GIF application extensions, WebP chunks and JPEG XL boxes) instead of skipping the file with `UNKNOWN_AUXILIARY_DATA`. Data after the image still skips. Needs `--format`. Results add the `unknown_metadata_dropped` check. |
 | `--name <PATTERN>` | Suffix or whole name of the copies, as for `optimize`. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
 
@@ -198,7 +209,8 @@ first, then the smallest of the box, long edge and megapixel limits. Example:
 To convert a folder to lossless WebP at its original dimensions, run
 `svelpix export Trip -o Trip-webp --format webp --lossless`. Conversion
 skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
-JPEG requires opaque pixels (`CONVERSION_ALPHA_UNSUPPORTED`). AVIF keeps
+JPEG requires opaque pixels (`CONVERSION_ALPHA_UNSUPPORTED`) unless
+`--background` fills the transparency. AVIF keeps
 transparency made of exact 8-bit values. ICO copies hold the sizes from 256 to
 16 pixels that the source is large enough for, and ICNS copies (macOS icons)
 those from 1024 to 16. Both need `--strip-metadata` for sources with EXIF or XMP. SVG sources are drawn at the size the resize options

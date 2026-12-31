@@ -7,7 +7,7 @@ app and CLI. Design: [ADR 0006](adr/0006-mcp-rmcp-stdio.md) and
 [ADR 0009](adr/0009-mcp-jobs.md).
 
 What the agent's host sees: tool results (file paths inside your granted
-folders, sizes, reason codes, scores) are visible to the MCP host and may be
+folders, sizes, reason codes, scores, names of saved profiles) are visible to the MCP host and may be
 handled under that host's own privacy policy. Image bytes and metadata values
 are never returned.
 
@@ -87,7 +87,8 @@ tested** with a specific client yet (see [Verification](#verification)).
   in the GUI and CLI.
 - `export_images` is a separate, explicit transformation: it requires
   `confirm_transform: true`, writes only inside a write grant, never in
-  place, and refuses HDR and motion photos.
+  place, and refuses motion photos, and HDR gain maps unless the request sets
+  `discard_hdr`.
 - Tool arguments cannot widen access. The server marks `optimize_images` as
   potentially destructive when replacement is enabled and checks every request.
 - Limits: 64 input paths per request, 10,000 files per job (then the job stops
@@ -110,7 +111,7 @@ Unknown input fields are rejected.
 
 | Tool | Kind | Purpose |
 | --- | --- | --- |
-| `get_capabilities` | read-only | Reports same-format support for JPEG, PNG, GIF, WebP, classic TIFF, supported static AVIF and supported static JPEG XL. PNG and WebP include animations. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). BMP is inspectable and can be converted, with same-format optimization disabled. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts. |
+| `get_capabilities` | read-only | Reports same-format support for JPEG, PNG, GIF, WebP, classic TIFF, supported static AVIF and supported static JPEG XL. PNG and WebP include animations. HEIF support is set by the runtime encode/decode probe of the system codec (WIC on Windows, ImageIO on macOS, libheif on Linux). BMP is inspectable and can be converted, with same-format optimization disabled. Each format entry includes `can_disable`, including JPEG. In the JPEG entry, `hdr_gain_map` is `ultra_hdr_v1` and `motion_photo` is `motion_photo_v1`. Also reports profiles, limits, engine and metric IDs, tool names and grant counts, and the names of saved custom profiles. |
 | `inspect_image` | read-only | One file: format, dimensions, coding, HDR/motion detection, metadata presence flags, `optimizable` and reason. |
 | `plan_optimization` | read-only | Dry run: real candidate search in memory, nothing written. Returns a job. |
 | `optimize_images` | writes | Create copies or explicitly replace authorized inputs. Returns a job. |
@@ -146,7 +147,7 @@ conversion sources only. For `plan_optimization` and `optimize_images`, `png_lev
 `avif_speed` (0–10) and `jxl_effort` (1–10) are optional integers. Omit them to
 use level 2, speed 8 and effort 9 for lossless or 7 for lossy JPEG XL.
 
-The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires the system codecs (Microsoft's HEIF and HEVC Store extensions on Windows, libheif with its HEVC plugins on Linux) and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
+The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires the system codecs (Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its HEVC plugins on Linux) and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
 enabled format.
 
 ```json
@@ -154,9 +155,25 @@ enabled format.
 ```
 
 `profile`: `lossless`, `maximum_quality`, `balanced` (default),
-`high_compression`, `maximum_compression`, `web_sharing`. Results have status `would_optimize` or `skipped`, with
+`high_compression`, `maximum_compression`, `web_sharing`, or the name of a
+[saved profile](#saved-profiles). `strip_metadata` and `discard_hdr` work as in
+[`optimize_images`](#optimize_images); give a plan the values of the run that
+follows it. Results have status `would_optimize` or `skipped`, with
 **measured** sizes and scores (the real candidates are built and validated;
 nothing is estimated).
+
+<a id="saved-profiles"></a>
+#### Saved profiles
+
+Wherever a request takes `profile` (`plan_optimization`, `optimize_images` and
+`validate_image`), it also accepts the name of a custom profile the user saved
+in the desktop app, written exactly, including case. A built-in ID wins over a
+saved profile of the same name. `get_capabilities` lists the saved profiles
+under `custom_profiles` (`id` is the name to pass). The settings are read on
+each such request, so profiles saved while the server runs are seen. An unknown
+name is an invalid-params error that lists the available names. A job run with
+a saved profile reports `profile: "custom"`; `{profile}` in `name_pattern`
+gives its name.
 
 ### `optimize_images`
 
@@ -200,6 +217,12 @@ The default is to create copies.
   original of a copy is recorded in the history, unchanged and inside an
   allowed read root, compression starts from it and the result names it in
   `compressed_from`.
+- `strip_metadata` (default `false`): remove metadata (EXIF, XMP, IPTC and
+  comments, where supported). The ICC profile, display orientation and any HDR
+  gain-map or Motion Photo structure are kept.
+- `discard_hdr` (default `false`): drop supported gain maps from Ultra HDR JPEG
+  and Apple HEIC photos and keep the SDR image. HDR Motion Photos are skipped
+  with `UNSUPPORTED_OPERATION`.
 - `strip_location` (default `false`): remove where the photo was taken (EXIF
   GPS and the place fields of XMP and IPTC) and keep the other metadata. A
   file whose location cannot be removed is skipped.
@@ -272,9 +295,20 @@ check that could not run is never reported as passed). Nothing is written.
 them with each photo). An unknown `resize` id or a malformed `aspect` is an
 invalid-params error. Images are never upscaled.
 
-`max_bytes`, `strip_location` and `name_pattern` work as in
-[`optimize_images`](#optimize_images). A lossless copy over `max_bytes` is
-skipped with `SIZE_LIMIT_NOT_MET`.
+`max_bytes`, `strip_metadata`, `discard_hdr`, `strip_location` and
+`name_pattern` work as in [`optimize_images`](#optimize_images). A lossless
+copy over `max_bytes` is skipped with `SIZE_LIMIT_NOT_MET`.
+
+Two options apply to conversions only (another `format`, `convert: true` or
+`lossless: true`) and are refused otherwise. Both default to off:
+
+- `background`: a colour written `#RRGGBB` (the `#` may be left out) that
+  replaces transparency.
+- `drop_unknown_metadata`: remove unrecognised data (private JPEG application
+  segments, such as camera data, unknown GIF application extensions, WebP
+  chunks and JPEG XL boxes) instead of skipping the file with
+  `UNKNOWN_AUXILIARY_DATA`. Data after the image still skips. Results add the
+  `unknown_metadata_dropped` check.
 
 `format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp`, `ico`,
 `icns` and `auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
@@ -299,7 +333,7 @@ document.
 HEIC uses scored 8-bit RGB output and skips sources carrying alpha.
 Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
 transparency the selected encoder cannot carry with
-`CONVERSION_ALPHA_UNSUPPORTED`. Animated GIF, WebP and APNG convert between
+`CONVERSION_ALPHA_UNSUPPORTED` unless `background` fills it. Animated GIF, WebP and APNG convert between
 one another at their original size. The `png` target writes pixel-exact
 `.png` animations. Auto considers the other two formats. From lossy WebP,
 Auto tries APNG only if GIF produced no copy. Lossless also accepts GIF

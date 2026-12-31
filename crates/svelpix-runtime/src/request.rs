@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
-use svelpix_core::{ExportFormat, ExportOptions, OptimizationPolicy, Profile};
+use svelpix_core::{CustomProfile, ExportFormat, ExportOptions, OptimizationPolicy, Profile};
 
 use crate::naming::profile_text;
 use crate::settings::{
@@ -107,6 +107,16 @@ impl Settings {
                 )
             }))
             .collect()
+    }
+
+    /// Saved custom profiles that can be asked for by name, as the command
+    /// line and the MCP server do. A hand-edited profile with values out of
+    /// range is left out.
+    pub fn named_profiles(&self) -> impl Iterator<Item = (&str, CustomProfile)> {
+        self.custom_profiles
+            .iter()
+            .filter(|(_, custom)| custom.is_valid())
+            .map(|(name, custom)| (name.as_str(), *custom))
     }
 
     /// The chosen profile, or `None` when that custom profile is gone.

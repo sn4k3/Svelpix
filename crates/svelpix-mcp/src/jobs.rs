@@ -59,11 +59,16 @@ pub struct JobSpec {
     /// Leave out the "Optimized by" comment in JPEG, PNG and GIF copies.
     pub omit_comment: bool,
     pub strip_location: bool,
+    pub strip_metadata: bool,
+    /// Drop supported HDR gain maps instead of keeping or refusing them.
+    pub discard_hdr: bool,
     pub reoptimize_copies: bool,
     /// Validated by the caller.
     pub name_pattern: Option<String>,
     pub output_dir: Option<PathBuf>,
     pub profile: Profile,
+    /// Name of the saved custom profile behind `profile`, for `{profile}`.
+    pub custom_profile: Option<String>,
     pub formats: FormatSet,
     pub codecs: svelpix_core::CodecOptions,
     pub dry_run: bool,
@@ -314,6 +319,8 @@ impl JobManager {
                 codecs: spec.codecs,
                 omit_comment: spec.omit_comment,
                 strip_location: spec.strip_location,
+                strip_metadata: spec.strip_metadata,
+                discard_hdr: spec.discard_hdr,
                 reoptimize_copies: spec.reoptimize_copies,
                 ..Default::default()
             },
@@ -323,7 +330,7 @@ impl JobManager {
                 Operation::Export(options) if !options.optimize_fallback => {
                     Some(options.preset.id().replace('_', "-"))
                 }
-                _ => None,
+                _ => spec.custom_profile,
             },
             dry_run: spec.dry_run,
             // Never overwrite: an existing output name gets " (n)".

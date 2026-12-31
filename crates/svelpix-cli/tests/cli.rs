@@ -733,3 +733,163 @@ fn copies_take_a_size_limit_a_name_pattern_and_lose_their_location() {
     );
     assert_eq!(o.status.code(), Some(2));
 }
+
+#[test]
+fn saved_custom_profiles_are_used_by_name() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let photo = dir.path().join("a.jpg");
+    write_jpeg(&photo, 98);
+    let tiny = svelpix_core::CustomProfile {
+        quality: 40,
+        min_score: 50,
+        tables: QuantTables::AnnexK,
+        ..Default::default()
+    };
+    svelpix_runtime::SettingsStore::at(cfg.join("settings.toml"))
+        .save(&svelpix_runtime::Settings {
+            custom_profiles: [("Tiny one".into(), tiny), ("balanced".into(), tiny)].into(),
+            ..Default::default()
+        })
+        .expect("save");
+    let s = |p: &Path| p.to_str().expect("utf8").to_owned();
+    let results = |args: &[&str]| -> serde_json::Value {
+        let o = run(&cfg, args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        serde_json::from_slice(&o.stdout).expect("JSON")
+    };
+
+    for (profile, folder, id) in [
+        ("Tiny one", "custom", "custom"),
+        // The built-in profile wins over the saved one of the same name.
+        ("balanced", "built-in", "balanced"),
+    ] {
+        let out = dir.path().join(folder);
+        let v = results(&[
+            "optimize",
+            &s(&photo),
+            "-o",
+            &s(&out),
+            "--profile",
+            profile,
+            "--name",
+            "{name}-{profile}",
+            "--no-history",
+            "--json",
+        ]);
+        assert_eq!(v["profile"], id, "{v}");
+        assert_eq!(v["results"][0]["quality"] == 40, id == "custom", "{v}");
+        let written = v["results"][0]["output_path"].as_str().expect("output");
+        assert_eq!(written.contains("Tiny"), id == "custom", "{written}");
+    }
+
+    let v = results(&[
+        "validate",
+        &s(&photo),
+        &s(&dir.path().join("built-in/a-balanced.jpg")),
+        "--profile",
+        "Tiny one",
+        "--json",
+    ]);
+    assert_eq!(v["result"]["threshold"], 50.0, "{v}");
+    let bench = dir.path().join("bench");
+    let o = run(
+        &cfg,
+        &[
+            "benchmark",
+            &s(&photo),
+            "-o",
+            &s(&bench),
+            "--profile",
+            "Tiny one",
+        ],
+    );
+    assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+
+    let out = dir.path().join("unknown");
+    for command in ["optimize", "benchmark", "watch"] {
+        let o = run(
+            &cfg,
+            &[command, &s(&photo), "-o", &s(&out), "--profile", "tiny one"],
+        );
+        assert_eq!(o.status.code(), Some(2), "{command}");
+        let error = String::from_utf8_lossy(&o.stderr);
+        assert!(
+            error.contains("tiny one")
+                && error.contains("maximum-compression")
+                && error.contains("web-sharing, Tiny one"),
+            "{command}: {error}"
+        );
+        assert!(!out.exists(), "{command}");
+    }
+}
+
+#[test]
+fn export_fills_transparency_and_drops_unknown_data_on_request() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let cfg = dir.path().join("cfg");
+    let plain = write_jpeg(&dir.path().join("plain.jpg"), 95);
+    // A private APP9 segment right after SOI.
+    let segment = b"\xFF\xE9\0\x15PRIVATE\0camera data";
+    let private = dir.path().join("private.jpg");
+    std::fs::write(&private, [&plain[..2], segment, &plain[2..]].concat()).expect("write");
+    let clear = dir.path().join("clear.png");
+    let png = svelpix_codecs::lossless::png::encode(
+        &svelpix_codecs::Samples {
+            width: 32,
+            height: 32,
+            channels: 4,
+            alpha: true,
+            data: vec![0; 32 * 32 * 4],
+        },
+        8,
+        0,
+        &Default::default(),
+        None,
+    )
+    .expect("png");
+    std::fs::write(&clear, png).expect("write");
+    let s = |p: &Path| p.to_str().expect("utf8").to_owned();
+    let out = dir.path().join("out");
+    let export = |source: &Path, extra: &[&str]| -> serde_json::Value {
+        let (source, out) = (s(source), s(&out));
+        let mut args = vec!["export", source.as_str(), "-o", out.as_str(), "--json"];
+        args.extend_from_slice(extra);
+        let o = run(&cfg, &args);
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+        let v: serde_json::Value = serde_json::from_slice(&o.stdout).expect("JSON");
+        v["results"][0].clone()
+    };
+
+    let r = export(&clear, &["--format", "jpeg"]);
+    assert_eq!(r["reason"], "CONVERSION_ALPHA_UNSUPPORTED", "{r}");
+    let r = export(&clear, &["--format", "jpeg", "--background", "#FF0000"]);
+    assert_eq!(r["status"], "exported", "{r}");
+    let pixels = svelpix_codecs::decode_jpeg(&std::fs::read(out.join("clear.jpg")).expect("read"))
+        .expect("decode")
+        .pixels;
+    assert!(
+        pixels[0] > 240 && pixels[1] < 16 && pixels[2] < 16,
+        "{:?}",
+        &pixels[..3]
+    );
+
+    let r = export(&private, &["--format", "png"]);
+    assert_eq!(r["reason"], "UNKNOWN_AUXILIARY_DATA", "{r}");
+    let r = export(&private, &["--format", "png", "--drop-unknown-metadata"]);
+    assert_eq!(r["status"], "exported", "{r}");
+
+    let bad = dir.path().join("bad");
+    for extra in [
+        &["--format", "png", "--background", "red"][..],
+        &["--format", "png", "--background", "#12345"],
+        &["--background", "#FF0000"],
+        &["--drop-unknown-metadata"],
+    ] {
+        let (source, bad) = (s(&private), s(&bad));
+        let mut args = vec!["export", source.as_str(), "-o", bad.as_str()];
+        args.extend_from_slice(extra);
+        assert_eq!(run(&cfg, &args).status.code(), Some(2), "{extra:?}");
+    }
+    assert!(!bad.exists());
+}

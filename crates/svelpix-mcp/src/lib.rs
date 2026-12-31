@@ -59,6 +59,9 @@ pub struct McpConfig {
     /// Local history database and preferences. Jobs skip sources that are
     /// earlier outputs and record what they wrote. `None` disables it.
     pub history: Option<(PathBuf, svelpix_runtime::HistorySettings)>,
+    /// Settings read, on each request that needs them, for the custom
+    /// profiles the user saved. `None` offers the built-in profiles only.
+    pub profile_store: Option<svelpix_runtime::SettingsStore>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -123,6 +126,36 @@ impl From<ProfileId> for Profile {
             ProfileId::MaximumCompression => Profile::MaximumCompression,
             ProfileId::WebSharing => Profile::WebSharing,
         }
+    }
+}
+
+/// What a request's `profile` names: a built-in profile, or a custom profile
+/// saved in the desktop app, written by its exact name. A built-in ID wins
+/// over a saved profile of the same name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum ProfileSelector {
+    Builtin(ProfileId),
+    Custom(String),
+}
+
+impl Default for ProfileSelector {
+    fn default() -> Self {
+        Self::Builtin(ProfileId::default())
+    }
+}
+
+impl From<ProfileId> for ProfileSelector {
+    fn from(id: ProfileId) -> Self {
+        Self::Builtin(id)
+    }
+}
+
+fn profile_info(id: &str, profile: Profile) -> ProfileInfo {
+    ProfileInfo {
+        id: id.into(),
+        min_ssimulacra2: profile.min_ssimulacra2(),
+        candidate_budget: profile.candidate_budget(),
     }
 }
 
@@ -228,8 +261,17 @@ pub struct PlanRequest {
     /// Recurse into subfolders (links and junctions are never followed).
     #[serde(default = "default_true")]
     pub recursive: bool,
+    /// A built-in profile ID, or the name of a saved custom profile (see
+    /// `get_capabilities`).
     #[serde(default)]
-    pub profile: ProfileId,
+    pub profile: ProfileSelector,
+    /// Remove metadata (EXIF, XMP, IPTC, comments). The ICC profile,
+    /// orientation and any HDR gain-map or Motion Photo structure are kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_metadata: bool,
+    /// Drop supported HDR gain maps and keep the SDR image.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discard_hdr: bool,
     /// Seconds to wait for completion before returning a running job (0 to 120).
     #[serde(default = "default_wait")]
     pub wait_seconds: u32,
@@ -269,8 +311,17 @@ pub struct OptimizeRequest {
     pub replace_originals: bool,
     #[serde(default = "default_true")]
     pub recursive: bool,
+    /// A built-in profile ID, or the name of a saved custom profile (see
+    /// `get_capabilities`).
     #[serde(default)]
-    pub profile: ProfileId,
+    pub profile: ProfileSelector,
+    /// Remove metadata (EXIF, XMP, IPTC, comments). The ICC profile,
+    /// orientation and any HDR gain-map or Motion Photo structure are kept.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub strip_metadata: bool,
+    /// Drop supported HDR gain maps and keep the SDR image.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub discard_hdr: bool,
     /// Add the "Optimized by" comment (application, version, profile) to
     /// JPEG, PNG and GIF copies, so they can be recognized as already
     /// optimized. On by default.
@@ -416,6 +467,9 @@ pub struct CapabilitiesResponse {
     /// Explicit export operations (`export_images`).
     pub exports: Vec<ExportCapability>,
     pub profiles: Vec<ProfileInfo>,
+    /// Custom profiles the user saved in the desktop app. `id` is the name to
+    /// pass as `profile`; one named like a built-in ID cannot be selected.
+    pub custom_profiles: Vec<ProfileInfo>,
     pub tools: Vec<String>,
     pub allow_read_all: bool,
     pub allow_replace: bool,
@@ -444,9 +498,10 @@ pub struct ValidateRequest {
     pub original: String,
     /// Candidate (e.g. an optimized copy) inside an allowed read root.
     pub candidate: String,
-    /// Profile whose thresholds apply.
+    /// Profile whose thresholds apply: a built-in ID or the name of a saved
+    /// custom profile.
     #[serde(default)]
-    pub profile: ProfileId,
+    pub profile: ProfileSelector,
 }
 
 /// Informational metric value (never a pass/fail gate).
@@ -582,6 +637,23 @@ pub struct ExportRequest {
     /// other metadata. A file whose location cannot be removed is skipped.
     #[serde(default)]
     pub strip_location: bool,
+    /// Remove metadata (EXIF, XMP, IPTC, comments). The ICC profile and
+    /// orientation are kept.
+    #[serde(default)]
+    pub strip_metadata: bool,
+    /// Drop supported HDR gain maps and write SDR copies.
+    #[serde(default)]
+    pub discard_hdr: bool,
+    /// Colour that replaces transparency, written `#RRGGBB`. Conversions
+    /// only: set `format` or `convert`.
+    #[serde(default)]
+    #[schemars(regex(pattern = r"^#?[0-9A-Fa-f]{6}$"))]
+    pub background: Option<String>,
+    /// Remove unrecognised data (such as private camera segments) instead of
+    /// skipping the file. Data after the image still skips. Conversions only:
+    /// set `format` or `convert`.
+    #[serde(default)]
+    pub drop_unknown_metadata: bool,
     /// Suffix for the copies, such as `-web`, or their whole name when it has
     /// `{name}`, such as `{name}-{size}`. Placeholders: `{name}`, `{date}`,
     /// `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`,
@@ -651,6 +723,7 @@ fn progress(context: &RequestContext<RoleServer>) -> Option<(Peer<RoleServer>, P
 pub struct SvelpixServer {
     grants: Arc<Grants>,
     limits: ResourceLimits,
+    profile_store: Option<svelpix_runtime::SettingsStore>,
     jobs: Arc<JobManager>,
     tool_router: ToolRouter<Self>,
 }
@@ -680,12 +753,58 @@ impl SvelpixServer {
                 write: canonical_roots(&config.allow_write)?,
             }),
             limits: ResourceLimits::default(),
+            profile_store: config.profile_store.clone(),
             jobs: Arc::new(match &config.history {
                 Some((path, settings)) => JobManager::with_history(path.clone(), settings.clone()),
                 None => JobManager::default(),
             }),
             tool_router,
         })
+    }
+
+    /// The user's settings as saved now, so profiles added while the server
+    /// runs are seen too.
+    fn saved_settings(&self) -> svelpix_runtime::Settings {
+        let Some(store) = &self.profile_store else {
+            return Default::default();
+        };
+        let (settings, warning) = store.load();
+        if let Some(warning) = warning {
+            eprintln!("{warning}");
+        }
+        settings
+    }
+
+    /// The profile of a request, with its name when it is a custom one.
+    fn resolve_profile(
+        &self,
+        selector: &ProfileSelector,
+    ) -> Result<(Profile, Option<String>), ErrorData> {
+        let name = match selector {
+            ProfileSelector::Builtin(id) => return Ok((Profile::from(*id), None)),
+            ProfileSelector::Custom(name) => name,
+        };
+        let settings = self.saved_settings();
+        if let Some((_, custom)) = settings.named_profiles().find(|(saved, _)| saved == name) {
+            return Ok((Profile::Custom(custom), Some(name.clone())));
+        }
+        let available: Vec<&str> = Profile::ALL
+            .iter()
+            .map(|p| p.id())
+            .chain(
+                settings
+                    .named_profiles()
+                    .map(|(saved, _)| saved)
+                    .filter(|saved| Profile::from_id(saved).is_none()),
+            )
+            .collect();
+        Err(ErrorData::invalid_params(
+            format!(
+                "unknown profile `{name}`; available: {}",
+                available.join(", ")
+            ),
+            None,
+        ))
     }
 
     fn authorize_input(&self, path: &str, replacing: bool) -> Result<PathBuf, ErrorData> {
@@ -995,11 +1114,13 @@ impl SvelpixServer {
                 .collect(),
             profiles: Profile::ALL
                 .iter()
-                .map(|p| ProfileInfo {
-                    id: p.id().into(),
-                    min_ssimulacra2: p.min_ssimulacra2(),
-                    candidate_budget: p.candidate_budget(),
-                })
+                .map(|p| profile_info(p.id(), *p))
+                .collect(),
+            custom_profiles: self
+                .saved_settings()
+                .named_profiles()
+                .filter(|(name, _)| Profile::from_id(name).is_none())
+                .map(|(name, custom)| profile_info(name, Profile::Custom(custom)))
                 .collect(),
             tools: TOOL_NAMES.iter().map(|t| (*t).to_owned()).collect(),
             allow_read_all: self.grants.read_all,
@@ -1063,6 +1184,7 @@ impl SvelpixServer {
         Parameters(req): Parameters<PlanRequest>,
         progress: Option<(Peer<RoleServer>, ProgressToken)>,
     ) -> Result<Json<JobStatus>, ErrorData> {
+        let (profile, custom_profile) = self.resolve_profile(&req.profile)?;
         let roots = self.authorize_inputs(&req.paths, false)?;
         let spec = JobSpec {
             replacement_store: None,
@@ -1073,10 +1195,13 @@ impl SvelpixServer {
             recursive: req.recursive,
             omit_comment: false,
             strip_location: false,
+            strip_metadata: req.strip_metadata,
+            discard_hdr: req.discard_hdr,
             reoptimize_copies: false,
             name_pattern: None,
             output_dir: None,
-            profile: req.profile.into(),
+            profile,
+            custom_profile,
             dry_run: true,
             operation: Operation::Optimize,
         };
@@ -1153,7 +1278,7 @@ impl SvelpixServer {
             (Some(self.authorize_output(&req.output_dir)?), None)
         };
         let roots = self.authorize_inputs(&req.paths, req.replace_originals)?;
-        let profile = Profile::from(req.profile);
+        let (profile, custom_profile) = self.resolve_profile(&req.profile)?;
         let operation = req.max_bytes.map_or(Operation::Optimize, |limit| {
             let target = profile.min_ssimulacra2().unwrap_or(95.0);
             Operation::Export(ExportOptions::optimize_to_fit(target, limit))
@@ -1167,10 +1292,13 @@ impl SvelpixServer {
             recursive: req.recursive,
             omit_comment: !req.optimization_comment,
             strip_location: req.strip_location,
+            strip_metadata: req.strip_metadata,
+            discard_hdr: req.discard_hdr,
             reoptimize_copies: req.reoptimize_copies,
             name_pattern: req.name_pattern,
             output_dir,
             profile,
+            custom_profile,
             dry_run: false,
             operation,
         };
@@ -1198,7 +1326,7 @@ impl SvelpixServer {
         let policy = OptimizationPolicy {
             formats: enabled_formats(&req.disabled_formats),
             strip_metadata: req.strip_metadata,
-            profile: req.profile.into(),
+            profile: self.resolve_profile(&req.profile)?.0,
             limits: self.limits,
             ..Default::default()
         };
@@ -1249,7 +1377,7 @@ impl SvelpixServer {
     /// Explicit resized or converted copies into a write root.
     #[tool(
         name = "export_images",
-        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif, jxl, gif, tiff, bmp and heic when the system codec is available. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP, JPEG XL, TIFF and BMP. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. HDR gain maps and Motion Photos are refused for conversion. Returns a job.",
+        description = "Write resized or converted copies of authorized files into output_dir inside a write root. Requires confirm_transform=true. Conversion targets are jpeg, png, webp, avif, jxl, gif, tiff, bmp and heic when the system codec is available. Set convert=true to convert to JPEG. Lossless output is available for PNG, WebP, JPEG XL, TIFF and BMP. Conversion keeps the original size unless resize rules or a preset set limits. Originals are preserved. Conversions can replace transparency with a background colour and drop unrecognised data. HDR Motion Photos are refused for conversion, and HDR gain maps too unless discard_hdr is set. Returns a job.",
         annotations(
             read_only_hint = false,
             destructive_hint = false,
@@ -1327,6 +1455,21 @@ impl SvelpixServer {
         } else {
             (defaults.max_width, defaults.max_height)
         };
+        if !convert && (req.background.is_some() || req.drop_unknown_metadata) {
+            return Err(ErrorData::invalid_params(
+                "background and drop_unknown_metadata apply to conversions: set format or convert=true",
+                None,
+            ));
+        }
+        let background = req
+            .background
+            .as_deref()
+            .map(|text| {
+                svelpix_core::parse_colour(text).ok_or_else(|| {
+                    ErrorData::invalid_params("background must be a colour written #RRGGBB", None)
+                })
+            })
+            .transpose()?;
         let options = ExportOptions {
             preset,
             format,
@@ -1337,8 +1480,8 @@ impl SvelpixServer {
             optimize_fallback: false,
             convert,
             lossless: req.lossless,
-            background: None,
-            drop_unknown_metadata: false,
+            background,
+            drop_unknown_metadata: req.drop_unknown_metadata,
             always_convert: false,
             require_smaller: false,
             max_bytes: req.max_bytes,
@@ -1366,10 +1509,13 @@ impl SvelpixServer {
             recursive: req.recursive,
             omit_comment: false,
             strip_location: req.strip_location,
+            strip_metadata: req.strip_metadata,
+            discard_hdr: req.discard_hdr,
             reoptimize_copies: false,
             name_pattern: req.name_pattern,
             output_dir: Some(output_dir),
             profile: Profile::Balanced,
+            custom_profile: None,
             dry_run: req.dry_run,
             operation: Operation::Export(options),
         };
@@ -1633,7 +1779,9 @@ mod tests {
             output_dir: output_dir.into(),
             replace_originals: false,
             recursive: true,
-            profile: ProfileId::Balanced,
+            profile: ProfileId::Balanced.into(),
+            strip_metadata: false,
+            discard_hdr: false,
             optimization_comment: true,
             max_bytes: None,
             strip_location: false,
@@ -1903,7 +2051,9 @@ mod tests {
                 jxl_effort: None,
                 paths: vec!["a.jpg".into()],
                 recursive: true,
-                profile: ProfileId::Lossless,
+                profile: ProfileId::Lossless.into(),
+                strip_metadata: false,
+                discard_hdr: false,
                 wait_seconds: MAX_WAIT_SECONDS,
             }))
             .await
@@ -2034,6 +2184,10 @@ mod tests {
             fixed_orientation: false,
             max_bytes: None,
             strip_location: false,
+            strip_metadata: false,
+            discard_hdr: false,
+            background: None,
+            drop_unknown_metadata: false,
             name_pattern: None,
             recursive: true,
             dry_run: false,
@@ -2131,7 +2285,7 @@ mod tests {
                 strip_metadata: false,
                 original: original.into(),
                 candidate: candidate.into(),
-                profile: ProfileId::Balanced,
+                profile: ProfileId::Balanced.into(),
             })
         };
         let Json(same) = s.validate_image(req("a.jpg", "a.jpg")).await.expect("same");
@@ -2144,6 +2298,369 @@ mod tests {
         assert!(smaller.score.is_some());
         assert!(smaller.secondary_metric.is_some());
         assert!(s.validate_image(req("a.jpg", "../x.jpg")).await.is_err());
+    }
+
+    /// `jpeg` with an APP segment inserted right after SOI.
+    fn with_segment(jpeg: &[u8], marker: u8, payload: &[u8]) -> Vec<u8> {
+        let length = u16::try_from(payload.len() + 2)
+            .expect("small segment")
+            .to_be_bytes();
+        [&jpeg[..2], &[0xFF, marker], &length, payload, &jpeg[2..]].concat()
+    }
+
+    fn with_xmp(jpeg: &[u8], description: &str) -> Vec<u8> {
+        let payload = format!(
+            "http://ns.adobe.com/xap/1.0/\0<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+             xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description \
+             {description}/></rdf:RDF></x:xmpmeta>"
+        );
+        with_segment(jpeg, 0xE1, payload.as_bytes())
+    }
+
+    /// An Ultra HDR photo whose gain map another tool already removed: the
+    /// XMP and the two-image index are left. It is refused unless HDR may be
+    /// discarded.
+    fn stale_hdr(jpeg: &[u8]) -> Vec<u8> {
+        let mut mpf = b"MPF\0MM\0\x2A\0\0\0\x08\0\x03".to_vec();
+        // Version 0100, two images, their 32 bytes of entries at offset 50.
+        mpf.extend_from_slice(b"\xB0\0\0\x07\0\0\0\x040100");
+        mpf.extend_from_slice(b"\xB0\x01\0\x04\0\0\0\x01\0\0\0\x02");
+        mpf.extend_from_slice(b"\xB0\x02\0\x07\0\0\0\x20\0\0\0\x32");
+        mpf.extend_from_slice(&[0; 4 + 32]);
+        let indexed = with_segment(jpeg, 0xE2, &mpf);
+        with_xmp(
+            &indexed,
+            "xmlns:hdrgm=\"http://ns.adobe.com/hdr-gain-map/1.0/\" hdrgm:Version=\"1.0\"",
+        )
+    }
+
+    async fn first_result(server: &SvelpixServer, job: &JobStatus) -> McpFileResult {
+        let Json(mut page) = server
+            .get_job_results(Parameters(ResultsRequest {
+                job_id: job.job_id.clone(),
+                cursor: None,
+                limit: None,
+            }))
+            .await
+            .expect("results");
+        page.results.remove(0)
+    }
+
+    fn contains(data: &[u8], needle: &[u8]) -> bool {
+        data.windows(needle.len()).any(|w| w == needle)
+    }
+
+    fn typed<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> Parameters<T> {
+        Parameters(serde_json::from_value(value).expect("typed request"))
+    }
+
+    #[test]
+    fn requests_without_the_newer_fields_keep_their_defaults() {
+        let plan: PlanRequest =
+            serde_json::from_value(serde_json::json!({ "paths": ["a.jpg"] })).expect("plan");
+        assert_eq!(plan.profile, ProfileSelector::default());
+        assert!(!plan.strip_metadata && !plan.discard_hdr);
+        let optimize: OptimizeRequest = serde_json::from_value(
+            serde_json::json!({ "paths": ["a.jpg"], "profile": "maximum_quality" }),
+        )
+        .expect("optimize");
+        assert_eq!(optimize.profile, ProfileId::MaximumQuality.into());
+        assert!(!optimize.strip_metadata && !optimize.discard_hdr);
+        // The idempotency fingerprint of an old request is unchanged.
+        let fingerprint = serde_json::to_value(&optimize).expect("fingerprint");
+        assert_eq!(fingerprint["profile"], "maximum_quality");
+        assert!(fingerprint.get("strip_metadata").is_none());
+        assert!(fingerprint.get("discard_hdr").is_none());
+        let export: ExportRequest = serde_json::from_value(serde_json::json!({
+            "paths": ["a.jpg"], "output_dir": "o", "confirm_transform": true
+        }))
+        .expect("export");
+        assert!(!export.strip_metadata && !export.discard_hdr);
+        assert!(export.background.is_none() && !export.drop_unknown_metadata);
+        let validate: ValidateRequest = serde_json::from_value(
+            serde_json::json!({ "original": "a.jpg", "candidate": "b.jpg" }),
+        )
+        .expect("validate");
+        assert_eq!(validate.profile, ProfileSelector::default());
+        for wrong in [
+            serde_json::json!({ "paths": ["a.jpg"], "strip_metadata": "yes" }),
+            serde_json::json!({ "paths": ["a.jpg"], "profile": 3 }),
+        ] {
+            assert!(serde_json::from_value::<PlanRequest>(wrong).is_err());
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn plan_and_optimize_remove_metadata_and_discard_hdr() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("plain.jpg"), 100);
+        let plain = std::fs::read(input.join("plain.jpg")).expect("read");
+        let credit = format!(
+            "xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\" photoshop:Credit=\"{}\"",
+            "Someone".repeat(400)
+        );
+        std::fs::write(input.join("tagged.jpg"), with_xmp(&plain, &credit)).expect("w");
+        std::fs::write(input.join("hdr.jpg"), stale_hdr(&plain)).expect("w");
+        let s = rw_server(&input, &out);
+
+        for (strip, folder) in [(false, "kept"), (true, "stripped")] {
+            let args = serde_json::json!({
+                "paths": ["tagged.jpg"], "strip_metadata": strip, "wait_seconds": 120
+            });
+            let Json(plan) = s.plan_t(typed(args.clone())).await.expect("plan");
+            let planned = first_result(&s, &plan).await;
+            assert_eq!(planned.status, "would_optimize", "{planned:?}");
+            let mut args = args;
+            args["output_dir"] = folder.into();
+            let Json(job) = s.optimize_t(typed(args)).await.expect("optimize");
+            assert_eq!(job.summary.optimized, 1, "{job:?}");
+            let copy = std::fs::read(out.join(folder).join("tagged.jpg")).expect("copy");
+            assert_eq!(contains(&copy, b"Someone"), !strip, "{folder}");
+            assert_eq!(planned.output_bytes, Some(copy.len() as u64), "{folder}");
+        }
+
+        for (discard, folder) in [(false, "hdr-kept"), (true, "hdr-discarded")] {
+            let args = serde_json::json!({
+                "paths": ["hdr.jpg"], "discard_hdr": discard, "wait_seconds": 120
+            });
+            let Json(plan) = s.plan_t(typed(args.clone())).await.expect("plan");
+            let planned = first_result(&s, &plan).await;
+            let mut args = args;
+            args["output_dir"] = folder.into();
+            let Json(job) = s.optimize_t(typed(args)).await.expect("optimize");
+            let written = first_result(&s, &job).await;
+            if discard {
+                assert_eq!(planned.status, "would_optimize", "{planned:?}");
+                assert_eq!(written.status, "optimized", "{written:?}");
+                let copy = std::fs::read(out.join(folder).join("hdr.jpg")).expect("copy");
+                assert!(!contains(&copy, b"hdrgm"));
+                assert_eq!(planned.output_bytes, Some(copy.len() as u64));
+            } else {
+                for result in [planned, written] {
+                    assert_eq!(
+                        result.reason.as_deref(),
+                        Some("UNSUPPORTED_HDR_VARIANT"),
+                        "{result:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn exports_remove_metadata_discard_hdr_fill_transparency_and_drop_unknown_data() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("plain.jpg"), 95);
+        let plain = std::fs::read(input.join("plain.jpg")).expect("read");
+        let credit =
+            "xmlns:photoshop=\"http://ns.adobe.com/photoshop/1.0/\" photoshop:Credit=\"Someone\"";
+        std::fs::write(input.join("tagged.jpg"), with_xmp(&plain, credit)).expect("w");
+        std::fs::write(input.join("hdr.jpg"), stale_hdr(&plain)).expect("w");
+        std::fs::write(
+            input.join("private.jpg"),
+            with_segment(&plain, 0xE9, b"PRIVATE\0camera data"),
+        )
+        .expect("w");
+        let clear = svelpix_codecs::lossless::png::encode(
+            &svelpix_codecs::Samples {
+                width: 32,
+                height: 32,
+                channels: 4,
+                alpha: true,
+                data: vec![0; 32 * 32 * 4],
+            },
+            8,
+            0,
+            &Default::default(),
+            None,
+        )
+        .expect("png");
+        std::fs::write(input.join("clear.png"), clear).expect("w");
+        let s = rw_server(&input, &out);
+        let export = async |name: &str, folder: &str, extra: serde_json::Value| {
+            let mut args = serde_json::json!({
+                "paths": [name], "output_dir": folder, "confirm_transform": true,
+                "preset": "original_size", "wait_seconds": 120
+            });
+            for (key, value) in extra.as_object().expect("object") {
+                args[key] = value.clone();
+            }
+            let Json(job) = s.export_t(typed(args)).await.expect("export");
+            first_result(&s, &job).await
+        };
+        let output = |result: &McpFileResult| {
+            let path = result.output_path.as_deref().expect("output path");
+            std::fs::read(path).expect("copy")
+        };
+
+        let png = serde_json::json!({ "format": "png" });
+        let kept = export("tagged.jpg", "kept", png.clone()).await;
+        assert!(contains(&output(&kept), b"Someone"), "{kept:?}");
+        let stripped = export(
+            "tagged.jpg",
+            "stripped",
+            serde_json::json!({ "format": "png", "strip_metadata": true }),
+        )
+        .await;
+        assert!(!contains(&output(&stripped), b"Someone"), "{stripped:?}");
+
+        let refused = export("hdr.jpg", "hdr", png.clone()).await;
+        assert_eq!(refused.status, "skipped", "{refused:?}");
+        let discarded = export(
+            "hdr.jpg",
+            "hdr",
+            serde_json::json!({ "format": "png", "discard_hdr": true }),
+        )
+        .await;
+        assert_eq!(discarded.status, "exported", "{discarded:?}");
+
+        let jpeg = serde_json::json!({ "convert": true });
+        let refused = export("clear.png", "clear", jpeg).await;
+        assert_eq!(
+            refused.reason.as_deref(),
+            Some("CONVERSION_ALPHA_UNSUPPORTED")
+        );
+        let filled = export(
+            "clear.png",
+            "clear",
+            serde_json::json!({ "convert": true, "background": "#FF0000" }),
+        )
+        .await;
+        let pixels = svelpix_codecs::decode_jpeg(&output(&filled))
+            .expect("decode")
+            .pixels;
+        assert!(
+            pixels[0] > 240 && pixels[1] < 16 && pixels[2] < 16,
+            "{:?}",
+            &pixels[..3]
+        );
+
+        let refused = export("private.jpg", "private", png).await;
+        assert_eq!(refused.reason.as_deref(), Some("UNKNOWN_AUXILIARY_DATA"));
+        let dropped = export(
+            "private.jpg",
+            "private",
+            serde_json::json!({ "format": "png", "drop_unknown_metadata": true }),
+        )
+        .await;
+        assert!(
+            dropped
+                .checks
+                .iter()
+                .any(|c| c.id == "unknown_metadata_dropped"),
+            "{dropped:?}"
+        );
+
+        for bad in [
+            serde_json::json!({ "format": "png", "background": "red" }),
+            serde_json::json!({ "format": "png", "background": "#12345" }),
+            serde_json::json!({ "format": "png", "background": "#GG0000" }),
+            serde_json::json!({ "background": "#FF0000" }),
+            serde_json::json!({ "drop_unknown_metadata": true }),
+        ] {
+            let mut args = serde_json::json!({
+                "paths": ["plain.jpg"], "output_dir": "bad", "confirm_transform": true
+            });
+            for (key, value) in bad.as_object().expect("object") {
+                args[key] = value.clone();
+            }
+            assert!(s.export_t(typed(args)).await.is_err(), "{bad}");
+        }
+        assert!(!out.join("bad").exists());
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn saved_custom_profiles_are_used_by_name() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let input = dir.path().join("in");
+        let out = dir.path().join("out");
+        std::fs::create_dir_all(&out).expect("mkdir");
+        write_jpeg(&input.join("a.jpg"), 98);
+        let store = svelpix_runtime::SettingsStore::at(dir.path().join("cfg/settings.toml"));
+        let s = SvelpixServer::new(&McpConfig {
+            allow_read: vec![input.clone()],
+            allow_write: vec![out.clone()],
+            profile_store: Some(store.clone()),
+            ..Default::default()
+        })
+        .expect("server");
+        // Saved while the server is already running.
+        let tiny = svelpix_core::CustomProfile {
+            quality: 40,
+            min_score: 50,
+            tables: svelpix_codecs::QuantTables::AnnexK,
+            ..Default::default()
+        };
+        store
+            .save(&svelpix_runtime::Settings {
+                custom_profiles: [("Tiny one".into(), tiny), ("balanced".into(), tiny)].into(),
+                ..Default::default()
+            })
+            .expect("save");
+
+        let Json(caps) = s.get_capabilities().await.expect("caps");
+        let names: Vec<&str> = caps.custom_profiles.iter().map(|p| p.id.as_str()).collect();
+        assert_eq!(names, ["Tiny one"]);
+        assert_eq!(caps.profiles.len(), Profile::ALL.len());
+
+        for (profile, folder, id) in [
+            ("Tiny one", "custom", "custom"),
+            // The built-in profile wins over the saved one of the same name.
+            ("balanced", "built-in", "balanced"),
+        ] {
+            let Json(job) = s
+                .optimize_t(typed(serde_json::json!({
+                    "paths": ["a.jpg"], "output_dir": folder, "profile": profile,
+                    "name_pattern": "{name}-{profile}", "wait_seconds": 120
+                })))
+                .await
+                .expect("optimize");
+            assert_eq!(job.profile, id);
+            let result = first_result(&s, &job).await;
+            assert_eq!(result.status, "optimized", "{result:?}");
+            assert_eq!(result.quality == Some(40), id == "custom", "{result:?}");
+            let copy = PathBuf::from(result.output_path.expect("output path"));
+            let name = copy
+                .file_stem()
+                .expect("name")
+                .to_string_lossy()
+                .into_owned();
+            assert_eq!(name.contains("Tiny"), id == "custom", "{name}");
+        }
+        let Json(plan) = s
+            .plan_t(typed(
+                serde_json::json!({ "paths": ["a.jpg"], "profile": "Tiny one" }),
+            ))
+            .await
+            .expect("plan");
+        assert_eq!(plan.profile, "custom");
+        let Json(valid) = s
+            .validate_image(typed(serde_json::json!({
+                "original": "a.jpg", "candidate": "a.jpg", "profile": "Tiny one"
+            })))
+            .await
+            .expect("validate");
+        assert_eq!(valid.threshold, Some(50.0));
+
+        let err = denied(
+            s.plan_t(typed(
+                serde_json::json!({ "paths": ["a.jpg"], "profile": "tiny one" }),
+            ))
+            .await,
+        );
+        assert!(
+            err.message.contains("unknown profile `tiny one`")
+                && err.message.contains("maximum_compression")
+                && err.message.ends_with("web_sharing, Tiny one"),
+            "{}",
+            err.message
+        );
     }
 
     #[test]
