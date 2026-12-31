@@ -43,10 +43,11 @@ usual rule, so the option never admits trailing data or any other skip; the
 result records the `unknown_metadata_dropped` check. Conversion could not
 carry such segments into another format in any case.
 
-PNG, TIFF and BMP always use lossless coding. WebP and JPEG XL support both lossless and
-SSIMULACRA2-scored coding. JPEG and AVIF use scored coding. The bundled AVIF
-encoder produces a single opaque image. JPEG and AVIF reject non-opaque
-input with `CONVERSION_ALPHA_UNSUPPORTED`. Lossless output must decode to
+PNG, TIFF, BMP and ICO always use lossless coding. WebP and JPEG XL support both lossless and
+SSIMULACRA2-scored coding. JPEG and AVIF use scored coding. JPEG rejects
+non-opaque input with `CONVERSION_ALPHA_UNSUPPORTED`. AVIF keeps transparency
+in a second, lossless image ([ADR 0020](0020-avif-alpha.md)) and rejects only
+alpha that is not made of exact 8-bit values. Lossless output must decode to
 the resized samples at their reference depth. Lossy output must reach the
 requested score and reproduce the reference alpha exactly. HEIC uses the
 system codec with the same quality search. Both system encoding and decoding
@@ -95,7 +96,18 @@ as the remembered colour. CLI and MCP export inputs are unchanged.
 
 Colour AVIF copies are coded as 10-bit full-range BT.601 YCbCr at full colour
 resolution (AV1 High profile, as the 8-bit RGB planes used before were).
-Grayscale copies stay 8-bit.
+Grayscale copies stay 8-bit, except transparent ones, which are 10-bit like
+their alpha image.
+
+SVG sources are rendered at the size the export rules ask for instead of being
+resampled, so they alone may be copied larger than their own size
+([ADR 0021](0021-svg.md)). TGA, QOI and Netpbm are sources only.
+
+ICO is a target that holds several sizes of one picture, each no larger than
+the source ([ADR 0022](0022-ico.md)). It is not tried by `auto` or compared
+with other formats, and an ICO source is not converted
+(`MULTIPLE_IMAGES_UNSUPPORTED`). Multi-page TIFF sources are refused, so no
+page is dropped ([ADR 0024](0024-multipage-tiff.md)).
 
 Targets carry ICC, EXIF and XMP in their native metadata structures. For
 HEIC, the ICC profile is a primary image property and EXIF/XMP are metadata
@@ -155,7 +167,7 @@ MakerNote bytes are preserved as an opaque blob. Absolute offsets inside
 that blob may break after relocation, as with other tools that rewrite EXIF.
 
 `auto` runs single-format conversion for the supported targets, excluding
-TIFF, BMP and the source format (eligible when transparency is replaced).
+TIFF, BMP, ICO and the source format (eligible when transparency is replaced).
 With `lossless`, it tries only lossless-capable
 formats, then writes the smallest accepted copy. Each format keeps its own
 skip rules, so transparency, metadata and score decide eligibility. The

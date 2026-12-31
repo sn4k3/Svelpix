@@ -32,6 +32,8 @@
   <a href="docs/COMPATIBILITY.md#format-avif"><img alt="AVIF: quality" src="https://img.shields.io/badge/AVIF-quality-2ea44f"></a>
   <a href="docs/COMPATIBILITY.md#format-jpeg-xl"><img alt="JPEG XL: lossless + quality" src="https://img.shields.io/badge/JPEG%20XL-lossless%20%2B%20quality-2ea44f"></a>
   <a href="docs/COMPATIBILITY.md#format-heic"><img alt="HEIC: system codecs" src="https://img.shields.io/badge/HEIC-system%20codecs-dfb317"></a>
+  <a href="docs/COMPATIBILITY.md#format-svg"><img alt="SVG: optimize + render" src="https://img.shields.io/badge/SVG-optimize%20%2B%20render-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#format-ico"><img alt="ICO: lossless + create" src="https://img.shields.io/badge/ICO-lossless%20%2B%20create-2ea44f"></a>
 </p>
 
 <p align="center">
@@ -44,9 +46,10 @@
 
 Svelpix is an open-source, offline image optimizer and converter for Windows 11,
 Linux and macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF,
-WebP, TIFF, AVIF, JPEG XL and, with the system codecs, HEIC, or to convert them
-to JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF or BMP. Auto picks the smallest
-accepted copy, excluding TIFF, BMP and the source format.
+WebP, TIFF, AVIF, JPEG XL, SVG, ICO and, with the system codecs, HEIC, or to
+convert them, as well as BMP, TGA, QOI and Netpbm files, to JPEG, PNG, WebP,
+AVIF, JPEG XL, HEIC, GIF, TIFF, BMP or ICO. Auto picks the smallest accepted
+copy, excluding TIFF, BMP, ICO and the source format.
 Supported lossless paths preserve pixels. Scored paths measure perceptual
 quality before accepting a smaller file. Optimized copies retain their source format. If the file cannot be
 processed safely or the savings fall short, the app explains why it skipped it.
@@ -130,11 +133,14 @@ first rule is to do no harm:
 | Animated PNG (APNG) | Lossless optimization keeps exact samples and animation controls. Convert between APNG, GIF and animated WebP. |
 | GIF (still or animated) | Lossless copies with frame pixels, palettes, transparency, disposal, delays, looping and comments preserved. Unrecognized or unsupported extensions are skipped. |
 | WebP (still or animated) | Exact lossless VP8L or quality-scored VP8 with exact alpha. Animation optimization preserves frame rectangles and timing and scores every displayed canvas. Animated WebP converts to GIF or exact APNG. |
-| TIFF and BigTIFF | Lossless Deflate for supported single-image files, preserving tags and byte order |
+| TIFF and BigTIFF | Lossless Deflate for supported single-image files, preserving tags and byte order. Multi-page files are optimized page by page with every page kept; converting and resizing them is refused. |
 | BMP | Inspect and convert still BMP files. The optimization queue skips them. |
-| Static AVIF | Same-format optimization for supported SDR images under scored profiles |
+| Static AVIF | Same-format optimization for supported SDR images under scored profiles. Transparency is kept exactly, both when optimizing and when converting to AVIF (8-bit alpha, up to 35.6 megapixels). |
 | Static JPEG XL | Exact modular or quality-scored VarDCT copies for supported SDR images |
 | HEIF/HEIC | Scored optimization of supported HEVC stills and grids through the system codecs: Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its libde265 and x265 plugins on Linux |
+| SVG and SVGZ | Removes editor leftovers, comments and white space and shortens numbers, checked element by element and by drawing both. Converts to any raster format at a chosen size. Nothing outside the file is read; scripted files are not optimized. |
+| ICO | Lossless optimization of the pictures inside, keeping every size. Creates icons with the usual sizes from a picture. |
+| TGA, QOI and Netpbm (PBM, PGM, PPM, PAM) | Convert sources only, checked strictly. The optimization queue skips them. |
 
 Settings, CLI and MCP can disable individual formats, including JPEG. Every same-format copy uses the source extension and the same minimum-savings policy.
 See the [capability table](docs/COMPATIBILITY.md#format-capabilities) for limits and encoder defaults.

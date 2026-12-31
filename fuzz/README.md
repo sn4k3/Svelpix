@@ -15,9 +15,11 @@ needs a nightly toolchain.
 | `bmp` | BMP parser and budgeted decoder |
 | `tiff` | Classic TIFF and BigTIFF parsing, metadata and budgeted decoding |
 | `drop_unknown` | Drop unrecognised metadata for GIF, WebP and JPEG XL, and GIF XMP reading and writing |
-| `avif_alpha` | AVIF container parsing (alpha items to come) |
-| `svg`, `ico`, `tga`, `qoi`, `pnm` | Detection and inspection of each added format (placeholders until their parsers exist) |
-| `tiff_pages` | TIFF parsing (multi-page to come) |
+| `avif_alpha` | AVIF container with its alpha item, and both AV1 images when small |
+| `svg` | The SVG guard, optimizer, checker and renderer |
+| `ico` | ICO directory, PNG and bitmap entries, decoded |
+| `tga`, `qoi`, `pnm` | The strict checks and decoder of each source format |
+| `tiff_pages` | Multi-page TIFF parsing, optimization and equality checks |
 
 ```powershell
 cargo install cargo-fuzz

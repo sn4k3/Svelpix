@@ -134,11 +134,15 @@ IPTC, plus the EXIF orientation value).
 
 `plan_optimization`, `optimize_images`, `validate_image` and `export_images`
 accept the optional `disabled_formats` array. Allowed values are `jpeg`, `png`,
-`webp`, `avif`, `heif`, `jxl`, `tiff`, `gif` and `bmp`. A disabled source
+`webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, `bmp`, `svg`, `ico`, `tga`, `qoi` and
+`pnm`. A disabled source
 reports `FORMAT_DISABLED` before container validation or codec availability is checked. An omitted or
 empty array leaves all formats enabled. PNG, GIF, TIFF and VP8L WebP produce
 same-format lossless copies. VP8 WebP uses the selected profile's JPEG score
-threshold and candidate budget. Supported AVIF also uses scored profiles. For `plan_optimization` and `optimize_images`, `png_level` (0–6),
+threshold and candidate budget. Supported AVIF also uses scored profiles and keeps its
+transparency. ICO and multi-page TIFF are optimized losslessly, SVG with exact
+or, in scored profiles, slightly rounded numbers, and TGA, QOI and Netpbm are
+conversion sources only. For `plan_optimization` and `optimize_images`, `png_level` (0–6),
 `avif_speed` (0–10) and `jxl_effort` (1–10) are optional integers. Omit them to
 use level 2, speed 8 and effort 9 for lossless or 7 for lossy JPEG XL.
 
@@ -272,9 +276,9 @@ invalid-params error. Images are never upscaled.
 [`optimize_images`](#optimize_images). A lossless copy over `max_bytes` is
 skipped with `SIZE_LIMIT_NOT_MET`.
 
-`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp` and
+`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp`, `ico` and
 `auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
-image to supported formats other than TIFF, BMP and its own format and writes only the smallest
+image to supported formats other than TIFF, BMP, ICO and its own format and writes only the smallest
 accepted copy; formats that cannot keep its transparency, metadata or score
 are left out. For still images with `lossless: true`, Auto tries PNG, WebP and JPEG XL.
 The result's validation adds an `auto_format` check listing each format's
@@ -282,13 +286,16 @@ size or skip reason, and `output_format` gives the chosen one. The legacy
 default `jpeg` retains source-format export unless `convert: true` is set.
 Choosing another format enables conversion directly. With no preset or resize
 rules, a conversion keeps the original dimensions. `lossless: true` requires
-exact decoded pixels and is supported for PNG, WebP, JPEG XL, TIFF and BMP.
-PNG, TIFF and BMP always use lossless coding. TIFF writes `.tif` copies with 8- or 16-bit
+exact decoded pixels and is supported for PNG, WebP, JPEG XL, TIFF, BMP and ICO.
+PNG, TIFF, BMP and ICO always use lossless coding. TIFF writes `.tif` copies with 8- or 16-bit
 grayscale or RGB, optional alpha, and supported ICC, EXIF, GPS and XMP.
 BMP writes 8-bit RGB with optional alpha and embeds non-sRGB ICC profiles.
 It rounds 16-bit samples to 8 bits per channel and requires metadata removal
 on inputs with EXIF or XMP.
-JPEG and the bundled AVIF encoder require opaque pixels.
+JPEG requires opaque pixels; AVIF keeps transparency made of exact 8-bit
+values. ICO copies need metadata removal for sources with EXIF or XMP. SVG
+sources are drawn at the requested size, which may be larger than the
+document.
 HEIC uses scored 8-bit RGB output and skips sources carrying alpha.
 Conversion skips same-format inputs with `CONVERSION_SAME_FORMAT` and
 transparency the selected encoder cannot carry with

@@ -1,5 +1,12 @@
 # 0024. Optimize multi-page TIFF without dropping pages
 
+Status: Accepted
+
+## Context
+
+Scanners and fax software write several pages into one TIFF. Svelpix skipped
+those files, and no path may ever keep the first page and drop the rest.
+
 ## Decision
 
 Keep the existing single-page parser and route a linked main directory chain to

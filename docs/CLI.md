@@ -67,7 +67,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--strip-location` | Remove only where the photo was taken: EXIF GPS, the coordinate and place fields of XMP and IPTC, and the location of a Motion Photo's video. Other metadata is kept. A file whose location cannot be removed is skipped. Captions, keywords and maker notes are not interpreted. |
 | `--max-size <SIZE>` | Largest copy to write, such as `500KB`, `2MB`, `1.5MiB` or a number of bytes (KB and MB are decimal). A copy that is still larger is encoded at a lower quality until it fits, below the profile's score if necessary but never under 50. Its dimensions stay the same. A file that cannot fit is skipped with `SIZE_LIMIT_NOT_MET`. Applies to every profile, so a `lossless` run can write a lossy copy. Conflicts with `--replace`. |
 | `--name <PATTERN>` | Suffix for the copies, such as `--name -web`, or their whole name when it has `{name}` or `{phone_name}`, such as `--name "{date}_{name}"`. Both can use `{date}`, `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`, `{second}`, `{width}`, `{height}`, `{size}`, `{folder}`, `{profile}`, `{quality}`, `{score}`, `{format}`, `{original_format}`, `{camera}`, `{lens}`, `{iso}`, `{aperture}` and `{focal}` ([meanings](USER_GUIDE.md#naming-copies)). The extension is added; folders are not allowed. Conflicts with `--replace`. |
-| `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, or `bmp`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
+| `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, `bmp`, `svg`, `ico`, `tga`, `qoi` or `pnm`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--no-comment` | Leave out the "Optimized by" comment (application, version and profile) that JPEG, PNG and GIF89a copies otherwise carry. |
 | `--include-externally-optimized` | JPEG only. Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--reoptimize-copies` | Reprocess copies already made by Svelpix when the profile compresses more, HDR or metadata can be removed, or the resize rules change their dimensions. Starts from the original when it is still next to the copy or where the history recorded it. Off by default. |
@@ -101,8 +101,12 @@ Saved 33.0 KiB of 68.2 KiB (48.4%).
 ```
 
 Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`, `apng`,
-`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`, `bmp`, `dib`).
-The file content determines the format. BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. PNG, APNG, supported GIF, TIFF and VP8L WebP
+`webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`, `bmp`, `dib`,
+`svg`, `svgz`, `ico`, `tga`, `qoi`, `ppm`, `pgm`, `pbm`, `pnm`, `pam`).
+The file content determines the format. TGA, QOI and Netpbm inputs are
+converted only; optimization skips them with `UNSUPPORTED_FORMAT`. SVG, SVGZ,
+ICO and multi-page TIFF are optimized
+([what each keeps](COMPATIBILITY.md#formats-and-operations)). BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. PNG, APNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF
 uses the same threshold and budget with rav1e speed 8 by default. AVIF decodes
@@ -181,8 +185,8 @@ conversion defaults to the original dimensions.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff` or `bmp`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
-| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF or BMP. PNG, TIFF and BMP always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. For still images, `auto` tries PNG, WebP and JPEG XL in lossless mode. GIF is also available for exact animation conversion. |
+| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp` or `ico`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP, ICO and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
+| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF, BMP or ICO. PNG, TIFF, BMP and ICO always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. For still images, `auto` tries PNG, WebP and JPEG XL in lossless mode. GIF is also available for exact animation conversion. |
 | `--max-size <SIZE>` | Largest copy to write, as for `optimize`. The quality drops below `--min-score` if necessary, never under 50. Lossless copies over the limit are skipped with `SIZE_LIMIT_NOT_MET`. |
 | `--name <PATTERN>` | Suffix or whole name of the copies, as for `optimize`. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
@@ -194,8 +198,12 @@ first, then the smallest of the box, long edge and megapixel limits. Example:
 To convert a folder to lossless WebP at its original dimensions, run
 `svelpix export Trip -o Trip-webp --format webp --lossless`. Conversion
 skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
-JPEG and the bundled AVIF encoder require opaque pixels
-(`CONVERSION_ALPHA_UNSUPPORTED`). Animated GIF, WebP and APNG convert
+JPEG requires opaque pixels (`CONVERSION_ALPHA_UNSUPPORTED`). AVIF keeps
+transparency made of exact 8-bit values. ICO copies hold the sizes from 256 to
+16 pixels that the source is large enough for and need `--strip-metadata` for
+sources with EXIF or XMP. SVG sources are drawn at the size the resize options
+give, which may be larger than the document:
+`svelpix export logo.svg -o icons --format ico --long-edge 256`. Animated GIF, WebP and APNG convert
 between one another at the original size. Select `--format png` for a
 pixel-exact `.png` animation. Auto tries the other two formats. For lossy
 WebP, it tries APNG only if GIF produced no copy. Use `--min-score` to set the SSIMULACRA2

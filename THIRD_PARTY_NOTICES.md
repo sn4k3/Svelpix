@@ -331,8 +331,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 ### SVG and other added formats
 
-Declared for the formats added after 1.2.0. A build links a crate only once
-its format uses it.
+Used by the formats added after 1.2.0.
 
 - `usvg` and `resvg` 0.51.0 (Apache-2.0 OR MIT) read and render SVG, with
   `roxmltree` 0.21.3 (MIT OR Apache-2.0), `tiny-skia` and `tiny-skia-path`

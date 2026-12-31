@@ -46,8 +46,9 @@ The security workflow checks that the libjpeg-turbo entry stays in sync with
 
 ## Codec patents
 
-The build includes the JPEG, PNG, GIF, WebP, TIFF, AVIF and JPEG XL codecs
-listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). No HEVC codec is
+The build includes the JPEG, PNG, GIF, WebP, TIFF (with fax Group 4), AVIF,
+JPEG XL, TGA, QOI and Netpbm codecs and an SVG renderer, listed in
+[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md). No HEVC codec is
 included. HEIC uses codecs already installed on the system: Microsoft's Store
 extensions on Windows, ImageIO on macOS, and libheif with its plugins on
 Linux, loaded at run time only if present. Any future codec gets its own

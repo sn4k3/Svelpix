@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **AVIF with transparency.** Convert to AVIF keeps transparency exactly (8-bit
+  alpha, up to 35.6 megapixels), and Auto and Compare formats offer AVIF for
+  transparent images. Optimizing a transparent AVIF keeps its alpha image byte
+  for byte.
+- **SVG and SVGZ.** Optimize removes editor leftovers, comments and white
+  space and shortens numbers; copies are compared element by element and drawn
+  before they are accepted. Convert draws them at a chosen size. Nothing outside
+  the file is read, and scripted files are not optimized.
+- **ICO.** Lossless optimization that keeps every size, and **Convert** and
+  `export --format ico` to create Windows icons.
+- **TGA, QOI and Netpbm** (PBM, PGM, PPM, PAM) as sources for Convert. The
+  optimization queue skips them, and their comments are not copied.
+- **Multi-page TIFF** optimization that keeps every page. Converting and
+  resizing multi-page files is still refused.
+- The reason codes `FONT_UNAVAILABLE`, `EXTERNAL_REFERENCE`, `ACTIVE_CONTENT`
+  and `MULTIPLE_IMAGES_UNSUPPORTED`, and format switches for SVG, ICO, TGA, QOI
+  and Netpbm in Settings, the CLI and MCP.
+
+### Changed
+
+- **Folders, watched folders and the Explorer menu now include SVG, ICO, TGA,
+  QOI and Netpbm files.** A folder batch or a watched folder with Replace
+  originals can now rewrite web assets and icons. Turn a format off in Settings
+  to leave those files alone.
+- Transparent AVIF files and multi-page TIFF files that were skipped before are
+  now optimized.
+
 ### Fixed
 
 - Optimize Ultra HDR JPEGs with an understated main-image size when the HDR data can be verified. Copies can keep HDR with a corrected index or use SDR only.

@@ -1,6 +1,7 @@
 # Compatibility matrix
 
-Status as of version 1.1.0. "Skipped" means the file is detected,
+Status as of version 1.2.0 and the unreleased changes in the
+[changelog](../CHANGELOG.md). "Skipped" means the file is detected,
 reported with a reason code and left untouched. Nothing listed as planned
 ships yet.
 
@@ -40,12 +41,19 @@ ships yet.
 | Static WebP (VP8) | Yes | Scored profiles only | JPEG score thresholds and candidate budgets, exact alpha. Lossless skips with `UNSUPPORTED_OPERATION`. |
 | Animated WebP | Yes | Exact VP8L frames and scored VP8 frames | VP8 scoring uses every displayed canvas. Alpha, frame rectangles, timing, blending, disposal and loop count are preserved. Lossless keeps VP8 frames as stored and requires at least one VP8L frame. Metadata follows the static WebP rules. Unknown chunks cause `UNKNOWN_AUXILIARY_DATA`. |
 | BMP (`.bmp`, `.dib`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Core, info, V2 to V5 headers; 1-, 4- and 8-bit palettes, RLE4, RLE8, 16-bit (555, 565 or bit fields), 24- and 32-bit (alpha only with an alpha mask); bottom-up or top-down; embedded V5 ICC. Linked profiles, JPEG or PNG compression, out-of-range palette indexes and trailing data are skipped. |
-| Classic TIFF and BigTIFF | Yes | Single-image 8/16-bit unsigned grayscale, RGB, unassociated grayscale alpha, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction; a BigTIFF stays a BigTIFF (LONG8 strip offsets). BigTIFF is also a conversion source; its EXIF is carried as classic TIFF, and 64-bit values in carried tags skip with `UNSUPPORTED_METADATA_LAYOUT`. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
-| Other TIFF layouts | Detected | Multi-page and DNG skip with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, JPEG compression, uncertain offsets (including LONG8 values of unknown tags), counts beyond 32 bits and unaccounted data skip with `UNSUPPORTED_METADATA_LAYOUT`. |
+| Classic TIFF and BigTIFF, one image | Yes | Single-image 8/16-bit unsigned grayscale, RGB, unassociated grayscale alpha, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction; a BigTIFF stays a BigTIFF (LONG8 strip offsets). BigTIFF is also a conversion source; its EXIF is carried as classic TIFF, and 64-bit values in carried tags skip with `UNSUPPORTED_METADATA_LAYOUT`. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
+| Multi-page TIFF and BigTIFF | Yes | Lossless in every profile, page by page | Every page is kept, in order, in the source's byte order and variant. A 1-bit page is rewritten as Group 4 or Deflate and an 8/16-bit page as Deflate only when that is smaller and decodes to the same samples; every other page (JPEG, Group 3, JBIG, CMYK, reversed fill order and anything else not decoded) keeps its strips or tiles byte for byte. Stripping metadata and removing location act on every page. Up to 10,000 pages, 512 MiB and four billion pixels in total. Converting, resizing and comparing formats refuse multi-page files, so no page is ever dropped. |
+| Other TIFF layouts | Detected | DNG skips with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, old-style JPEG compression, JPEG compression in a single-image file, uncertain offsets (including LONG8 values of unknown tags), counts beyond 32 bits and unaccounted or overlapping data skip with `UNSUPPORTED_METADATA_LAYOUT`. This includes multi-page files that keep a leftover header before each appended page, as Pillow writes them. |
 | Static AVIF | Yes | Scored profiles for supported SDR primary images | Keeps bit depth, subsampling, range, colour signalling and image transforms. Preserves EXIF, XMP and ICC by default. Stripping drops XMP and keeps only non-default EXIF orientation. |
-| Other AVIF layouts | Detected | Skipped | Alpha items, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
+| AVIF with transparency | Yes | Scored profiles; the alpha image is kept byte for byte and only the colour is re-encoded | One straight (not premultiplied) alpha image of the same size and depth, full range. Colour under fully transparent pixels does not count in the score. It cannot be resized in its own format (`UNSUPPORTED_OPERATION`). |
+| Other AVIF layouts | Detected | Skipped | Premultiplied alpha, alpha of another size, depth or range or with its own colour description or transforms, depth maps, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
 | Static JPEG XL | Yes | Exact modular or scored VarDCT, in bare or boxed form | Keeps ICC, EXIF and XMP by default. Stripping removes XMP and keeps only non-default EXIF orientation. JUMBF requires an unsigned-copy opt-in. |
 | Other JPEG XL layouts | Detected | Skipped | JPEG reconstruction, animation, HDR, preview frames, patches, layered frames, unsupported extra channels, floating-point samples, and codestream orientation or intrinsic size are refused. Unknown boxes are skipped. |
+| SVG and SVGZ (`.svg`, `.svgz`; found by content) | Yes | Yes: see [SVG](#svg) | Up to 16 MiB (64 MiB inflated), UTF-8. |
+| ICO (`.ico`) | Yes | Lossless in every profile: see [ICO](#ico) | Converting from an icon is refused with `MULTIPLE_IMAGES_UNSUPPORTED`. Cursors are not recognized. |
+| TGA (`.tga`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Colour-mapped, true-colour and grayscale, raw or run-length, 8 to 32 bits, all four origins. TGA has no signature, so a file needs a TGA 2.0 footer or a header consistent with its length. Skipped: premultiplied or ambiguous alpha, a developer area, a declared gamma and data after the picture. The image ID and the extension area's text (author, comments, dates) are not carried into copies. |
+| QOI (`.qoi`) | Yes | Conversion only | Skipped: the all-channels-linear colour space (`UNSUPPORTED_COLOR_PROFILE`), a wrong end marker and data after it. |
+| Netpbm (`.ppm`, `.pgm`, `.pbm`, `.pnm`, `.pam`) | Yes | Conversion only | `P1` to `P7` with a largest value of 1, 255 or 65535 (others: `UNSUPPORTED_OPERATION`). PFM is not recognized. A file holding several images is skipped with `MULTIPLE_IMAGES_UNSUPPORTED`. Comments are not carried into copies. |
 | HEIF/HEIC | Yes | Scored, with the system codecs: Microsoft HEIF Image Extensions and HEVC Video Extensions on Windows, ImageIO on macOS, libheif with its libde265 and x265 plugins on Linux | Supported 8-bit 4:2:0 HEVC stills and equal-sized tile grids. Preserves EXIF, XMP, ICC, image transforms, thumbnails, grid references and Samsung capture info (time, mobile country code, camera mode). Strip keeps only non-default EXIF orientation. C2PA requires the unsigned-copy opt-in. |
 | Other HEIF layouts | Detected | Skipped | Sequences, depth and other auxiliary images, PQ/HLG, unsupported HEVC sample or colour signalling, Samsung trailers with other entries (such as motion photos), external data references, and unknown metadata. Supported Apple HDR gain maps and their linked HDR metadata can be discarded to score the SDR base. |
 | Any disabled format, including JPEG | Format recognized | Skipped with `FORMAT_DISABLED` | Format switches default to on and take precedence over container and codec checks. |
@@ -94,10 +102,12 @@ system codec.
 | <a name="format-png"></a>PNG | Yes | | Still images. Optimization level 2 by default (0–6). |
 | <a name="format-gif"></a>GIF | Yes | | Frames, timing, palettes and comments are preserved. Unknown extensions are skipped. |
 | <a name="format-webp"></a>WebP | VP8L | VP8 | Still images. Encoder method is fixed at 6. |
-| <a name="format-tiff"></a>TIFF | Yes | | Supported single-image classic TIFF and BigTIFF. Multi-page, DNG/RAW and unsafe metadata layouts are skipped. |
-| <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images. Speed 8 by default (0–10). Colour copies made by conversion are 10-bit 4:4:4. |
+| <a name="format-tiff"></a>TIFF | Yes | | Supported classic TIFF and BigTIFF, single-image and multi-page. DNG/RAW and unsafe metadata layouts are skipped. |
+| <a name="format-avif"></a>AVIF | | Yes | Supported SDR still images, with or without transparency. Speed 8 by default (0–10). Colour copies made by conversion are 10-bit 4:4:4. |
 | <a name="format-jpeg-xl"></a>JPEG XL | Modular | VarDCT | Still SDR images. Effort defaults to 9 for lossless and 7 for lossy (1–10). |
 | <a name="format-heic"></a>HEIC | | Yes | System codecs: Microsoft’s HEIF and HEVC Store codecs on Windows, ImageIO on macOS, libheif on Linux. Supported stills and tile grids. |
+| <a name="format-svg"></a>SVG | Exact numbers | Rounded numbers where safe | Editor leftovers, comments, white space and number spelling. |
+| <a name="format-ico"></a>ICO | Yes | | The pictures inside the icon. |
 
 See the detailed rows above for variant handling, metadata guarantees and
 skip reasons. Format settings affect the encoder only. Preservation, quality
@@ -117,6 +127,8 @@ different matrix (such as BT.601) may display different colours.
 | Animated WebP (`.webp`) | From GIF or APNG at the original size. The smallest passing copy wins. Lossy copies must keep alpha exact and meet the SSIMULACRA2 target on every canvas. |
 | Animated GIF (`.gif`) | From WebP or APNG at the original size. Up to 256 colours per frame, with exact or scored canvases. Use a background colour for partial transparency. XMP is carried. EXIF requires metadata stripping, and non-sRGB profiles cause a skip. |
 | Animated PNG (`.png`) | From GIF or WebP at the original size. Displays the exact pixels and delays. Uses indexed colour for up to 256 RGBA colours across the animation, then RGB or RGBA. Carries supported ICC, EXIF and XMP. |
+| AVIF with transparency (`.avif`) | Colour is scored as for opaque AVIF; transparency is stored losslessly and checked sample for sample. The source's alpha must be exact 8-bit values (every 16-bit value a multiple of 257), otherwise `CONVERSION_ALPHA_UNSUPPORTED`; an image that is opaque everywhere gets no alpha image. Up to 35.6 megapixels (`RESOURCE_LIMIT`). The lossless alpha image can make a copy larger than the PNG it came from. |
+| ICO (`.ico`) | The sizes 256, 128, 64, 48, 32, 24 and 16 that are not larger than the picture's long side; smaller than 16 pixels is skipped. A picture that is not square is centred on a transparent square. 256 is stored as PNG and the others as 32-bit bitmaps with a mask, each resampled from the source. ICC colours are rendered into sRGB. EXIF and XMP cannot be carried, so they cause a skip unless metadata is stripped. Animations are skipped with `MULTIPLE_IMAGES_UNSUPPORTED`. Excluded from Auto and Compare formats. |
 | BMP (`.bmp`) | Lossless 8-bit copy: 24-bit RGB, or 32-bit with an alpha mask (V5 header) for transparency. 16-bit sources are rounded to 8 bits. Non-sRGB ICC profiles are embedded; EXIF and XMP cannot be carried, so they cause a skip unless metadata is stripped. Excluded from Auto. |
 
 APNG sources with a hidden default image are skipped with
@@ -130,6 +142,56 @@ Resizing animations and converting them to other formats are refused with
 `UNSUPPORTED_OPERATION`. Optimization and conversion skip animations over one
 billion pixels across all frame canvases. Lossy WebP search has a limit of
 150 million.
+
+## SVG
+
+**Optimizing** edits the original text: what is not named here stays byte for
+byte. It removes comments (ones that mention a copyright or licence stay),
+drawing programs' own elements and attributes (Inkscape, Sodipodi, Sketch,
+Adobe Illustrator, Figma, CorelDRAW, Vectornator and Serif), white space between
+elements and, with **Strip metadata**, `<metadata>` and every comment. Numbers
+are written shorter without changing their value. Every profile except
+**Lossless** also rounds coordinates, to within 1/20 of a pixel of a 4096 pixel
+rendering, in documents without text, animation or complex CSS.
+
+A copy is accepted after an independent element-by-element comparison and after
+drawing both files at their own size and at 2048 pixels. Exact copies must draw
+identical pixels; rounded ones may differ slightly on edges. The renderer is not
+a browser, so the element comparison is the main guarantee. A document it cannot
+draw (an external reference, a missing font) is optimized with exact numbers on
+that comparison alone.
+
+**Converting** renders at the document's `width` and `height`, or its `viewBox`.
+The size rules set the render size and may **enlarge** it; this is the one case
+where a copy is larger than its source. The result is 8-bit sRGB, and creator,
+rights and licence statements are carried as XMP unless metadata is stripped.
+Conversion skips a file rather than draw something else: scripts or animation
+(`ACTIVE_CONTENT`), external pictures, fonts or style sheets
+(`EXTERNAL_REFERENCE`), a font or glyph that is not installed
+(`FONT_UNAVAILABLE`), and `foreignObject`, other elements or CSS the renderer
+ignores, or a document without a size (`UNSUPPORTED_OPERATION`). Text is drawn
+with this computer's fonts, so results with text differ between computers. For
+an icon with every size, set the long edge to at least 256 pixels.
+
+**Limits and skips.** Nothing outside the file is ever read. A DOCTYPE with its
+own declarations is refused (some Adobe Illustrator exports), as are more than
+128 nesting levels, 200,000 elements, 256 filters, 50,000 characters of drawn
+text, reference loops or chains over 32, and references that expand into too
+much work (`RESOURCE_LIMIT`). Scripted files are not optimized. Embedded pictures
+are kept as they are; when location or metadata removal is on and one names a
+location, the file is skipped.
+
+## ICO
+
+**Optimizing** is lossless in every profile and keeps the number, order and
+directory fields of the pictures. PNG pictures are recompressed without changing
+their colour type or depth, because Windows expects 32-bit ones. A 256×256
+32-bit bitmap becomes PNG when its mask agrees with its transparency and the
+result is smaller. Smaller bitmaps stay byte for byte. Up to 256 pictures,
+32 MiB and 8 million pixels in total, PNG pictures up to 1024 pixels a side.
+Skipped: cursors, overlapping or trailing data, bitmaps without their mask (some
+image libraries write them so), compressed or 16-bit bitmaps,
+newer bitmap headers and unknown PNG chunks.
 
 ## Resizing
 
@@ -146,9 +208,12 @@ planes are resampled in their coded YCbCr values.
 | TIFF | Lossless at the source depth, with the same tags and EXIF/GPS directories. Palette, white-is-zero and premultiplied-alpha images are skipped. |
 | WebP | VP8L stays lossless and exact; VP8 meets the SSIMULACRA2 target with exact alpha. The colour profile and metadata are kept. |
 | GIF | Single-frame images only. The copy gets a new palette of up to 256 colours and must meet the SSIMULACRA2 target. Animations are skipped. |
-| AVIF | Meets the SSIMULACRA2 target with the source's colour signalling and metadata. Images with irot, imir, clap or pasp are skipped. |
+| AVIF | Meets the SSIMULACRA2 target with the source's colour signalling and metadata. Images with irot, imir, clap or pasp, and images with transparency, are skipped. |
 | JPEG XL | Lossless sources stay exact at their depth; lossy ones meet the SSIMULACRA2 target. Boxes are kept. |
 | HEIC | The system codec encodes the copy; the colour property, rotation, mirroring and EXIF/XMP are kept. Thumbnails and gain maps are left out. Images with clap or pasp are skipped. |
+
+SVG and ICO files are not resized in their own format, and neither are
+multi-page TIFF files. Convert an SVG at the size you want instead.
 
 With **Strip metadata**, resized copies keep only the colour profile and the
 display orientation. EXIF dimension tags still describe the source.
@@ -230,6 +295,11 @@ metadata cannot be read reliably is skipped, not passed through.
   photos.
 - Copies named with placeholders are not recognized by their name when a folder is
   scanned again, unlike copies with a plain suffix.
+- The SVG, ICO, TGA, QOI, Netpbm, multi-page TIFF and AVIF transparency paths
+  were tested with files made by the tests and tools, not with files from
+  scanners, cameras or a range of drawing programs.
+- Transparent AVIF copies were opened with libavif and dav1d, not with browsers
+  or the Windows AV1 extension.
 - Real-device HDR results cover only the files under
   [Tested devices](#tested-devices). No real Motion Photo has been tested:
   Motion Photo preservation is covered by synthetic files built from the

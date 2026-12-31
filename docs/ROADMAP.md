@@ -50,6 +50,21 @@ Last updated: 2026-12-28.
 | GitHub workflows on `db3d8c7` | CI (Windows x64, Linux x64/ARM64, macOS ARM64), Security and CodeQL pass; the informational macOS step that requires HEIC through ImageIO passes on the hosted macOS 15 runner |
 | Manual checks in the running app (by the owner) | pass: Convert screen, previews and queue import; multi-format queue and comparison (PNG, GIF first frame, WebP, TIFF, AVIF, JPEG XL, HEIC); search, filter, sort, multi-selection, interface size, high contrast, reduced motion, resource settings, persistent queue, settings import/export, MCP page; live theme and language switching and keyboard shortcuts; ICC-converted preview; CJK at other window sizes, display scaling, preview and results screens; interactive MSI installer and install scripts |
 
+## Built, not yet released
+
+AVIF with transparency, SVG and SVGZ, ICO, TGA, QOI and Netpbm sources and
+multi-page TIFF optimization ([compatibility](COMPATIBILITY.md#formats-and-operations),
+ADRs [0020](adr/0020-avif-alpha.md), [0021](adr/0021-svg.md),
+[0022](adr/0022-ico.md), [0024](adr/0024-multipage-tiff.md)). Covered by
+automated tests on generated files and short fuzz runs ([FUZZING](FUZZING.md)).
+Still open:
+
+- Try each format by hand in the app, including previews, the Inspect window,
+  Compare formats, watched folders, the Explorer menu and the installer.
+- Real files: scanner TIFFs, drawings from several editors, icons from other
+  tools.
+- Browsers and the Windows AV1 extension with transparent AVIF copies.
+
 ## Shipped
 
 - **Desktop tray icon.** Keep batches and watched folders running with the
@@ -163,7 +178,8 @@ Last updated: 2026-12-28.
 - The File Explorer menu in the first level of the Windows 11 right-click menu
   (it is under Show more options). That needs a signed package identity
   ([0019](adr/0019-explorer-context-menu.md)).
-- Multi-page TIFF, HDR AVIF and RAW stay out of scope for now.
+- HDR AVIF, RAW and PSD stay out of scope for now. Converting or resizing
+  multi-page TIFF is not offered.
 - JPEG 2000 is left out: `hayro-jpeg2000` 0.6.0 opened a truncated codestream
   in strict mode without an error and changed pixels (2026-12-30).
 
@@ -184,9 +200,6 @@ Ideas accepted for later releases, not started and in no fixed order.
 
 - **Animated WebP and APNG optimization.** Implemented. Same-format optimization
   preserves frame rectangles, timing and loop count.
-- **AVIF with transparency.** Useful for web work. It needs an exact alpha
-  plane ([0018](adr/0018-format-conversion.md)), and rav1e 0.8.1 has no
-  lossless mode.
 
 ## Owner-side items
 

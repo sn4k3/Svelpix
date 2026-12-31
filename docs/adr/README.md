@@ -21,6 +21,10 @@
 | [0017](0017-system-codecs-unsafe-exception.md) | System codecs and their unsafe exception | Accepted |
 | [0018](0018-format-conversion.md) | Opt-in format conversion through export | Accepted |
 | [0019](0019-explorer-context-menu.md) | File Explorer menu as a small context-menu handler | Accepted |
+| [0020](0020-avif-alpha.md) | AVIF transparency as an exact second image | Accepted |
+| [0021](0021-svg.md) | SVG: a guard before the renderer, an optimizer on the original text | Accepted |
+| [0022](0022-ico.md) | Optimize ICO and create Windows icons | Accepted |
+| [0024](0024-multipage-tiff.md) | Optimize multi-page TIFF without dropping pages | Accepted |
 
 Template: context, decision, consequences, and the evidence or verification
 that supports the decision. Supersede an ADR with a new one instead of
