@@ -377,12 +377,22 @@ impl SvelpixApp {
             .child(self.info_label(key).min_w(rems(10.)))
     }
 
-    #[cfg(windows)]
     fn logon_startup_row(&self, cx: &Context<Self>) -> gpui_kit::Div {
         use crate::logon_startup::LogonStart;
 
         let available = self.settings.tray_icon && self.tray.available();
         let current = self.start_at_logon.as_ref().ok().copied();
+        let (title, unavailable) = if cfg!(windows) {
+            (
+                "settings-start-at-logon",
+                "settings-start-at-logon-unavailable",
+            )
+        } else {
+            (
+                "settings-start-at-login",
+                "settings-start-at-login-unavailable",
+            )
+        };
         let choices = [
             (LogonStart::Off, "settings-off"),
             (LogonStart::Minimized, "start-mode-minimized"),
@@ -391,49 +401,65 @@ impl SvelpixApp {
         v_flex()
             .gap_1()
             .child(
-                self.info_row("settings-start-at-logon").child(
-                    h_flex()
-                        .gap_1()
-                        .flex_wrap()
-                        .children(choices.map(|(mode, label)| {
-                            let selected = current == Some(mode);
-                            let disabled = self.start_at_logon.is_err()
-                                || (mode == LogonStart::Tray && !available);
-                            Button::new(("start-at-logon", mode as usize))
-                                .small()
-                                .label(self.t(label))
-                                .selected(selected)
-                                .toggled(selected)
-                                .disabled(disabled)
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.set_start_at_logon(mode);
-                                    cx.notify();
-                                }))
-                        })),
-                ),
+                self.info_row(title)
+                    .child(
+                        h_flex()
+                            .gap_1()
+                            .flex_wrap()
+                            .children(choices.map(|(mode, label)| {
+                                let selected = current == Some(mode);
+                                let disabled = self.start_at_logon.is_err()
+                                    || (mode == LogonStart::Tray && !available);
+                                Button::new(("start-at-logon", mode as usize))
+                                    .small()
+                                    .label(self.t(label))
+                                    .selected(selected)
+                                    .toggled(selected)
+                                    .disabled(disabled)
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        this.set_start_at_logon(mode);
+                                        cx.notify();
+                                    }))
+                            })),
+                    ),
             )
             .when(self.start_at_logon.is_err(), |row| {
                 row.child(
                     div()
                         .text_sm()
                         .text_color(cx.theme().muted_foreground)
-                        .child(self.t("settings-start-at-logon-unavailable")),
+                        .child(self.t(unavailable)),
                 )
             })
     }
 
-    #[cfg(windows)]
     pub(super) fn set_start_at_logon(&mut self, mode: crate::logon_startup::LogonStart) {
         match crate::logon_startup::set_mode(mode) {
             Ok(()) => self.start_at_logon = Ok(mode),
             Err(error) => {
-                log::warn!("could not change Windows startup registration: {error}");
-                self.notice = Some(self.t("settings-start-at-logon-error"));
+                log::warn!("could not change the startup registration: {error}");
+                self.notice = Some(self.logon_startup_error(&error));
             }
         }
     }
 
-    #[cfg(windows)]
+    fn logon_startup_error(&self, error: &std::io::Error) -> SharedString {
+        use crate::logon_startup::Refused;
+
+        match error
+            .get_ref()
+            .and_then(|error| error.downcast_ref::<Refused>())
+        {
+            Some(Refused::Foreign(path)) => self.t_args(
+                "settings-start-at-login-foreign",
+                &[("path", Arg::from(path.display().to_string()))],
+            ),
+            Some(Refused::Temporary) => self.t("settings-start-at-login-temporary"),
+            None if cfg!(windows) => self.t("settings-start-at-logon-error"),
+            None => self.t("settings-start-at-login-error"),
+        }
+    }
+
     pub(super) fn ensure_sign_in_startup_reachable(&mut self) {
         if self.settings.tray_icon {
             return;
@@ -453,10 +479,9 @@ impl SvelpixApp {
         }
         let label = self.t("action-restore-section-defaults");
         let changed = section_has_changes(group, &self.settings);
+        let changed = changed || (group == Group::Appearance && self.start_at_logon_needs_reset());
         #[cfg(windows)]
-        let changed = changed
-            || (group == Group::Appearance && self.start_at_logon_needs_reset())
-            || (group == Group::Integrations && self.cli_path_needs_reset());
+        let changed = changed || (group == Group::Integrations && self.cli_path_needs_reset());
         #[cfg(windows)]
         let changed = changed && (group != Group::Integrations || !self.integrations_path_busy());
         Some(
@@ -545,14 +570,18 @@ impl SvelpixApp {
             })
         };
         let detail = self.t(detail);
-        #[cfg(windows)]
+        let startup = if cfg!(windows) {
+            "settings-reset-all-startup"
+        } else {
+            "settings-reset-all-login"
+        };
         let detail = if matches!(
             change,
             SettingsChange::ResetAll
                 | SettingsChange::ResetAppearance
                 | SettingsChange::Section(Group::Appearance)
         ) {
-            format!("{detail} {}", self.t("settings-reset-all-startup")).into()
+            format!("{detail} {}", self.t(startup)).into()
         } else {
             detail
         };
@@ -602,12 +631,10 @@ impl SvelpixApp {
         )
     }
 
-    #[cfg(windows)]
     fn start_at_logon_needs_reset(&self) -> bool {
         matches!(&self.start_at_logon, Ok(mode) if *mode != crate::logon_startup::LogonStart::DEFAULT)
     }
 
-    #[cfg(windows)]
     pub(super) fn reset_start_at_logon(&mut self) {
         if self.start_at_logon_needs_reset() {
             self.set_start_at_logon(crate::logon_startup::LogonStart::DEFAULT);
@@ -623,7 +650,6 @@ impl SvelpixApp {
                 self.apply_theme(window, cx);
                 self.refresh_language(window, cx);
                 self.sync_language_picker(window, cx);
-                #[cfg(windows)]
                 self.reset_start_at_logon();
             }
             Group::Accessibility => {
@@ -972,16 +998,7 @@ impl SvelpixApp {
                 )
                 .children({
                     let [icon, close, start] = self.tray_settings(cx);
-                    #[cfg(windows)]
-                    let rows = [
-                        Some(icon),
-                        Some(close),
-                        Some(self.logon_startup_row(cx)),
-                        Some(start),
-                    ];
-                    #[cfg(not(windows))]
-                    let rows = [Some(icon), Some(close), None, Some(start)];
-                    rows.into_iter().flatten()
+                    [icon, close, self.logon_startup_row(cx), start]
                 })
                 .child(toggle(
                     "settings-restore-window-size",

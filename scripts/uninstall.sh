@@ -15,6 +15,7 @@ set -uo pipefail
 # Identity (keep in sync with branding.toml).
 APPLICATION_NAME='Svelpix'
 APPLICATION_SLUG='svelpix'
+APPLICATION_ID='pt.ptrtech.svelpix'
 
 DESKTOP_EXECUTABLE="${APPLICATION_SLUG}-desktop"
 REMOVED=0
@@ -54,6 +55,14 @@ result() {
   fi
 }
 
+# The Start at login entry, only when the app wrote it.
+remove_login_entry() {
+  if [ -f "$1" ] && grep -q 'X-Autostart-Owner' "$1"; then
+    rm -f -- "$1"
+    result $? "$1"
+  fi
+}
+
 if command_exists pgrep && pgrep -x "$DESKTOP_EXECUTABLE" >/dev/null 2>&1; then
   printf 'Closing %s...\n' "$APPLICATION_NAME"
   pkill -TERM -x "$DESKTOP_EXECUTABLE" 2>/dev/null || true
@@ -90,6 +99,7 @@ case "$(uname -s)" in
       rm -f -- "$APPIMAGE_PATH"
       result $? "$APPIMAGE_PATH"
     fi
+    remove_login_entry "${XDG_CONFIG_HOME:-$HOME/.config}/autostart/${APPLICATION_ID}.desktop"
     DATA="${SVELPIX_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/${APPLICATION_SLUG}}"
     ;;
   Darwin)
@@ -102,6 +112,7 @@ case "$(uname -s)" in
       fi
       result $? "$APP"
     fi
+    remove_login_entry "$HOME/Library/LaunchAgents/${APPLICATION_ID}.plist"
     DATA="${SVELPIX_CONFIG_DIR:-$HOME/Library/Application Support/${APPLICATION_SLUG}}"
     ;;
   *)

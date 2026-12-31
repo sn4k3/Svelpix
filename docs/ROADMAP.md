@@ -187,7 +187,6 @@ Still open:
 
 Ideas accepted for later releases, not started and in no fixed order.
 
-- **Start at login on macOS and Linux.** Windows has it already.
 - **Web export.** Several widths in AVIF, WebP and JPEG, with ready-to-paste
   `<picture>` code.
 - **Folder analysis.** Find which folders and formats waste the most space.

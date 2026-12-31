@@ -45,6 +45,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The reason codes `FONT_UNAVAILABLE`, `EXTERNAL_REFERENCE`, `ACTIVE_CONTENT`
   and `MULTIPLE_IMAGES_UNSUPPORTED`, and format switches for SVG, ICO, TGA, QOI
   and Netpbm in Settings, the CLI and MCP.
+- **Open with on Linux and macOS.** Svelpix is offered for every picture format
+  it opens, not only JPEG, without becoming the default app.
+- **Start at login on Linux and macOS.** Settings › Appearance offers
+  **Off** (default), **Minimized** or **Hidden in the tray**, as on Windows. The
+  uninstall script removes its entry.
 - **Remove metadata and discard HDR for AI assistants.** MCP plan, optimize and
   export requests take `strip_metadata` and `discard_hdr`.
 - **Transparency colour and unrecognised data on export.** `export

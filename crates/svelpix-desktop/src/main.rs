@@ -13,7 +13,6 @@ mod inspector;
 mod instance;
 mod job;
 mod logging;
-#[cfg(windows)]
 mod logon_startup;
 mod model;
 mod preview;
@@ -29,9 +28,7 @@ use crate::tray::LaunchStart;
 use gpui_kit::TaskExt as _;
 use gpui_kit::component::TitleBar;
 use gpui_kit::{AppContext as _, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
-use instance::Launch;
-#[cfg(windows)]
-use instance::SignInLaunch;
+use instance::{Launch, SignInLaunch};
 use svelpix_core::identity;
 use svelpix_runtime::{Settings, SettingsStore};
 
@@ -51,20 +48,7 @@ fn main() -> std::io::Result<()> {
     let (launch, legacy_sign_in_arg) = {
         let args: Vec<_> = args.collect();
         match args.as_slice() {
-            [flag] if flag == logon_startup::MINIMIZED_ARG => (
-                Launch {
-                    sign_in: Some(SignInLaunch::Minimized),
-                    ..Launch::default()
-                },
-                false,
-            ),
-            [flag] if flag == logon_startup::TRAY_ARG => (
-                Launch {
-                    sign_in: Some(SignInLaunch::Tray),
-                    ..Launch::default()
-                },
-                false,
-            ),
+            _ if let Some(launch) = sign_in_launch(&args) => (launch, false),
             [flag] if flag == logon_startup::LEGACY_ARG => (
                 Launch {
                     sign_in: Some(SignInLaunch::Minimized),
@@ -83,7 +67,10 @@ fn main() -> std::io::Result<()> {
         }
     };
     #[cfg(not(windows))]
-    let launch = launch_from(args);
+    let launch = {
+        let args: Vec<_> = args.collect();
+        sign_in_launch(&args).unwrap_or_else(|| launch_from(args))
+    };
     let (sender, requests) = async_channel::unbounded();
     let Some(_instance) = instance::acquire(&launch, sender.clone())? else {
         return Ok(());
@@ -269,6 +256,19 @@ fn window_options(
         }),
         ..TitleBar::window_options()
     }
+}
+
+/// The launch a startup entry asks for.
+fn sign_in_launch(args: &[OsString]) -> Option<Launch> {
+    let sign_in = match args {
+        [flag] if flag == logon_startup::MINIMIZED_ARG => SignInLaunch::Minimized,
+        [flag] if flag == logon_startup::TRAY_ARG => SignInLaunch::Tray,
+        _ => return None,
+    };
+    Some(Launch {
+        sign_in: Some(sign_in),
+        ..Launch::default()
+    })
 }
 
 fn launch_from(args: impl IntoIterator<Item = OsString>) -> Launch {

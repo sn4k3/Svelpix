@@ -401,7 +401,6 @@ impl SvelpixApp {
                         .checked(self.settings.tray_icon)
                         .on_change(cx.listener(|this, checked: &bool, _, cx| {
                             this.settings.tray_icon = *checked;
-                            #[cfg(windows)]
                             if !*checked {
                                 this.ensure_sign_in_startup_reachable();
                             }

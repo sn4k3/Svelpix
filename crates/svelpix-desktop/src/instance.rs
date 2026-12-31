@@ -24,7 +24,7 @@ pub enum Open {
     Convert,
 }
 
-/// How a Windows sign-in launch asked the window to open.
+/// How a sign-in launch asked the window to open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SignInLaunch {

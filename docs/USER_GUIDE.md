@@ -173,6 +173,18 @@ Watching runs with the window open, minimized or hidden in the
 [tray](#tray-icon). No images are processed while the app is closed, and images still waiting when you close it are not
 remembered. Importing settings clears the watched folders.
 
+### Open with on Linux and macOS
+
+The Linux packages and the macOS app list Svelpix under **Open with** for
+every picture format it opens: JPEG, PNG and APNG, GIF, WebP, TIFF and DNG,
+BMP, AVIF, JPEG XL, HEIC and HEIF, SVG and SVGZ, ICO, ICNS, TGA, QOI and
+Netpbm. Opened files go to the queue. Svelpix is offered as one of the choices
+and does not set itself as the default app. For a format that no other
+installed app opens, your desktop may still pick it, being the only choice.
+
+An AppImage has no menu entry of its own. Tools that integrate AppImages add
+one with the same list.
+
 ## Tray icon
 
 While the app runs it shows an icon in the notification area on Windows, in the
@@ -187,18 +199,20 @@ opens the menu:
 - **Quit** ends the app. While a batch or an update install is running, the
   window opens and asks first.
 
-Three options in Settings › Appearance control it (plus **Start at Windows
-sign-in** on Windows):
+Three options in Settings › Appearance control it (plus starting at sign-in,
+**Start at Windows sign-in** on Windows and **Start at login** on Linux and
+macOS):
 
 - **Show tray icon** is on by default. Turning it off removes the icon at once.
-  On Windows, if **Start at Windows sign-in** was set to **Hidden in the
-  tray**, it switches to **Minimized**.
+  If starting at sign-in was set to **Hidden in the tray**, it switches to
+  **Minimized**.
 - **Close to the tray** is off by default. When it is on, closing the window
   hides it, and running batches and watched folders go on. Use **Quit** in the
   tray menu, or Ctrl+Q (Cmd+Q) in the window, to end the app.
-- **Start at Windows sign-in** (Windows only) offers **Off** (default),
-  **Minimized** and **Hidden in the tray**. A sign-in launch follows only this
-  choice.
+- **Start at Windows sign-in** (Windows) or **Start at login** (Linux and
+  macOS) offers **Off** (default), **Minimized** and **Hidden in the tray**. A
+  sign-in launch follows only this choice. It needs no administrator rights.
+  See [Start at login](#start-at-login-on-linux-and-macos).
 - **When Svelpix starts** controls normal launches and offers **Show the
   window**, **Minimized** and **Maximized**. Opening files with the app always
   shows the window.
@@ -211,6 +225,23 @@ Support*. If the tray goes away while the window is hidden, the window comes
 back after a few seconds.
 
 To bring a hidden window back without the icon, start the app again.
+
+### Start at login on Linux and macOS
+
+Switching it on writes one file in your own folders:
+
+- Linux: `$XDG_CONFIG_HOME/autostart/pt.ptrtech.svelpix.desktop` (normally in
+  `~/.config`). An AppImage is started through the image file itself; if you
+  move or rename it, choose the setting again.
+- macOS: `~/Library/LaunchAgents/pt.ptrtech.svelpix.plist`. macOS may announce
+  it as a background item and list it under **Login Items** in System
+  Settings. If you move the app, choose the setting again.
+
+**Off** removes the file. Svelpix only replaces or removes a file it wrote: if
+another one is already at that path, the app says so and leaves the setting off.
+An entry you switched off with your desktop's own tools shows as **Off**.
+Removing a Linux package leaves the file, which the desktop then ignores; the
+[uninstall script](../README.md#to-uninstall) removes it.
 
 ## Keyboard
 
@@ -941,13 +972,13 @@ shown disabled.
   hover or while scrolling. Choose *Always show* to keep scrollbars visible
   wherever content overflows, or *While scrolling* to hide them after scrolling.
   **Save and restore window size** remembers the main window's
-  last size and whether it was maximized. On Windows, **Start at Windows
-  sign-in** defaults to **Off** and can also start the app **Minimized** on
-  the taskbar or **Hidden in the tray**. Uninstalling removes this startup
-  entry; updating keeps it. **Show tray icon**, **Close to the tray** and
-  **When Svelpix starts** (which offers **Show the window**, **Minimized** and
-  **Maximized** for normal launches) are described under
-  [Tray icon](#tray-icon).
+  last size and whether it was maximized. **Start at Windows sign-in**
+  (**Start at login** on Linux and macOS) defaults to **Off** and can also
+  start the app **Minimized** on the taskbar or **Hidden in the tray**. On
+  Windows, uninstalling removes this startup entry and updating keeps it.
+  **Show tray icon**, **Close to the tray** and **When Svelpix starts** (which
+  offers **Show the window**, **Minimized** and **Maximized** for normal
+  launches) are described under [Tray icon](#tray-icon).
   **Show profiles in a dropdown** changes the profile selector in
   Optimize, as does the button beside **Optimization profile**. **Save and restore window
   size** and this option are off by default.
@@ -1007,8 +1038,8 @@ shown disabled.
   settings** actions ask for confirmation. Import replaces preferences and
   profiles, clears watched folder configurations and saved window size, and
   never enables replacing originals. Reset appearance restores language, theme,
-  window, tray, profile display and accessibility options (and on Windows turns
-  **Start at Windows sign-in** off). Reset all settings
+  window, tray, profile display and accessibility options, and turns starting
+  at sign-in off. Reset all settings
   also clears saved profiles and watched folder configurations. Photos,
   history records, and backup files are kept.
 - **Updates**: **Check for updates automatically** (on by default; see
@@ -1027,8 +1058,8 @@ Updates. The prompt names the section. Choose **Restore defaults** to apply
 and save its defaults, or choose **Cancel** to keep your current settings.
 Optimization keeps your
 output and backup folders. History keeps its existing records and resets its
-recording, privacy and retention preferences. On Windows, Appearance also
-restores the sign-in startup choice, and Integrations restores the defaults
+recording, privacy and retention preferences. Appearance also restores the
+sign-in startup choice. On Windows, Integrations restores the defaults
 for the Explorer menu and the installed CLI's user PATH entry. The MCP
 configuration builder keeps the folders and options you entered.
 

@@ -29,6 +29,8 @@ LICENSE = PROJECT["license"]
 DESKTOP = SLUG + "-desktop"
 LOGO = ROOT / "crates" / DESKTOP / "assets/logo.svg"
 DOCS = ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "README.md")
+# The picture formats offered in "Open with".
+FILE_TYPES = tomllib.loads((ROOT / "scripts/file-types.toml").read_text(encoding="utf-8"))["type"]
 MACHINES = {"x86_64": ("amd64", 62), "aarch64": ("arm64", 183)}
 RUNTIME_VERSION = "20251108"
 RUNTIME_SHA256 = {
@@ -188,13 +190,11 @@ def metainfo(path):
         run("appstreamcli", "validate", "--no-net", "--explain", path)
 
 
-def linux_tree(root, binaries, machine):
-    for binary in (SLUG, DESKTOP):
-        check_elf(binaries / binary, machine)
-    share = root / "usr/share"
-    payload(binaries, root / "usr/bin", share / "doc" / SLUG)
-    desktop = share / "applications" / f"{APP_ID}.desktop"
-    write(desktop, f"""[Desktop Entry]
+def desktop_entry():
+    """The application menu entry. Its MIME types add the app to "Open with";
+    nothing here makes it the default for them."""
+    mime = dict.fromkeys(name for kind in FILE_TYPES for name in kind["mime"])
+    return f"""[Desktop Entry]
 Type=Application
 Name={NAME}
 Comment={LABEL}
@@ -203,9 +203,33 @@ Icon={APP_ID}
 Terminal=false
 StartupWMClass={APP_ID}
 Categories=Graphics;Photography;
-MimeType=image/jpeg;
-""")
+MimeType={";".join(mime)};
+"""
+
+
+def mime_definitions():
+    """shared-mime-info definitions for the types some distributions lack."""
+    types = "".join(
+        f"""  <mime-type type="{escape(kind["mime"][0])}">
+    <comment>{escape(kind["define"])}</comment>
+""" + "".join(f'    <glob pattern="*.{extension}"/>\n' for extension in kind["extensions"])
+        + "  </mime-type>\n"
+        for kind in FILE_TYPES if "define" in kind)
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+{types}</mime-info>
+"""
+
+
+def linux_tree(root, binaries, machine):
+    for binary in (SLUG, DESKTOP):
+        check_elf(binaries / binary, machine)
+    share = root / "usr/share"
+    payload(binaries, root / "usr/bin", share / "doc" / SLUG)
+    desktop = share / "applications" / f"{APP_ID}.desktop"
+    write(desktop, desktop_entry())
     run("desktop-file-validate", desktop)
+    write(share / "mime/packages" / f"{APP_ID}.xml", mime_definitions())
     metainfo(share / "metainfo" / f"{APP_ID}.metainfo.xml")
     icons = share / "icons/hicolor"
     copy(LOGO, icons / f"scalable/apps/{APP_ID}.svg")
@@ -264,6 +288,7 @@ cp -a "{root}/usr" "%{{buildroot}}/"
 /usr/bin/{DESKTOP}
 /usr/share/applications/{APP_ID}.desktop
 /usr/share/metainfo/{APP_ID}.metainfo.xml
+/usr/share/mime/packages/{APP_ID}.xml
 /usr/share/icons/hicolor/*/apps/{APP_ID}.*
 /usr/share/doc/{SLUG}
 """)
@@ -364,6 +389,34 @@ def zsync(image):
     return target
 
 
+def info_plist():
+    """The bundle's Info.plist. "Alternate" adds the app to "Open with"
+    without making it the default."""
+    identifiers = lambda kind: kind.get("utis") or [f'{APP_ID}.{kind["extensions"][0]}']
+    numeric = VERSION.split("-")[0]
+    return {
+        "CFBundleName": NAME, "CFBundleDisplayName": NAME,
+        "CFBundleIdentifier": APP_ID, "CFBundleExecutable": DESKTOP,
+        "CFBundleIconFile": SLUG + ".icns", "CFBundlePackageType": "APPL",
+        "CFBundleVersion": numeric, "CFBundleShortVersionString": numeric,
+        "NSHighResolutionCapable": True,
+        "CFBundleDocumentTypes": [{
+            "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
+            "LSItemContentTypes": list(dict.fromkeys(
+                name for kind in FILE_TYPES for name in identifiers(kind))),
+        }],
+        "UTImportedTypeDeclarations": [{
+            "UTTypeIdentifier": identifiers(kind)[0],
+            "UTTypeDescription": kind["declare"],
+            "UTTypeConformsTo": kind.get("conforms", ["public.image", "public.data"]),
+            "UTTypeTagSpecification": {
+                "public.filename-extension": kind["extensions"],
+                "public.mime-type": kind["mime"],
+            },
+        } for kind in FILE_TYPES if "declare" in kind],
+    }
+
+
 def macos(work, out, machine, binaries):
     arch = "arm64" if machine == "aarch64" else "x86_64"
     for binary in (SLUG, DESKTOP):
@@ -380,19 +433,7 @@ def macos(work, out, machine, binaries):
             icon = iconset / f"icon_{points}x{points}{suffix}.png"
             render_svg(LOGO, icon, points * factor)
     run("iconutil", "-c", "icns", iconset, "-o", resources / f"{SLUG}.icns")
-    numeric = VERSION.split("-")[0]
-    info = {
-        "CFBundleName": NAME, "CFBundleDisplayName": NAME,
-        "CFBundleIdentifier": APP_ID, "CFBundleExecutable": DESKTOP,
-        "CFBundleIconFile": SLUG + ".icns", "CFBundlePackageType": "APPL",
-        "CFBundleVersion": numeric, "CFBundleShortVersionString": numeric,
-        "NSHighResolutionCapable": True,
-        "CFBundleDocumentTypes": [{
-            "CFBundleTypeRole": "Viewer", "LSHandlerRank": "Alternate",
-            "LSItemContentTypes": ["public.jpeg"],
-        }],
-    }
-    (contents / "Info.plist").write_bytes(plistlib.dumps(info))
+    (contents / "Info.plist").write_bytes(plistlib.dumps(info_plist()))
     run("plutil", "-lint", contents / "Info.plist")
     run("codesign", "--force", "--sign", "-", contents / "MacOS" / SLUG)
     run("codesign", "--force", "--sign", "-", app)

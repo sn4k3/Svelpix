@@ -96,6 +96,7 @@ $expected = @{
     ApplicationName = $displayName
     ApplicationSlug = $slug
     WinGetPackageId = Get-TomlValue $manifest 'distribution' 'winget_id'
+    ApplicationId = Get-TomlValue $manifest 'distribution' 'app_id'
 }
 foreach ($script in 'install.ps1', 'uninstall.ps1', 'install.sh', 'uninstall.sh') {
     $file = Join-Path $root "scripts/$script"

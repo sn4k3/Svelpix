@@ -332,7 +332,6 @@ pub struct SvelpixApp {
     _explorer_errors: Task<()>,
     #[cfg(windows)]
     pinned: bool,
-    #[cfg(windows)]
     start_at_logon: std::io::Result<crate::logon_startup::LogonStart>,
     language: settings::LanguagePicker,
     notice: Option<SharedString>,
@@ -639,7 +638,6 @@ impl SvelpixApp {
             _explorer_errors: explorer_errors,
             #[cfg(windows)]
             pinned: false,
-            #[cfg(windows)]
             start_at_logon: crate::logon_startup::mode(),
             language,
             notice,

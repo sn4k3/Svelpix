@@ -238,9 +238,9 @@ irm https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/uninstall.ps1 |
 bash -c "$(curl -fsSL https://raw.githubusercontent.com/sn4k3/Svelpix/main/scripts/uninstall.sh)"
 ```
 
-Uninstalling removes the app only. Your settings, history and backups stay in
-the data folder (the backups may be the only copy of photos you replaced), and
-the script tells you where it is.
+Uninstalling removes the app and its start at login entry. Your settings,
+history and backups stay in the data folder (the backups may be the only copy
+of photos you replaced), and the script tells you where it is.
 
 ### Manual install
 

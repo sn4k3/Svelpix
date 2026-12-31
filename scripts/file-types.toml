@@ -1,0 +1,137 @@
+# The picture formats the Linux and macOS packages offer the app for in
+# "Open with". Read by scripts/package-unix.py. A test in svelpix-runtime fails
+# when an extension the app opens (IMAGE_EXTENSION_GROUPS) is missing here.
+#
+# extensions  file name extensions, without the dot.
+# mime        Linux MIME types: the IANA registration where there is one, else
+#             the name shared-mime-info uses.
+# utis        macOS type identifiers; defaults to <app_id>.<first extension>.
+# declare     description of an imported type declaration: for extensions
+#             macOS may not know. A system declaration takes precedence.
+# conforms    what the declared type conforms to; defaults to a picture.
+# define      description of a shared-mime-info definition to ship: for types
+#             some distributions' databases lack.
+
+[[type]]
+extensions = ["jpg", "jpeg", "jpe"]
+mime = ["image/jpeg"]
+utis = ["public.jpeg"]
+
+[[type]]
+extensions = ["jfif"]
+mime = ["image/jpeg"]
+declare = "JFIF image"
+conforms = ["public.jpeg"]
+
+[[type]]
+extensions = ["png"]
+mime = ["image/png"]
+utis = ["public.png"]
+
+[[type]]
+extensions = ["apng"]
+mime = ["image/apng"]
+declare = "Animated PNG image"
+conforms = ["public.png"]
+
+[[type]]
+extensions = ["gif"]
+mime = ["image/gif"]
+utis = ["com.compuserve.gif"]
+
+[[type]]
+extensions = ["webp"]
+mime = ["image/webp"]
+# public.webp is what older macOS versions call it.
+utis = ["org.webmproject.webp", "public.webp"]
+declare = "WebP image"
+
+[[type]]
+extensions = ["tif", "tiff"]
+mime = ["image/tiff"]
+utis = ["public.tiff"]
+
+[[type]]
+extensions = ["dng"]
+mime = ["image/x-adobe-dng"]
+utis = ["com.adobe.raw-image"]
+
+[[type]]
+extensions = ["bmp"]
+mime = ["image/bmp"]
+utis = ["com.microsoft.bmp"]
+
+[[type]]
+extensions = ["dib"]
+mime = ["image/bmp"]
+declare = "Device-independent bitmap"
+conforms = ["com.microsoft.bmp"]
+
+[[type]]
+extensions = ["avif"]
+mime = ["image/avif"]
+utis = ["public.avif"]
+declare = "AVIF image"
+
+[[type]]
+extensions = ["jxl"]
+mime = ["image/jxl"]
+utis = ["public.jpeg-xl"]
+declare = "JPEG XL image"
+
+[[type]]
+extensions = ["heic"]
+mime = ["image/heic", "image/heif"]
+utis = ["public.heic"]
+
+[[type]]
+extensions = ["heif"]
+mime = ["image/heif"]
+utis = ["public.heif"]
+
+[[type]]
+extensions = ["svg"]
+mime = ["image/svg+xml"]
+utis = ["public.svg-image"]
+
+[[type]]
+extensions = ["svgz"]
+mime = ["image/svg+xml-compressed"]
+declare = "Compressed SVG image"
+
+[[type]]
+extensions = ["ico"]
+mime = ["image/vnd.microsoft.icon"]
+utis = ["com.microsoft.ico"]
+
+[[type]]
+extensions = ["icns"]
+mime = ["image/x-icns"]
+utis = ["com.apple.icns"]
+
+[[type]]
+extensions = ["tga"]
+mime = ["image/x-tga"]
+utis = ["com.truevision.tga-image"]
+
+[[type]]
+extensions = ["qoi"]
+mime = ["image/qoi"]
+declare = "QOI image"
+define = "QOI image"
+
+[[type]]
+extensions = ["ppm", "pgm", "pbm"]
+mime = ["image/x-portable-pixmap", "image/x-portable-graymap", "image/x-portable-bitmap"]
+utis = ["public.pbm"]
+
+[[type]]
+extensions = ["pnm"]
+mime = ["image/x-portable-anymap"]
+declare = "Netpbm image"
+
+[[type]]
+extensions = ["pam"]
+mime = ["image/x-portable-arbitrarymap"]
+declare = "PAM image"
+define = "PAM image"

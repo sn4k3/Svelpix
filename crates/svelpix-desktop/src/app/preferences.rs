@@ -118,7 +118,6 @@ impl SvelpixApp {
         self.backup_retention_input
             .update(cx, |s, cx| s.set_value(retention, window, cx));
         self.persist_queue();
-        #[cfg(windows)]
         self.ensure_sign_in_startup_reachable();
         cx.notify();
     }
@@ -128,7 +127,6 @@ impl SvelpixApp {
         self.notice = Some(self.t("notice-appearance-reset"));
         self.settings_replaced(window, cx);
         // Last, so that a failure here is what the notice says.
-        #[cfg(windows)]
         self.reset_start_at_logon();
     }
 
@@ -140,7 +138,6 @@ impl SvelpixApp {
         self.notice = Some(self.t("notice-settings-reset"));
         self.settings_replaced(window, cx);
         // Last, so that a failure here is what the notice says.
-        #[cfg(windows)]
         self.reset_start_at_logon();
     }
 

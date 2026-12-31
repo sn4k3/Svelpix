@@ -1,21 +1,37 @@
-//! Windows startup registration for the current user.
+//! Startup registration for the current user: the Run key on Windows, an XDG
+//! autostart entry on Linux and a LaunchAgent on macOS.
 
+#[cfg(any(unix, test))]
+#[cfg_attr(windows, allow(dead_code))]
+mod unix;
+
+use std::fmt;
+#[cfg(windows)]
 use std::io;
+#[cfg(windows)]
 use std::path::Path;
+use std::path::PathBuf;
 
+#[cfg(windows)]
 use svelpix_core::identity;
+#[cfg(unix)]
+pub use unix::{mode, set_mode};
+#[cfg(windows)]
 use winsafe::{HKEY, RegistryValue, co};
 
-/// Earlier development builds wrote this argument; still recognized and
+/// Earlier Windows development builds wrote this argument; still recognized and
 /// rewritten to one of the explicit arguments below when owned by this copy.
+#[cfg(windows)]
 pub const LEGACY_ARG: &str = "--start-minimized";
 pub const MINIMIZED_ARG: &str = "--sign-in-minimized";
 pub const TRAY_ARG: &str = "--sign-in-tray";
 /// Run by the installer while it uninstalls (installer/windows/Package.wxs).
+#[cfg(windows)]
 pub const REMOVE_ARG: &str = "--remove-sign-in-startup";
+#[cfg(windows)]
 const RUN_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Run";
 
-/// The Start at Windows sign-in preference stored in the user's Run key.
+/// The start at sign-in preference, stored in the user's startup entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum LogonStart {
     #[default]
@@ -36,6 +52,27 @@ impl LogonStart {
     }
 }
 
+/// Why the startup entry was not written; carried by the returned error.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[cfg_attr(windows, allow(dead_code))]
+pub enum Refused {
+    /// Something else wrote the file at this path.
+    Foreign(PathBuf),
+    /// The program runs from a copy that will not be there at the next login.
+    Temporary,
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Foreign(path) => write!(f, "not written by this app: {}", path.display()),
+            Self::Temporary => f.write_str("the app runs from a temporary location"),
+        }
+    }
+}
+
+impl std::error::Error for Refused {}
+
 /// Whether switching the tray icon off requires updating the sign-in setting.
 pub fn when_tray_disabled(current: LogonStart) -> LogonStart {
     if current == LogonStart::Tray {
@@ -46,6 +83,7 @@ pub fn when_tray_disabled(current: LogonStart) -> LogonStart {
 }
 
 /// The mode that replaces a legacy `--start-minimized` entry.
+#[cfg(any(windows, test))]
 pub fn migrated_legacy_mode(old_start_mode_was_tray: bool, tray_icon_enabled: bool) -> LogonStart {
     if old_start_mode_was_tray && tray_icon_enabled {
         LogonStart::Tray
@@ -55,6 +93,7 @@ pub fn migrated_legacy_mode(old_start_mode_was_tray: bool, tray_icon_enabled: bo
 }
 
 /// Read the current sign-in startup mode from the registry.
+#[cfg(windows)]
 pub fn mode() -> io::Result<LogonStart> {
     let exe = std::env::current_exe().ok();
     match read_value()? {
@@ -70,6 +109,7 @@ pub fn mode() -> io::Result<LogonStart> {
 /// Rewrite an older `--start-minimized` entry owned by this executable to the
 /// explicit sign-in argument. Returns the migrated mode when it rewrote an
 /// entry.
+#[cfg(windows)]
 pub fn rewrite_own_legacy(
     old_start_mode_was_tray: bool,
     tray_icon_enabled: bool,
@@ -86,6 +126,7 @@ pub fn rewrite_own_legacy(
     Ok(Some(next))
 }
 
+#[cfg(windows)]
 pub fn set_mode(mode: LogonStart) -> io::Result<()> {
     let name = Some(identity().display_name.as_str());
     let Some(arg) = mode.arg() else {
@@ -116,6 +157,7 @@ pub fn set_mode(mode: LogonStart) -> io::Result<()> {
 
 /// Remove the startup entry, but only when it starts this program: another
 /// copy (a portable folder beside an installed one) keeps its own.
+#[cfg(windows)]
 pub fn remove_own() -> io::Result<()> {
     let name = Some(identity().display_name.as_str());
     let Some(value) = read_value()? else {
@@ -128,6 +170,7 @@ pub fn remove_own() -> io::Result<()> {
     }
 }
 
+#[cfg(windows)]
 fn read_value() -> io::Result<Option<String>> {
     match HKEY::CURRENT_USER.RegGetValue(
         Some(RUN_KEY),
@@ -140,6 +183,7 @@ fn read_value() -> io::Result<Option<String>> {
     }
 }
 
+#[cfg(windows)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ParsedEntry {
     LegacyMinimized,
@@ -147,11 +191,13 @@ enum ParsedEntry {
     Tray,
 }
 
+#[cfg(windows)]
 fn command(exe: &str, arg: &str) -> String {
     format!("\"{exe}\" {arg}")
 }
 
 /// Identify a startup entry owned by `exe` (case-insensitive on Windows).
+#[cfg(windows)]
 fn parse_value(value: &str, exe: Option<&Path>) -> Option<ParsedEntry> {
     let exe = exe?.to_str()?;
     let lower = value.to_lowercase();
@@ -166,6 +212,7 @@ fn parse_value(value: &str, exe: Option<&Path>) -> Option<ParsedEntry> {
     }
 }
 
+#[cfg(windows)]
 fn remove(name: Option<&str>) -> io::Result<()> {
     match HKEY::CURRENT_USER
         .RegOpenKeyEx(
@@ -184,6 +231,7 @@ fn remove(name: Option<&str>) -> io::Result<()> {
 mod tests {
     use super::*;
 
+    #[cfg(windows)]
     #[test]
     fn only_the_entry_of_this_copy_is_recognized() {
         let exe = Path::new(r"C:\Programs\app\app-desktop.exe");
