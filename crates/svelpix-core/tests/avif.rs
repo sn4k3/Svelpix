@@ -1,9 +1,11 @@
 use std::sync::atomic::AtomicBool;
 
-use svelpix_codecs::lossless::avif::Avif;
+use svelpix_codecs::lossless::{Metadata, avif::Avif, png::Png, webp::Webp};
+use svelpix_codecs::{Samples, resize::from8, resize::to8};
 use svelpix_core::{
-    ImageFormat, MinSavings, OptimizationPolicy, OptimizeOutcome, Profile, ReasonCode,
-    inspect::inspect_for_optimization, optimize, validate,
+    ExportFormat, ExportOptions, ExportOutcome, Exported, ImageFormat, MinSavings,
+    OptimizationPolicy, OptimizeOutcome, Optimized, Profile, ReasonCode, ResizeRules, Skipped,
+    export, inspect::inspect_for_optimization, optimize, validate,
 };
 
 fn fixture(orientation: u16, model: ravif::ColorModel, depth: ravif::BitDepth) -> Vec<u8> {
@@ -283,5 +285,341 @@ fn avif_refuses_unsupported_items_hdr_and_corruption() {
     assert_eq!(
         inspect_for_optimization(&source, &policy).capability.reason,
         Some(ReasonCode::FormatDisabled)
+    );
+}
+
+/// A smooth picture whose alpha follows `alpha(x, y)`; `channels` is 2 for
+/// grayscale with alpha and 4 for colour.
+fn see_through(
+    width: u32,
+    height: u32,
+    channels: usize,
+    alpha: impl Fn(u32, u32) -> u8,
+) -> Samples {
+    let data = (0..width * height)
+        .flat_map(|i| {
+            let (x, y) = (i % width, i / width);
+            let v = ((x * 2 + y) % 200 + 20) as u8;
+            let colour = [v, v / 2 + 60, 230 - v];
+            let mut pixel: Vec<u16> = colour[..channels - 1].iter().copied().map(from8).collect();
+            pixel.push(from8(alpha(x, y)));
+            pixel
+        })
+        .collect();
+    Samples {
+        width,
+        height,
+        channels,
+        alpha: true,
+        data,
+    }
+}
+
+fn png(samples: &Samples, depth: u32, metadata: &Metadata) -> Vec<u8> {
+    svelpix_codecs::lossless::png::encode(samples, depth, 0, metadata, None).expect("PNG fixture")
+}
+
+fn convert(data: &[u8], options: &ExportOptions) -> Result<Exported, Skipped> {
+    let policy = OptimizationPolicy::default();
+    match export(data, options, &policy, &AtomicBool::new(false)).outcome {
+        ExportOutcome::Exported(e) => Ok(e),
+        ExportOutcome::Skipped(s) => Err(s),
+    }
+}
+
+fn to(format: ExportFormat) -> ExportOptions {
+    ExportOptions {
+        min_score: 70.0,
+        ..ExportOptions::conversion(format)
+    }
+}
+
+fn to_avif(data: &[u8]) -> Exported {
+    convert(data, &to(ExportFormat::Avif)).unwrap_or_else(|s| panic!("{s:?}"))
+}
+
+/// The alpha of a PNG or WebP copy, as 8-bit values.
+fn alpha_of(data: &[u8]) -> Vec<u8> {
+    let samples = match svelpix_core::sniff_format(data) {
+        ImageFormat::Png => {
+            Png::parse(data)
+                .expect("PNG")
+                .samples(64 << 20)
+                .expect("decode")
+                .0
+        }
+        ImageFormat::Webp => Webp::parse(data).expect("WebP").samples().expect("decode"),
+        other => panic!("{other:?}"),
+    };
+    assert!(samples.alpha);
+    samples.alpha().map(to8).collect()
+}
+
+fn has_check(exported: &Exported, id: &str) -> bool {
+    exported.validation.checks.iter().any(|c| c.id == id)
+}
+
+/// Noise, a gradient, hard edges and a soft edge.
+fn alphas() -> [fn(u32, u32) -> u8; 4] {
+    [
+        |x, y| (x.wrapping_mul(2_654_435_761) ^ y.wrapping_mul(40_503)).rotate_left(13) as u8,
+        |x, y| (x * 3 + y) as u8,
+        |x, y| if (x / 7 + y / 5) % 2 == 0 { 0 } else { 255 },
+        |x, y| (x * x + y * y).saturating_sub(300).min(255) as u8,
+    ]
+}
+
+#[test]
+fn converting_to_avif_keeps_every_alpha_value() {
+    for (index, alpha) in alphas().into_iter().enumerate() {
+        for (width, height, channels) in [(64, 48, 4), (67, 41, 2)] {
+            let source = see_through(width, height, channels, alpha);
+            let expected: Vec<u8> = source.alpha().map(to8).collect();
+            let original = png(&source, 8, &Metadata::default());
+            let copy = to_avif(&original);
+            assert!(copy.validation.all_required_passed());
+            assert!(has_check(&copy, "transparency_exact"));
+
+            let avif = Avif::parse(&copy.bytes).expect("parse");
+            assert!(avif.has_alpha(), "pattern {index}, {channels} channels");
+            let raster = avif.decode().expect("decode");
+            let plane = raster.alpha().expect("alpha plane");
+            assert_eq!(plane.depth, 10);
+            assert_eq!(plane.samples.len(), expected.len());
+            let back: Vec<u8> = plane.to16().map(to8).collect();
+            assert_eq!(back, expected, "pattern {index}, {channels} channels");
+
+            // And the same values come back out of the AVIF.
+            for format in [ExportFormat::Png, ExportFormat::Webp] {
+                let again = convert(&copy.bytes, &to(format));
+                let again = again.unwrap_or_else(|s| panic!("{format:?}: {s:?}"));
+                assert_eq!(alpha_of(&again.bytes), expected, "{format:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn small_and_odd_transparent_images_convert() {
+    // The quality metric needs 8 pixels a side; smaller planes are covered
+    // by the codec tests.
+    for (width, height) in [(8, 8), (9, 17), (33, 11)] {
+        let source = see_through(width, height, 4, |x, y| (x * 40 + y * 9 + 1) as u8);
+        let original = png(&source, 8, &Metadata::default());
+        let copy = to_avif(&original);
+        let raster = Avif::parse(&copy.bytes)
+            .expect("parse")
+            .decode()
+            .expect("decode");
+        let back: Vec<u8> = raster.alpha().expect("alpha").to16().map(to8).collect();
+        assert_eq!(back, source.alpha().map(to8).collect::<Vec<_>>());
+    }
+}
+
+#[test]
+fn opaque_alpha_writes_no_alpha_item() {
+    let source = see_through(64, 48, 4, |_, _| 255);
+    let copy = to_avif(&png(&source, 8, &Metadata::default()));
+    let avif = Avif::parse(&copy.bytes).expect("parse");
+    assert!(!avif.has_alpha());
+    assert!(!has_check(&copy, "transparency_exact"));
+}
+
+#[test]
+fn sixteen_bit_alpha_must_reduce_exactly_to_eight_bits() {
+    let mut source = see_through(64, 48, 4, |x, _| (x * 4) as u8);
+    // Stored at 16 bits, every value is still an 8-bit one.
+    to_avif(&png(&source, 16, &Metadata::default()));
+    source.data[3] += 1;
+    let skipped = convert(
+        &png(&source, 16, &Metadata::default()),
+        &to(ExportFormat::Avif),
+    )
+    .expect_err("alpha that needs 16 bits");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
+}
+
+#[test]
+fn transparency_is_resized_and_composited_like_other_formats() {
+    let source = see_through(96, 64, 4, |x, _| if x < 48 { 0 } else { 200 });
+    let original = png(&source, 8, &Metadata::default());
+    let half = ExportOptions {
+        rules: ResizeRules {
+            long_edge: 48,
+            ..Default::default()
+        },
+        ..to(ExportFormat::Avif)
+    };
+    let small = convert(&original, &half).expect("resized copy");
+    assert_eq!((small.width, small.height), (48, 32));
+    assert!(Avif::parse(&small.bytes).expect("parse").has_alpha());
+
+    let copy = to_avif(&original);
+    let skipped = convert(&copy.bytes, &to(ExportFormat::Jpeg)).expect_err("no background");
+    assert_eq!(skipped.reason, ReasonCode::ConversionAlphaUnsupported);
+    let flat = ExportOptions {
+        background: Some([255; 3]),
+        ..to(ExportFormat::Jpeg)
+    };
+    let jpeg = convert(&copy.bytes, &flat).expect("composited");
+    let pixels = svelpix_codecs::decode_jpeg(&jpeg.bytes)
+        .expect("JPEG")
+        .pixels;
+    assert!(pixels[..3].iter().all(|&v| v > 245), "{:?}", &pixels[..3]);
+
+    // Its own format cannot resize the alpha plane.
+    let resize = ExportOptions {
+        rules: half.rules,
+        ..ExportOptions::with_rules(half.rules, 70.0)
+    };
+    let skipped = convert(&copy.bytes, &resize).expect_err("own-format resize");
+    assert_eq!(skipped.reason, ReasonCode::UnsupportedOperation);
+    assert!(skipped.detail.contains("transparency"), "{skipped:?}");
+}
+
+#[test]
+fn auto_offers_avif_for_transparency() {
+    assert!(ExportFormat::Avif.supports_alpha());
+    let source = see_through(96, 64, 4, |x, y| (x * 2 + y) as u8);
+    let original = png(&source, 8, &Metadata::default());
+    let copy = convert(&original, &to(ExportFormat::Auto)).expect("auto");
+    let detail = copy
+        .validation
+        .checks
+        .iter()
+        .find(|c| c.id == "auto_format")
+        .and_then(|c| c.detail.clone())
+        .expect("auto check");
+    assert!(detail.contains("avif "), "{detail}");
+    assert!(!detail.contains("avif skipped"), "{detail}");
+    assert!(matches!(
+        copy.format,
+        Some(ExportFormat::Avif | ExportFormat::Webp | ExportFormat::Png | ExportFormat::Jxl)
+    ));
+}
+
+#[test]
+fn a_memory_budget_stops_a_transparent_conversion() {
+    let source = see_through(256, 256, 4, |x, _| x as u8);
+    let original = png(&source, 8, &Metadata::default());
+    let mut policy = OptimizationPolicy::default();
+    policy.limits.memory_budget_bytes = 4 << 20;
+    let outcome = export(
+        &original,
+        &to(ExportFormat::Avif),
+        &policy,
+        &AtomicBool::new(false),
+    )
+    .outcome;
+    let ExportOutcome::Skipped(skipped) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(skipped.reason, ReasonCode::ResourceLimit);
+}
+
+fn optimized(data: &[u8], policy: &OptimizationPolicy) -> Optimized {
+    match optimize(data, policy, &AtomicBool::new(false)).outcome {
+        OptimizeOutcome::Optimized(output) => output,
+        OptimizeOutcome::Skipped(skip) => panic!("{skip:?}"),
+    }
+}
+
+/// An AVIF with alpha from a writer other than Svelpix's.
+fn ravif_fixture() -> Vec<u8> {
+    let (w, h) = (96, 64);
+    let pixels: Vec<_> = (0..w * h)
+        .map(|i| {
+            let (x, y) = (i % w, i / w);
+            let v = ((x * 2 + y * 3) % 220) as u8;
+            ravif::RGBA8::new(v, v.saturating_add(20), 200 - v / 2, (x * 3 + y) as u8)
+        })
+        .collect();
+    ravif::Encoder::new()
+        .with_quality(100.0)
+        .with_alpha_quality(80.0)
+        .with_speed(10)
+        .with_num_threads(Some(1))
+        .with_bit_depth(ravif::BitDepth::Ten)
+        .with_alpha_color_mode(ravif::AlphaColorMode::UnassociatedDirty)
+        .encode_rgba(ravif::Img::new(&pixels, w, h))
+        .expect("encode AVIF")
+        .avif_file
+}
+
+#[test]
+fn optimizing_keeps_the_alpha_bytes() {
+    let data = ravif_fixture();
+    let source = Avif::parse(&data).expect("ravif output");
+    assert!(source.has_alpha());
+    let output = optimized(&data, &policy());
+    let candidate = Avif::parse(&output.bytes).expect("rebuilt");
+    assert_eq!(candidate.alpha_data(), source.alpha_data());
+    assert_eq!(
+        candidate.decode().expect("decode").alpha(),
+        source.decode().expect("decode").alpha()
+    );
+    assert!(validate(&data, &output.bytes, &policy()).passed);
+    assert!(
+        output
+            .validation
+            .checks
+            .iter()
+            .any(|c| c.id == "transparency_exact")
+    );
+
+    // A changed alpha byte never passes validation.
+    let alpha = candidate.alpha_data().expect("alpha");
+    let at = alpha.as_ptr() as usize - output.bytes.as_ptr() as usize + alpha.len() - 1;
+    let mut damaged = output.bytes.clone();
+    damaged[at] ^= 1;
+    assert!(!validate(&data, &damaged, &policy()).passed);
+}
+
+#[test]
+fn optimizing_own_copies_with_metadata_keeps_the_alpha() {
+    let metadata = Metadata {
+        exif: Some(b"II*\0\x08\0\0\0\0\0\0\0\0\0".to_vec()),
+        xmp: Some(b"<x:xmpmeta xmlns:x='adobe:ns:meta/'/>".to_vec()),
+        ..Metadata::default()
+    };
+    for channels in [4, 2] {
+        let source = see_through(96, 64, channels, |x, y| (x * 2 + y * 2) as u8);
+        // A high target leaves the optimizer something to take away.
+        let options = ExportOptions {
+            min_score: 95.0,
+            ..to(ExportFormat::Avif)
+        };
+        let original = convert(&png(&source, 8, &metadata), &options)
+            .expect("convert")
+            .bytes;
+        let alpha = Avif::parse(&original)
+            .expect("parse")
+            .alpha_data()
+            .map(<[u8]>::to_vec);
+        assert!(alpha.is_some());
+        for strip_metadata in [false, true] {
+            let policy = OptimizationPolicy {
+                strip_metadata,
+                ..policy()
+            };
+            let output = optimized(&original, &policy);
+            let candidate = Avif::parse(&output.bytes).expect("rebuilt");
+            assert_eq!(candidate.alpha_data(), alpha.as_deref(), "{channels}");
+            assert_eq!(candidate.xmp().is_some(), !strip_metadata);
+            assert!(validate(&original, &output.bytes, &policy).passed);
+        }
+    }
+}
+
+#[test]
+fn transparent_avif_needs_a_scored_profile() {
+    let data = ravif_fixture();
+    let policy = OptimizationPolicy {
+        profile: Profile::Lossless,
+        ..policy()
+    };
+    assert_eq!(
+        inspect_for_optimization(&data, &policy).capability.reason,
+        Some(ReasonCode::UnsupportedOperation)
     );
 }

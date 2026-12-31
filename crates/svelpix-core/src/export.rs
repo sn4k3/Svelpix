@@ -136,6 +136,7 @@ impl ExportFormat {
         matches!(
             self,
             Self::Png
+                | Self::Avif
                 | Self::Jxl
                 | Self::Webp
                 | Self::Gif
