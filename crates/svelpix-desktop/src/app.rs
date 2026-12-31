@@ -17,6 +17,7 @@ mod format_comparison;
 mod hardware;
 mod help_menu;
 mod history;
+mod history_restore;
 mod integrations;
 mod paste;
 mod preferences;
@@ -346,6 +347,7 @@ pub struct SvelpixApp {
     history_filter: HistoryFilter,
     history_page: Option<Result<HistoryPage, String>>,
     history_page_task: Option<Task<()>>,
+    history_restore: history_restore::State,
     history_rows: crate::rows::Rows,
     /// The window is too narrow for every queue column.
     narrow_list: bool,
@@ -651,6 +653,7 @@ impl SvelpixApp {
             history_filter: HistoryFilter::All,
             history_page: None,
             history_page_task: None,
+            history_restore: history_restore::State::new(cx),
             history_rows: crate::rows::Rows::default(),
             narrow_list: false,
             clearing_history: false,
@@ -847,6 +850,7 @@ impl SvelpixApp {
         };
         if offset == 0 {
             self.history_page = None;
+            self.history_restore.clear();
             let top = gpui_kit::ScrollStrategy::Top;
             self.history_rows.scroll.scroll_to_item(0, top);
         }
@@ -883,6 +887,7 @@ impl SvelpixApp {
                     }
                     (_, Err(error)) => this.history_page = Some(Err(error.to_string())),
                 }
+                this.check_history_restore(cx);
                 cx.notify();
             });
         }));
@@ -1371,6 +1376,7 @@ impl SvelpixApp {
         self.page = page;
         self.settings_restore_pending = None;
         self.confirm_clear_history = false;
+        self.history_restore.close_question();
         self.quick_toggles = false;
         if page == Page::Settings {
             self.settings_scroll = gpui_kit::ScrollHandle::new();
@@ -1414,6 +1420,7 @@ impl SvelpixApp {
         if self.dismiss_close_dialog(cx)
             || self.dismiss_restore_section(window, cx)
             || self.dismiss_remove_dialog(cx)
+            || self.dismiss_history_restore(window, cx)
             || self.dismiss_remove_folder(cx)
             || self.close_update_dialog(cx)
             || self.close_quick_toggles(cx)
@@ -3138,6 +3145,9 @@ impl Render for SvelpixApp {
         }
         if let Some(path) = self.watched.removing() {
             root = root.child(self.render_remove_folder(path, cx));
+        }
+        if self.history_restore.has_question() {
+            root = root.child(self.render_history_restore_dialog(cx));
         }
         if self.close_dialog {
             root = root.child(self.render_close_dialog(cx));

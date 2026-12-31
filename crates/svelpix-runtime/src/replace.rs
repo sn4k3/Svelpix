@@ -34,7 +34,7 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
 use serde::Serialize;
 use svelpix_core::ReasonCode;
 use thiserror::Error;
@@ -501,6 +501,52 @@ fn journal_failure(e: &JournalError) -> WriteFailure {
     failure(ReasonCode::WriteFailed, e.to_string())
 }
 
+/// The entries of the journal at `path`, newest first, for display: read
+/// without the writer lock, so that a replacement can start meanwhile, and
+/// without creating or initializing anything.
+pub fn snapshot(path: &Path) -> Result<Vec<JournalEntry>, JournalError> {
+    if !path.try_exists()? {
+        return Ok(Vec::new());
+    }
+    let conn = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+    if version > JOURNAL_SCHEMA_VERSION {
+        return Err(JournalError::NewerSchema(version));
+    }
+    // A journal that is only now being created may not have its table yet.
+    if version == 0 {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM ops ORDER BY id DESC",
+        Journal::COLUMNS
+    ))?;
+    let entries = stmt.query_map([], Journal::row)?;
+    Ok(entries.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Whether the file at `path` holds exactly the content with this hash.
+pub fn file_holds(path: &Path, hash: &str) -> bool {
+    hash_file(path).as_deref() == Some(hash)
+}
+
+/// What a file is right now: a save by another program changes it, whether it
+/// wrote into the file or renamed a new one over it.
+fn stamp(path: &Path) -> std::io::Result<(u64, u64, std::time::SystemTime)> {
+    let meta = std::fs::metadata(path)?;
+    #[cfg(unix)]
+    let file = std::os::unix::fs::MetadataExt::ino(&meta);
+    #[cfg(windows)]
+    let file = winapi_util::file::information(&std::fs::File::open(path)?)?.file_index();
+    #[cfg(not(any(windows, unix)))]
+    let file = 0;
+    Ok((file, meta.len(), meta.modified()?))
+}
+
 fn hash_file(path: &Path) -> Option<String> {
     let mut data = Vec::new();
     std::fs::File::open(path)
@@ -856,8 +902,19 @@ pub fn recover(journal: &Journal) -> Result<Vec<JournalEntry>, JournalError> {
 }
 
 /// Put the backed-up original back. Refused unless the file still holds the
-/// output that replaced it (later edits are never overwritten).
+/// output that replaced it. A save that lands between the last check and the
+/// rename right after it is the one edit this cannot see.
 pub fn restore(journal: &Journal, id: i64) -> Result<JournalEntry, WriteFailure> {
+    restore_checked(journal, id, || {})
+}
+
+/// [`restore`], with `checked` run after the last content check (tests save
+/// the file there).
+fn restore_checked(
+    journal: &Journal,
+    id: i64,
+    checked: impl FnOnce(),
+) -> Result<JournalEntry, WriteFailure> {
     let e = journal
         .get(id)
         .map_err(|e| journal_failure(&e))?
@@ -931,12 +988,21 @@ pub fn restore(journal: &Journal, id: i64) -> Result<JournalEntry, WriteFailure>
             "the staged original does not match the backup; nothing was restored",
         ));
     }
-    // Last check right before overwriting: a later edit is never replaced.
-    if hash_file(&source).as_deref() != Some(e.output_hash.as_str()) {
-        return Err(failure(
+    // Last check right before overwriting. Reading a large file takes a
+    // while, so a save made meanwhile is looked for once more after it.
+    let changed = || {
+        failure(
             ReasonCode::SourceChanged,
             "the file changed during restore; nothing was restored",
-        ));
+        )
+    };
+    let before = stamp(&source).map_err(|e| io_failure("source", &e))?;
+    if hash_file(&source).as_deref() != Some(e.output_hash.as_str()) {
+        return Err(changed());
+    }
+    checked();
+    if stamp(&source).map_err(|e| io_failure("source", &e))? != before {
+        return Err(changed());
     }
     tmp.persist(&source)
         .map_err(|e| io_failure("restore", &e.error))?;
@@ -1351,6 +1417,61 @@ mod tests {
             .expect("set");
         assert_eq!(settle(&fresh.journal, id, None), OpState::RolledBack);
         assert!(foreign.exists(), "foreign file kept");
+    }
+
+    /// A save that another program finishes while the restore makes its last
+    /// check is kept.
+    #[test]
+    fn restore_keeps_a_save_made_during_the_last_check() {
+        for renamed_over in [false, true] {
+            let s = setup(true);
+            let r = replace_in_place(&s.inp, &s.source, ORIGINAL, OUTPUT, || Ok(())).expect("ok");
+            // As long as the output, so that only the file itself tells.
+            let edited = vec![b'x'; OUTPUT.len()];
+            let err = restore_checked(&s.inp.journal, r.journal_id, || {
+                if renamed_over {
+                    let next = s.source.with_file_name("next.tmp");
+                    std::fs::write(&next, &edited).expect("write");
+                    std::fs::rename(&next, &s.source).expect("rename");
+                } else {
+                    let later = std::time::SystemTime::now() + std::time::Duration::from_secs(2);
+                    std::fs::write(&s.source, &edited).expect("write");
+                    std::fs::File::options()
+                        .write(true)
+                        .open(&s.source)
+                        .and_then(|f| f.set_modified(later))
+                        .expect("time");
+                }
+            })
+            .expect_err("changed");
+            assert_eq!(err.reason, ReasonCode::SourceChanged);
+            assert_eq!(std::fs::read(&s.source).expect("src"), edited);
+            assert_eq!(temps_in(s.source.parent().expect("dir")), 0);
+            let e = s.inp.journal.get(r.journal_id).expect("get").expect("row");
+            assert_eq!(e.state, OpState::Committed);
+        }
+    }
+
+    #[test]
+    fn a_snapshot_reads_beside_the_writer_and_creates_nothing() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let path = dir.path().join("cfg").join(JOURNAL_FILE_NAME);
+        assert!(snapshot(&path).expect("absent").is_empty());
+        assert!(!path.parent().expect("cfg").exists());
+
+        let s = setup(true);
+        let path = s.inp.journal.dir().expect("dir").join(JOURNAL_FILE_NAME);
+        let r = replace_in_place(&s.inp, &s.source, ORIGINAL, OUTPUT, || Ok(())).expect("ok");
+        // The writer still holds its lock.
+        let seen = snapshot(&path).expect("held");
+        assert_eq!(seen.len(), 1);
+        assert_eq!(
+            (seen[0].id, seen[0].state),
+            (r.journal_id, OpState::Committed)
+        );
+        // And after it closed, when no write-ahead log is left.
+        drop(s.inp);
+        assert_eq!(snapshot(&path).expect("closed").len(), 1);
     }
 
     /// Review finding: a restore interrupted after the rename completes on

@@ -258,6 +258,19 @@ notice-history-cleared = { $count ->
         [one] { $count } registo do histórico eliminado.
        *[other] { $count } registos do histórico eliminados.
     }
+action-restore-original = Repor original
+action-restore-original-for = Repor o original de { $name }
+history-restore-title = Repor o original?
+history-restore-detail = A versão otimizada de { $name } vai ser substituída pelo original da cópia de segurança.
+history-restore-done = O original de { $name } foi reposto.
+history-restore-failed = { $name } não foi reposto. { $reason }
+history-restore-already = Este original já foi reposto.
+history-restore-replaced-again = O ficheiro voltou a ser substituído mais tarde. Reponha primeiro essa substituição mais recente.
+history-restore-no-backup = Não existe cópia de segurança deste original.
+history-restore-backup-missing = Falta o ficheiro da cópia de segurança.
+history-restore-file-missing = O ficheiro já não está onde foi substituído.
+history-restore-changed = O ficheiro foi alterado depois de ser substituído, por isso fica como está. O original continua na cópia de segurança.
+history-restore-busy = Aguarde que o processamento em curso termine.
 
 ## Help menu
 

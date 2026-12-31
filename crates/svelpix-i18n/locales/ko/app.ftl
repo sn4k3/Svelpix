@@ -246,6 +246,19 @@ action-clear-history-confirm = 모든 기록을 삭제하려면 한 번 더 클�
 notice-history-cleared = { $count ->
        *[other] 기록 항목 { $count }개를 삭제했습니다.
     }
+action-restore-original = 원본 복원
+action-restore-original-for = { $name }의 원본 복원
+history-restore-title = 원본을 복원할까요?
+history-restore-detail = 최적화된 { $name } 파일이 백업의 원본으로 교체됩니다.
+history-restore-done = { $name }의 원본을 복원했습니다.
+history-restore-failed = { $name } 파일을 복원하지 않았습니다. { $reason }
+history-restore-already = 이 원본은 이미 복원되었습니다.
+history-restore-replaced-again = 이 파일은 나중에 다시 교체되었습니다. 더 최근의 교체를 먼저 복원하세요.
+history-restore-no-backup = 이 원본의 백업이 없습니다.
+history-restore-backup-missing = 백업 파일이 없습니다.
+history-restore-file-missing = 교체했던 위치에 파일이 더 이상 없습니다.
+history-restore-changed = 교체한 뒤 파일이 변경되어 그대로 둡니다. 원본은 백업에 남아 있습니다.
+history-restore-busy = 현재 처리가 끝날 때까지 기다리세요.
 
 ## Help menu
 

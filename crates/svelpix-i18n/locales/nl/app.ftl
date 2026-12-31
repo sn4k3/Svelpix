@@ -255,6 +255,19 @@ notice-history-cleared = { $count ->
         [one] { $count } geschiedenisitem verwijderd.
        *[other] { $count } geschiedenisitems verwijderd.
     }
+action-restore-original = Origineel herstellen
+action-restore-original-for = Origineel van { $name } herstellen
+history-restore-title = Het origineel herstellen?
+history-restore-detail = De geoptimaliseerde versie van { $name } wordt vervangen door het origineel uit de back-up.
+history-restore-done = Het origineel van { $name } is hersteld.
+history-restore-failed = { $name } is niet hersteld. { $reason }
+history-restore-already = Dit origineel is al hersteld.
+history-restore-replaced-again = Het bestand is later opnieuw vervangen. Herstel eerst die nieuwere vervanging.
+history-restore-no-backup = Er is geen back-up van dit origineel.
+history-restore-backup-missing = Het back-upbestand ontbreekt.
+history-restore-file-missing = Het bestand staat niet meer waar het is vervangen.
+history-restore-changed = Het bestand is na het vervangen gewijzigd en blijft daarom zoals het is. Het origineel staat nog in de back-up.
+history-restore-busy = Wacht tot de huidige verwerking klaar is.
 
 ## Help menu
 

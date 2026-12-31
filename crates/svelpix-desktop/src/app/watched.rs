@@ -19,9 +19,10 @@ const BATCH_SIZE: usize = 16;
 const RECENT_LIMIT: usize = 40;
 const RETRY_DELAY: Duration = Duration::from_secs(2);
 
-/// Whether any batch runs: the user's, a watched one or a format comparison.
-fn any_batch(manual: bool, watched: &Watched, comparing: bool) -> bool {
-    manual || watched.running() || comparing
+/// Whether any batch runs: the user's, a watched one, a format comparison or
+/// a restore from History, which writes too.
+fn any_batch(manual: bool, watched: &Watched, comparing: bool, restoring: bool) -> bool {
+    manual || watched.running() || comparing || restoring
 }
 
 /// Whether no watched batch may start now. An update holds them from the
@@ -453,6 +454,7 @@ impl SvelpixApp {
             self.running.is_some(),
             &self.watched,
             self.format_comparison.busy(),
+            self.history_restore.writing(),
         )
     }
 
@@ -476,7 +478,8 @@ impl SvelpixApp {
             cx.notify();
             return;
         }
-        if self.watched.running() || self.format_comparison.busy() {
+        if self.watched.running() || self.format_comparison.busy() || self.history_restore.writing()
+        {
             if self.can_request() && !self.files(request.list()).1.is_empty() {
                 self.watched.next = Some(request);
                 self.watched.finish_current_batch();
@@ -1247,16 +1250,30 @@ pub(super) mod tests {
         });
     }
 
+    /// Arrivals during a restore from History stay queued and run after it.
+    #[test]
+    fn watched_arrivals_wait_for_a_restore() {
+        let mut watched = watching(&["in"]);
+        arrive(&mut watched, "in", &[file("a.jpg", "a.jpg")]);
+        let waits = |watched: &Watched, restoring| {
+            let busy = any_batch(false, watched, false, restoring);
+            watched_waits(false, &UpdateState::Idle, busy)
+        };
+        assert!(watched.take_ready(waits(&watched, true)).is_none());
+        let (_, files) = names(watched.take_ready(waits(&watched, false)));
+        assert_eq!(files, ["a.jpg"]);
+    }
+
     #[test]
     fn an_update_is_not_installed_over_a_manual_or_watched_batch() {
         let mut watched = watching(&["in"]);
-        assert!(!any_batch(false, &watched, false));
-        assert!(any_batch(true, &watched, false));
+        assert!(!any_batch(false, &watched, false, false));
+        assert!(any_batch(true, &watched, false, false));
         arrive(&mut watched, "in", &[file("a.jpg", "a.jpg")]);
         run_batch(&mut watched);
-        assert!(any_batch(false, &watched, false));
+        assert!(any_batch(false, &watched, false, false));
         for busy in [
-            any_batch(true, &Watched::default(), false),
+            any_batch(true, &Watched::default(), false, false),
             watched.running(),
         ] {
             assert_eq!(after_download(false, busy), Next::Refuse);

@@ -534,6 +534,7 @@ mod tests {
             recorded_profile: None,
             replaced_original: false,
             backup_path: None,
+            journal_id: None,
             score: None,
             quality: None,
             progressive: None,

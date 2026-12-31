@@ -79,6 +79,9 @@ pub struct FileResult {
     /// Verified copy of the replaced original, when backups are on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub backup_path: Option<PathBuf>,
+    /// Journal entry of the replacement, so that the history entry can name it.
+    #[serde(skip)]
+    pub journal_id: Option<i64>,
     /// Pixel size of an exported output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub export_size: Option<(u16, u16)>,
@@ -168,6 +171,7 @@ impl FileResult {
             recorded_profile: None,
             replaced_original: false,
             backup_path: None,
+            journal_id: None,
             export_size: None,
             output_format: None,
             not_resized: None,
@@ -1050,6 +1054,7 @@ fn process_inner(
                         r.output_path = Some(path.clone());
                         r.replaced_original = true;
                         r.backup_path = done.backup_path;
+                        r.journal_id = Some(done.journal_id);
                     }
                     Err(e) => r.set_write_failure(e),
                 }

@@ -235,6 +235,19 @@ settings-history-stats = 共 { $entries } 筆項目，已最佳化 { $optimized 
 action-clear-history = 清除歷程記錄
 action-clear-history-confirm = 再按一次即可刪除所有歷程記錄
 notice-history-cleared = 已刪除 { $count } 筆歷程記錄。
+action-restore-original = 還原原始檔案
+action-restore-original-for = 還原 { $name } 的原始檔案
+history-restore-title = 要還原原始檔案嗎？
+history-restore-detail = 最佳化後的 { $name } 將以備份中的原始檔案取代。
+history-restore-done = 已還原 { $name } 的原始檔案。
+history-restore-failed = 未還原 { $name }。{ $reason }
+history-restore-already = 此原始檔案已經還原過。
+history-restore-replaced-again = 此檔案之後又被取代過。請先還原較新的那次取代。
+history-restore-no-backup = 沒有此原始檔案的備份。
+history-restore-backup-missing = 備份檔案遺失。
+history-restore-file-missing = 此檔案已不在取代時的位置。
+history-restore-changed = 此檔案在取代後已變更，因此維持原狀。原始檔案仍在備份中。
+history-restore-busy = 請等待目前的處理完成。
 
 ## Help menu
 

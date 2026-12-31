@@ -45,6 +45,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The reason codes `FONT_UNAVAILABLE`, `EXTERNAL_REFERENCE`, `ACTIVE_CONTENT`
   and `MULTIPLE_IMAGES_UNSUPPORTED`, and format switches for SVG, ICO, TGA, QOI
   and Netpbm in Settings, the CLI and MCP.
+- **Restore original in History.** An entry whose original was replaced, and
+  still has its backup, has a button and a menu item that put the original back
+  after a question naming the file. A file changed since the replacement is left
+  as it is, and a file replaced twice is undone newest first. Entries from
+  earlier versions have the button only when the path and contents leave no
+  doubt, and never in privacy mode.
 - **Open with on Linux and macOS.** Svelpix is offered for every picture format
   it opens, not only JPEG, without becoming the default app.
 - **Start at login on Linux and macOS.** Settings › Appearance offers

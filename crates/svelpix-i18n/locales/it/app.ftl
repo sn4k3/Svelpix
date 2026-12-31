@@ -227,6 +227,19 @@ settings-history-stats = Voci: { $entries } · Ottimizzati: { $optimized } · Ri
 action-clear-history = Cancella cronologia
 action-clear-history-confirm = Fai di nuovo clic per cancellare tutto
 notice-history-cleared = Voci eliminate: { $count }.
+action-restore-original = Ripristina originale
+action-restore-original-for = Ripristina l’originale di { $name }
+history-restore-title = Ripristinare l’originale?
+history-restore-detail = La versione ottimizzata di { $name } sarà sostituita dall’originale del backup.
+history-restore-done = L’originale di { $name } è stato ripristinato.
+history-restore-failed = { $name } non è stato ripristinato. { $reason }
+history-restore-already = Questo originale è già stato ripristinato.
+history-restore-replaced-again = Il file è stato sostituito di nuovo in seguito. Ripristina prima quella sostituzione più recente.
+history-restore-no-backup = Non esiste un backup di questo originale.
+history-restore-backup-missing = Manca il file di backup.
+history-restore-file-missing = Il file non si trova più dove è stato sostituito.
+history-restore-changed = Il file è stato modificato dopo la sostituzione, quindi resta com’è. L’originale è ancora nel backup.
+history-restore-busy = Attendi il termine dell’elaborazione in corso.
 
 ## Help menu
 

@@ -7,9 +7,13 @@ use super::*;
 use gpui_kit::component::FocusTrapElement as _;
 
 impl SvelpixApp {
-    /// A batch (optimize or convert) or an update download or install.
+    /// A batch (optimize or convert), a restore from History, or an update
+    /// download or install.
     pub(super) fn work_in_progress(&self) -> bool {
-        self.running.is_some() || self.watched.running() || self.updates.in_progress()
+        self.running.is_some()
+            || self.watched.running()
+            || self.history_restore.writing()
+            || self.updates.in_progress()
     }
 
     #[cfg(target_os = "linux")]

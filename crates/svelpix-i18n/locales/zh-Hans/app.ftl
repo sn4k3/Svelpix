@@ -223,6 +223,19 @@ settings-history-stats = 共 { $entries } 条，已优化 { $optimized } 个，�
 action-clear-history = 清空历史记录
 action-clear-history-confirm = 再次点击以清空历史记录
 notice-history-cleared = 已删除 { $count } 条历史记录。
+action-restore-original = 还原原文件
+action-restore-original-for = 还原 { $name } 的原文件
+history-restore-title = 要还原原文件吗？
+history-restore-detail = 优化后的 { $name } 将被备份中的原文件替换。
+history-restore-done = 已还原 { $name } 的原文件。
+history-restore-failed = 未还原 { $name }。{ $reason }
+history-restore-already = 此原文件已经还原过。
+history-restore-replaced-again = 该文件后来又被替换过。请先还原较新的那次替换。
+history-restore-no-backup = 没有此原文件的备份。
+history-restore-backup-missing = 备份文件缺失。
+history-restore-file-missing = 该文件已不在替换时的位置。
+history-restore-changed = 该文件在替换后被修改过，因此保持原样。原文件仍在备份中。
+history-restore-busy = 请等待当前处理完成。
 
 ## Help menu
 

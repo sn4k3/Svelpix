@@ -38,7 +38,9 @@ are processed locally. HEIC uses the codecs installed on the system. See
   score, sizes and the validation report. Never pixels, thumbnails or
   metadata values. Dry runs are not recorded. *Privacy mode*
   (`privacy_mode = true` under `[history]`) keeps fingerprints and
-  results but no paths and no detail text. The default `retention_days = 0`
+  results but no paths and no detail text. The row of a replaced original
+  also keeps the number of its entry in the replacement journal, which does
+  store the path (see below). The default `retention_days = 0`
   keeps entries forever. With a positive value, older entries are deleted
   after each batch. `svelpix history clear` or **History → Clear history** in the app
   deletes everything; `enabled = false` stops

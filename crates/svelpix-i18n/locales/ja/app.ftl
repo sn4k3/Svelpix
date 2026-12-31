@@ -223,6 +223,19 @@ settings-history-stats = 履歴 { $entries } 件、最適化 { $optimized } 件�
 action-clear-history = 履歴を消去
 action-clear-history-confirm = 再度クリックして履歴をすべて削除
 notice-history-cleared = 履歴を { $count } 件削除しました。
+action-restore-original = 元のファイルを復元
+action-restore-original-for = { $name } の元のファイルを復元
+history-restore-title = 元のファイルを復元しますか？
+history-restore-detail = 最適化された { $name } は、バックアップの元のファイルに置き換えられます。
+history-restore-done = { $name } の元のファイルを復元しました。
+history-restore-failed = { $name } は復元されませんでした。{ $reason }
+history-restore-already = この元のファイルはすでに復元されています。
+history-restore-replaced-again = このファイルはその後もう一度置換されています。先に新しいほうの置換を復元してください。
+history-restore-no-backup = この元のファイルのバックアップはありません。
+history-restore-backup-missing = バックアップファイルが見つかりません。
+history-restore-file-missing = ファイルは置換された場所にもうありません。
+history-restore-changed = 置換後にファイルが変更されたため、そのままにします。元のファイルはバックアップに残っています。
+history-restore-busy = 現在の処理が終わるまでお待ちください。
 
 ## Help menu
 

@@ -255,6 +255,19 @@ notice-history-cleared = { $count ->
         [one] { $count } history entry deleted.
        *[other] { $count } history entries deleted.
     }
+action-restore-original = Restore original
+action-restore-original-for = Restore original of { $name }
+history-restore-title = Restore the original?
+history-restore-detail = The optimized version of { $name } will be replaced by the original from the backup.
+history-restore-done = Restored the original of { $name }.
+history-restore-failed = { $name } was not restored. { $reason }
+history-restore-already = This original has already been restored.
+history-restore-replaced-again = The file was replaced again later. Restore that newer replacement first.
+history-restore-no-backup = There is no backup of this original.
+history-restore-backup-missing = The backup file is missing.
+history-restore-file-missing = The file is no longer where it was replaced.
+history-restore-changed = The file changed after it was replaced, so it is left as it is. Its original is still in the backup.
+history-restore-busy = Wait until the current processing finishes.
 
 ## Help menu
 

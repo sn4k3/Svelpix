@@ -240,6 +240,10 @@ pub struct HistoryEntry {
     /// The output has another format; not part of the JSON contract.
     #[serde(skip)]
     pub converted: bool,
+    /// Journal entry of a replacement; absent for copies and for entries
+    /// recorded before it was stored. Not part of the JSON contract.
+    #[serde(skip)]
+    pub journal_id: Option<i64>,
 }
 
 impl HistoryEntry {
@@ -402,6 +406,7 @@ impl History {
         Self::add_format_column(&conn)?;
         Self::add_output_format_column(&conn)?;
         Self::add_profile_settings_column(&conn)?;
+        Self::add_journal_id_column(&conn)?;
         Ok(Self { conn })
     }
 
@@ -421,6 +426,27 @@ impl History {
             )?;
             if !present()? {
                 tx.execute_batch("ALTER TABLE files ADD COLUMN profile_settings TEXT")?;
+            }
+            tx.commit()?;
+        }
+        Ok(())
+    }
+
+    /// The replacement each row stands for, added in place like the other
+    /// optional columns. Earlier rows, and those of older versions, stay
+    /// empty.
+    fn add_journal_id_column(conn: &Connection) -> Result<(), HistoryError> {
+        let present = || {
+            conn.prepare("SELECT 1 FROM pragma_table_info('files') WHERE name = 'journal_id'")?
+                .exists([])
+        };
+        if !present()? {
+            let tx = rusqlite::Transaction::new_unchecked(
+                conn,
+                rusqlite::TransactionBehavior::Immediate,
+            )?;
+            if !present()? {
+                tx.execute_batch("ALTER TABLE files ADD COLUMN journal_id INTEGER")?;
             }
             tx.commit()?;
         }
@@ -510,9 +536,9 @@ impl History {
                 "INSERT INTO files (recorded_at, interface, profile, engine, source_path,
                      output_path, source_hash, output_hash, status, reason, detail, method,
                      quality, score, original_bytes, output_bytes, saved_bytes, validation,
-                     format, output_format, profile_settings)
+                     format, output_format, profile_settings, journal_id)
                  VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                     ?16, ?17, ?18, ?19, ?20, ?21)",
+                     ?16, ?17, ?18, ?19, ?20, ?21, ?22)",
             )?;
             for r in results.iter().filter(|r| {
                 !matches!(
@@ -571,6 +597,7 @@ impl History {
                     (r.format != ImageFormat::Unknown).then(|| r.format.id()),
                     r.output_format.map(ImageFormat::id),
                     settings,
+                    r.journal_id,
                 ])?;
                 added += 1;
             }
@@ -876,7 +903,7 @@ impl History {
         let mut stmt = conn.prepare(&format!(
             "SELECT recorded_at, interface, profile, engine, source_path, output_path,
                     source_hash, output_hash, status, reason, method, quality, score,
-                    original_bytes, output_bytes, saved_bytes, COALESCE({CONVERTED}, 0)
+                    original_bytes, output_bytes, saved_bytes, COALESCE({CONVERTED}, 0), journal_id
              FROM files WHERE {PATH_MATCH} AND ({})
              ORDER BY recorded_at DESC, id DESC LIMIT ?2 OFFSET ?3",
             filter.condition()
@@ -901,6 +928,7 @@ impl History {
                 output_bytes: r.get::<_, Option<i64>>(14)?.map(to_u64),
                 saved_bytes: to_u64(r.get(15)?),
                 converted: r.get(16)?,
+                journal_id: r.get(17)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
@@ -970,6 +998,7 @@ mod tests {
             recorded_profile: None,
             replaced_original: false,
             backup_path: None,
+            journal_id: None,
             export_size: None,
             output_format: None,
             not_resized: None,

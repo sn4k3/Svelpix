@@ -81,7 +81,11 @@ writing copies. The design is in [ADR 0012](adr/0012-in-place-replacement.md).
   the backup path is shown). A backup is removed only when the original is
   verified intact under its own name.
 - `svelpix journal restore <entry>` puts a backup back, but only while the
-  file still holds the optimized version.
+  file still holds the optimized version. **Restore original** in the app's
+  History tab does the same, after a question naming the file. Both check the
+  contents, not which file it is: an identical copy of the optimized picture
+  moved to that path is accepted, and nothing unique is lost. A save by another
+  program that lands between the last check and the rename is replaced.
 - `svelpix journal prune --older-than-days <n> --yes` deletes backups of
   replacements that finished at least that many days ago. It settles
   interrupted entries first, never touches unfinished, rolled-back or

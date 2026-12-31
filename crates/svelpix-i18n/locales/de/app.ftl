@@ -227,6 +227,19 @@ settings-history-stats = Einträge: { $entries } · Optimiert: { $optimized } ·
 action-clear-history = Verlauf löschen
 action-clear-history-confirm = Zum Löschen erneut klicken
 notice-history-cleared = Gelöschte Einträge: { $count }.
+action-restore-original = Original wiederherstellen
+action-restore-original-for = Original von { $name } wiederherstellen
+history-restore-title = Original wiederherstellen?
+history-restore-detail = Die optimierte Version von { $name } wird durch das Original aus der Sicherung ersetzt.
+history-restore-done = Das Original von { $name } wurde wiederhergestellt.
+history-restore-failed = { $name } wurde nicht wiederhergestellt. { $reason }
+history-restore-already = Dieses Original wurde bereits wiederhergestellt.
+history-restore-replaced-again = Die Datei wurde später erneut ersetzt. Stellen Sie zuerst diese neuere Ersetzung wieder her.
+history-restore-no-backup = Von diesem Original gibt es keine Sicherung.
+history-restore-backup-missing = Die Sicherungsdatei fehlt.
+history-restore-file-missing = Die Datei ist nicht mehr dort, wo sie ersetzt wurde.
+history-restore-changed = Die Datei wurde nach dem Ersetzen geändert und bleibt deshalb unverändert. Ihr Original liegt weiterhin in der Sicherung.
+history-restore-busy = Warten Sie, bis die laufende Verarbeitung abgeschlossen ist.
 
 ## Help menu
 

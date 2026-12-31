@@ -918,6 +918,19 @@ folder or copy its path; the menu uses the written copy, or the original when
 the copy is gone. The page shows 100 entries at a time and
 the total number of matches. Select **Load more** to see the next 100.
 **Clear history** deletes all entries (click twice to confirm).
+
+An entry whose original was replaced has a **Restore original** button (also in
+its right-click menu). It asks first, naming the file, then replaces the
+optimized version with the original from the backup. The button is disabled, and
+says why, when the original was already restored, there is no backup (none was
+kept, it was removed, or it was moved to the Recycle Bin or Trash), the file is
+gone or its size changed, or it was replaced again later (restore that newer
+entry first). A file edited since the replacement is not overwritten: restoring
+it is refused. Do not save the picture from another program while it is being
+restored; a save that lands in the last instant of the restore is replaced.
+Entries recorded by earlier versions offer the button only when the file path
+and contents match exactly one replacement, and never in privacy mode. A private
+entry stores no path: the question shows the one the replacement journal holds.
 The **Statistics** tab compares
 this session with the whole history (results and space saved) and, below,
 breaks the history down: lossless versus re-encoded photos with their average

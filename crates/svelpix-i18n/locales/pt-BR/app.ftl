@@ -246,6 +246,19 @@ notice-history-cleared = { $count ->
         [one] { $count } registro do histórico excluído.
        *[other] { $count } registros do histórico excluídos.
     }
+action-restore-original = Restaurar original
+action-restore-original-for = Restaurar o original de { $name }
+history-restore-title = Restaurar o original?
+history-restore-detail = A versão otimizada de { $name } será substituída pelo original do backup.
+history-restore-done = O original de { $name } foi restaurado.
+history-restore-failed = { $name } não foi restaurado. { $reason }
+history-restore-already = Este original já foi restaurado.
+history-restore-replaced-again = O arquivo foi substituído novamente depois. Restaure primeiro essa substituição mais recente.
+history-restore-no-backup = Não há backup deste original.
+history-restore-backup-missing = O arquivo de backup está faltando.
+history-restore-file-missing = O arquivo não está mais onde foi substituído.
+history-restore-changed = O arquivo mudou depois de ser substituído, por isso fica como está. O original continua no backup.
+history-restore-busy = Aguarde o processamento atual terminar.
 
 ## Help menu
 

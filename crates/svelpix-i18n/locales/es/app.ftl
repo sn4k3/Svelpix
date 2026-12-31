@@ -227,6 +227,19 @@ settings-history-stats = Entradas: { $entries } · Optimizados: { $optimized } �
 action-clear-history = Borrar historial
 action-clear-history-confirm = Vuelve a pulsar para borrar todo
 notice-history-cleared = Entradas eliminadas: { $count }.
+action-restore-original = Restaurar original
+action-restore-original-for = Restaurar el original de { $name }
+history-restore-title = ¿Restaurar el original?
+history-restore-detail = La versión optimizada de { $name } se reemplazará por el original de la copia de seguridad.
+history-restore-done = Se ha restaurado el original de { $name }.
+history-restore-failed = No se ha restaurado { $name }. { $reason }
+history-restore-already = Este original ya se ha restaurado.
+history-restore-replaced-again = El archivo se volvió a reemplazar después. Restaura primero ese reemplazo más reciente.
+history-restore-no-backup = No hay copia de seguridad de este original.
+history-restore-backup-missing = Falta el archivo de la copia de seguridad.
+history-restore-file-missing = El archivo ya no está donde se reemplazó.
+history-restore-changed = El archivo cambió después de reemplazarlo, así que se deja como está. Su original sigue en la copia de seguridad.
+history-restore-busy = Espera a que termine el procesamiento actual.
 
 ## Help menu
 
