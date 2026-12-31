@@ -510,6 +510,15 @@ fn encode_samples(
     level: u8,
     keep_color_type: bool,
 ) -> Result<Vec<u8>, Error> {
+    let mut options = oxipng::Options {
+        optimize_alpha: false,
+        ..oxipng::Options::from_preset(level.min(6))
+    };
+    options.grayscale_reduction &= !keep_color_type;
+    encode_raw(image, depth, &options)
+}
+
+fn encode_raw(image: &Samples, depth: u32, options: &oxipng::Options) -> Result<Vec<u8>, Error> {
     let color_type = match (image.channels, image.alpha) {
         (1, false) => oxipng::ColorType::Grayscale {
             transparent_shade: None,
@@ -534,13 +543,90 @@ fn encode_samples(
     };
     let raw = oxipng::RawImage::new(image.width, image.height, color_type, bit_depth, data)
         .map_err(|e| Error::Encode(e.to_string()))?;
-    let mut options = oxipng::Options {
-        optimize_alpha: false,
-        ..oxipng::Options::from_preset(level.min(6))
-    };
-    options.grayscale_reduction &= !keep_color_type;
-    raw.create_optimized_png(&options)
+    raw.create_optimized_png(options)
         .map_err(|e| Error::Encode(e.to_string()))
+}
+
+/// Windows icons require newly encoded PNGs to stay 8-bit RGBA.
+pub(super) fn encode_icon(image: &Samples, level: u8, density: [u8; 9]) -> Result<Vec<u8>, Error> {
+    let options = oxipng::Options {
+        bit_depth_reduction: false,
+        color_type_reduction: false,
+        palette_reduction: false,
+        grayscale_reduction: false,
+        optimize_alpha: false,
+        ..oxipng::Options::from_preset(level.min(3))
+    };
+    let mut bytes = encode_raw(image, 8, &options)?;
+    if density[..8] != [0; 8] {
+        // Insert immediately after the fixed-size IHDR, before IDAT.
+        bytes.splice(33..33, chunk_bytes(b"pHYs", &density)?);
+    }
+    Ok(bytes)
+}
+
+impl Png<'_> {
+    /// Bounds specific to PNGs embedded in an ICO. Metadata remains opaque
+    /// during pixel decoding and recompression.
+    pub(super) fn check_icon(self) -> Result<(), Error> {
+        for (index, chunk) in self.chunks().enumerate() {
+            if index >= 2048 {
+                return Err(Error::Resource("too many chunks in an ICO PNG entry"));
+            }
+            match &chunk.kind {
+                b"mDCV" | b"cLLI" => return Err(Error::Hdr("PNG HDR metadata")),
+                b"cICP" if matches!(chunk.raw.get(9), Some(16 | 18)) => {
+                    return Err(Error::Hdr("PNG HDR transfer"));
+                }
+                b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" | b"tRNS" | b"bKGD" | b"hIST" | b"sBIT" => {}
+                kind if !carried(kind) => {
+                    return Err(Error::Auxiliary(
+                        "unrecognized ICO PNG chunk unsafe to copy",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub fn edit_icon_location(
+        self,
+        edit: super::MetadataEdit<'_>,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        const LIMIT: u64 = 256 << 10;
+        // A compressed location chunk can expand up to LIMIT, so bound the
+        // number of metadata chunks before the editor starts inflating them.
+        let mut metadata_chunks = 0;
+        for chunk in self
+            .chunks()
+            .filter(|chunk| matches!(&chunk.kind, b"eXIf" | b"tEXt" | b"iTXt" | b"zTXt"))
+        {
+            metadata_chunks += 1;
+            if metadata_chunks > 16 || chunk.raw.len() as u64 > LIMIT {
+                return Err(Error::Resource("ICO location metadata exceeds limits"));
+            }
+        }
+        edit_metadata(
+            self.data,
+            LIMIT,
+            |keyword| keyword.windows(3).any(|w| w.eq_ignore_ascii_case(b"gps")),
+            edit,
+        )
+    }
+
+    pub(super) fn matches_icon_bitmap(self, density: [u8; 9]) -> bool {
+        let mut found_density = false;
+        self.chunks().all(|chunk| match &chunk.kind {
+            b"IHDR" => chunk.raw[16..21] == [8, 6, 0, 0, 0],
+            b"IDAT" | b"IEND" => true,
+            b"pHYs" if !found_density && density[..8] != [0; 8] => {
+                found_density = true;
+                chunk.raw[8..chunk.raw.len() - 4] == density
+            }
+            _ => false,
+        }) && found_density == (density[..8] != [0; 8])
+    }
 }
 
 pub fn encode(

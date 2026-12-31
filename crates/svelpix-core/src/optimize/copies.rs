@@ -45,6 +45,11 @@ impl<'a> CopyOptimization<'a> {
         }
     }
 
+    /// Length before location metadata is removed from the working copy.
+    pub(crate) fn original_bytes(&self) -> u64 {
+        self.data.len() as u64
+    }
+
     /// Whether this file is an earlier copy with no eligible improvement.
     pub fn is_duplicate(&self) -> bool {
         matches!(self.decision, Decision::Skip(_))

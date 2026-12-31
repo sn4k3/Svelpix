@@ -141,9 +141,18 @@ fn convert_any(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> Result<Exported, Failure> {
+    if inspection.format == ImageFormat::Ico {
+        check_capability(inspection)?;
+        return Err((
+            R::MultipleImagesUnsupported,
+            "an icon's entries cannot be converted as one picture".into(),
+        ));
+    }
     if inspection.format == ImageFormat::Png {
         check_capability(inspection)?;
-        animation::check_apng_default(data)?;
+        if options.format != ExportFormat::Ico {
+            animation::check_apng_default(data)?;
+        }
     }
     if options.format == ExportFormat::Auto {
         auto(data, inspection, options, policy, cancel)
@@ -301,6 +310,12 @@ fn convert(
     }
     let animated = animation::is_animated(inspection.format, data)?;
     check_capability(inspection)?;
+    if target == ExportFormat::Ico && animated {
+        return Err((
+            R::MultipleImagesUnsupported,
+            "ICO conversion requires a single source picture".into(),
+        ));
+    }
     // Optimizing keeps a verified camera layout; another format cannot. Its
     // private segments are dropped only on request (`drop_unknown_metadata`).
     if inspection.format == ImageFormat::Jpeg
