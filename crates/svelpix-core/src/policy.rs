@@ -335,6 +335,7 @@ pub struct FormatSet {
     pub bmp: bool,
     pub svg: bool,
     pub ico: bool,
+    pub icns: bool,
     pub tga: bool,
     pub qoi: bool,
     pub pnm: bool,
@@ -354,6 +355,7 @@ impl Default for FormatSet {
             bmp: true,
             svg: true,
             ico: true,
+            icns: true,
             tga: true,
             qoi: true,
             pnm: true,
@@ -380,11 +382,11 @@ impl FormatSet {
             F::Bmp => Some(&self.bmp),
             F::Svg => Some(&self.svg),
             F::Ico => Some(&self.ico),
+            F::Icns => Some(&self.icns),
             F::Tga => Some(&self.tga),
             F::Qoi => Some(&self.qoi),
             F::Pnm => Some(&self.pnm),
-            // Never a source, so it has no switch.
-            F::Icns | F::Unknown => None,
+            F::Unknown => None,
         }
     }
 
@@ -406,10 +408,11 @@ impl FormatSet {
             F::Bmp => self.bmp = enabled,
             F::Svg => self.svg = enabled,
             F::Ico => self.ico = enabled,
+            F::Icns => self.icns = enabled,
             F::Tga => self.tga = enabled,
             F::Qoi => self.qoi = enabled,
             F::Pnm => self.pnm = enabled,
-            F::Icns | F::Unknown => {}
+            F::Unknown => {}
         }
     }
 }

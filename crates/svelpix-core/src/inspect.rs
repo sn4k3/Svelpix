@@ -1,7 +1,7 @@
 //! Read-only source inspection and the per-file capability decision.
 
 use serde::Serialize;
-use svelpix_codecs::lossless::{ico, pnm, qoi, svg, tga};
+use svelpix_codecs::lossless::{icns, ico, pnm, qoi, svg, tga};
 use svelpix_container::jpeg::{FrameCoding, JpegInventory};
 use svelpix_container::quant::{QualityEstimate, estimate_quality};
 use svelpix_container::{ContainerSignals, analyze, gainmap, motion};
@@ -27,7 +27,6 @@ pub enum ImageFormat {
     /// SVG and SVGZ.
     Svg,
     Ico,
-    /// Conversion target only: an existing `.icns` file is not recognized.
     Icns,
     /// Conversion source only, like the two below.
     Tga,
@@ -37,7 +36,7 @@ pub enum ImageFormat {
 }
 
 impl ImageFormat {
-    pub const OPTIONAL: [Self; 13] = [
+    pub const OPTIONAL: [Self; 14] = [
         Self::Png,
         Self::Webp,
         Self::Avif,
@@ -48,13 +47,14 @@ impl ImageFormat {
         Self::Bmp,
         Self::Svg,
         Self::Ico,
+        Self::Icns,
         Self::Tga,
         Self::Qoi,
         Self::Pnm,
     ];
 
     /// Recognized formats that the processing policy can disable.
-    pub const SWITCHABLE: [Self; 14] = [
+    pub const SWITCHABLE: [Self; 15] = [
         Self::Jpeg,
         Self::Png,
         Self::Webp,
@@ -66,6 +66,7 @@ impl ImageFormat {
         Self::Bmp,
         Self::Svg,
         Self::Ico,
+        Self::Icns,
         Self::Tga,
         Self::Qoi,
         Self::Pnm,
@@ -97,6 +98,7 @@ impl ImageFormat {
             Self::Heif => svelpix_codecs::lossless::heif::availability().is_ok(),
             Self::Svg => formats::svg::SUPPORTS_OPTIMIZATION,
             Self::Ico => formats::ico::SUPPORTS_OPTIMIZATION,
+            Self::Icns => formats::icns::SUPPORTS_OPTIMIZATION,
             _ => matches!(
                 self,
                 Self::Jpeg
@@ -182,6 +184,8 @@ pub fn sniff_format(data: &[u8]) -> ImageFormat {
         ImageFormat::Pnm
     } else if ico::sniff(data) {
         ImageFormat::Ico
+    } else if icns::sniff(data) {
+        ImageFormat::Icns
     } else if svg::sniff(data) {
         ImageFormat::Svg
     } else if tga::sniff(data) {
@@ -296,7 +300,10 @@ impl Inspection {
                 .saturating_add(pixels.saturating_mul(16))
                 .saturating_add(bytes.saturating_mul(2)),
             ImageFormat::Svg => formats::svg::raster_memory(base, pixels, bytes),
-            ImageFormat::Ico => formats::ico::raster_memory(base, pixels, bytes),
+            // ICNS entries are compared in pairs like those of ICO.
+            ImageFormat::Ico | ImageFormat::Icns => {
+                formats::ico::raster_memory(base, pixels, bytes)
+            }
             ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
                 formats::simple::raster_memory(format, base, pixels, bytes)
             }
@@ -371,10 +378,11 @@ pub(crate) fn inspect_with_stamp_check(
         | ImageFormat::Jxl => crate::optimize::lossless::inspect(format, data, policy, check_stamp),
         ImageFormat::Svg => formats::svg::inspect(data, policy),
         ImageFormat::Ico => formats::ico::inspect(data, policy),
+        ImageFormat::Icns => formats::icns::inspect(data, policy),
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::inspect(format, data, policy)
         }
-        ImageFormat::Icns | ImageFormat::Unknown => Inspection::unsupported(
+        ImageFormat::Unknown => Inspection::unsupported(
             format,
             data.len(),
             ReasonCode::UnsupportedFormat,

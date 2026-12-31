@@ -2090,11 +2090,18 @@ impl SvelpixApp {
         window.focus(&self.preview_focus, cx);
         let heif_layout = self.l10n.t("reason-unsupported-operation");
         let codec_unavailable = self.l10n.t("reason-codec-unavailable");
+        let icon_unshown = self.l10n.t("preview-icon-no-picture");
         let task = cx.spawn(async move |this, cx| {
             let loaded = cx
                 .background_executor()
                 .spawn(async move {
-                    preview::load_pair(&source, &output, &heif_layout, &codec_unavailable)
+                    preview::load_pair(
+                        &source,
+                        &output,
+                        &heif_layout,
+                        &codec_unavailable,
+                        &icon_unshown,
+                    )
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

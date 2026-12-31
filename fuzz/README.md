@@ -18,6 +18,7 @@ needs a nightly toolchain.
 | `avif_alpha` | AVIF container with its alpha item, and both AV1 images when small |
 | `svg` | The SVG guard, optimizer, checker and renderer |
 | `ico` | ICO directory, PNG and bitmap entries, decoded |
+| `icns` | ICNS container, table of contents, PNG entries decoded, location check of copied entries |
 | `tga`, `qoi`, `pnm` | The strict checks and decoder of each source format |
 | `tiff_pages` | Multi-page TIFF parsing, optimization and equality checks |
 

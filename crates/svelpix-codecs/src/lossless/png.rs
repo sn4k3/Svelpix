@@ -566,12 +566,12 @@ pub(super) fn encode_icon(image: &Samples, level: u8, density: [u8; 9]) -> Resul
 }
 
 impl Png<'_> {
-    /// Bounds specific to PNGs embedded in an ICO. Metadata remains opaque
+    /// Bounds specific to PNGs embedded in an icon. Metadata remains opaque
     /// during pixel decoding and recompression.
     pub(super) fn check_icon(self) -> Result<(), Error> {
         for (index, chunk) in self.chunks().enumerate() {
             if index >= 2048 {
-                return Err(Error::Resource("too many chunks in an ICO PNG entry"));
+                return Err(Error::Resource("too many chunks in an icon PNG entry"));
             }
             match &chunk.kind {
                 b"mDCV" | b"cLLI" => return Err(Error::Hdr("PNG HDR metadata")),
@@ -581,7 +581,7 @@ impl Png<'_> {
                 b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" | b"tRNS" | b"bKGD" | b"hIST" | b"sBIT" => {}
                 kind if !carried(kind) => {
                     return Err(Error::Auxiliary(
-                        "unrecognized ICO PNG chunk unsafe to copy",
+                        "unrecognized icon PNG chunk unsafe to copy",
                     ));
                 }
                 _ => {}
@@ -604,7 +604,7 @@ impl Png<'_> {
         {
             metadata_chunks += 1;
             if metadata_chunks > 16 || chunk.raw.len() as u64 > LIMIT {
-                return Err(Error::Resource("ICO location metadata exceeds limits"));
+                return Err(Error::Resource("icon location metadata exceeds limits"));
             }
         }
         edit_metadata(

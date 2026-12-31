@@ -108,12 +108,12 @@ fn remove_with_policy(
         ),
         ImageFormat::Svg => formats::svg::remove_location(data, &mut edit),
         ImageFormat::Ico => formats::ico::remove_location(data, &mut edit),
+        ImageFormat::Icns => formats::icns::remove_location(data, &mut edit),
         // These have no metadata; an unknown format is refused by inspection.
         ImageFormat::Bmp
         | ImageFormat::Tga
         | ImageFormat::Qoi
         | ImageFormat::Pnm
-        | ImageFormat::Icns
         | ImageFormat::Unknown => Ok(None),
     }
 }

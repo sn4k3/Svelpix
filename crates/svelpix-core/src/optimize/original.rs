@@ -10,9 +10,9 @@ use crate::policy::{CustomProfile, MinSavings};
 use crate::{OptimizationPolicy, Profile, ReasonCode, location, prepare, validate};
 use svelpix_container::jpeg::{JpegInventory, SegmentKind};
 
-/// Formats whose optimized copies can have lost quality. PNG, GIF, TIFF and
-/// ICO copies hold exactly the pixels of their original; SVG copies may have
-/// rounded numbers.
+/// Formats whose optimized copies can have lost quality. PNG, GIF, TIFF, ICO
+/// and ICNS copies hold exactly the pixels of their original; SVG copies may
+/// have rounded numbers.
 fn can_lose_quality(format: ImageFormat) -> bool {
     matches!(
         format,

@@ -539,6 +539,11 @@ pub(crate) fn checks(
         push_savings(policy, out, &mut checks);
         return checks;
     }
+    if format == ImageFormat::Icns {
+        formats::icns::checks(original, candidate, policy, out, &mut checks, cancel);
+        push_savings(policy, out, &mut checks);
+        return checks;
+    }
     // Like JPEG's COM marker, one added optimization comment is allowed.
     let prefix = optimization_comment_prefix();
     let compare = || match (

@@ -9,10 +9,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Optimizing macOS icons.** The app, command line, MCP server, watched folders
+  and Explorer menu now take `.icns` files. The PNG pictures inside are
+  recompressed without changing a pixel; JPEG 2000 and older pictures, names and
+  variants are copied byte for byte, and a table of contents is updated to
+  match. An icon with a location in a part that is only copied is skipped when
+  **Remove location** is on. Replacing the icon inside a signed `.app` bundle
+  breaks the app's signature, so optimize icons before the app is signed. `.icns`
+  files cannot be converted or resized.
 - **macOS icons.** **Convert** and `export --format icns` create `.icns` files
   from a picture or an SVG, with the sizes 16 to 1024 pixels and the entries for
   Retina screens. An SVG with no size set is drawn at 1024 pixels for its icon.
-  Existing `.icns` files are still skipped.
+  Existing `.icns` files can be optimized too.
 - **Watched folder formats.** Choose which image formats each folder processes.
   Files of an unticked format are left alone and stay out of history. Settings
   can still turn a format off across the app; watched folders no longer list

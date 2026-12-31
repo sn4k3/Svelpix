@@ -107,7 +107,8 @@ ICO is a target that holds several sizes of one picture, each no larger than
 the source ([ADR 0022](0022-ico.md)). It is not tried by `auto` or compared
 with other formats, and an ICO source is not converted
 (`MULTIPLE_IMAGES_UNSUPPORTED`). ICNS is the same kind of target for macOS,
-and is never a source ([ADR 0023](0023-icns.md)). Multi-page TIFF sources are refused, so no
+and is never a source either ([ADR 0023](0023-icns.md),
+[0025](0025-icns-optimize.md)). Multi-page TIFF sources are refused, so no
 page is dropped ([ADR 0024](0024-multipage-tiff.md)).
 
 Targets carry ICC, EXIF and XMP in their native metadata structures. For

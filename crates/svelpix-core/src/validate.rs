@@ -150,6 +150,7 @@ pub(crate) fn validate_with_source_size(
             | crate::ImageFormat::Jxl
             | crate::ImageFormat::Svg
             | crate::ImageFormat::Ico
+            | crate::ImageFormat::Icns
     );
     let threshold = if lossless_format {
         None

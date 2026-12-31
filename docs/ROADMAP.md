@@ -52,10 +52,10 @@ Last updated: 2026-12-28.
 
 ## Built, not yet released
 
-AVIF with transparency, SVG and SVGZ, ICO, TGA, QOI and Netpbm sources and
+AVIF with transparency, SVG and SVGZ, ICO, ICNS, TGA, QOI and Netpbm sources and
 multi-page TIFF optimization ([compatibility](COMPATIBILITY.md#formats-and-operations),
 ADRs [0020](adr/0020-avif-alpha.md), [0021](adr/0021-svg.md),
-[0022](adr/0022-ico.md), [0024](adr/0024-multipage-tiff.md)). Covered by
+[0022](adr/0022-ico.md), [0024](adr/0024-multipage-tiff.md), [0025](adr/0025-icns-optimize.md)). Covered by
 automated tests on generated files and short fuzz runs ([FUZZING](FUZZING.md)).
 Still open:
 

@@ -60,12 +60,14 @@ fn load_one(
     path: &Path,
     heif_layout: &str,
     codec_unavailable: &str,
+    icon_unshown: &str,
 ) -> Result<Arc<PreviewImage>, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;
     load_bytes(
         &data,
         heif_layout,
         codec_unavailable,
+        icon_unshown,
         &AtomicBool::new(false),
     )
 }
@@ -74,6 +76,7 @@ pub fn load_bytes(
     data: &[u8],
     heif_layout: &str,
     codec_unavailable: &str,
+    icon_unshown: &str,
     cancel: &AtomicBool,
 ) -> Result<Arc<PreviewImage>, String> {
     if cancel.load(Ordering::Relaxed) {
@@ -153,13 +156,22 @@ pub fn load_bytes(
         info.format,
         ImageFormat::Svg
             | ImageFormat::Ico
+            | ImageFormat::Icns
             | ImageFormat::Tga
             | ImageFormat::Qoi
             | ImageFormat::Pnm
     ) {
         // Always rendered by the engine: GPUI never gets the file itself.
-        let source = svelpix_core::formats::preview(info.format, data, &limits, cancel)
-            .map_err(|(_, detail)| detail)?;
+        let source = svelpix_core::formats::preview(info.format, data, &limits, cancel).map_err(
+            |(reason, detail)| {
+                // An icon that reads well can still hold nothing to show.
+                if info.format == ImageFormat::Icns && reason == ReasonCode::UnsupportedOperation {
+                    icon_unshown.to_owned()
+                } else {
+                    detail
+                }
+            },
+        )?;
         let image = sdr_rgba(&source.samples, source.icc.as_deref())?;
         let mut image = image::DynamicImage::ImageRgba8(image);
         if let Some(orientation) = source
@@ -366,8 +378,9 @@ pub fn thumbnail(
     path: &Path,
     heif_layout: &str,
     codec_unavailable: &str,
+    icon_unshown: &str,
 ) -> Result<Arc<RenderImage>, String> {
-    let image = load_one(path, heif_layout, codec_unavailable)
+    let image = load_one(path, heif_layout, codec_unavailable, icon_unshown)
         .or_else(|error| any_picture(path).map(Arc::new).ok_or(error))?;
     let longest = image.width.max(image.height);
     if longest <= THUMBNAIL {
@@ -440,34 +453,11 @@ pub fn load_pair(
     output: &Path,
     heif_layout: &str,
     codec_unavailable: &str,
+    icon_unshown: &str,
 ) -> Result<(Arc<PreviewImage>, Arc<PreviewImage>), String> {
-    let before = load_one(source, heif_layout, codec_unavailable)?;
-    let after = match new_icns(output)? {
-        Some(icon) => icon,
-        None => load_one(output, heif_layout, codec_unavailable)?,
-    };
+    let before = load_one(source, heif_layout, codec_unavailable, icon_unshown)?;
+    let after = load_one(output, heif_layout, codec_unavailable, icon_unshown)?;
     Ok((before, after))
-}
-
-/// The largest picture of a new macOS icon. Only a copy is read this way: an
-/// `.icns` source is not a supported file.
-fn new_icns(output: &Path) -> Result<Option<Arc<PreviewImage>>, String> {
-    if !output
-        .extension()
-        .is_some_and(|extension| extension.eq_ignore_ascii_case("icns"))
-    {
-        return Ok(None);
-    }
-    let data = std::fs::read(output).map_err(|e| e.to_string())?;
-    let source = svelpix_core::formats::preview(
-        ImageFormat::Icns,
-        &data,
-        &ResourceLimits::default(),
-        &AtomicBool::new(false),
-    )
-    .map_err(|(_, detail)| detail)?;
-    let image = sdr_rgba(&source.samples, None)?;
-    Ok(Some(Arc::new(prepare_rgba(image))))
 }
 
 /// 8-bit sRGB pixels of `samples`, read with `icc` when the engine can use it.
@@ -656,7 +646,7 @@ mod tests {
         let folder = tempfile::tempdir().expect("folder");
         let path = folder.path().join("refused.tif");
         std::fs::write(&path, &tiff).expect("write");
-        assert!(thumbnail(&path, "layout", "codec").is_err());
+        assert!(thumbnail(&path, "layout", "codec", "icon").is_err());
     }
 
     #[test]
@@ -786,7 +776,7 @@ mod tests {
         );
         let output = dir.path().join("text.jxl");
         std::fs::write(&output, &copy.bytes).expect("write");
-        let (before, after) = load_pair(&path, &output, "", "").expect("preview");
+        let (before, after) = load_pair(&path, &output, "", "", "").expect("preview");
         assert_eq!((before.width, before.height), (after.width, after.height));
         let pixels =
             |image: &PreviewImage| image.tiles[0].full.as_bytes(0).expect("pixels").to_vec();
@@ -812,7 +802,7 @@ mod tests {
         let marked = inspect(&copy.bytes, &ResourceLimits::default());
         assert_eq!(marked.capability.reason, Some(ReasonCode::AlreadyOptimized));
         std::fs::write(&path, &copy.bytes).expect("write");
-        let shown = load_one(&path, "", "").expect("preview");
+        let shown = load_one(&path, "", "", "").expect("preview");
         assert_eq!((shown.width, shown.height), (300, 200));
     }
 
@@ -854,8 +844,8 @@ mod tests {
         };
         let png_path = dir.path().join("converted.png");
         std::fs::write(&png_path, apng.bytes).expect("write APNG copy");
-        let png = load_one(&png_path, "", "").expect("APNG preview");
-        let (before, after) = load_pair(&before, &after, "", "").expect("preview");
+        let png = load_one(&png_path, "", "", "").expect("APNG preview");
+        let (before, after) = load_pair(&before, &after, "", "", "").expect("preview");
         for preview in [before, after, png] {
             assert_eq!((preview.width, preview.height), (40, 40));
             let pixels = preview.tiles[0].full.as_bytes(0).expect("pixels");
@@ -884,11 +874,11 @@ mod tests {
         icon.extend(&entry);
         let path = dir.path().join("icon.ico");
         std::fs::write(&path, &icon).expect("write");
-        assert!(thumbnail(&path, "", "").is_ok());
+        assert!(thumbnail(&path, "", "", "").is_ok());
         // Data after the last entry: the engine refuses the file.
         icon.extend(b"hidden");
         std::fs::write(&path, &icon).expect("write");
-        assert!(thumbnail(&path, "", "").is_err());
+        assert!(thumbnail(&path, "", "", "").is_err());
     }
 
     #[test]
@@ -900,7 +890,7 @@ mod tests {
             image::Rgb(if x < 1300 { [255, 0, 0] } else { [0, 0, 255] })
         });
         picture.save(&path).expect("save");
-        let small = thumbnail(&path, "", "").expect("thumbnail");
+        let small = thumbnail(&path, "", "", "").expect("thumbnail");
         let size = small.size(0);
         assert_eq!((u32::from(size.width), u32::from(size.height)), (1024, 512));
         let bgra = small.as_bytes(0).expect("pixels").as_chunks::<4>().0;
@@ -914,9 +904,9 @@ mod tests {
 
         // Smaller pictures keep their size.
         image::RgbImage::new(30, 20).save(&path).expect("save");
-        let size = thumbnail(&path, "", "").expect("thumbnail").size(0);
+        let size = thumbnail(&path, "", "", "").expect("thumbnail").size(0);
         assert_eq!((u32::from(size.width), u32::from(size.height)), (30, 20));
         std::fs::write(&path, b"not an image").expect("write");
-        assert!(thumbnail(&path, "", "").is_err());
+        assert!(thumbnail(&path, "", "", "").is_err());
     }
 }

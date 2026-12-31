@@ -101,6 +101,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "icns"
+path = "fuzz_targets/icns.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "tga"
 path = "fuzz_targets/tga.rs"
 test = false

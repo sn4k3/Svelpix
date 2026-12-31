@@ -149,6 +149,7 @@ pub enum OptionalFormat {
     Bmp,
     Svg,
     Ico,
+    Icns,
     Tga,
     Qoi,
     Pnm,
@@ -169,6 +170,7 @@ fn enabled_formats(disabled: &[OptionalFormat]) -> FormatSet {
             OptionalFormat::Bmp => ImageFormat::Bmp,
             OptionalFormat::Svg => ImageFormat::Svg,
             OptionalFormat::Ico => ImageFormat::Ico,
+            OptionalFormat::Icns => ImageFormat::Icns,
             OptionalFormat::Tga => ImageFormat::Tga,
             OptionalFormat::Qoi => ImageFormat::Qoi,
             OptionalFormat::Pnm => ImageFormat::Pnm,
@@ -1952,7 +1954,7 @@ mod tests {
                 assert!(format.lossless);
             }
             // Added formats are switched on by their own modules.
-            let added = [ImageFormat::Svg, ImageFormat::Ico]
+            let added = [ImageFormat::Svg, ImageFormat::Ico, ImageFormat::Icns]
                 .into_iter()
                 .find(|added| added.id() == format.format);
             let expected = if let Some(added) = added {

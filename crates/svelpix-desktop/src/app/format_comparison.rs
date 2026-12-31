@@ -424,9 +424,10 @@ impl SvelpixApp {
         let path = view.path.clone();
         let heif_layout = self.l10n.t("reason-unsupported-operation");
         let codec_unavailable = self.l10n.t("reason-codec-unavailable");
-        let decoded = cx
-            .background_executor()
-            .spawn(async move { preview::thumbnail(&path, &heif_layout, &codec_unavailable) });
+        let icon_unshown = self.l10n.t("preview-icon-no-picture");
+        let decoded = cx.background_executor().spawn(async move {
+            preview::thumbnail(&path, &heif_layout, &codec_unavailable, &icon_unshown)
+        });
         let task = cx.spawn(async move |this, cx| {
             let decoded = decoded.await;
             let _ = this.update(cx, |this, cx| {
@@ -650,6 +651,7 @@ impl SvelpixApp {
         let cancel = self.format_comparison.begin(Work::Preview);
         let heif_layout = self.l10n.t("reason-unsupported-operation");
         let codec_unavailable = self.l10n.t("reason-codec-unavailable");
+        let icon_unshown = self.l10n.t("preview-icon-no-picture");
         cx.spawn(async move |this, cx| {
             let stop = cancel.clone();
             let loaded = cx
@@ -665,8 +667,15 @@ impl SvelpixApp {
                         .map(Vec::as_slice)
                         .or_else(|| regenerated.as_ref().map(|copy| copy.bytes.as_slice()))
                         .ok_or(ReasonCode::ReadFailed)?;
-                    let decode =
-                        |bytes| preview::load_bytes(bytes, &heif_layout, &codec_unavailable, &stop);
+                    let decode = |bytes| {
+                        preview::load_bytes(
+                            bytes,
+                            &heif_layout,
+                            &codec_unavailable,
+                            &icon_unshown,
+                            &stop,
+                        )
+                    };
                     let pair = decode(source.bytes())
                         .and_then(|before| decode(bytes).map(|after| (before, after)));
                     Ok((regenerated.as_ref().map(Accepted::new), pair))
@@ -986,8 +995,12 @@ impl SvelpixApp {
             .iter()
             .copied()
             .find(|f| f.image_format() == source.format());
+        // Formats that are no comparison target, like icons, still have a name.
         let format = target.map_or_else(
-            || self.t("reason-unsupported-format"),
+            || match source.format() {
+                svelpix_core::ImageFormat::Unknown => self.t("reason-unsupported-format"),
+                format => format.name().into(),
+            },
             |f| self.format_name(f),
         );
         let original = self.t("compare-original");

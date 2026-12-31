@@ -433,9 +433,15 @@ impl Inspector {
                         };
                         let heif_layout = this.l10n.t("reason-unsupported-operation");
                         let codec_unavailable = this.l10n.t("reason-codec-unavailable");
+                        let icon_unshown = this.l10n.t("preview-icon-no-picture");
                         // Decoding can take longer than reading the facts.
                         Some(cx.background_executor().spawn(async move {
-                            preview::thumbnail(&path, &heif_layout, &codec_unavailable)
+                            preview::thumbnail(
+                                &path,
+                                &heif_layout,
+                                &codec_unavailable,
+                                &icon_unshown,
+                            )
                         }))
                     }
                     Err(error) => {

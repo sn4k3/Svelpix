@@ -332,10 +332,11 @@ fn read(data: &[u8]) -> (ImageFormat, Found) {
         ImageFormat::Jxl => formats::jxl(data, &mut found),
         ImageFormat::Svg => crate::formats::svg::details(data, &mut found),
         ImageFormat::Ico => crate::formats::ico::details(data, &mut found),
+        ImageFormat::Icns => crate::formats::icns::details(data, &mut found),
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             crate::formats::simple::details(format, data, &mut found)
         }
-        ImageFormat::Icns | ImageFormat::Unknown => None,
+        ImageFormat::Unknown => None,
     };
     (format, found)
 }

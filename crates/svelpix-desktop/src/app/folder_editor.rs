@@ -417,7 +417,7 @@ impl SvelpixApp {
             })
             .when(
                 mode == BackupMode::None
-                    && [ImageFormat::Svg, ImageFormat::Ico]
+                    && [ImageFormat::Svg, ImageFormat::Ico, ImageFormat::Icns]
                         .into_iter()
                         .any(|format| {
                             folder.formats.enabled(format) && self.settings.formats.enabled(format)

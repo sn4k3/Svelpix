@@ -1,7 +1,7 @@
 # User guide
 
 Svelpix optimizes and converts JPEG, PNG, GIF, WebP, TIFF, AVIF, JPEG XL, SVG,
-ICO and supported HEIC images on Windows, and converts BMP, TGA, QOI and Netpbm
+ICO, ICNS and supported HEIC images on Windows, and converts BMP, TGA, QOI and Netpbm
 files. The desktop app saves same-format copies by
 default; [Convert](#converting-image-formats) writes them in another format.
 See [format capabilities](COMPATIBILITY.md#format-capabilities) for the formats
@@ -142,7 +142,7 @@ default a verified backup is saved first, in the backup folder configured in
 Optimize. To use a different location for this watched folder, select
 **Back up to a folder** and click **Choose folder…**. The app creates a
 `svelpix-backups` subfolder there. You can send the backup to the trash
-instead, or keep none. If SVG or ICO is selected, the folder warns you that
+instead, or keep none. If SVG, ICO or ICNS is selected, the folder warns you that
 these source files may be rewritten without a backup. Resize,
 largest file size and name apply to copies only. Replaced images are not
 optimized again, and neither are originals you restore from a backup. Copies in
@@ -324,7 +324,7 @@ while you compare.
 
 | Profile | What it does |
 | --- | --- |
-| Lossless | Optimizes eligible JPEG, PNG, GIF, TIFF, ICO, VP8L WebP and lossless JPEG XL without changing pixels, and SVG without changing any value. It skips AVIF, HEIC, WebP without VP8L, and lossy JPEG XL. |
+| Lossless | Optimizes eligible JPEG, PNG, GIF, TIFF, ICO, ICNS, VP8L WebP and lossless JPEG XL without changing pixels, and SVG without changing any value. It skips AVIF, HEIC, WebP without VP8L, and lossy JPEG XL. |
 | Maximum Quality | Keeps only results that are visually indistinguishable in normal viewing (SSIMULACRA2 ≥ 95). |
 | Balanced | High fidelity with practical savings (≥ 90). Recommended. |
 | High Compression | Noticeably smaller files that still look close to the original (≥ 85). |
@@ -628,8 +628,14 @@ be converted to another format.
 **ICNS** copies are icons for macOS apps and folders. They hold the sizes 16,
 32, 64, 128, 256, 512 and 1024 that the picture is large enough for, with the
 entries for Retina screens, and follow the same rules as ICO. Use a picture of
-at least 1024 pixels, or an SVG, to get every size. `.icns` files that already
-exist are skipped.
+at least 1024 pixels, or an SVG, to get every size. Icons cannot be converted to
+another format.
+
+`.icns` files that already exist are optimized without changing a pixel: their
+PNG pictures are compressed again, and JPEG 2000 and older pictures are copied
+as they are, so an icon made only of those is left alone. Replacing the icon
+inside a signed `.app` bundle breaks the app's signature: optimize the icon in
+the project that builds the app, before it is signed.
 
 **AVIF** copies keep transparency exactly when it is made of 8-bit values, up to
 35.6 megapixels. A transparent copy can be larger than the PNG it came from.

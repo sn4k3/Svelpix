@@ -42,9 +42,8 @@ pub struct Preview {
     pub orientation: Option<u16>,
 }
 
-/// Decode an SVG, ICO, TGA, QOI or PNM source, or a new ICNS icon, for display.
-/// The error text is
-/// shown in place of the picture.
+/// Decode an SVG, ICO, ICNS, TGA, QOI or PNM source for display. The error
+/// text is shown in place of the picture.
 pub fn preview(
     format: ImageFormat,
     data: &[u8],

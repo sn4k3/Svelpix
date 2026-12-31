@@ -67,7 +67,7 @@ including the marker inventory summary and `capability`) or `error`.
 | `--strip-location` | Remove only where the photo was taken: EXIF GPS, the coordinate and place fields of XMP and IPTC, and the location of a Motion Photo's video. Other metadata is kept. A file whose location cannot be removed is skipped. Captions, keywords and maker notes are not interpreted. |
 | `--max-size <SIZE>` | Largest copy to write, such as `500KB`, `2MB`, `1.5MiB` or a number of bytes (KB and MB are decimal). A copy that is still larger is encoded at a lower quality until it fits, below the profile's score if necessary but never under 50. Its dimensions stay the same. A file that cannot fit is skipped with `SIZE_LIMIT_NOT_MET`. Applies to every profile, so a `lossless` run can write a lossy copy. Conflicts with `--replace`. |
 | `--name <PATTERN>` | Suffix for the copies, such as `--name -web`, or their whole name when it has `{name}` or `{phone_name}`, such as `--name "{date}_{name}"`. Both can use `{date}`, `{time}`, `{year}`, `{month}`, `{day}`, `{hour}`, `{minute}`, `{second}`, `{width}`, `{height}`, `{size}`, `{folder}`, `{profile}`, `{quality}`, `{score}`, `{format}`, `{original_format}`, `{camera}`, `{lens}`, `{iso}`, `{aperture}` and `{focal}` ([meanings](USER_GUIDE.md#naming-copies)). The extension is added; folders are not allowed. Conflicts with `--replace`. |
-| `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, `bmp`, `svg`, `ico`, `tga`, `qoi` or `pnm`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
+| `--disable-format <FORMAT>` | Skip sources with the specified format before checking the container or codec support. All switches default to on. Repeat with any of `jpeg`, `png`, `webp`, `avif`, `heif`, `jxl`, `tiff`, `gif`, `bmp`, `svg`, `ico`, `icns`, `tga`, `qoi` or `pnm`. Also available on `inspect`, `watch`, `validate`, `export`, and `benchmark`. |
 | `--no-comment` | Leave out the "Optimized by" comment (application, version and profile) that JPEG, PNG and GIF89a copies otherwise carry. |
 | `--include-externally-optimized` | JPEG only. Also process photos that another optimizer marked with its signature comment (`Optimized by JPEGmini`, `Compressed by jpeg-recompress`). By default they are skipped with `OPTIMIZED_BY_OTHER_TOOL`. |
 | `--reoptimize-copies` | Reprocess copies already made by Svelpix when the profile compresses more, HDR or metadata can be removed, or the resize rules change their dimensions. Starts from the original when it is still next to the copy or where the history recorded it. Off by default. |
@@ -102,10 +102,10 @@ Saved 33.0 KiB of 68.2 KiB (48.4%).
 
 Folders are scanned for image extensions (`jpg`, `jpeg`, `jpe`, `jfif`, `png`, `apng`,
 `webp`, `avif`, `heic`, `heif`, `jxl`, `tif`, `tiff`, `gif`, `dng`, `bmp`, `dib`,
-`svg`, `svgz`, `ico`, `tga`, `qoi`, `ppm`, `pgm`, `pbm`, `pnm`, `pam`).
+`svg`, `svgz`, `ico`, `icns`, `tga`, `qoi`, `ppm`, `pgm`, `pbm`, `pnm`, `pam`).
 The file content determines the format. TGA, QOI and Netpbm inputs are
 converted only; optimization skips them with `UNSUPPORTED_FORMAT`. SVG, SVGZ,
-ICO and multi-page TIFF are optimized
+ICO, ICNS and multi-page TIFF are optimized
 ([what each keeps](COMPATIBILITY.md#formats-and-operations)). BMP inputs can be inspected and converted. Optimization skips them with `UNSUPPORTED_FORMAT`. PNG, APNG, supported GIF, TIFF and VP8L WebP
 produce lossless copies with the source extension. VP8 WebP uses the profile's
 JPEG score threshold and search budget with exact alpha. Supported static AVIF

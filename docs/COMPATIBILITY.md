@@ -51,7 +51,7 @@ ships yet.
 | Other JPEG XL layouts | Detected | Skipped | JPEG reconstruction, animation, HDR, preview frames, patches, layered frames, unsupported extra channels, floating-point samples, and codestream orientation or intrinsic size are refused. Unknown boxes are skipped. |
 | SVG and SVGZ (`.svg`, `.svgz`; found by content) | Yes | Yes: see [SVG](#svg) | Up to 16 MiB (64 MiB inflated), UTF-8. |
 | ICO (`.ico`) | Yes | Lossless in every profile: see [ICO](#ico) | Converting from an icon is refused with `MULTIPLE_IMAGES_UNSUPPORTED`. Cursors are not recognized. |
-| ICNS (`.icns`) | No | Conversion target only: see [ICNS](#icns) | An existing file is skipped with `UNSUPPORTED_FORMAT`. |
+| ICNS (`.icns`) | Yes | Lossless in every profile: see [ICNS](#icns) | Converting from an icon is refused with `MULTIPLE_IMAGES_UNSUPPORTED`. |
 | TGA (`.tga`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Colour-mapped, true-colour and grayscale, raw or run-length, 8 to 32 bits, all four origins. TGA has no signature, so a file needs a TGA 2.0 footer or a header consistent with its length. Skipped: premultiplied or ambiguous alpha, a developer area, a declared gamma and data after the picture. The image ID and the extension area's text (author, comments, dates) are not carried into copies. |
 | QOI (`.qoi`) | Yes | Conversion only | Skipped: the all-channels-linear colour space (`UNSUPPORTED_OPERATION`), which Pillow declares unless told otherwise, a wrong end marker and data after it. |
 | Netpbm (`.ppm`, `.pgm`, `.pbm`, `.pnm`, `.pam`) | Yes | Conversion only | `P1` to `P7` with a largest value of 1, 255 or 65535 (others: `UNSUPPORTED_OPERATION`). PFM is not recognized. A file holding several images is skipped with `MULTIPLE_IMAGES_UNSUPPORTED`. Comments are not carried into copies. |
@@ -109,6 +109,7 @@ system codec.
 | <a name="format-heic"></a>HEIC | | Yes | System codecs: Microsoft’s HEIF and HEVC Store codecs on Windows, ImageIO on macOS, libheif on Linux. Supported stills and tile grids. |
 | <a name="format-svg"></a>SVG | Exact numbers | Rounded numbers where safe | Editor leftovers, comments, white space and number spelling. |
 | <a name="format-ico"></a>ICO | Yes | | The pictures inside the icon. |
+| <a name="format-icns"></a>ICNS | Yes | | The PNG pictures inside a macOS icon. |
 
 See the detailed rows above for variant handling, metadata guarantees and
 skip reasons. Format settings affect the encoder only. Preservation, quality
@@ -211,8 +212,25 @@ unknown PNG chunks.
 
 ## ICNS
 
-A macOS icon is created from a picture or an SVG; existing `.icns` files are not
-read. It holds the sizes 16, 32, 64, 128, 256, 512 and 1024 pixels that are not
+**Optimizing** is lossless in every profile. PNG pictures are recompressed
+without changing their colour type, depth or chunks. Every other entry is copied
+byte for byte: JPEG 2000 pictures (which are not decoded), the old RGB, ARGB,
+mask and 1-bit pictures, names, the property list, the dark and selected
+variants and unknown types. Entries keep their order, and a table of contents,
+when there is one, is updated to match. Up to 256 entries and 32 MiB, PNG
+pictures up to 1024 pixels a side and 8 million pixels in total.
+
+Skipped: lengths that do not add up, data after the end of the file, a table of
+contents that lists other entries, PNG pictures that are damaged, animated, HDR
+or hold unknown chunks, and, with **Remove location** on, a location or
+unreadable metadata in a part that is only copied. **Remove metadata** acts on
+the PNG pictures only. The preview shows the largest PNG picture; an icon
+without one has no preview.
+
+Replacing the icon inside a signed `.app` bundle breaks the app's signature.
+Optimize icons before the app is signed.
+
+A macOS icon is **created** from a picture or an SVG. It holds the sizes 16, 32, 64, 128, 256, 512 and 1024 pixels that are not
 larger than the picture's long side, with the entries for Retina screens, so a
 picture is never enlarged and one smaller than 16 pixels is skipped. A picture
 that is not square is centred on a transparent square. The 16 and 32 pixel
@@ -243,7 +261,7 @@ planes are resampled in their coded YCbCr values.
 | JPEG XL | Lossless sources stay exact at their depth; lossy ones meet the SSIMULACRA2 target. Boxes are kept. |
 | HEIC | The system codec encodes the copy; the colour property, rotation, mirroring and EXIF/XMP are kept. Thumbnails and gain maps are left out. Images with clap or pasp are skipped. |
 
-SVG and ICO files are not resized in their own format, and neither are
+SVG, ICO and ICNS files are not resized in their own format, and neither are
 multi-page TIFF files. Convert an SVG at the size you want instead; with no size
 set, an SVG converted to ICO is drawn at 256 pixels on its long edge and one
 converted to ICNS at 1024.
@@ -328,6 +346,7 @@ metadata cannot be read reliably is skipped, not passed through.
   photos.
 - Copies named with placeholders are not recognized by their name when a folder is
   scanned again, unlike copies with a plain suffix.
+- Optimized macOS icons were decoded by other programs, not opened on a Mac.
 - The SVG, ICO, TGA, QOI, Netpbm, multi-page TIFF and AVIF transparency paths
   were tested with files made by the tests and tools, not with files from
   scanners, cameras or a range of drawing programs.

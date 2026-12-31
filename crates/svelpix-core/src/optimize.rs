@@ -693,6 +693,9 @@ fn optimize_source(
         crate::ImageFormat::Ico => {
             crate::formats::ico::optimize(data, policy, cancel, &inspection, copy)
         }
+        crate::ImageFormat::Icns => {
+            crate::formats::icns::optimize(data, policy, cancel, &inspection, copy)
+        }
         _ => skip(
             inspection
                 .capability

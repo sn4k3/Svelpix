@@ -1,4 +1,4 @@
-//! macOS icons. The files are read here by a reader of their own, so a mistake
+//! New macOS icons. The files are read here by a reader of their own, so a mistake
 //! in the writer's coding cannot hide behind the writer's decoder.
 
 use std::sync::atomic::AtomicBool;
@@ -440,26 +440,25 @@ fn metadata_is_removed_only_on_request() {
 }
 
 #[test]
-fn icns_is_a_conversion_target_and_nothing_else() {
+fn a_new_icon_is_already_optimized_and_is_no_conversion_source() {
     let format = ExportFormat::Icns;
     assert!(format.supported() && format.is_icon() && format.always_lossless());
     assert!(format.supports_lossless() && format.supports_alpha());
     assert_eq!((format.id(), format.extension()), ("icns", "icns"));
     assert!(!ExportFormat::Auto.outputs().contains(&format));
-    assert!(!ImageFormat::SWITCHABLE.contains(&ImageFormat::Icns));
+    assert!(ImageFormat::SWITCHABLE.contains(&ImageFormat::Icns));
 
-    // An existing file stays unrecognized: it is not optimized or converted.
     let icon = created(&png_source(64, 64)).bytes;
-    assert_eq!(sniff_format(&icon), ImageFormat::Unknown);
+    assert_eq!(sniff_format(&icon), ImageFormat::Icns);
     let policy = OptimizationPolicy::default();
     assert!(matches!(
         optimize(&icon, &policy, &AtomicBool::new(false)).outcome,
-        OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::UnsupportedFormat
+        OptimizeOutcome::Skipped(s) if s.reason == ReasonCode::InsufficientSavings
     ));
     for target in [ExportFormat::Icns, ExportFormat::Png, ExportFormat::Auto] {
         assert_eq!(
             refused(&icon, &ExportOptions::conversion(target), &policy),
-            ReasonCode::UnsupportedFormat,
+            ReasonCode::MultipleImagesUnsupported,
             "{target:?}"
         );
     }

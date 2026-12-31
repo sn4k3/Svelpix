@@ -97,6 +97,7 @@ pub(super) fn source_geometry(
         }
         ImageFormat::Svg => formats::svg::dimensions(data)?,
         ImageFormat::Ico => formats::ico::dimensions(data)?,
+        ImageFormat::Icns => formats::icns::dimensions(data)?,
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::dimensions(format, data)?
         }
@@ -572,7 +573,7 @@ fn export(
                 Ok((bytes, score))
             })?
         }
-        ImageFormat::Svg | ImageFormat::Ico => {
+        ImageFormat::Svg | ImageFormat::Ico | ImageFormat::Icns => {
             return Err((
                 ReasonCode::UnsupportedOperation,
                 format!("{} cannot be resized in its own format", format.name()),

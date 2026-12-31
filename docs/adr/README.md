@@ -26,6 +26,7 @@
 | [0022](0022-ico.md) | Optimize ICO and create Windows icons | Accepted |
 | [0023](0023-icns.md) | Create macOS icons (ICNS) | Accepted |
 | [0024](0024-multipage-tiff.md) | Optimize multi-page TIFF without dropping pages | Accepted |
+| [0025](0025-icns-optimize.md) | Optimize existing macOS icons (ICNS) | Accepted |
 
 Template: context, decision, consequences, and the evidence or verification
 that supports the decision. Supersede an ADR with a new one instead of

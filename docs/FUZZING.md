@@ -5,6 +5,20 @@ what was run and what it found. It is not a claim that the parsers are free of
 defects. Targets and their purpose are listed in
 [fuzz/README.md](../fuzz/README.md).
 
+## Campaign 2026-12-31: ICNS reading
+
+The branch that adds ICNS optimization, in a `rust:1.100.1-trixie` container on
+Docker Desktop with `rustc 1.103.0-nightly (528ecff3e 2026-12-30)`, the same
+limits as below (`-rss_limit_mb=2048 -timeout=30 -max_len=65536`), one worker
+each, at the same time. Seeds were small generated icons and one real icon. No
+crash, timeout or out-of-memory.
+
+| Target | Seconds | Executions | Cov (edges) | Ft (features) | Peak RSS |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `icns` | 1500 | 12,925,507 | 1,838 | 7,087 | 536 MB |
+| `inspect` | 600 | 13,685,864 | 5,115 | 11,995 | 509 MB |
+| `describe` | 600 | 3,897,369 | 5,472 | 13,096 | 537 MB |
+
 ## Campaign 2026-12-31: added formats
 
 A copy of the branch that adds SVG, ICO, TGA, QOI, Netpbm, AVIF transparency

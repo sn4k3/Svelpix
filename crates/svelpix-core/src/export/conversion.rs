@@ -141,7 +141,7 @@ fn convert_any(
     policy: &OptimizationPolicy,
     cancel: &AtomicBool,
 ) -> Result<Exported, Failure> {
-    if inspection.format == ImageFormat::Ico {
+    if matches!(inspection.format, ImageFormat::Ico | ImageFormat::Icns) {
         check_capability(inspection)?;
         return Err((
             R::MultipleImagesUnsupported,
@@ -1360,7 +1360,8 @@ fn decode_source(
             formats::simple::decode_source(format, data, strip, budget, cancel)?
         }
         // Written, never read: the sniffer does not name it.
-        ImageFormat::Icns | ImageFormat::Unknown => {
+        ImageFormat::Icns => formats::icns::decode_source(data, strip, budget, cancel)?,
+        ImageFormat::Unknown => {
             return Err((R::UnsupportedFormat, format.name().into()));
         }
     };

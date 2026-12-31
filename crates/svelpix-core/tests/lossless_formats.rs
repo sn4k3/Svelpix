@@ -89,7 +89,7 @@ fn disabled_jpeg_skips_before_parsing() {
 fn disabled_formats_take_priority_over_support_and_parsing() {
     let mut icon = vec![0, 0, 1, 0, 1, 0];
     icon.extend([0; 16]);
-    let signatures: [&[u8]; 13] = [
+    let signatures: [&[u8]; 14] = [
         b"\x89PNG\r\n\x1a\n",
         b"RIFF\0\0\0\0WEBP",
         b"\0\0\0\0ftypavif",
@@ -100,6 +100,7 @@ fn disabled_formats_take_priority_over_support_and_parsing() {
         b"BM",
         b"<svg/>",
         &icon,
+        b"icns\0\0\0\x08",
         b"\0\0\x02\0\0\0\0\0\0\0\0\0\x01\0\x01\0\x18\0\x01\x02\x03",
         b"qoif",
         b"P6 1 1 255 abc",
