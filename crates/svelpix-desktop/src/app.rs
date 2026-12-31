@@ -2980,6 +2980,7 @@ impl SvelpixApp {
                     .child(
                         Button::new("history-clear")
                             .small()
+                            .icon(Symbol::Trash)
                             .disabled(!can_clear)
                             .label(if self.confirm_clear_history {
                                 self.t("action-clear-history-confirm")
