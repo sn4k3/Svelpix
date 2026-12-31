@@ -11,6 +11,7 @@ pub mod jxl;
 pub mod png;
 pub mod pnm;
 pub mod qoi;
+pub mod simple;
 pub mod svg;
 pub mod tga;
 pub mod tiff;
