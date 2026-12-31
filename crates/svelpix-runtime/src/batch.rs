@@ -824,7 +824,12 @@ fn process_inner(
     // Reserve working memory from the header dimensions before decoding.
     let header = copy.inspect();
     let (width, height) = pixel_size(&header);
-    let need = working_memory(&header, data.len() as u64, req.policy.profile, resize);
+    let reserve_for = |header: &Inspection, data: &[u8], again| {
+        header
+            .tiff_document_memory(data)
+            .unwrap_or_else(|| working_memory(header, data.len() as u64, req.policy.profile, again))
+    };
+    let need = reserve_for(&header, &data, resize);
     let need = match req.operation {
         Operation::Export(options) if options.is_conversion() => {
             conversion_memory(&data, &options, &policy, &header).max(need)
@@ -851,10 +856,8 @@ fn process_inner(
     if policy.reoptimize_copies && (resize || over(data.len() as u64) || copy.may_lose_quality()) {
         candidates = originals::candidates(path, &data, &source_hash, req);
     }
-    let memory = |c: &Candidate| {
-        working_memory(&c.inspection, c.data.len() as u64, req.policy.profile, true)
-            .saturating_add(data.len() as u64)
-    };
+    let memory =
+        |c: &Candidate| reserve_for(&c.inspection, &c.data, true).saturating_add(data.len() as u64);
     candidates.retain(|c| pixel_size(&c.inspection) == (width, height) && memory(c) <= total);
     let need = candidates.iter().map(memory).fold(need, u64::max);
     let Some(_reservation) = budget.reserve(need, cancel) else {

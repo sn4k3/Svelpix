@@ -114,6 +114,13 @@ pub fn load_bytes(
         if let Some(detail) = info.capability.detail {
             return Err(detail);
         }
+        use svelpix_codecs::lossless::tiff::TiffDocument;
+        let tiff_document = info.format == ImageFormat::Tiff && TiffDocument::has_pages(data);
+        if tiff_document {
+            TiffDocument::parse(data)
+                .and_then(|document| document.check_preview())
+                .map_err(|error| error.to_string())?;
+        }
         let default_image = if info.format == ImageFormat::Png {
             use svelpix_codecs::lossless::png::{Apng, Png};
             if matches!(
@@ -132,7 +139,11 @@ pub fn load_bytes(
             None
         };
         let data = default_image.as_deref().unwrap_or(data);
-        let format = image::guess_format(data).map_err(|error| error.to_string())?;
+        let format = if tiff_document {
+            image::ImageFormat::Tiff
+        } else {
+            image::guess_format(data).map_err(|error| error.to_string())?
+        };
         let rgba = image::load_from_memory_with_format(data, format)
             .map_err(|error| error.to_string())?
             .into_rgba8();

@@ -277,6 +277,7 @@ fn raster_metadata_removable(raster: &lossless::Raster<'_>) -> bool {
                 })
         }
         Raster::Tiff(tiff) => tiff.has_removable_metadata(),
+        Raster::TiffPages(tiff) => tiff.has_removable_metadata(),
         _ => false,
     }
 }

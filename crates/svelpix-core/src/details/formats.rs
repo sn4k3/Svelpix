@@ -1,7 +1,7 @@
 //! Lenient header readers for every format but JPEG. Each one returns `None`
 //! where the file stops making sense; what it found before that stays.
 
-use svelpix_codecs::lossless::{gif, jxl};
+use svelpix_codecs::lossless::{gif, jxl, tiff::TiffDocument};
 
 use super::{
     Found, MAX_METADATA, MAX_METADATA_ITEMS, Text, Value, array, be16, be32, clean, density, exif,
@@ -445,6 +445,26 @@ pub fn bmp(data: &[u8], found: &mut Found) -> Option<()> {
 }
 
 pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
+    let document = TiffDocument::has_pages(data)
+        .then(|| TiffDocument::parse(data).ok())
+        .flatten();
+    if let Some(document) = &document {
+        found.image.push(row(
+            "inspect-pages",
+            number(document.page_info().len() as u32),
+        ));
+        found.size = document.page_info().next().map(|(size, _)| size);
+        for (index, (_, method)) in document.page_info().enumerate() {
+            let method = match exif::compression(method) {
+                Some("Uncompressed") => key("inspect-uncompressed"),
+                Some(name) => raw(name),
+                None => number(method),
+            };
+            found
+                .compression
+                .push(named((index + 1).to_string(), method));
+        }
+    }
     let Some((tiff, first)) = exif::Tiff::new(data) else {
         found
             .compression
@@ -539,7 +559,7 @@ pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
         );
         next = following;
     }
-    if seen.len() > 1 {
+    if document.is_none() && seen.len() > 1 {
         found
             .image
             .push(row("inspect-pages", number(seen.len() as u32)));
