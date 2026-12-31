@@ -70,6 +70,7 @@ settings-format-bmp = BMP
 settings-format-bmp-hint = 変換専用です。「{ nav-convert }」で BMP ファイルを他の形式に変換できます。「{ nav-queue }」ではスキップされます。
 settings-format-svg = SVG
 settings-format-svg-hint = SVG と SVGZ を見た目を変えずに最適化します。可逆以外のプロファイルでは数値を丸めることがあります。「{ nav-convert }」で他の形式に変換できます。スクリプトを含むファイルはスキップします。
+settings-format-icns = ICNS
 settings-format-ico = ICO
 settings-format-ico-hint = 可逆圧縮。アイコン内の画像を最適化し、すべてのサイズを保持します。「{ nav-convert }」で他の画像からアイコンを作成できます。カーソル ファイルには対応していません。
 settings-format-tga = TGA

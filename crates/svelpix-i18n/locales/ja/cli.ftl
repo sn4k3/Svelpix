@@ -131,8 +131,8 @@ cli-help-export = サイズ変更または形式変換したコピーを別の�
 cli-help-export-arg-paths = ファイルまたはフォルダー。
 cli-help-export-arg-output = 出力フォルダー（必須）。相対的なフォルダー構成は保持されます。
 cli-help-export-arg-preset = 書き出しプリセット: web（2560 px）、email（1600 px）、original-size、custom。
-cli-help-export-arg-format = JPEG、PNG、WebP、AVIF、JPEG XL、HEIC、GIF、TIFF、BMP、ICO のいずれかに変換します。auto は TIFF、BMP、ICO を除く形式から最小のコピーを保存します。省略すると元の形式を保持します。SVG ファイルは指定したサイズで描画され、元の文書より大きくなることがあります。サイズの指定がない場合、アイコンは長辺 256 ピクセルで描画します。
-cli-help-export-arg-lossless = 可逆変換を行います。PNG、WebP、JPEG XL、TIFF、BMP、ICO で利用できます。静止画の auto では PNG、WebP、JPEG XL のみを試します。ピクセルを保持できる場合はアニメーション GIF にも変換できます。
+cli-help-export-arg-format = JPEG、PNG、WebP、AVIF、JPEG XL、HEIC、GIF、TIFF、BMP、ICO、ICNS のいずれかに変換します。auto は TIFF、BMP、ICO、ICNS を除く形式から最小のコピーを保存します。省略すると元の形式を保持します。SVG ファイルは指定したサイズで描画され、元の文書より大きくなることがあります。サイズの指定がない場合、Windows アイコンは長辺 256 ピクセル、macOS アイコンは 1024 ピクセルで描画します。
+cli-help-export-arg-lossless = 可逆変換を行います。PNG、WebP、JPEG XL、TIFF、BMP、ICO、ICNS で利用できます。静止画の auto では PNG、WebP、JPEG XL のみを試します。ピクセルを保持できる場合はアニメーション GIF にも変換できます。
 cli-help-export-arg-max_width = 最大幅（ピクセル、0 = 無制限）。拡大はしません。
 cli-help-export-arg-max_height = 最大高さ（ピクセル、0 = 無制限）。拡大はしません。
 cli-help-export-arg-min_score = 縮小後の画像に対するエンコードの最小 SSIMULACRA2 スコア（50–100）。

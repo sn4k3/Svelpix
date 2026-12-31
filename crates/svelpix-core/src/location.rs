@@ -113,6 +113,7 @@ fn remove_with_policy(
         | ImageFormat::Tga
         | ImageFormat::Qoi
         | ImageFormat::Pnm
+        | ImageFormat::Icns
         | ImageFormat::Unknown => Ok(None),
     }
 }

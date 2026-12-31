@@ -354,7 +354,7 @@ update-error-elevation = São necessários direitos de administrador e não há 
 update-error-install = A instalação falhou ({ $detail }). A versão atual não foi alterada.
 profile-formats =
     A qualidade e a busca adaptativa se aplicam a AVIF, HEIC, JPEG, JPEG XL com perdas e WebP com perdas.
-    GIF, JPEG XL sem perdas, ICO, PNG, TIFF e WebP sem perdas continuam sem perdas.
+    GIF, JPEG XL sem perdas, ICNS, ICO, PNG, TIFF e WebP sem perdas continuam sem perdas.
     O SVG fica exato com Sem perdas; os outros perfis podem arredondar seus números.
 
 nav-convert = Converter
@@ -389,6 +389,7 @@ convert-target-format-hint =
     BMP: programas antigos do Windows; sem compressão e grande.
     GIF: gráficos simples e animações, até 256 cores.
     HEIC: fotos para dispositivos Apple.
+    ICNS: ícones para apps e pastas no macOS.
     ICO: ícones para programas, sites e atalhos.
     JPEG: fotos que abrem em qualquer lugar.
     JPEG XL: a melhor qualidade para o tamanho; poucos apps abrem ainda.
@@ -402,7 +403,8 @@ convert-png-lossless = O PNG é sempre sem perdas. Animações GIF e WebP são c
 convert-tiff-lossless = O TIFF é sempre sem perdas.
 convert-bmp-lossless = O BMP usa RGB de 8 bits sem compressão e pode manter a transparência.
 convert-ico-hint = Os ícones recebem cada um dos tamanhos 256, 128, 64, 48, 32, 24 e 16 para os quais a imagem é grande o bastante. Uma imagem que não seja quadrada é centralizada em um quadrado transparente. Ative “{ settings-strip-metadata }” para arquivos com EXIF ou XMP.
-convert-svg-hint = Os arquivos SVG são desenhados no tamanho definido pelas configurações de redimensionamento e podem ser ampliados. O texto usa as fontes instaladas neste computador; um arquivo que precise de uma fonte ausente é ignorado. Sem tamanho definido, um ícone é desenhado com 256 pixels no lado maior.
+convert-icns-hint = Os ícones recebem cada um dos tamanhos 16, 32, 64, 128, 256, 512 e 1024 para os quais a imagem é grande o bastante, com as entradas para telas Retina. Uma imagem que não seja quadrada é centralizada em um quadrado transparente. Ative “{ settings-strip-metadata }” para arquivos com EXIF ou XMP.
+convert-svg-hint = Os arquivos SVG são desenhados no tamanho definido pelas configurações de redimensionamento e podem ser ampliados. O texto usa as fontes instaladas neste computador; um arquivo que precise de uma fonte ausente é ignorado. Sem tamanho definido, um ícone do Windows é desenhado com 256 pixels no lado maior e um do macOS com 1024.
 convert-alpha-hint = As imagens com transparência serão ignoradas.
 convert-discard-hdr-hint = Usa a base SDR das fotos Ultra HDR JPEG e Apple HEIF com mapa de ganho compatíveis e descarta o mapa de ganho. Quando desligado, essas fotos são ignoradas.
 convert-replace-transparency-hint = Preenche as áreas transparentes com a cor escolhida, para que a cópia fique totalmente opaca. Quando desligado, a transparência é mantida se o formato de destino a suportar; caso contrário, a imagem é ignorada.
@@ -411,7 +413,7 @@ convert-strip-metadata-hint = Deixa os dados EXIF e XMP (câmera, data e localiz
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = Remove das cópias o local onde as fotos foram tiradas e mantém os demais metadados. Uma foto cuja localização não possa ser removida com segurança é ignorada. Textos como legendas e palavras-chave não são verificados.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Adiciona às cópias JPEG, PNG e GIF um breve comentário indicando que foram convertidas pelo { $app }, com a versão, o formato de destino e o tamanho. Ajuda a identificar cópias convertidas, inclusive em outras ferramentas. O comentário ocupa cerca de 60 bytes. As cópias WebP, AVIF, JPEG XL, HEIC, TIFF, BMP e ICO não o recebem.
+convert-comment-hint = Adiciona às cópias JPEG, PNG e GIF um breve comentário indicando que foram convertidas pelo { $app }, com a versão, o formato de destino e o tamanho. Ajuda a identificar cópias convertidas, inclusive em outras ferramentas. O comentário ocupa cerca de 60 bytes. As cópias WebP, AVIF, JPEG XL, HEIC, TIFF, BMP, ICO e ICNS não o recebem.
 
 statistics-conversions = Conversões
 statistics-conversions-none = Ainda não há conversões de formato.

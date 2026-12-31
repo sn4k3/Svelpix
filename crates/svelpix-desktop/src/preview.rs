@@ -441,10 +441,33 @@ pub fn load_pair(
     heif_layout: &str,
     codec_unavailable: &str,
 ) -> Result<(Arc<PreviewImage>, Arc<PreviewImage>), String> {
-    Ok((
-        load_one(source, heif_layout, codec_unavailable)?,
-        load_one(output, heif_layout, codec_unavailable)?,
-    ))
+    let before = load_one(source, heif_layout, codec_unavailable)?;
+    let after = match new_icns(output)? {
+        Some(icon) => icon,
+        None => load_one(output, heif_layout, codec_unavailable)?,
+    };
+    Ok((before, after))
+}
+
+/// The largest picture of a new macOS icon. Only a copy is read this way: an
+/// `.icns` source is not a supported file.
+fn new_icns(output: &Path) -> Result<Option<Arc<PreviewImage>>, String> {
+    if !output
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("icns"))
+    {
+        return Ok(None);
+    }
+    let data = std::fs::read(output).map_err(|e| e.to_string())?;
+    let source = svelpix_core::formats::preview(
+        ImageFormat::Icns,
+        &data,
+        &ResourceLimits::default(),
+        &AtomicBool::new(false),
+    )
+    .map_err(|(_, detail)| detail)?;
+    let image = sdr_rgba(&source.samples, None)?;
+    Ok(Some(Arc::new(prepare_rgba(image))))
 }
 
 /// 8-bit sRGB pixels of `samples`, read with `icc` when the engine can use it.

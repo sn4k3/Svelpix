@@ -73,8 +73,8 @@ it is under **Show more options** (or hold Shift while right-clicking).
 - **Optimize ›** a profile optimizes the files right away with the settings
   saved in the app: destination, metadata, resizing and so on.
 - **Convert ›** a format **›** a profile converts them right away with the
-  settings of the Convert page. PNG, TIFF, BMP and ICO copies are always lossless,
-  so they offer only that profile.
+  settings of the Convert page. PNG, TIFF, BMP, ICO and ICNS copies are always
+  lossless, so they offer only that profile.
 
 - **Inspect** opens a window with everything the files contain, without
   opening the app ([Inspecting an image](#inspecting-an-image)).
@@ -569,21 +569,21 @@ the target: the quality range it searches, a custom profile's quality or
 range (and its JPEG options for JPEG copies), or identical pixels for
 Lossless. **Lossless**, at the top of both lists, keeps every pixel for
 formats that can be lossless; choosing JPEG, AVIF or HEIC switches it to
-Maximum Quality. Lossless-only targets (PNG, TIFF, BMP, ICO) have no profile to
-choose. Click **Convert** to start.
+Maximum Quality. Lossless-only targets (PNG, TIFF, BMP, ICO, ICNS) have no profile
+to choose. Click **Convert** to start.
 The list explains any skips. **Retry skipped**, beside **Clear list**, moves
 skipped files back to pending so the next Convert batch uses your current
 settings. The app runs one batch at a time.
 
 The [CLI export command](CLI.md#svelpix-export-paths--o-dir-options) and
 [MCP export tool](MCP.md#export_images) also make JPEG, PNG, WebP, AVIF,
-JPEG XL, HEIC, GIF, TIFF, BMP or ICO copies. For example, `svelpix export Trip -o Trip-png --format png`
+JPEG XL, HEIC, GIF, TIFF, BMP, ICO or ICNS copies. For example, `svelpix export Trip -o Trip-png --format png`
 creates PNG copies at the original dimensions. Add resize rules to crop or
 shrink the copies in the same operation. The original files stay unchanged.
 
 **Auto (smallest)**, the first target format, tries compatible formats and
 saves only the smallest copy. It takes longer than a single format. Choose
-TIFF, BMP or ICO directly. Auto skips the source format unless it
+TIFF, BMP, ICO or ICNS directly. Auto skips the source format unless it
 replaces transparency with a background. For lossless still image conversion, Auto
 tries PNG, WebP and JPEG XL. For a lossy source (JPEG, HEIC, AVIF, lossy
 WebP or lossy JPEG XL), Auto tries PNG and GIF only when no other format gave
@@ -613,8 +613,8 @@ Lossy WebP search is limited to 150 million canvas pixels across all
 frames. Animations above a billion canvas pixels are skipped with
 `RESOURCE_LIMIT`.
 
-**SVG** files are drawn at their own size, or at 256 pixels on the long edge
-when they become an icon. A resize preset sets the size to draw at instead, and
+**SVG** files are drawn at their own size. When they become an icon, they are
+drawn at 256 pixels on the long edge for ICO and 1024 for ICNS. A resize preset sets the size to draw at instead, and
 may make the copy larger than the document, so choose it to get sharp large
 pictures. Files with scripts, animation,
 external pictures or fonts that are not installed are skipped. Text is drawn
@@ -624,6 +624,12 @@ with the fonts of this computer. See [SVG](COMPATIBILITY.md#svg).
 is large enough for. A picture that is not square is centred on a transparent
 square. Turn on **Remove metadata** for sources with EXIF or XMP. Icons cannot
 be converted to another format.
+
+**ICNS** copies are icons for macOS apps and folders. They hold the sizes 16,
+32, 64, 128, 256, 512 and 1024 that the picture is large enough for, with the
+entries for Retina screens, and follow the same rules as ICO. Use a picture of
+at least 1024 pixels, or an SVG, to get every size. `.icns` files that already
+exist are skipped.
 
 **AVIF** copies keep transparency exactly when it is made of 8-bit values, up to
 35.6 megapixels. A transparent copy can be larger than the PNG it came from.
@@ -638,7 +644,7 @@ EXIF or XMP, turn on **Remove metadata** to convert it to BMP. TIFF and BMP
 copies omit the export comment. WebP and JPEG XL offer both lossless and quality-scored
 output. JPEG, AVIF and HEIC use the selected SSIMULACRA2 threshold. HEIC
 requires a working system codec and writes 8-bit RGB. PNG, WebP, AVIF, JPEG XL, TIFF,
-BMP and ICO can preserve transparency. To get an opaque copy in any format, enable
+BMP, ICO and ICNS can preserve transparency. To get an opaque copy in any format, enable
 **Replace transparency with a colour** and pick a background. The default
 colour is white. Blending uses linear-light sRGB. With the switch off,
 inputs with unsupported transparency are skipped. A file already in the

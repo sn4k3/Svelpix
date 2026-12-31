@@ -131,8 +131,8 @@ cli-help-export = Salva le copie ridimensionate o convertite in una cartella sep
 cli-help-export-arg-paths = File e/o cartelle.
 cli-help-export-arg-output = Cartella di output (obbligatoria). La struttura relativa delle cartelle viene mantenuta.
 cli-help-export-arg-preset = Preimpostazione di esportazione: web (2560 px), email (1600 px), original-size o custom.
-cli-help-export-arg-format = Converte in JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF, BMP o ICO. Usa auto per tenere la copia più piccola, escludendo TIFF, BMP e ICO. Ometti questa opzione per mantenere il formato di origine. I file SVG vengono disegnati alla dimensione richiesta, che può superare quella del documento. Senza una dimensione impostata, un’icona viene disegnata a 256 pixel sul lato lungo.
-cli-help-export-arg-lossless = Richiede la conversione senza perdita. Disponibile per PNG, WebP, JPEG XL, TIFF, BMP e ICO. Per le immagini statiche, con auto vengono provati solo PNG, WebP e JPEG XL. È disponibile anche il GIF animato se conserva i pixel esatti.
+cli-help-export-arg-format = Converte in JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF, BMP, ICO o ICNS. Usa auto per tenere la copia più piccola, escludendo TIFF, BMP, ICO e ICNS. Ometti questa opzione per mantenere il formato di origine. I file SVG vengono disegnati alla dimensione richiesta, che può superare quella del documento. Senza una dimensione impostata, un’icona di Windows viene disegnata a 256 pixel sul lato lungo e una di macOS a 1024.
+cli-help-export-arg-lossless = Richiede la conversione senza perdita. Disponibile per PNG, WebP, JPEG XL, TIFF, BMP, ICO e ICNS. Per le immagini statiche, con auto vengono provati solo PNG, WebP e JPEG XL. È disponibile anche il GIF animato se conserva i pixel esatti.
 cli-help-export-arg-max_width = Larghezza massima in pixel (0 = illimitata). Non ingrandisce mai.
 cli-help-export-arg-max_height = Altezza massima in pixel (0 = illimitata). Non ingrandisce mai.
 cli-help-export-arg-min_score = Punteggio SSIMULACRA2 minimo della codifica rispetto all’immagine ridimensionata (50–100).

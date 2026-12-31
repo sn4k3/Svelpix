@@ -383,7 +383,8 @@ impl FormatSet {
             F::Tga => Some(&self.tga),
             F::Qoi => Some(&self.qoi),
             F::Pnm => Some(&self.pnm),
-            F::Unknown => None,
+            // Never a source, so it has no switch.
+            F::Icns | F::Unknown => None,
         }
     }
 
@@ -408,7 +409,7 @@ impl FormatSet {
             F::Tga => self.tga = enabled,
             F::Qoi => self.qoi = enabled,
             F::Pnm => self.pnm = enabled,
-            F::Unknown => {}
+            F::Icns | F::Unknown => {}
         }
     }
 }

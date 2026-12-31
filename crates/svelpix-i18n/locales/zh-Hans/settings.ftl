@@ -70,6 +70,7 @@ settings-format-bmp = BMP
 settings-format-bmp-hint = 仅用于转换。“{ nav-convert }”可将 BMP 文件转换为其他格式，“{ nav-queue }”会跳过这些文件。
 settings-format-svg = SVG
 settings-format-svg-hint = 在不产生可见变化的前提下优化 SVG 和 SVGZ；无损以外的配置文件可能会舍入数值。“{ nav-convert }”可将其转换为其他格式。含脚本的文件会跳过。
+settings-format-icns = ICNS
 settings-format-ico = ICO
 settings-format-ico-hint = 无损。优化图标内的图片并保留所有尺寸。“{ nav-convert }”可用其他图像制作图标。不支持光标文件。
 settings-format-tga = TGA

@@ -363,7 +363,7 @@ update-error-elevation = Beheerdersrechten zijn nodig en er is geen wachtwoordve
 update-error-install = De installatie is mislukt ({ $detail }). De huidige versie is niet gewijzigd.
 profile-formats =
     Kwaliteit en adaptief zoeken gelden voor AVIF, HEIC, JPEG, JPEG XL met verlies en WebP met verlies.
-    GIF, verliesvrije JPEG XL, ICO, PNG, TIFF en verliesvrije WebP blijven verliesvrij.
+    GIF, verliesvrije JPEG XL, ICNS, ICO, PNG, TIFF en verliesvrije WebP blijven verliesvrij.
     SVG blijft exact met Verliesvrij; andere profielen kunnen de getallen afronden.
 
 nav-convert = Converteren
@@ -398,6 +398,7 @@ convert-target-format-hint =
     BMP: oude Windows-programma’s; niet gecomprimeerd en groot.
     GIF: eenvoudige afbeeldingen en animaties, tot 256 kleuren.
     HEIC: foto’s voor Apple-apparaten.
+    ICNS: pictogrammen voor apps en mappen in macOS.
     ICO: pictogrammen voor programma’s, websites en snelkoppelingen.
     JPEG: foto’s die overal opengaan.
     JPEG XL: de beste kwaliteit voor de grootte; nog weinig apps openen het.
@@ -411,7 +412,8 @@ convert-png-lossless = PNG is altijd verliesvrij. GIF- en WebP-animaties worden 
 convert-tiff-lossless = TIFF is altijd verliesvrij.
 convert-bmp-lossless = BMP gebruikt ongecomprimeerd 8-bits RGB en kan transparantie behouden.
 convert-ico-hint = Pictogrammen krijgen elk van de groottes 256, 128, 64, 48, 32, 24 en 16 waarvoor de afbeelding groot genoeg is. Een niet-vierkante afbeelding wordt gecentreerd op een transparant vierkant. Schakel ‘{ settings-strip-metadata }’ in voor bestanden met EXIF of XMP.
-convert-svg-hint = SVG-bestanden worden getekend op de grootte die de formaatinstellingen opgeven en mogen worden vergroot. Tekst gebruikt de lettertypen op deze computer; een bestand waarvoor een lettertype ontbreekt, wordt overgeslagen. Zonder opgegeven grootte wordt een pictogram met 256 pixels aan de lange zijde getekend.
+convert-icns-hint = Pictogrammen krijgen elk van de groottes 16, 32, 64, 128, 256, 512 en 1024 waarvoor de afbeelding groot genoeg is, met de vermeldingen voor Retina-schermen. Een niet-vierkante afbeelding wordt gecentreerd op een transparant vierkant. Schakel ‘{ settings-strip-metadata }’ in voor bestanden met EXIF of XMP.
+convert-svg-hint = SVG-bestanden worden getekend op de grootte die de formaatinstellingen opgeven en mogen worden vergroot. Tekst gebruikt de lettertypen op deze computer; een bestand waarvoor een lettertype ontbreekt, wordt overgeslagen. Zonder opgegeven grootte wordt een Windows-pictogram met 256 pixels aan de lange zijde getekend en een macOS-pictogram met 1024.
 convert-alpha-hint = Afbeeldingen met transparantie worden overgeslagen.
 convert-discard-hdr-hint = Gebruikt de SDR-basis van ondersteunde Ultra HDR JPEG- en Apple HEIF-foto's met gain map en laat de gain map weg. Als dit uit staat, worden deze foto's overgeslagen.
 convert-replace-transparency-hint = Vult transparante delen met de gekozen kleur, zodat de kopie volledig dekkend is. Als dit uit staat, blijft de transparantie behouden als het doelformaat die ondersteunt; anders wordt de afbeelding overgeslagen.
@@ -420,7 +422,7 @@ convert-strip-metadata-hint = Laat EXIF en XMP (camera, datum en locatie) weg ui
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = Verwijdert uit de kopieën waar foto’s zijn gemaakt en behoudt de andere metadata. Een foto waarvan de locatie niet veilig kan worden verwijderd, wordt overgeslagen. Teksten zoals bijschriften en trefwoorden worden niet gecontroleerd.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Voegt aan JPEG-, PNG- en GIF-kopieën een korte opmerking toe dat ze met { $app } zijn geconverteerd, met versie, doelformaat en afmetingen. Zo zijn geconverteerde kopieën te herkennen, ook in andere programma’s. De opmerking neemt ongeveer 60 bytes in beslag. WebP-, AVIF-, JPEG XL-, HEIC, TIFF-, BMP- en ICO-kopieën krijgen die niet.
+convert-comment-hint = Voegt aan JPEG-, PNG- en GIF-kopieën een korte opmerking toe dat ze met { $app } zijn geconverteerd, met versie, doelformaat en afmetingen. Zo zijn geconverteerde kopieën te herkennen, ook in andere programma’s. De opmerking neemt ongeveer 60 bytes in beslag. WebP-, AVIF-, JPEG XL-, HEIC, TIFF-, BMP-, ICO- en ICNS-kopieën krijgen die niet.
 
 statistics-conversions = Conversies
 statistics-conversions-none = Nog geen formaatconversies.

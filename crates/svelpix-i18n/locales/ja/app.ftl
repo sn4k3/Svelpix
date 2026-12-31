@@ -331,7 +331,7 @@ update-error-elevation = 管理者権限が必要ですが、パスワードを�
 update-error-install = インストールに失敗しました（{ $detail }）。現在のバージョンは変更されていません。
 profile-formats =
     画質と適応探索は AVIF、HEIC、JPEG、非可逆の JPEG XL、非可逆の WebP に適用されます。
-    GIF、可逆の JPEG XL、ICO、PNG、TIFF、可逆の WebP は可逆のままです。
+    GIF、可逆の JPEG XL、ICNS、ICO、PNG、TIFF、可逆の WebP は可逆のままです。
     SVG は可逆では正確なままで、他のプロファイルでは数値を丸めることがあります。
 
 nav-convert = 変換
@@ -366,6 +366,7 @@ convert-target-format-hint =
     BMP: 古い Windows プログラム向け。非圧縮でサイズが大きい。
     GIF: シンプルな画像やアニメーション。最大 256 色。
     HEIC: Apple デバイス向けの写真。
+    ICNS: macOS のアプリとフォルダー用のアイコン。
     ICO: プログラム、Web サイト、ショートカット用のアイコン。
     JPEG: どこでも開ける写真。
     JPEG XL: サイズあたりの画質が最も高い。対応アプリはまだ少ない。
@@ -379,7 +380,8 @@ convert-png-lossless = PNG は常に可逆圧縮です。GIF や WebP のアニ�
 convert-tiff-lossless = TIFF は常に可逆圧縮です。
 convert-bmp-lossless = BMP は非圧縮の 8 ビット RGB を使用し、透明度を保持できます。
 convert-ico-hint = アイコンには 256、128、64、48、32、24、16 のうち、画像の大きさが足りるサイズが入ります。正方形でない画像は透明な正方形の中央に配置します。EXIF や XMP を含むファイルは「{ settings-strip-metadata }」をオンにしてください。
-convert-svg-hint = SVG ファイルはサイズ変更の設定で決まる大きさで描画され、拡大されることもあります。文字にはこのコンピューターのフォントを使用し、必要なフォントがないファイルはスキップします。サイズの指定がない場合、アイコンは長辺 256 ピクセルで描画します。
+convert-icns-hint = アイコンには 16、32、64、128、256、512、1024 のうち、画像の大きさが足りるサイズが、Retina 画面用の項目とともに入ります。正方形でない画像は透明な正方形の中央に配置します。EXIF や XMP を含むファイルは「{ settings-strip-metadata }」をオンにしてください。
+convert-svg-hint = SVG ファイルはサイズ変更の設定で決まる大きさで描画され、拡大されることもあります。文字にはこのコンピューターのフォントを使用し、必要なフォントがないファイルはスキップします。サイズの指定がない場合、Windows アイコンは長辺 256 ピクセル、macOS アイコンは 1024 ピクセルで描画します。
 convert-alpha-hint = 透過部分のある画像はスキップされます。
 convert-discard-hdr-hint = 対応する Ultra HDR JPEG と Apple HEIF のゲインマップ写真の SDR ベースを使用し、ゲインマップを破棄します。オフの場合、これらの写真はスキップされます。
 convert-replace-transparency-hint = 透明な部分を選んだ色で塗りつぶし、コピーを完全に不透明にします。オフの場合、変換先の形式が対応していれば透明度を保持し、対応していなければ画像をスキップします。
@@ -388,7 +390,7 @@ convert-strip-metadata-hint = EXIF と XMP（カメラ、日付、位置情報�
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = コピーから撮影場所を削除し、その他のメタデータは残します。位置情報を安全に削除できない写真はスキップします。説明文やキーワードなどの文章は確認しません。
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = JPEG、PNG、GIF のコピーに、{ $app } で変換したことを示す短いコメント（バージョン、変換先の形式、サイズ）を追加します。変換したコピーを見分けるのに役立ち、他のツールでも利用できます。コメントは約 60 バイトです。WebP、AVIF、JPEG XL、HEIC、TIFF、BMP、ICO のコピーには追加されません。
+convert-comment-hint = JPEG、PNG、GIF のコピーに、{ $app } で変換したことを示す短いコメント（バージョン、変換先の形式、サイズ）を追加します。変換したコピーを見分けるのに役立ち、他のツールでも利用できます。コメントは約 60 バイトです。WebP、AVIF、JPEG XL、HEIC、TIFF、BMP、ICO、ICNS のコピーには追加されません。
 
 statistics-conversions = 形式変換
 statistics-conversions-none = 形式を変換したファイルはまだありません。

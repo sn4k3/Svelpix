@@ -185,7 +185,7 @@ fn converted() -> Vec<(ImageFormat, Vec<u8>)> {
     ExportFormat::ALL
         .into_iter()
         // Icons are described by their own module and tests.
-        .filter(|f| !matches!(f, ExportFormat::Jpeg | ExportFormat::Ico) && f.supported())
+        .filter(|f| *f != ExportFormat::Jpeg && !f.is_icon() && f.supported())
         .map(|format| {
             if format == ExportFormat::Gif {
                 return (ImageFormat::Gif, gif());
@@ -267,6 +267,7 @@ fn damaged_files_never_panic() {
                 // These have their own modules and tests.
                 ImageFormat::Svg
                 | ImageFormat::Ico
+                | ImageFormat::Icns
                 | ImageFormat::Tga
                 | ImageFormat::Qoi
                 | ImageFormat::Pnm

@@ -276,9 +276,9 @@ invalid-params error. Images are never upscaled.
 [`optimize_images`](#optimize_images). A lossless copy over `max_bytes` is
 skipped with `SIZE_LIMIT_NOT_MET`.
 
-`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp`, `ico` and
-`auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
-image to supported formats other than TIFF, BMP, ICO and its own format and writes only the smallest
+`format` accepts `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp`, `ico`,
+`icns` and `auto`. Check `get_capabilities` for HEIC availability. `auto` converts each
+image to supported formats other than TIFF, BMP, ICO, ICNS and its own format and writes only the smallest
 accepted copy; formats that cannot keep its transparency, metadata or score
 are left out. For still images with `lossless: true`, Auto tries PNG, WebP and JPEG XL.
 The result's validation adds an `auto_format` check listing each format's
@@ -286,14 +286,14 @@ size or skip reason, and `output_format` gives the chosen one. The legacy
 default `jpeg` retains source-format export unless `convert: true` is set.
 Choosing another format enables conversion directly. With no preset or resize
 rules, a conversion keeps the original dimensions. `lossless: true` requires
-exact decoded pixels and is supported for PNG, WebP, JPEG XL, TIFF, BMP and ICO.
-PNG, TIFF, BMP and ICO always use lossless coding. TIFF writes `.tif` copies with 8- or 16-bit
+exact decoded pixels and is supported for PNG, WebP, JPEG XL, TIFF, BMP, ICO and
+ICNS. PNG, TIFF, BMP, ICO and ICNS always use lossless coding. TIFF writes `.tif` copies with 8- or 16-bit
 grayscale or RGB, optional alpha, and supported ICC, EXIF, GPS and XMP.
 BMP writes 8-bit RGB with optional alpha and embeds non-sRGB ICC profiles.
 It rounds 16-bit samples to 8 bits per channel and requires metadata removal
 on inputs with EXIF or XMP.
 JPEG requires opaque pixels; AVIF keeps transparency made of exact 8-bit
-values. ICO copies need metadata removal for sources with EXIF or XMP. SVG
+values. ICO and ICNS copies need metadata removal for sources with EXIF or XMP. SVG
 sources are drawn at the requested size, which may be larger than the
 document.
 HEIC uses scored 8-bit RGB output and skips sources carrying alpha.

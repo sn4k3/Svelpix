@@ -150,7 +150,7 @@ fn convert_any(
     }
     if inspection.format == ImageFormat::Png {
         check_capability(inspection)?;
-        if options.format != ExportFormat::Ico {
+        if !options.format.is_icon() {
             animation::check_apng_default(data)?;
         }
     }
@@ -310,10 +310,13 @@ fn convert(
     }
     let animated = animation::is_animated(inspection.format, data)?;
     check_capability(inspection)?;
-    if target == ExportFormat::Ico && animated {
+    if target.is_icon() && animated {
         return Err((
             R::MultipleImagesUnsupported,
-            "ICO conversion requires a single source picture".into(),
+            format!(
+                "{} conversion requires a single source picture",
+                target.image_format().name()
+            ),
         ));
     }
     // Optimizing keeps a verified camera layout; another format cannot. Its
@@ -516,7 +519,7 @@ fn convert(
     if too_large(&geometry) {
         return Err(size_limit());
     }
-    if target == ExportFormat::Ico {
+    if target.is_icon() {
         // The icon writer resamples every size from the source itself. A
         // rendered vector is already cropped, so all of it is the source.
         let geometry = match rendered {
@@ -531,8 +534,8 @@ fn convert(
             },
             None => geometry,
         };
-        return formats::ico::encode(
-            formats::ico::Input {
+        return formats::icon::encode(
+            formats::icon::Input {
                 source_format: inspection.format,
                 original_bytes: data.len() as u64,
                 samples: source,
@@ -763,7 +766,7 @@ fn convert(
             ExportFormat::Webp => {
                 webp::encode(&resized, exact, quality, &metadata).map_err(failure)
             }
-            ExportFormat::Ico => Err((
+            ExportFormat::Ico | ExportFormat::Icns => Err((
                 R::UnsupportedOperation,
                 "icons are written from the source sizes".into(),
             )),
@@ -1356,7 +1359,8 @@ fn decode_source(
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::decode_source(format, data, strip, budget, cancel)?
         }
-        ImageFormat::Unknown => {
+        // Written, never read: the sniffer does not name it.
+        ImageFormat::Icns | ImageFormat::Unknown => {
             return Err((R::UnsupportedFormat, format.name().into()));
         }
     };

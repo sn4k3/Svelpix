@@ -24,6 +24,7 @@
 | [0020](0020-avif-alpha.md) | AVIF transparency as an exact second image | Accepted |
 | [0021](0021-svg.md) | SVG: a guard before the renderer, an optimizer on the original text | Accepted |
 | [0022](0022-ico.md) | Optimize ICO and create Windows icons | Accepted |
+| [0023](0023-icns.md) | Create macOS icons (ICNS) | Accepted |
 | [0024](0024-multipage-tiff.md) | Optimize multi-page TIFF without dropping pages | Accepted |
 
 Template: context, decision, consequences, and the evidence or verification

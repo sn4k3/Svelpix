@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **macOS icons.** **Convert** and `export --format icns` create `.icns` files
+  from a picture or an SVG, with the sizes 16 to 1024 pixels and the entries for
+  Retina screens. An SVG with no size set is drawn at 1024 pixels for its icon.
+  Existing `.icns` files are still skipped.
 - **Watched folder formats.** Choose which image formats each folder processes.
   Files of an unticked format are left alone and stay out of history. Settings
   can still turn a format off across the app; watched folders no longer list

@@ -27,6 +27,8 @@ pub enum ImageFormat {
     /// SVG and SVGZ.
     Svg,
     Ico,
+    /// Conversion target only: an existing `.icns` file is not recognized.
+    Icns,
     /// Conversion source only, like the two below.
     Tga,
     Qoi,
@@ -82,6 +84,7 @@ impl ImageFormat {
             Self::Bmp => "bmp",
             Self::Svg => "svg",
             Self::Ico => "ico",
+            Self::Icns => "icns",
             Self::Tga => "tga",
             Self::Qoi => "qoi",
             Self::Pnm => "pnm",
@@ -137,6 +140,7 @@ impl ImageFormat {
             Self::Bmp => "BMP",
             Self::Svg => "SVG",
             Self::Ico => "ICO",
+            Self::Icns => "ICNS",
             Self::Tga => "TGA",
             Self::Qoi => "QOI",
             Self::Pnm => "PNM",
@@ -370,7 +374,7 @@ pub(crate) fn inspect_with_stamp_check(
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::inspect(format, data, policy)
         }
-        ImageFormat::Unknown => Inspection::unsupported(
+        ImageFormat::Icns | ImageFormat::Unknown => Inspection::unsupported(
             format,
             data.len(),
             ReasonCode::UnsupportedFormat,

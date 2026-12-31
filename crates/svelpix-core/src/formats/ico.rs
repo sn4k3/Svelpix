@@ -4,18 +4,13 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use svelpix_codecs::lossless::ico::{Icon, Picture};
-use svelpix_codecs::lossless::{Error, Metadata, MetadataEdit, ico};
-use svelpix_codecs::resize::{Samples, fit_within, resize_samples};
+use svelpix_codecs::lossless::{Error, MetadataEdit, ico};
+use svelpix_codecs::resize::Samples;
 
 use super::{Decoded, Failure, Preview};
 use crate::details::Found;
-use crate::export::{
-    ExportFormat, ExportGeometry, ExportOptions, Exported, conversion::orient, raster,
-};
 use crate::inspect::{Capability, ImageFormat, Inspection};
-use crate::optimize::{
-    CheckStatus, CopyOptimization, OptimizeOutcome, ValidationReport, check, lossless, skip,
-};
+use crate::optimize::{CheckStatus, CopyOptimization, OptimizeOutcome, check, lossless, skip};
 use crate::policy::{OptimizationPolicy, ResourceLimits};
 use crate::reason::ReasonCode;
 use crate::validate::{Checks, ValidationOutcome};
@@ -110,191 +105,46 @@ pub(crate) fn decode_source(
     ))
 }
 
-/// Source after the generic conversion checks, before crop, resize and orientation.
-pub(crate) struct Input {
-    pub source_format: ImageFormat,
-    pub original_bytes: u64,
-    pub samples: Samples,
-    pub depth: u32,
-    pub metadata: Metadata,
-    pub orientation: Option<u16>,
-    pub geometry: ExportGeometry,
-}
+/// The sizes of a new Windows icon, largest first.
+pub(crate) const SIDES: [u16; 7] = [256, 128, 64, 48, 32, 24, 16];
 
-pub(crate) fn encode(
-    input: Input,
-    options: &ExportOptions,
+/// Pack one entry for each square and verify that it decodes to its pixels.
+pub(crate) fn write(
+    squares: &[Samples],
     policy: &OptimizationPolicy,
+    budget: u64,
     cancel: &AtomicBool,
-) -> Result<Exported, Failure> {
-    let Input {
-        source_format,
-        original_bytes,
-        mut samples,
-        depth,
-        metadata,
-        orientation,
-        geometry,
-    } = input;
-    let source_width = samples.width as u16;
-    let source_height = samples.height as u16;
-    if !policy.strip_metadata && (metadata.exif.is_some() || metadata.xmp.is_some()) {
-        return Err(failure(Error::Layout(
-            "ICO cannot carry EXIF or XMP; remove metadata to convert",
-        )));
-    }
-    let long_side = geometry.width.max(geometry.height);
-    let sizes: Vec<u16> = [256, 128, 64, 48, 32, 24, 16]
-        .into_iter()
-        .filter(|&size| size <= long_side)
-        .collect();
-    let Some(&size) = sizes.first() else {
-        return Err(failure(Error::Unsupported(
-            "ICO requires a long side of at least 16 pixels",
-        )));
-    };
-    let budget = policy.limits.memory_budget_bytes;
-    // Resampling uses source-sized working buffers, even for the smallest icon.
-    let working =
-        Inspection::raster_memory(source_format, samples.width, samples.height, original_bytes)
-            .saturating_add(u64::from(samples.width) * u64::from(samples.height) * 32)
-            .saturating_add(16 << 20);
-    if working > budget || u64::from(size).pow(2) > policy.limits.max_pixels {
-        return Err(failure(Error::Resource(
-            "ICO creation exceeds resource limits",
-        )));
-    }
-    cancelled(cancel).map_err(failure)?;
-    let profile = raster::profile(metadata.icc.as_deref())?;
-    if let Some(profile) = &profile {
-        ico::render_srgb(&mut samples, profile).map_err(failure)?;
-    }
-
-    let mut entries = Vec::with_capacity(sizes.len());
-    let mut reference = Vec::with_capacity(sizes.len());
-    for edge in sizes {
+) -> Result<Vec<u8>, Failure> {
+    let mut entries = Vec::with_capacity(squares.len());
+    for square in squares {
         cancelled(cancel).map_err(failure)?;
-        let (width, height) = fit_within(
-            geometry.width,
-            geometry.height,
-            u32::from(edge),
-            u32::from(edge),
-        );
-        let mut resized =
-            resize_samples(&samples, geometry.crop, u32::from(width), u32::from(height))
-                .map_err(raster::codec)?;
-        if let Some(orientation @ 2..=8) = orientation {
-            resized = orient(resized, orientation);
-        }
-        if let Some(background) = options.background.filter(|_| resized.alpha) {
-            resized = svelpix_codecs::color::composite_srgb(resized, background, None)
-                .map_err(raster::codec)?;
-        }
-        let square = padded(resized, u32::from(edge));
-        let bytes = if edge == 256 {
-            ico::encode_png(&square, policy.codecs.png_level, [0; 9])
+        let bytes = if square.width == 256 {
+            ico::encode_png(square, policy.codecs.png_level, [0; 9])
         } else {
-            ico::encode_dib(&square)
+            ico::encode_dib(square)
         }
         .map_err(failure)?;
-        let dim = edge as u8; // Zero represents 256 in the directory.
+        let dim = square.width as u8; // Zero represents 256 in the directory.
         entries.push(([dim, dim, 0, 0, 1, 0, 32, 0], Cow::Owned(bytes)));
-        reference.push(square);
     }
     let bytes = ico::pack(&entries).map_err(failure)?;
     let output = Icon::parse(&bytes).map_err(failure)?;
-    if output.entries().len() != reference.len() {
+    if output.entries().len() != squares.len() {
         return Err(failure(Error::Encode(
             "ICO output entry count changed".into(),
         )));
     }
-    for (entry, expected) in output.entries().iter().zip(reference) {
+    for (entry, expected) in output.entries().iter().zip(squares) {
         cancelled(cancel).map_err(failure)?;
         let back = entry.picture.samples(budget).map_err(failure)?;
-        if back != expected {
+        if back != *expected {
             return Err((
                 ReasonCode::QualityThresholdNotMet,
                 "ICO entry differs from its resized pixels".into(),
             ));
         }
     }
-    let mut checks = vec![
-        check("container_reparse", CheckStatus::Passed, Some("ico".into())),
-        check(
-            "resize",
-            CheckStatus::Passed,
-            Some(format!(
-                "{source_width}x{source_height} -> {size}x{size}; never upscaled"
-            )),
-        ),
-        check("full_resolution_decode", CheckStatus::Passed, None),
-        check(
-            "decoded_pixels_exact",
-            CheckStatus::Passed,
-            (depth > 8).then(|| "ICO stores 8-bit channels".into()),
-        ),
-    ];
-    if profile.is_some() {
-        checks.push(check(
-            "color_profile_converted",
-            CheckStatus::Passed,
-            Some("source profile rendered to sRGB".into()),
-        ));
-    }
-    Ok(Exported {
-        output_bytes: bytes.len() as u64,
-        bytes,
-        original_bytes,
-        source_width,
-        source_height,
-        width: size,
-        height: size,
-        quality: 100,
-        score: 100.0,
-        candidates_evaluated: 1,
-        validation: ValidationReport { checks },
-        format: Some(ExportFormat::Ico),
-    })
-}
-
-fn padded(source: Samples, edge: u32) -> Samples {
-    let mut square = Samples {
-        width: edge,
-        height: edge,
-        channels: 4,
-        alpha: true,
-        data: vec![0; (edge * edge * 4) as usize],
-    };
-    let left = (edge - source.width) / 2;
-    let top = (edge - source.height) / 2;
-    for (y, row) in source
-        .data
-        .chunks_exact((source.width as usize) * source.channels)
-        .enumerate()
-    {
-        let start = ((top as usize + y) * edge as usize + left as usize) * 4;
-        let end = start + source.width as usize * 4;
-        for (out, pixel) in square.data[start..end]
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(row.chunks_exact(source.channels))
-        {
-            let rgb = if source.channels <= 2 {
-                [pixel[0]; 3]
-            } else {
-                [pixel[0], pixel[1], pixel[2]]
-            };
-            let alpha = if source.alpha {
-                pixel[source.channels - 1]
-            } else {
-                u16::MAX
-            };
-            *out = [rgb[0], rgb[1], rgb[2], alpha];
-        }
-    }
-    square.quantize(8);
-    square
+    Ok(bytes)
 }
 
 pub(crate) fn preview(

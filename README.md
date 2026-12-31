@@ -34,6 +34,7 @@
   <a href="docs/COMPATIBILITY.md#format-heic"><img alt="HEIC: system codecs" src="https://img.shields.io/badge/HEIC-system%20codecs-dfb317"></a>
   <a href="docs/COMPATIBILITY.md#format-svg"><img alt="SVG: optimize + render" src="https://img.shields.io/badge/SVG-optimize%20%2B%20render-2ea44f"></a>
   <a href="docs/COMPATIBILITY.md#format-ico"><img alt="ICO: lossless + create" src="https://img.shields.io/badge/ICO-lossless%20%2B%20create-2ea44f"></a>
+  <a href="docs/COMPATIBILITY.md#icns"><img alt="ICNS: create" src="https://img.shields.io/badge/ICNS-create-2ea44f"></a>
 </p>
 
 <p align="center">
@@ -48,8 +49,8 @@ Svelpix is an open-source, offline image optimizer and converter for Windows 11,
 Linux and macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF,
 WebP, TIFF, AVIF, JPEG XL, SVG, ICO and, with the system codecs, HEIC, or to
 convert them, as well as BMP, TGA, QOI and Netpbm files, to JPEG, PNG, WebP,
-AVIF, JPEG XL, HEIC, GIF, TIFF, BMP or ICO. Auto picks the smallest accepted
-copy, excluding TIFF, BMP, ICO and the source format.
+AVIF, JPEG XL, HEIC, GIF, TIFF, BMP, ICO or ICNS. Auto picks the smallest
+accepted copy, excluding TIFF, BMP, ICO, ICNS and the source format.
 Supported lossless paths preserve pixels. Scored paths measure perceptual
 quality before accepting a smaller file. Optimized copies retain their source format. If the file cannot be
 processed safely or the savings fall short, the app explains why it skipped it.
@@ -140,6 +141,7 @@ first rule is to do no harm:
 | HEIF/HEIC | Scored optimization of supported HEVC stills and grids through the system codecs: Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its libde265 and x265 plugins on Linux |
 | SVG and SVGZ | Removes editor leftovers, comments and white space and shortens numbers, checked element by element and by drawing both. Converts to any raster format at a chosen size. Nothing outside the file is read; scripted files are not optimized. |
 | ICO | Lossless optimization of the pictures inside, keeping every size. Creates icons with the usual sizes from a picture. |
+| ICNS | Creates macOS icons (16 to 1024 pixels, with Retina entries) from a picture or an SVG. Existing `.icns` files are skipped. |
 | TGA, QOI and Netpbm (PBM, PGM, PPM, PAM) | Convert sources only, checked strictly. The optimization queue skips them. |
 
 Settings, CLI and MCP can disable individual formats, including JPEG. Every same-format copy uses the source extension and the same minimum-savings policy.

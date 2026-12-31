@@ -354,7 +354,7 @@ update-error-elevation = 관리자 권한이 필요하지만 암호를 요청할
 update-error-install = 설치에 실패했습니다({ $detail }). 현재 버전은 변경되지 않았습니다.
 profile-formats =
     품질과 적응형 탐색은 AVIF, HEIC, JPEG, 손실 JPEG XL, 손실 WebP에 적용됩니다.
-    GIF, 무손실 JPEG XL, ICO, PNG, TIFF, 무손실 WebP는 무손실로 유지됩니다.
+    GIF, 무손실 JPEG XL, ICNS, ICO, PNG, TIFF, 무손실 WebP는 무손실로 유지됩니다.
     SVG는 무손실에서 정확하게 유지되며, 다른 프로필은 숫자를 반올림할 수 있습니다.
 
 nav-convert = 변환
@@ -389,6 +389,7 @@ convert-target-format-hint =
     BMP: 오래된 Windows 프로그램용. 압축하지 않아 크기가 큽니다.
     GIF: 간단한 그래픽과 애니메이션, 최대 256색.
     HEIC: Apple 기기용 사진.
+    ICNS: macOS 앱과 폴더용 아이콘.
     ICO: 프로그램, 웹사이트, 바로 가기용 아이콘.
     JPEG: 어디서나 열리는 사진.
     JPEG XL: 크기 대비 최고 화질. 아직 지원하는 앱이 적습니다.
@@ -402,7 +403,8 @@ convert-png-lossless = PNG는 항상 무손실입니다. GIF와 WebP 애니메�
 convert-tiff-lossless = TIFF는 항상 무손실입니다.
 convert-bmp-lossless = BMP는 압축하지 않은 8비트 RGB를 사용하며 투명도를 유지할 수 있습니다.
 convert-ico-hint = 아이콘에는 256, 128, 64, 48, 32, 24, 16 중 이미지가 충분히 큰 크기가 모두 들어갑니다. 정사각형이 아닌 이미지는 투명한 정사각형 가운데에 배치합니다. EXIF나 XMP가 있는 파일은 ‘{ settings-strip-metadata }’를 켜세요.
-convert-svg-hint = SVG 파일은 크기 조정 설정에 따른 크기로 그려지며 확대될 수 있습니다. 텍스트는 이 컴퓨터에 설치된 글꼴을 사용하며, 필요한 글꼴이 없는 파일은 건너뜁니다. 크기를 지정하지 않으면 아이콘은 긴 쪽 256픽셀로 그려집니다.
+convert-icns-hint = 아이콘에는 16, 32, 64, 128, 256, 512, 1024 중 이미지가 충분히 큰 크기가 Retina 화면용 항목과 함께 모두 들어갑니다. 정사각형이 아닌 이미지는 투명한 정사각형 가운데에 배치합니다. EXIF나 XMP가 있는 파일은 ‘{ settings-strip-metadata }’를 켜세요.
+convert-svg-hint = SVG 파일은 크기 조정 설정에 따른 크기로 그려지며 확대될 수 있습니다. 텍스트는 이 컴퓨터에 설치된 글꼴을 사용하며, 필요한 글꼴이 없는 파일은 건너뜁니다. 크기를 지정하지 않으면 Windows 아이콘은 긴 쪽 256픽셀, macOS 아이콘은 1024픽셀로 그려집니다.
 convert-alpha-hint = 투명 영역이 있는 이미지는 건너뜁니다.
 convert-discard-hdr-hint = 지원되는 Ultra HDR JPEG 및 Apple HEIF 게인 맵 사진의 SDR 기본 이미지를 사용하고 게인 맵을 버립니다. 끄면 이러한 사진은 건너뜁니다.
 convert-replace-transparency-hint = 투명한 영역을 선택한 색으로 채워 사본을 완전히 불투명하게 만듭니다. 끄면 대상 형식이 지원하는 경우 투명도를 유지하고, 그렇지 않으면 이미지를 건너뜁니다.
@@ -411,7 +413,7 @@ convert-strip-metadata-hint = EXIF와 XMP(카메라, 날짜, 위치 정보)를 �
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = 사본에서 촬영 장소를 제거하고 다른 메타데이터는 유지합니다. 위치를 안전하게 제거할 수 없는 사진은 건너뜁니다. 설명이나 키워드 같은 텍스트는 확인하지 않습니다.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = JPEG, PNG, GIF 사본에 { $app }(으)로 변환했다는 짧은 주석(버전, 대상 형식, 크기 포함)을 추가합니다. 변환된 사본을 식별하는 데 도움이 되며, 다른 도구에서도 활용할 수 있습니다. 주석은 약 60바이트입니다. WebP, AVIF, JPEG XL, HEIC, TIFF, BMP, ICO 사본에는 추가되지 않습니다.
+convert-comment-hint = JPEG, PNG, GIF 사본에 { $app }(으)로 변환했다는 짧은 주석(버전, 대상 형식, 크기 포함)을 추가합니다. 변환된 사본을 식별하는 데 도움이 되며, 다른 도구에서도 활용할 수 있습니다. 주석은 약 60바이트입니다. WebP, AVIF, JPEG XL, HEIC, TIFF, BMP, ICO, ICNS 사본에는 추가되지 않습니다.
 
 statistics-conversions = 형식 변환
 statistics-conversions-none = 아직 형식을 변환한 파일이 없습니다.

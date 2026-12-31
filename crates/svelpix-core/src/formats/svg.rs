@@ -22,9 +22,6 @@ pub(crate) const SUPPORTS_OPTIMIZATION: bool = true;
 /// Longest side of a preview.
 const PREVIEW_SIDE: u32 = 4096;
 
-/// Longest side drawn for an icon when no size is set: its largest entry.
-const ICON_SIDE: u32 = 256;
-
 /// The largest picture an optimized copy is compared at, beside its own size.
 const COMPARED_PIXELS: u64 = 2048 * 2048;
 
@@ -148,12 +145,14 @@ pub(crate) fn plan(width: u16, height: u16, options: &ExportOptions) -> ExportGe
     }
     // An icon from a drawing with no size asked for is drawn large enough for
     // every entry, not at the document's own size.
-    let long_edge = if options.format == ExportFormat::Ico
-        && (max_width, max_height, rules.long_edge) == (0, 0, 0)
-    {
-        ICON_SIDE
-    } else {
-        rules.long_edge
+    let largest_entry = match options.format {
+        ExportFormat::Ico => Some(super::ico::SIDES[0]),
+        ExportFormat::Icns => Some(svelpix_codecs::lossless::icns::SIDES[0]),
+        _ => None,
+    };
+    let long_edge = match largest_entry {
+        Some(side) if (max_width, max_height, rules.long_edge) == (0, 0, 0) => u32::from(side),
+        _ => rules.long_edge,
     };
     let scale = [(bw, cw), (bh, ch), (long_edge, cw.max(ch))]
         .into_iter()

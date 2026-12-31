@@ -513,7 +513,9 @@ pub enum ExportFormatId {
     Bmp,
     /// An icon with the usual sizes, up to 256 pixels.
     Ico,
-    /// Keeps the smallest accepted copy, excluding TIFF, BMP and ICO.
+    /// A macOS icon with the usual sizes, up to 1024 pixels.
+    Icns,
+    /// Keeps the smallest accepted copy, excluding TIFF, BMP, ICO and ICNS.
     Auto,
 }
 
@@ -1283,6 +1285,7 @@ impl SvelpixServer {
             ExportFormatId::Tiff => ExportFormat::Tiff,
             ExportFormatId::Bmp => ExportFormat::Bmp,
             ExportFormatId::Ico => ExportFormat::Ico,
+            ExportFormatId::Icns => ExportFormat::Icns,
             ExportFormatId::Auto => ExportFormat::Auto,
         };
         if !format.supported() {

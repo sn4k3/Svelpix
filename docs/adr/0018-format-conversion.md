@@ -43,7 +43,7 @@ usual rule, so the option never admits trailing data or any other skip; the
 result records the `unknown_metadata_dropped` check. Conversion could not
 carry such segments into another format in any case.
 
-PNG, TIFF, BMP and ICO always use lossless coding. WebP and JPEG XL support both lossless and
+PNG, TIFF, BMP, ICO and ICNS always use lossless coding. WebP and JPEG XL support both lossless and
 SSIMULACRA2-scored coding. JPEG and AVIF use scored coding. JPEG rejects
 non-opaque input with `CONVERSION_ALPHA_UNSUPPORTED`. AVIF keeps transparency
 in a second, lossless image ([ADR 0020](0020-avif-alpha.md)) and rejects only
@@ -106,7 +106,8 @@ resampled, so they alone may be copied larger than their own size
 ICO is a target that holds several sizes of one picture, each no larger than
 the source ([ADR 0022](0022-ico.md)). It is not tried by `auto` or compared
 with other formats, and an ICO source is not converted
-(`MULTIPLE_IMAGES_UNSUPPORTED`). Multi-page TIFF sources are refused, so no
+(`MULTIPLE_IMAGES_UNSUPPORTED`). ICNS is the same kind of target for macOS,
+and is never a source ([ADR 0023](0023-icns.md)). Multi-page TIFF sources are refused, so no
 page is dropped ([ADR 0024](0024-multipage-tiff.md)).
 
 Targets carry ICC, EXIF and XMP in their native metadata structures. For
@@ -167,7 +168,7 @@ MakerNote bytes are preserved as an opaque blob. Absolute offsets inside
 that blob may break after relocation, as with other tools that rewrite EXIF.
 
 `auto` runs single-format conversion for the supported targets, excluding
-TIFF, BMP, ICO and the source format (eligible when transparency is replaced).
+TIFF, BMP, ICO, ICNS and the source format (eligible when transparency is replaced).
 With `lossless`, it tries only lossless-capable
 formats, then writes the smallest accepted copy. Each format keeps its own
 skip rules, so transparency, metadata and score decide eligibility. The

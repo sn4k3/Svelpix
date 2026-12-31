@@ -335,7 +335,7 @@ fn read(data: &[u8]) -> (ImageFormat, Found) {
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             crate::formats::simple::details(format, data, &mut found)
         }
-        ImageFormat::Unknown => None,
+        ImageFormat::Icns | ImageFormat::Unknown => None,
     };
     (format, found)
 }

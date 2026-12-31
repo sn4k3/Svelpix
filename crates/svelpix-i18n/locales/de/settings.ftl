@@ -70,6 +70,7 @@ settings-format-bmp = BMP
 settings-format-bmp-hint = Nur Konvertierung. „{ nav-convert }“ kann BMP-Dateien in andere Formate umwandeln. „{ nav-queue }“ überspringt sie.
 settings-format-svg = SVG
 settings-format-svg-hint = Optimiert SVG und SVGZ ohne sichtbare Änderung; andere Profile als Verlustfrei dürfen Zahlen runden. „{ nav-convert }“ wandelt sie in andere Formate um. Dateien mit Skripten werden übersprungen.
+settings-format-icns = ICNS
 settings-format-ico = ICO
 settings-format-ico-hint = Verlustfrei. Optimiert die Bilder in einem Symbol und behält jede Größe. „{ nav-convert }“ erstellt Symbole aus anderen Bildern. Cursordateien werden nicht unterstützt.
 settings-format-tga = TGA

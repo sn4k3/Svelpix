@@ -70,6 +70,7 @@ settings-format-bmp = BMP
 settings-format-bmp-hint = Conversion only. “{ nav-convert }” can turn BMP files into other formats. “{ nav-queue }” skips them.
 settings-format-svg = SVG
 settings-format-svg-hint = Optimizes SVG and SVGZ without visible change; profiles other than Lossless may round numbers. “{ nav-convert }” turns them into other formats. Files with scripts are skipped.
+settings-format-icns = ICNS
 settings-format-ico = ICO
 settings-format-ico-hint = Lossless. Optimizes the pictures inside an icon and keeps every size. “{ nav-convert }” makes icons from other images. Cursor files are not supported.
 settings-format-tga = TGA

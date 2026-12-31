@@ -51,6 +51,7 @@ ships yet.
 | Other JPEG XL layouts | Detected | Skipped | JPEG reconstruction, animation, HDR, preview frames, patches, layered frames, unsupported extra channels, floating-point samples, and codestream orientation or intrinsic size are refused. Unknown boxes are skipped. |
 | SVG and SVGZ (`.svg`, `.svgz`; found by content) | Yes | Yes: see [SVG](#svg) | Up to 16 MiB (64 MiB inflated), UTF-8. |
 | ICO (`.ico`) | Yes | Lossless in every profile: see [ICO](#ico) | Converting from an icon is refused with `MULTIPLE_IMAGES_UNSUPPORTED`. Cursors are not recognized. |
+| ICNS (`.icns`) | No | Conversion target only: see [ICNS](#icns) | An existing file is skipped with `UNSUPPORTED_FORMAT`. |
 | TGA (`.tga`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Colour-mapped, true-colour and grayscale, raw or run-length, 8 to 32 bits, all four origins. TGA has no signature, so a file needs a TGA 2.0 footer or a header consistent with its length. Skipped: premultiplied or ambiguous alpha, a developer area, a declared gamma and data after the picture. The image ID and the extension area's text (author, comments, dates) are not carried into copies. |
 | QOI (`.qoi`) | Yes | Conversion only | Skipped: the all-channels-linear colour space (`UNSUPPORTED_OPERATION`), which Pillow declares unless told otherwise, a wrong end marker and data after it. |
 | Netpbm (`.ppm`, `.pgm`, `.pbm`, `.pnm`, `.pam`) | Yes | Conversion only | `P1` to `P7` with a largest value of 1, 255 or 65535 (others: `UNSUPPORTED_OPERATION`). PFM is not recognized. A file holding several images is skipped with `MULTIPLE_IMAGES_UNSUPPORTED`. Comments are not carried into copies. |
@@ -129,6 +130,7 @@ different matrix (such as BT.601) may display different colours.
 | Animated PNG (`.png`) | From GIF or WebP at the original size. Displays the exact pixels and delays. Uses indexed colour for up to 256 RGBA colours across the animation, then RGB or RGBA. Carries supported ICC, EXIF and XMP. |
 | AVIF with transparency (`.avif`) | Colour is scored as for opaque AVIF; transparency is stored losslessly and checked sample for sample. The source's alpha must be exact 8-bit values (every 16-bit value a multiple of 257), otherwise `CONVERSION_ALPHA_UNSUPPORTED`; an image that is opaque everywhere gets no alpha image. Up to 35.6 megapixels (`RESOURCE_LIMIT`). The lossless alpha image can make a copy larger than the PNG it came from. |
 | ICO (`.ico`) | The sizes 256, 128, 64, 48, 32, 24 and 16 that are not larger than the picture's long side; smaller than 16 pixels is skipped. A picture that is not square is centred on a transparent square. 256 is stored as PNG and the others as 32-bit bitmaps with a mask, each resampled from the source. ICC colours are rendered into sRGB. EXIF and XMP cannot be carried, so they cause a skip unless metadata is stripped. Animations are skipped with `MULTIPLE_IMAGES_UNSUPPORTED`. Excluded from Auto and Compare formats. |
+| ICNS (`.icns`) | A macOS icon: see [ICNS](#icns). Excluded from Auto and Compare formats. |
 | BMP (`.bmp`) | Lossless 8-bit copy: 24-bit RGB, or 32-bit with an alpha mask (V5 header) for transparency. 16-bit sources are rounded to 8 bits. Non-sRGB ICC profiles are embedded; EXIF and XMP cannot be carried, so they cause a skip unless metadata is stripped. Excluded from Auto. |
 
 APNG sources with a hidden default image are skipped with
@@ -207,6 +209,21 @@ short or oversized mask (Pillow writes a short one when the largest size it
 lists is 16, 24 or 48), compressed or 16-bit bitmaps, newer bitmap headers and
 unknown PNG chunks.
 
+## ICNS
+
+A macOS icon is created from a picture or an SVG; existing `.icns` files are not
+read. It holds the sizes 16, 32, 64, 128, 256, 512 and 1024 pixels that are not
+larger than the picture's long side, with the entries for Retina screens, so a
+picture is never enlarged and one smaller than 16 pixels is skipped. A picture
+that is not square is centred on a transparent square. The 16 and 32 pixel
+entries are RGB with a mask (`is32`, `s8mk`, `il32`, `l8mk`); the others are
+PNG (`ic07` to `ic14`). ICC colours are rendered into sRGB. EXIF and XMP cannot
+be carried, so they cause a skip unless metadata is stripped. Animations are
+skipped with `MULTIPLE_IMAGES_UNSUPPORTED`.
+
+The icons are meant for macOS 10.13 and later. They have been checked with other
+programs, not on a Mac ([ADR 0023](adr/0023-icns.md)).
+
 ## Resizing
 
 Resized copies keep the source format. Crops and size limits are applied in
@@ -227,8 +244,9 @@ planes are resampled in their coded YCbCr values.
 | HEIC | The system codec encodes the copy; the colour property, rotation, mirroring and EXIF/XMP are kept. Thumbnails and gain maps are left out. Images with clap or pasp are skipped. |
 
 SVG and ICO files are not resized in their own format, and neither are
-multi-page TIFF files. Convert an SVG at the size you want instead; an SVG
-converted to ICO with no size set is drawn at 256 pixels on its long edge.
+multi-page TIFF files. Convert an SVG at the size you want instead; with no size
+set, an SVG converted to ICO is drawn at 256 pixels on its long edge and one
+converted to ICNS at 1024.
 
 With **Strip metadata**, resized copies keep only the colour profile and the
 display orientation. EXIF dimension tags still describe the source.

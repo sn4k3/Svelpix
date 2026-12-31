@@ -70,6 +70,7 @@ settings-format-bmp = BMP
 settings-format-bmp-hint = 변환 전용입니다. ‘{ nav-convert }’에서 BMP 파일을 다른 형식으로 바꿀 수 있습니다. ‘{ nav-queue }’에서는 건너뜁니다.
 settings-format-svg = SVG
 settings-format-svg-hint = 보이는 변화 없이 SVG와 SVGZ를 최적화합니다. 무손실이 아닌 프로필은 숫자를 반올림할 수 있습니다. ‘{ nav-convert }’에서 다른 형식으로 바꿀 수 있습니다. 스크립트가 있는 파일은 건너뜁니다.
+settings-format-icns = ICNS
 settings-format-ico = ICO
 settings-format-ico-hint = 무손실입니다. 아이콘 안의 그림을 최적화하고 모든 크기를 유지합니다. ‘{ nav-convert }’에서 다른 이미지로 아이콘을 만들 수 있습니다. 커서 파일은 지원하지 않습니다.
 settings-format-tga = TGA

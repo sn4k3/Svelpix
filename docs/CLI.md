@@ -185,8 +185,8 @@ conversion defaults to the original dimensions.
 | `--aspect <W:H>` | Centre-crop to a ratio such as `1:1`, `4:5` or `16:9` before resizing. |
 | `--fixed-orientation` | Apply `--aspect` and the box as given. By default both turn with the photo (4:5 becomes 5:4 for a landscape photo). |
 | `--min-score <S>` | Minimum SSIMULACRA2 score of the encode against the resized image (50–100). The highest-compression quality that reaches it is chosen; if even quality 95 does not, the file is skipped with `QUALITY_THRESHOLD_NOT_MET`. |
-| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp` or `ico`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP, ICO and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
-| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF, BMP or ICO. PNG, TIFF, BMP and ICO always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. For still images, `auto` tries PNG, WebP and JPEG XL in lossless mode. GIF is also available for exact animation conversion. |
+| `--format <F>` | Convert to `jpeg`, `png`, `webp`, `avif`, `jxl`, `heic`, `gif`, `tiff`, `bmp`, `ico` or `icns`. Use `auto` to keep the smallest accepted copy, excluding TIFF, BMP, ICO, ICNS and the source format. TIFF copies use `.tif`. HEIC requires a working system encoder and decoder. |
+| `--lossless` | Require exact decoded pixels with PNG, WebP, JPEG XL, TIFF, BMP, ICO or ICNS. PNG, TIFF, BMP, ICO and ICNS always use lossless coding. BMP rounds 16-bit samples to 8 bits per channel. For still images, `auto` tries PNG, WebP and JPEG XL in lossless mode. GIF is also available for exact animation conversion. |
 | `--max-size <SIZE>` | Largest copy to write, as for `optimize`. The quality drops below `--min-score` if necessary, never under 50. Lossless copies over the limit are skipped with `SIZE_LIMIT_NOT_MET`. |
 | `--name <PATTERN>` | Suffix or whole name of the copies, as for `optimize`. |
 | `--dry-run`, `--json`, `--jsonl`, `--no-recursive` and the batch options above | As for `optimize`. |
@@ -200,12 +200,12 @@ To convert a folder to lossless WebP at its original dimensions, run
 skips sources already in the target format (`CONVERSION_SAME_FORMAT`).
 JPEG requires opaque pixels (`CONVERSION_ALPHA_UNSUPPORTED`). AVIF keeps
 transparency made of exact 8-bit values. ICO copies hold the sizes from 256 to
-16 pixels that the source is large enough for and need `--strip-metadata` for
-sources with EXIF or XMP. SVG sources are drawn at the size the resize options
+16 pixels that the source is large enough for, and ICNS copies (macOS icons)
+those from 1024 to 16. Both need `--strip-metadata` for sources with EXIF or XMP. SVG sources are drawn at the size the resize options
 give, which may be larger than the document. With no size option they are drawn
-at their own size, except for ICO, where they are drawn at 256 pixels on the
-long edge so the icon gets every size:
-`svelpix export logo.svg -o icons --format ico`. Animated GIF, WebP and APNG convert
+at their own size, except for icons, where they are drawn at 256 pixels on the
+long edge for ICO and 1024 for ICNS, so the icon gets every size:
+`svelpix export logo.svg -o icons --format icns`. Animated GIF, WebP and APNG convert
 between one another at the original size. Select `--format png` for a
 pixel-exact `.png` animation. Auto tries the other two formats. For lossy
 WebP, it tries APNG only if GIF produced no copy. Use `--min-score` to set the SSIMULACRA2

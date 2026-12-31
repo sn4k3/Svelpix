@@ -363,7 +363,7 @@ update-error-elevation = Administrator rights are needed and no password prompt 
 update-error-install = The installation failed ({ $detail }). The current version is unchanged.
 profile-formats =
     Quality and adaptive search apply to AVIF, HEIC, JPEG, lossy JPEG XL and lossy WebP.
-    GIF, lossless JPEG XL, ICO, PNG, TIFF and lossless WebP remain lossless.
+    GIF, lossless JPEG XL, ICNS, ICO, PNG, TIFF and lossless WebP remain lossless.
     SVG stays exact with Lossless; other profiles may round its numbers.
 
 nav-convert = Convert
@@ -398,6 +398,7 @@ convert-target-format-hint =
     BMP: old Windows programs; uncompressed and large.
     GIF: simple graphics and animations, up to 256 colours.
     HEIC: photos for Apple devices.
+    ICNS: icons for macOS apps and folders.
     ICO: icons for programs, websites and shortcuts.
     JPEG: photos that open anywhere.
     JPEG XL: the best quality for the size; few apps open it yet.
@@ -411,7 +412,8 @@ convert-png-lossless = PNG is always lossless. GIF or animated WebP converts to 
 convert-tiff-lossless = TIFF is always lossless.
 convert-bmp-lossless = BMP uses uncompressed 8-bit RGB and can keep transparency.
 convert-ico-hint = Icons get each of the sizes 256, 128, 64, 48, 32, 24 and 16 that the image is large enough for. An image that is not square is centred on a transparent square. Turn on “{ settings-strip-metadata }” for files with EXIF or XMP.
-convert-svg-hint = SVG files are drawn at the size the resize settings give, and may be enlarged. Text uses the fonts installed on this computer; a file that needs a missing font is skipped. With no size set, an icon is drawn at 256 pixels on its long side.
+convert-icns-hint = Icons get each of the sizes 16, 32, 64, 128, 256, 512 and 1024 that the image is large enough for, with the entries for Retina screens. An image that is not square is centred on a transparent square. Turn on “{ settings-strip-metadata }” for files with EXIF or XMP.
+convert-svg-hint = SVG files are drawn at the size the resize settings give, and may be enlarged. Text uses the fonts installed on this computer; a file that needs a missing font is skipped. With no size set, a Windows icon is drawn at 256 pixels on its long side and a macOS icon at 1024.
 convert-alpha-hint = Images with transparency will be skipped.
 convert-discard-hdr-hint = Uses the SDR base of supported Ultra HDR JPEG and Apple HEIF gain-map photos and drops the gain map. When off, these photos are skipped.
 convert-replace-transparency-hint = Fills transparent areas with the colour you pick, so the copy is fully opaque. When off, transparency is kept where the target format supports it; otherwise the image is skipped.
@@ -420,7 +422,7 @@ convert-strip-metadata-hint = Leaves EXIF and XMP (camera, date and location det
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = Removes where photos were taken from the copies and keeps the other metadata. A photo whose location cannot be removed safely is skipped. Text such as captions and keywords is not checked.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Adds a short comment to JPEG, PNG and GIF copies saying they were converted by { $app }, with its version, target format and size. It helps identify converted copies, including in other tools. The comment adds about 60 bytes. WebP, AVIF, JPEG XL, HEIC, TIFF, BMP and ICO copies do not get it.
+convert-comment-hint = Adds a short comment to JPEG, PNG and GIF copies saying they were converted by { $app }, with its version, target format and size. It helps identify converted copies, including in other tools. The comment adds about 60 bytes. WebP, AVIF, JPEG XL, HEIC, TIFF, BMP, ICO and ICNS copies do not get it.
 
 statistics-conversions = Conversions
 statistics-conversions-none = No format conversions yet.

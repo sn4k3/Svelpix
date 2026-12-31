@@ -335,7 +335,7 @@ update-error-elevation = Des droits administrateur sont nécessaires et aucune i
 update-error-install = L’installation a échoué ({ $detail }). La version actuelle n’a pas changé.
 profile-formats =
     La qualité et la recherche adaptative s’appliquent aux AVIF, HEIC, JPEG, JPEG XL avec pertes et WebP avec pertes.
-    GIF, JPEG XL sans perte, ICO, PNG, TIFF et WebP sans perte restent sans perte.
+    GIF, JPEG XL sans perte, ICNS, ICO, PNG, TIFF et WebP sans perte restent sans perte.
     Le SVG reste exact avec Sans perte ; les autres profils peuvent arrondir ses nombres.
 
 nav-convert = Convertir
@@ -370,6 +370,7 @@ convert-target-format-hint =
     BMP : anciens programmes Windows ; sans compression et volumineux.
     GIF : graphismes simples et animations, jusqu’à 256 couleurs.
     HEIC : photos pour les appareils Apple.
+    ICNS : icônes pour les apps et les dossiers de macOS.
     ICO : icônes pour les programmes, les sites web et les raccourcis.
     JPEG : photos qui s’ouvrent partout.
     JPEG XL : la meilleure qualité pour la taille ; encore peu d’applications l’ouvrent.
@@ -383,7 +384,8 @@ convert-png-lossless = Le PNG est toujours sans perte. Les animations GIF et Web
 convert-tiff-lossless = Le TIFF est toujours sans perte.
 convert-bmp-lossless = BMP utilise du RVB 8 bits non compressé et peut conserver la transparence.
 convert-ico-hint = Les icônes reçoivent chacune des tailles 256, 128, 64, 48, 32, 24 et 16 pour lesquelles l’image est assez grande. Une image non carrée est centrée dans un carré transparent. Activez « { settings-strip-metadata } » pour les fichiers avec EXIF ou XMP.
-convert-svg-hint = Les fichiers SVG sont dessinés à la taille donnée par les réglages de redimensionnement et peuvent être agrandis. Le texte utilise les polices installées sur cet ordinateur ; un fichier qui demande une police absente est ignoré. Sans taille définie, une icône est dessinée à 256 pixels sur son grand côté.
+convert-icns-hint = Les icônes reçoivent chacune des tailles 16, 32, 64, 128, 256, 512 et 1024 pour lesquelles l’image est assez grande, avec les entrées pour les écrans Retina. Une image non carrée est centrée dans un carré transparent. Activez « { settings-strip-metadata } » pour les fichiers avec EXIF ou XMP.
+convert-svg-hint = Les fichiers SVG sont dessinés à la taille donnée par les réglages de redimensionnement et peuvent être agrandis. Le texte utilise les polices installées sur cet ordinateur ; un fichier qui demande une police absente est ignoré. Sans taille définie, une icône Windows est dessinée à 256 pixels sur son grand côté et une icône macOS à 1024.
 convert-alpha-hint = Les images avec transparence seront ignorées.
 convert-discard-hdr-hint = Utilise la base SDR des photos Ultra HDR JPEG et Apple HEIF à carte de gain prises en charge et supprime la carte de gain. Désactivé, ces photos sont ignorées.
 convert-replace-transparency-hint = Remplit les zones transparentes avec la couleur choisie pour que la copie soit entièrement opaque. Désactivé, la transparence est conservée si le format cible la prend en charge ; sinon, l’image est ignorée.
@@ -392,7 +394,7 @@ convert-strip-metadata-hint = Exclut des copies les données EXIF et XMP (appare
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = Supprime des copies le lieu de prise de vue et conserve les autres métadonnées. Une photo dont le lieu ne peut pas être supprimé sans risque est ignorée. Les textes comme les légendes et les mots-clés ne sont pas vérifiés.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Ajoute aux copies JPEG, PNG et GIF un court commentaire indiquant qu’elles ont été converties par { $app }, avec sa version, le format cible et la taille. Cela aide à repérer les copies converties, y compris dans d’autres outils. Le commentaire occupe environ 60 octets. Les copies WebP, AVIF, JPEG XL, HEIC, TIFF, BMP et ICO ne le reçoivent pas.
+convert-comment-hint = Ajoute aux copies JPEG, PNG et GIF un court commentaire indiquant qu’elles ont été converties par { $app }, avec sa version, le format cible et la taille. Cela aide à repérer les copies converties, y compris dans d’autres outils. Le commentaire occupe environ 60 octets. Les copies WebP, AVIF, JPEG XL, HEIC, TIFF, BMP, ICO et ICNS ne le reçoivent pas.
 
 statistics-conversions = Conversions
 statistics-conversions-none = Aucune conversion de format pour le moment.

@@ -6,7 +6,9 @@
 //! Until a module is implemented, its files are recognized and skipped with
 //! `UNSUPPORTED_FORMAT`.
 
+pub(crate) mod icns;
 pub(crate) mod ico;
+pub(crate) mod icon;
 pub(crate) mod simple;
 pub(crate) mod svg;
 
@@ -40,7 +42,8 @@ pub struct Preview {
     pub orientation: Option<u16>,
 }
 
-/// Decode an SVG, ICO, TGA, QOI or PNM source for display. The error text is
+/// Decode an SVG, ICO, TGA, QOI or PNM source, or a new ICNS icon, for display.
+/// The error text is
 /// shown in place of the picture.
 pub fn preview(
     format: ImageFormat,
@@ -51,6 +54,7 @@ pub fn preview(
     match format {
         ImageFormat::Svg => svg::preview(data, limits, cancel),
         ImageFormat::Ico => ico::preview(data, limits, cancel),
+        ImageFormat::Icns => icns::preview(data, limits, cancel),
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             simple::preview(format, data, limits, cancel)
         }

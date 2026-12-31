@@ -6,6 +6,7 @@ mod bmff;
 pub mod bmp;
 pub mod gif;
 pub mod heif;
+pub mod icns;
 pub mod ico;
 pub mod jxl;
 pub mod png;

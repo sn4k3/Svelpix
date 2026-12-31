@@ -499,6 +499,9 @@ impl SvelpixApp {
                     .when(settings.format == ExportFormat::Ico, |panel| {
                         panel.child(hint(self.t("convert-ico-hint")))
                     })
+                    .when(settings.format == ExportFormat::Icns, |panel| {
+                        panel.child(hint(self.t("convert-icns-hint")))
+                    })
                     .when(
                         self.pending_conversions
                             .iter()

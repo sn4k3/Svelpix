@@ -335,7 +335,7 @@ update-error-elevation = Se necesitan permisos de administrador y no hay forma d
 update-error-install = La instalación falló ({ $detail }). La versión actual no ha cambiado.
 profile-formats =
     La calidad y la búsqueda adaptativa se aplican a AVIF, HEIC, JPEG, JPEG XL con pérdidas y WebP con pérdidas.
-    GIF, JPEG XL sin pérdidas, ICO, PNG, TIFF y WebP sin pérdidas se mantienen sin pérdidas.
+    GIF, JPEG XL sin pérdidas, ICNS, ICO, PNG, TIFF y WebP sin pérdidas se mantienen sin pérdidas.
     SVG se mantiene exacto con Sin pérdida; los demás perfiles pueden redondear sus números.
 
 nav-convert = Convertir
@@ -370,6 +370,7 @@ convert-target-format-hint =
     BMP: programas antiguos de Windows; sin compresión y grande.
     GIF: gráficos sencillos y animaciones, hasta 256 colores.
     HEIC: fotos para dispositivos Apple.
+    ICNS: iconos para apps y carpetas de macOS.
     ICO: iconos para programas, sitios web y accesos directos.
     JPEG: fotos que se abren en cualquier sitio.
     JPEG XL: la mejor calidad para su tamaño; aún pocas aplicaciones lo abren.
@@ -383,7 +384,8 @@ convert-png-lossless = PNG siempre es sin pérdida. Las animaciones GIF y WebP s
 convert-tiff-lossless = TIFF siempre es sin pérdida.
 convert-bmp-lossless = BMP usa RGB de 8 bits sin compresión y puede conservar la transparencia.
 convert-ico-hint = Los iconos reciben cada uno de los tamaños 256, 128, 64, 48, 32, 24 y 16 para los que la imagen es lo bastante grande. Una imagen que no sea cuadrada se centra en un cuadrado transparente. Activa «{ settings-strip-metadata }» para archivos con EXIF o XMP.
-convert-svg-hint = Los archivos SVG se dibujan al tamaño que indican los ajustes de redimensionado y pueden ampliarse. El texto usa las fuentes instaladas en este equipo; se omite un archivo que necesite una fuente que falta. Sin un tamaño definido, un icono se dibuja a 256 píxeles en su lado largo.
+convert-icns-hint = Los iconos reciben cada uno de los tamaños 16, 32, 64, 128, 256, 512 y 1024 para los que la imagen es lo bastante grande, con las entradas para pantallas Retina. Una imagen que no sea cuadrada se centra en un cuadrado transparente. Activa «{ settings-strip-metadata }» para archivos con EXIF o XMP.
+convert-svg-hint = Los archivos SVG se dibujan al tamaño que indican los ajustes de redimensionado y pueden ampliarse. El texto usa las fuentes instaladas en este equipo; se omite un archivo que necesite una fuente que falta. Sin un tamaño definido, un icono de Windows se dibuja a 256 píxeles en su lado largo y uno de macOS a 1024.
 convert-alpha-hint = Se omitirán las imágenes con transparencia.
 convert-discard-hdr-hint = Usa la base SDR de las fotos Ultra HDR JPEG y Apple HEIF con mapa de ganancia compatibles y descarta el mapa de ganancia. Si está desactivado, estas fotos se omiten.
 convert-replace-transparency-hint = Rellena las zonas transparentes con el color que elijas para que la copia sea totalmente opaca. Si está desactivado, la transparencia se conserva cuando el formato de destino la admite; si no, la imagen se omite.
@@ -392,7 +394,7 @@ convert-strip-metadata-hint = Deja fuera de las copias los datos EXIF y XMP (cá
 convert-strip-location = { settings-strip-location }
 convert-strip-location-hint = Elimina de las copias el lugar donde se tomaron las fotos y conserva los demás metadatos. Se omite una foto cuya ubicación no se pueda eliminar de forma segura. No se comprueban textos como descripciones y palabras clave.
 convert-comment = { settings-optimization-comment }
-convert-comment-hint = Añade a las copias JPEG, PNG y GIF un breve comentario que indica que se convirtieron con { $app }, con su versión, el formato de destino y el tamaño. Ayuda a identificar las copias convertidas, también en otras herramientas. El comentario ocupa unos 60 bytes. Las copias WebP, AVIF, JPEG XL, HEIC, TIFF, BMP e ICO no lo reciben.
+convert-comment-hint = Añade a las copias JPEG, PNG y GIF un breve comentario que indica que se convirtieron con { $app }, con su versión, el formato de destino y el tamaño. Ayuda a identificar las copias convertidas, también en otras herramientas. El comentario ocupa unos 60 bytes. Las copias WebP, AVIF, JPEG XL, HEIC, TIFF, BMP, ICO e ICNS no lo reciben.
 
 statistics-conversions = Conversiones
 statistics-conversions-none = Aún no hay conversiones de formato.

@@ -54,13 +54,15 @@ pub enum ExportFormat {
     Bmp,
     /// An icon with the usual sizes, up to 256 pixels. Always lossless.
     Ico,
+    /// A macOS icon with the usual sizes, up to 1024 pixels. Always lossless.
+    Icns,
     /// Smallest accepted copy among the supported formats.
     Auto,
 }
 
 impl ExportFormat {
     /// Every file format a conversion can write (not [`Self::Auto`]).
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Jpeg,
         Self::Avif,
         Self::Jxl,
@@ -71,6 +73,7 @@ impl ExportFormat {
         Self::Bmp,
         Self::Heic,
         Self::Ico,
+        Self::Icns,
     ];
 
     pub fn id(self) -> &'static str {
@@ -85,6 +88,7 @@ impl ExportFormat {
             Self::Tiff => "tiff",
             Self::Bmp => "bmp",
             Self::Ico => "ico",
+            Self::Icns => "icns",
             Self::Auto => "auto",
         }
     }
@@ -103,7 +107,7 @@ impl ExportFormat {
         match self {
             Self::Auto => Self::ALL
                 .into_iter()
-                .filter(|f| !matches!(f, Self::Tiff | Self::Bmp | Self::Ico) && f.supported())
+                .filter(|f| !matches!(f, Self::Tiff | Self::Bmp) && !f.is_icon() && f.supported())
                 .collect(),
             format => vec![format],
         }
@@ -122,12 +126,24 @@ impl ExportFormat {
     pub fn supports_lossless(self) -> bool {
         matches!(
             self,
-            Self::Png | Self::Jxl | Self::Webp | Self::Tiff | Self::Bmp | Self::Ico | Self::Auto
+            Self::Png
+                | Self::Jxl
+                | Self::Webp
+                | Self::Tiff
+                | Self::Bmp
+                | Self::Ico
+                | Self::Icns
+                | Self::Auto
         )
     }
 
     pub fn always_lossless(self) -> bool {
-        matches!(self, Self::Png | Self::Tiff | Self::Bmp | Self::Ico)
+        matches!(self, Self::Png | Self::Tiff | Self::Bmp) || self.is_icon()
+    }
+
+    /// An icon holding one picture at several sizes.
+    pub fn is_icon(self) -> bool {
+        matches!(self, Self::Ico | Self::Icns)
     }
 
     /// Whether transparency can be kept. GIF keeps only fully transparent
@@ -143,6 +159,7 @@ impl ExportFormat {
                 | Self::Tiff
                 | Self::Bmp
                 | Self::Ico
+                | Self::Icns
                 | Self::Auto
         )
     }
@@ -170,6 +187,7 @@ impl ExportFormat {
             Self::Tiff => ImageFormat::Tiff,
             Self::Bmp => ImageFormat::Bmp,
             Self::Ico => ImageFormat::Ico,
+            Self::Icns => ImageFormat::Icns,
             Self::Auto => ImageFormat::Unknown,
         }
     }
