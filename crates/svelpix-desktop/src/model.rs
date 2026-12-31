@@ -69,6 +69,15 @@ pub enum Compression {
 
 impl Compression {
     fn of(r: &FileResult) -> Option<Self> {
+        // A rounded SVG is rebuilt like a lossless copy but is not one.
+        let rounded = r.validation.as_ref().is_some_and(|v| {
+            v.checks
+                .iter()
+                .any(|c| c.id == svelpix_core::formats::SVG_NUMBERS_ROUNDED)
+        });
+        if rounded {
+            return None;
+        }
         if matches!(r.method, Some("lossless_transcode" | "lossless_reencode")) {
             return Some(Self::Lossless);
         }
@@ -771,7 +780,16 @@ mod tests {
                 detail: None,
             }],
         });
-        for r in [sdr, kept, skipped, converted] {
+        let mut rounded = result(5, FileStatus::Optimized, 100, Some(70));
+        rounded.method = Some("lossless_reencode");
+        rounded.validation = Some(ValidationReport {
+            checks: vec![ValidationCheck {
+                id: svelpix_core::formats::SVG_NUMBERS_ROUNDED,
+                status: CheckStatus::Passed,
+                detail: None,
+            }],
+        });
+        for r in [sdr, kept, skipped, converted, rounded] {
             m.apply(1, BatchEvent::Finished(Box::new(r)));
         }
         let rows = m.rows();
@@ -787,6 +805,7 @@ mod tests {
         assert_eq!(rows[1].compression, Some(Compression::Lossless));
         assert!(!rows[2].hdr_to_sdr && rows[2].compression.is_none());
         assert_eq!(rows[3].compression, Some(Compression::Lossless));
+        assert_eq!(rows[4].compression, None);
     }
 
     #[test]

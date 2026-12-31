@@ -33,7 +33,7 @@ use super::{
 use crate::formats;
 use crate::inspect::{ImageFormat, Inspection, inspect_for_optimization};
 use crate::optimize::{CheckStatus, ValidationReport};
-use crate::policy::{CustomProfile, OptimizationPolicy, Profile, Sampling};
+use crate::policy::{CustomProfile, OptimizationPolicy, Profile, ResourceLimits, Sampling};
 use crate::reason::ReasonCode as R;
 use crate::search::{QualitySearch, Start};
 
@@ -423,13 +423,20 @@ fn convert(
         ) > budget
     };
     let rendered = vector.then(|| formats::svg::plan(width, height, options));
-    if rendered.as_ref().is_some_and(too_large) {
+    // A vector may be enlarged, but not past the pixel limit.
+    if rendered.as_ref().is_some_and(|g| {
+        too_large(g) || u64::from(g.width) * u64::from(g.height) > policy.limits.max_pixels
+    }) {
         return Err(size_limit());
     }
     let (mut source, depth, mut metadata, orientation) = match &rendered {
-        Some(geometry) => {
-            formats::svg::decode_source(source_bytes, Some(geometry), strip, budget, cancel)?
-        }
+        Some(geometry) => formats::svg::decode_source(
+            source_bytes,
+            Some(geometry),
+            strip,
+            &policy.limits,
+            cancel,
+        )?,
         None => decode_source(
             inspection.format,
             source_bytes,
@@ -669,13 +676,16 @@ fn convert(
     let coded_alpha = (target == ExportFormat::Avif && resized.alpha().any(|a| a != u16::MAX))
         .then(|| {
             let plane: Vec<u8> = resized.alpha().map(svelpix_codecs::resize::to8).collect();
-            avif::CodedAlpha::encode(&plane, geometry.width, geometry.height).map_err(|error| {
-                match error {
-                    svelpix_codecs::lossless::Error::Resource(_) => {
-                        (R::ResourceLimit, error.to_string())
-                    }
-                    _ => (R::ConversionAlphaUnsupported, error.to_string()),
+            // A quarter turn swaps the planned sides.
+            let (mut width, mut height) = (geometry.width, geometry.height);
+            if matches!(orientation, Some(5..=8)) {
+                (width, height) = (height, width);
+            }
+            avif::CodedAlpha::encode(&plane, width, height).map_err(|error| match error {
+                svelpix_codecs::lossless::Error::Resource(_) => {
+                    (R::ResourceLimit, error.to_string())
                 }
+                _ => (R::ConversionAlphaUnsupported, error.to_string()),
             })
         })
         .transpose()?;
@@ -1335,7 +1345,13 @@ fn decode_source(
                 None,
             )
         }
-        ImageFormat::Svg => formats::svg::decode_source(data, None, strip, budget, cancel)?,
+        ImageFormat::Svg => {
+            let limits = ResourceLimits {
+                memory_budget_bytes: budget,
+                ..Default::default()
+            };
+            formats::svg::decode_source(data, None, strip, &limits, cancel)?
+        }
         ImageFormat::Ico => formats::ico::decode_source(data, strip, budget, cancel)?,
         ImageFormat::Tga | ImageFormat::Qoi | ImageFormat::Pnm => {
             formats::simple::decode_source(format, data, strip, budget, cancel)?

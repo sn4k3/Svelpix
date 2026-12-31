@@ -136,6 +136,9 @@ pub(crate) struct Found {
     pub(crate) depth: Option<u32>,
     pub(crate) alpha: Option<bool>,
     pub(crate) frames: Option<u32>,
+    /// Pixels and, when known, uncompressed bytes over pictures of different
+    /// sizes, where the first size times the count would be wrong.
+    pub(crate) totals: Option<(u64, Option<u64>)>,
     pub(crate) seconds: Option<f64>,
     /// How often an animation plays; 0 is endless.
     pub(crate) plays: Option<u32>,
@@ -473,8 +476,10 @@ fn compression_rows(file: usize, found: &mut Found) -> Vec<Row> {
         ));
     }
     if let Some((width, height)) = found.size.filter(|s| s.0 > 0 && s.1 > 0) {
-        let pixels =
-            f64::from(width) * f64::from(height) * f64::from(found.frames.unwrap_or(1).max(1));
+        let pixels = found.totals.map_or_else(
+            || f64::from(width) * f64::from(height) * f64::from(found.frames.unwrap_or(1).max(1)),
+            |(pixels, _)| pixels as f64,
+        );
         rows.push(row(
             "inspect-bits-per-pixel",
             Value::Number {
@@ -482,15 +487,19 @@ fn compression_rows(file: usize, found: &mut Found) -> Vec<Row> {
                 decimals: 2,
             },
         ));
-        if let (Some(channels), Some(depth)) = (found.channels, found.depth) {
-            let plain = pixels * f64::from(channels) * f64::from(depth) / 8.;
-            if plain > 0. {
-                rows.push(row("inspect-raw-bytes", Value::Bytes(plain as u64)));
-                rows.push(row(
-                    "inspect-raw-ratio",
-                    Value::Percent(file as f64 / plain),
-                ));
-            }
+        let uniform = found
+            .channels
+            .zip(found.depth)
+            .map(|(channels, depth)| pixels * f64::from(channels) * f64::from(depth) / 8.);
+        let plain = found
+            .totals
+            .map_or(uniform, |(_, bytes)| bytes.map(|bytes| bytes as f64));
+        if let Some(plain) = plain.filter(|&plain| plain > 0.) {
+            rows.push(row("inspect-raw-bytes", Value::Bytes(plain as u64)));
+            rows.push(row(
+                "inspect-raw-ratio",
+                Value::Percent(file as f64 / plain),
+            ));
         }
     }
     rows

@@ -43,7 +43,7 @@ ships yet.
 | BMP (`.bmp`, `.dib`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Core, info, V2 to V5 headers; 1-, 4- and 8-bit palettes, RLE4, RLE8, 16-bit (555, 565 or bit fields), 24- and 32-bit (alpha only with an alpha mask); bottom-up or top-down; embedded V5 ICC. Linked profiles, JPEG or PNG compression, out-of-range palette indexes and trailing data are skipped. |
 | Classic TIFF and BigTIFF, one image | Yes | Single-image 8/16-bit unsigned grayscale, RGB, unassociated grayscale alpha, RGBA and palette, strips or tiles | Writes Deflate strips in source byte order with or without horizontal prediction; a BigTIFF stays a BigTIFF (LONG8 strip offsets). BigTIFF is also a conversion source; its EXIF is carried as classic TIFF, and 64-bit values in carried tags skip with `UNSUPPORTED_METADATA_LAYOUT`. Checks exact samples and retained tag values, including relocated EXIF and GPS. Stripping removes EXIF and GPS directories and XMP, IPTC and Photoshop tags. Orientation, ICC and image tags are retained. |
 | Multi-page TIFF and BigTIFF | Yes | Lossless in every profile, page by page | Every page is kept, in order, in the source's byte order and variant. A 1-bit page is rewritten as Group 4 or Deflate and an 8/16-bit page as Deflate only when that is smaller and decodes to the same samples; every other page (JPEG, Group 3, JBIG, CMYK, reversed fill order and anything else not decoded) keeps its strips or tiles byte for byte. Stripping metadata and removing location act on every page. Up to 10,000 pages, 512 MiB and four billion pixels in total. Converting, resizing and comparing formats refuse multi-page files, so no page is ever dropped. |
-| Other TIFF layouts | Detected | DNG skips with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, old-style JPEG compression, JPEG compression in a single-image file, uncertain offsets (including LONG8 values of unknown tags), counts beyond 32 bits and unaccounted or overlapping data skip with `UNSUPPORTED_METADATA_LAYOUT`. This includes multi-page files that keep a leftover header before each appended page, as Pillow writes them. |
+| Other TIFF layouts | Detected | DNG skips with `UNSUPPORTED_OPERATION` | MakerNote, SubIFDs, old-style JPEG compression, JPEG compression in a single-image file, uncertain offsets (including LONG8 values of unknown tags), counts beyond 32 bits and unaccounted or overlapping data skip with `UNSUPPORTED_METADATA_LAYOUT`. In a multi-page file, the header an appended page brought with it (as Pillow writes them) is accepted when it lies directly ahead of that page and points at its directory; it is not carried into the copy. |
 | Static AVIF | Yes | Scored profiles for supported SDR primary images | Keeps bit depth, subsampling, range, colour signalling and image transforms. Preserves EXIF, XMP and ICC by default. Stripping drops XMP and keeps only non-default EXIF orientation. |
 | AVIF with transparency | Yes | Scored profiles; the alpha image is kept byte for byte and only the colour is re-encoded | One straight (not premultiplied) alpha image of the same size and depth, full range. Colour under fully transparent pixels does not count in the score. It cannot be resized in its own format (`UNSUPPORTED_OPERATION`). |
 | Other AVIF layouts | Detected | Skipped | Premultiplied alpha, alpha of another size, depth or range or with its own colour description or transforms, depth maps, derived images, sequences, thumbnails, multiple images and unsupported extent layouts are skipped. PQ/HLG and gain maps use `UNSUPPORTED_HDR_VARIANT`. Unknown boxes or properties use `UNKNOWN_AUXILIARY_DATA`. Unsupported colour and coding layouts are skipped, including film-grain signalling, noncontiguous item extents, configuration OBUs in `av1C`, and dimensions above 8192 on either axis. AVIF preview also skips container rotation, mirroring, crop and pixel-aspect transforms. Optimization preserves these properties. |
@@ -52,7 +52,7 @@ ships yet.
 | SVG and SVGZ (`.svg`, `.svgz`; found by content) | Yes | Yes: see [SVG](#svg) | Up to 16 MiB (64 MiB inflated), UTF-8. |
 | ICO (`.ico`) | Yes | Lossless in every profile: see [ICO](#ico) | Converting from an icon is refused with `MULTIPLE_IMAGES_UNSUPPORTED`. Cursors are not recognized. |
 | TGA (`.tga`) | Yes | Conversion only; the optimization queue skips it with `UNSUPPORTED_FORMAT` | Colour-mapped, true-colour and grayscale, raw or run-length, 8 to 32 bits, all four origins. TGA has no signature, so a file needs a TGA 2.0 footer or a header consistent with its length. Skipped: premultiplied or ambiguous alpha, a developer area, a declared gamma and data after the picture. The image ID and the extension area's text (author, comments, dates) are not carried into copies. |
-| QOI (`.qoi`) | Yes | Conversion only | Skipped: the all-channels-linear colour space (`UNSUPPORTED_COLOR_PROFILE`), a wrong end marker and data after it. |
+| QOI (`.qoi`) | Yes | Conversion only | Skipped: the all-channels-linear colour space (`UNSUPPORTED_OPERATION`), which Pillow declares unless told otherwise, a wrong end marker and data after it. |
 | Netpbm (`.ppm`, `.pgm`, `.pbm`, `.pnm`, `.pam`) | Yes | Conversion only | `P1` to `P7` with a largest value of 1, 255 or 65535 (others: `UNSUPPORTED_OPERATION`). PFM is not recognized. A file holding several images is skipped with `MULTIPLE_IMAGES_UNSUPPORTED`. Comments are not carried into copies. |
 | HEIF/HEIC | Yes | Scored, with the system codecs: Microsoft HEIF Image Extensions and HEVC Video Extensions on Windows, ImageIO on macOS, libheif with its libde265 and x265 plugins on Linux | Supported 8-bit 4:2:0 HEVC stills and equal-sized tile grids. Preserves EXIF, XMP, ICC, image transforms, thumbnails, grid references and Samsung capture info (time, mobile country code, camera mode). Strip keeps only non-default EXIF orientation. C2PA requires the unsigned-copy opt-in. |
 | Other HEIF layouts | Detected | Skipped | Sequences, depth and other auxiliary images, PQ/HLG, unsupported HEVC sample or colour signalling, Samsung trailers with other entries (such as motion photos), external data references, and unknown metadata. Supported Apple HDR gain maps and their linked HDR metadata can be discarded to score the SDR base. |
@@ -161,15 +161,23 @@ a browser, so the element comparison is the main guarantee. A document it cannot
 draw (an external reference, a missing font) is optimized with exact numbers on
 that comparison alone.
 
+A document is left alone when a browser could match its styles differently
+afterwards: with a style sheet from outside it (`EXTERNAL_REFERENCE`), or with
+selectors that depend on what is beside or inside an element, such as
+`:nth-child`, `:empty` or `+` (`UNSUPPORTED_OPERATION`).
+
 **Converting** renders at the document's `width` and `height`, or its `viewBox`.
 The size rules set the render size and may **enlarge** it; this is the one case
 where a copy is larger than its source. The result is 8-bit sRGB, and creator,
 rights and licence statements are carried as XMP unless metadata is stripped.
-Conversion skips a file rather than draw something else: scripts or animation
-(`ACTIVE_CONTENT`), external pictures, fonts or style sheets
+Conversion skips a file rather than draw something else: scripts or animation,
+animated embedded pictures included (`ACTIVE_CONTENT`), external pictures, fonts or style sheets
 (`EXTERNAL_REFERENCE`), a font or glyph that is not installed
-(`FONT_UNAVAILABLE`), and `foreignObject`, other elements or CSS the renderer
-ignores, or a document without a size (`UNSUPPORTED_OPERATION`). Text is drawn
+(`FONT_UNAVAILABLE`), and `foreignObject`, content that requires XHTML or
+MathML, other elements or CSS the renderer ignores, or a document without a
+size (`UNSUPPORTED_OPERATION`). A `foreignObject` that requires an extension
+no browser has, as Adobe Illustrator writes it, is left out as browsers leave it
+out. An enlarged drawing keeps to the pixel limit (`RESOURCE_LIMIT`). Text is drawn
 with this computer's fonts, so results with text differ between computers. For
 an icon with every size, set the long edge to at least 256 pixels.
 
@@ -179,19 +187,25 @@ own declarations is refused (some Adobe Illustrator exports), as are more than
 text, reference loops or chains over 32, and references that expand into too
 much work (`RESOURCE_LIMIT`). Scripted files are not optimized. Embedded pictures
 are kept as they are; when location or metadata removal is on and one names a
-location, the file is skipped.
+location, or cannot be read to check, the file is skipped.
 
 ## ICO
 
 **Optimizing** is lossless in every profile and keeps the number, order and
 directory fields of the pictures. PNG pictures are recompressed without changing
 their colour type or depth, because Windows expects 32-bit ones. A 256×256
-32-bit bitmap becomes PNG when its mask agrees with its transparency and the
-result is smaller. Smaller bitmaps stay byte for byte. Up to 256 pictures,
+32-bit bitmap becomes PNG when its mask agrees with its transparency, the
+masked pixels are black and the result is smaller. Smaller bitmaps stay byte for byte. Up to 256 pictures,
 32 MiB and 8 million pixels in total, PNG pictures up to 1024 pixels a side.
-Skipped: cursors, overlapping or trailing data, bitmaps without their mask (some
-image libraries write them so), compressed or 16-bit bitmaps,
-newer bitmap headers and unknown PNG chunks.
+Two slips that Pillow makes when it writes bitmap entries are accepted, and the
+entry is kept byte for byte: a 32-bit bitmap with no mask whose alpha channel
+is in use, and a 1, 4, 8 or 24-bit bitmap followed by a longer mask than it
+needs, all zeros.
+
+Skipped: cursors, overlapping or trailing data, other bitmaps with a missing,
+short or oversized mask (Pillow writes a short one when the largest size it
+lists is 16, 24 or 48), compressed or 16-bit bitmaps, newer bitmap headers and
+unknown PNG chunks.
 
 ## Resizing
 
@@ -213,7 +227,8 @@ planes are resampled in their coded YCbCr values.
 | HEIC | The system codec encodes the copy; the colour property, rotation, mirroring and EXIF/XMP are kept. Thumbnails and gain maps are left out. Images with clap or pasp are skipped. |
 
 SVG and ICO files are not resized in their own format, and neither are
-multi-page TIFF files. Convert an SVG at the size you want instead.
+multi-page TIFF files. Convert an SVG at the size you want instead; an SVG
+converted to ICO with no size set is drawn at 256 pixels on its long edge.
 
 With **Strip metadata**, resized copies keep only the colour profile and the
 display orientation. EXIF dimension tags still describe the source.

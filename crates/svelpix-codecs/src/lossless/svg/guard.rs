@@ -37,6 +37,8 @@ const MAX_SIDE: f64 = 1_000_000.;
 pub(super) const SVG_NS: &str = "http://www.w3.org/2000/svg";
 pub(super) const XLINK_NS: &str = "http://www.w3.org/1999/xlink";
 pub(super) const XML_NS: &str = "http://www.w3.org/XML/1998/namespace";
+const XHTML_NS: &str = "http://www.w3.org/1999/xhtml";
+const MATHML_NS: &str = "http://www.w3.org/1998/Math/MathML";
 
 /// What the guard learned about a document.
 #[derive(Debug, Clone, Default)]
@@ -61,6 +63,10 @@ pub struct Facts {
     pub value_dependent: bool,
     /// A style sheet moves or scales elements.
     pub css_transforms: bool,
+    /// A style sheet from outside the document applies to it.
+    pub external_style: bool,
+    /// A style sheet depends on what is beside or inside an element.
+    pub positional_style: bool,
     /// The layout may depend on white space between elements.
     pub significant_space: bool,
 }
@@ -77,6 +83,7 @@ pub(super) fn check(text: &str) -> Result<(String, Facts), Error> {
     let document = parse(&parse_text)?;
     let mut facts = analyze(&document, lexed.depth)?;
     facts.external |= lexed.style_sheet_link;
+    facts.external_style |= lexed.style_sheet_link;
     Ok((parse_text, facts))
 }
 
@@ -468,6 +475,13 @@ fn renderable(name: &str) -> bool {
     )
 }
 
+/// Whether browsers meet `requiredExtensions`: every extension named, and they
+/// have only these two.
+fn in_browsers(extensions: &str) -> bool {
+    let mut named = extensions.split_ascii_whitespace().peekable();
+    named.peek().is_some() && named.all(|name| name == XHTML_NS || name == MATHML_NS)
+}
+
 /// An upper bound of the numbers in a path or point list.
 fn numbers(value: &str) -> u64 {
     let mut count = 0;
@@ -533,6 +547,8 @@ fn analyze(document: &Document<'_>, depth: u32) -> Result<Facts, Error> {
     }
     facts.animated |= sheet.animated;
     facts.external |= sheet.imports;
+    facts.external_style |= sheet.imports;
+    facts.positional_style |= sheet.positional;
     facts.font_faces |= sheet.font_faces;
     facts.value_dependent |= sheet.value_dependent;
     if sheet.unsupported {
@@ -568,6 +584,17 @@ fn analyze(document: &Document<'_>, depth: u32) -> Result<Facts, Error> {
         let name = node.tag_name().name();
         let svg = is_svg(*node);
         facts.scripted |= name == "script";
+        // Browsers load an XHTML style sheet link inside a drawing too.
+        if name == "link"
+            && node.tag_name().namespace() == Some(XHTML_NS)
+            && node.attribute("rel").is_some_and(|rel| {
+                rel.split_ascii_whitespace()
+                    .any(|kind| kind.eq_ignore_ascii_case("stylesheet"))
+            })
+        {
+            facts.external = true;
+            facts.external_style = true;
+        }
         for attribute in node.attributes() {
             let attribute_name = attribute.name();
             facts.scripted |= (attribute.namespace().is_none()
@@ -603,7 +630,12 @@ fn analyze(document: &Document<'_>, depth: u32) -> Result<Facts, Error> {
             continue;
         }
         if !ignored {
-            if name == "foreignObject" && node.attribute("requiredExtensions").is_none() {
+            let extensions = node.attribute("requiredExtensions");
+            // The renderer hides every element that requires an extension;
+            // browsers only hide those they do not have.
+            if extensions.is_some_and(in_browsers) {
+                facts.unsupported = Some("content that browsers draw and the renderer hides");
+            } else if name == "foreignObject" && extensions.is_none() {
                 facts.unsupported = Some("foreignObject is not drawn");
             } else if name != "foreignObject" && !renderable(name) {
                 facts.unsupported = Some("an element the renderer does not draw");

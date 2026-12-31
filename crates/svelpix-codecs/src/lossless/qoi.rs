@@ -63,7 +63,9 @@ impl<'a> Source<'a> {
             return Err(Error::Auxiliary("data after QOI end marker"));
         }
         if space == 1 {
-            return Err(Error::Color("QOI declares linear color channels"));
+            // Not a colour profile problem: no profile or setting makes these
+            // values sRGB, so the file is not converted at all.
+            return Err(Error::Unsupported("QOI declares linear color channels"));
         }
         Ok(Self { header, data })
     }

@@ -454,6 +454,8 @@ pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
             number(document.page_info().len() as u32),
         ));
         found.size = document.page_info().next().map(|(size, _)| size);
+        let totals = document.totals();
+        found.totals = Some((totals.pixels, Some(totals.sample_bytes)));
         // The report is not virtualized, so a long scan lists its first pages.
         for (index, (_, method)) in document.page_info().take(64).enumerate() {
             let method = match exif::compression(method) {
@@ -516,16 +518,22 @@ pub fn tiff(data: &[u8], found: &mut Found) -> Option<()> {
     }
     let sizes = find(325).or_else(|| find(279));
     if let Some(sizes) = sizes {
+        // The first directory only holds the first page.
+        let totals = document.as_ref().map(TiffDocument::totals);
         let parts = sizes.numbers();
+        let count = totals.map_or(parts.len() as u64, |totals| totals.chunks);
         found.compression.push(row(
             if sizes.tag == 325 {
                 "inspect-tiles"
             } else {
                 "inspect-strips"
             },
-            number(parts.len() as u32),
+            number(count as u32),
         ));
-        found.coded = Some(parts.sum::<f64>() as u64);
+        found.coded = Some(totals.map_or_else(
+            || sizes.numbers().sum::<f64>() as u64,
+            |totals| totals.coded_bytes,
+        ));
     }
     if let (Some(x), Some(y)) = (find(282), find(283)) {
         let unit = match get(296) {

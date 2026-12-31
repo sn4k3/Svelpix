@@ -18,7 +18,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before they are accepted. Convert draws them at a chosen size. Nothing outside
   the file is read, and scripted files are not optimized.
 - **ICO.** Lossless optimization that keeps every size, and **Convert** and
-  `export --format ico` to create Windows icons.
+  `export --format ico` to create Windows icons. An SVG with no size set is
+  drawn at 256 pixels for its icon, so it gets every size.
 - **TGA, QOI and Netpbm** (PBM, PGM, PPM, PAM) as sources for Convert. The
   optimization queue skips them, and their comments are not copied.
 - **Multi-page TIFF** optimization that keeps every page. Converting and
@@ -38,6 +39,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Inspect counts every page of a multi-page TIFF in its size and compression
+  figures, not only the first.
+- **Remove metadata** now also removes the description, software, author,
+  computer, date and copyright tags of TIFF files.
+- The desktop app no longer draws a thumbnail for a TIFF the engine refuses; it
+  used another decoder, without the engine's checks.
 - Optimize Ultra HDR JPEGs with an understated main-image size when the HDR data can be verified. Copies can keep HDR with a corrected index or use SDR only.
 - Update the Linux `zbus` and `zvariant` dependencies to address RUSTSEC-2026-0740 and RUSTSEC-2026-0741, and remove the resolved RUSTSEC-2026-0724 audit exception.
 

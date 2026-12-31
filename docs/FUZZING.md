@@ -39,6 +39,22 @@ the cost. The arithmetic now saturates
 run found nothing. No other crash, timeout or out-of-memory. These runs are
 short, and the C libraries behind some codecs have no coverage instrumentation.
 
+### After the review fixes, same day
+
+The readers changed after a review ran again, in the same image and with the
+same limits and nightly (`cargo-fuzz 0.13.2`), 600 seconds each, from small
+generated seeds. `tiff_pages` and `describe` ran last, on the final code. No
+crash, timeout or out-of-memory.
+
+| Target | Executions | Cov (edges) | Ft (features) | Peak RSS |
+| --- | ---: | ---: | ---: | ---: |
+| `ico` | 51,317,870 | 1,287 | 2,550 | 600 MB |
+| `tiff` | 16,670,396 | 3,196 | 12,236 | 435 MB |
+| `svg` | 2,227,831 | 11,828 | 52,788 | 457 MB |
+| `qoi` | 29,672,175 | 341 | 905 | 541 MB |
+| `tiff_pages` | 1,624,604 | 4,684 | 20,298 | 384 MB |
+| `describe` | 3,316,209 | 9,766 | 28,217 | 524 MB |
+
 ## Campaign 2026-12-21
 
 | Item | Value |

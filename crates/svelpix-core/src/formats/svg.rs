@@ -4,12 +4,12 @@ use std::borrow::Cow;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use svelpix_codecs::Samples;
-use svelpix_codecs::lossless::svg::{Error, Svg, View};
+use svelpix_codecs::lossless::svg::{Error, Svg, View, layer_allowance};
 use svelpix_codecs::lossless::{Block, Metadata, MetadataEdit};
 
-use super::{Decoded, Failure, Preview};
+use super::{Decoded, Failure, Preview, SVG_NUMBERS_ROUNDED};
 use crate::details::{Found, Text};
-use crate::export::{ExportGeometry, ExportOptions, ResizeRules, plan_geometry};
+use crate::export::{ExportFormat, ExportGeometry, ExportOptions, ResizeRules, plan_geometry};
 use crate::inspect::{Capability, ImageFormat, Inspection, sniff_format};
 use crate::optimize::{CheckStatus, CopyOptimization, OptimizeOutcome, check, lossless, skip};
 use crate::policy::{OptimizationPolicy, Profile, ResourceLimits};
@@ -22,11 +22,18 @@ pub(crate) const SUPPORTS_OPTIMIZATION: bool = true;
 /// Longest side of a preview.
 const PREVIEW_SIDE: u32 = 4096;
 
+/// Longest side drawn for an icon when no size is set: its largest entry.
+const ICON_SIDE: u32 = 256;
+
+/// The largest picture an optimized copy is compared at, beside its own size.
+const COMPARED_PIXELS: u64 = 2048 * 2048;
+
 /// Working memory of one file; `base` is the estimate of a lossless job. The
-/// renderer bounds its own layers, masks and patterns.
+/// layers, masks and patterns the renderer may hold are part of it.
 pub(crate) fn raster_memory(base: u64, pixels: u64, bytes: u64) -> u64 {
     base.saturating_add(96 << 20)
         .saturating_add(pixels.saturating_mul(24))
+        .saturating_add(layer_allowance(pixels.max(COMPARED_PIXELS)))
         .saturating_add(bytes.saturating_mul(64))
 }
 
@@ -139,7 +146,16 @@ pub(crate) fn plan(width: u16, height: u16, options: &ExportOptions) -> ExportGe
     if !rules.fixed_orientation && bw > 0 && bh > 0 && bw != bh && (cw >= ch) != (bw >= bh) {
         std::mem::swap(&mut bw, &mut bh);
     }
-    let scale = [(bw, cw), (bh, ch), (rules.long_edge, cw.max(ch))]
+    // An icon from a drawing with no size asked for is drawn large enough for
+    // every entry, not at the document's own size.
+    let long_edge = if options.format == ExportFormat::Ico
+        && (max_width, max_height, rules.long_edge) == (0, 0, 0)
+    {
+        ICON_SIDE
+    } else {
+        rules.long_edge
+    };
+    let scale = [(bw, cw), (bh, ch), (long_edge, cw.max(ch))]
         .into_iter()
         .filter(|&(limit, _)| limit > 0)
         .map(|(limit, side)| f64::from(limit) / side)
@@ -193,10 +209,19 @@ fn samples(width: u32, height: u32, premultiplied: &[u8]) -> Samples {
     }
 }
 
-fn draw(svg: &Svg, view: View, budget: u64, cancel: &AtomicBool) -> Result<Samples, Failure> {
-    let max_pixels = ResourceLimits::default().max_pixels;
+fn draw(
+    svg: &Svg,
+    view: View,
+    limits: &ResourceLimits,
+    cancel: &AtomicBool,
+) -> Result<Samples, Failure> {
     let pictures = svg
-        .render(&[view], budget, max_pixels, cancel)
+        .render(
+            &[view],
+            limits.memory_budget_bytes,
+            limits.max_pixels,
+            cancel,
+        )
         .map_err(failure)?;
     let picture = pictures
         .first()
@@ -211,7 +236,7 @@ pub(crate) fn decode_source(
     data: &[u8],
     geometry: Option<&ExportGeometry>,
     strip: bool,
-    budget: u64,
+    limits: &ResourceLimits,
     cancel: &AtomicBool,
 ) -> Result<Decoded, Failure> {
     let svg = Svg::parse(data).map_err(failure)?;
@@ -238,7 +263,7 @@ pub(crate) fn decode_source(
             }
         }
     };
-    let samples = draw(&svg, view, budget, cancel)?;
+    let samples = draw(&svg, view, limits, cancel)?;
     let xmp = if strip {
         None
     } else {
@@ -259,15 +284,20 @@ pub(crate) fn preview(
 ) -> Result<Preview, Failure> {
     let svg = Svg::parse(data).map_err(failure)?;
     let (width, height) = intrinsic(&svg)?;
-    let scale = (f64::from(PREVIEW_SIDE) / f64::from(width.max(height))).min(1.);
-    let side = |value: u32| ((f64::from(value) * scale).round() as u32).max(1);
+    // Within the preview size and the pixel limit.
+    let area = f64::from(width) * f64::from(height);
+    let fitting = (limits.max_pixels as f64 / area).sqrt();
+    let scale = (f64::from(PREVIEW_SIDE) / f64::from(width.max(height)))
+        .min(fitting)
+        .min(1.);
+    let side = |value: u32| ((f64::from(value) * scale).floor() as u32).max(1);
     let view = View {
         width: side(width),
         height: side(height),
         crop: None,
     };
     Ok(Preview {
-        samples: draw(&svg, view, limits.memory_budget_bytes, cancel)?,
+        samples: draw(&svg, view, limits, cancel)?,
         icc: None,
         orientation: None,
     })
@@ -294,9 +324,18 @@ pub(crate) fn details(data: &[u8], found: &mut Found) -> Option<()> {
 /// Embedded pictures stay as they are, so one that may name a location refuses
 /// a request to remove it.
 fn refuse_located_pictures(svg: &Svg) -> Result<(), Failure> {
-    for picture in svg.embedded_pictures().map_err(failure)? {
-        let format = sniff_format(&picture);
-        if format == ImageFormat::Svg || !matches!(crate::location::remove(&picture), Ok(None)) {
+    for embedded in svg.embedded_pictures().map_err(failure)? {
+        let clear = embedded.bytes.as_ref().is_some_and(|bytes| {
+            match sniff_format(bytes) {
+                ImageFormat::Svg => false,
+                // Only a font is known to hold no location without being read.
+                ImageFormat::Unknown => ["font/", "application/font", "application/x-font"]
+                    .iter()
+                    .any(|kind| embedded.media_type.starts_with(kind)),
+                _ => matches!(crate::location::remove(bytes), Ok(None)),
+            }
+        });
+        if !clear {
             return Err((
                 ReasonCode::UnsupportedMetadataLayout,
                 "an embedded picture may name a location, and it cannot be edited".into(),
@@ -357,6 +396,22 @@ pub(crate) fn optimize(
         Ok(svg) => svg,
         Err(error) => return failed(error),
     };
+    // A browser applies style sheets that are never loaded here, so nothing
+    // tells which spelling or element they rely on.
+    if svg.facts().external_style {
+        return skip(
+            ReasonCode::ExternalReference,
+            "an outside style sheet may depend on any detail of the document",
+            Vec::new(),
+        );
+    }
+    if svg.facts().positional_style {
+        return skip(
+            ReasonCode::UnsupportedOperation,
+            "the style sheet depends on where elements sit",
+            Vec::new(),
+        );
+    }
     // Removing metadata must not leave a location behind in a picture.
     if policy.strip_metadata
         && let Err((reason, detail)) = refuse_located_pictures(&svg)
@@ -451,6 +506,13 @@ pub(crate) fn checks(
         check("svg_structure", CheckStatus::Passed, Some(numbers.into())),
         ReasonCode::QualityThresholdNotMet,
     ));
+    // Interfaces must not call such a copy lossless.
+    if verdict.numbers_rounded {
+        checks.push((
+            check(SVG_NUMBERS_ROUNDED, CheckStatus::Passed, None),
+            ReasonCode::QualityThresholdNotMet,
+        ));
+    }
     let (status, detail) = match verdict.drawn {
         Ok(identical) => {
             out.pixel_exact = Some(identical);

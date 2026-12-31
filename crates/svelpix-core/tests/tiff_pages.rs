@@ -14,12 +14,20 @@ struct Fixture {
     links: Vec<usize>,
     roots: Vec<usize>,
     strip_offsets: Vec<usize>,
+    /// Positions of the leftover headers of appended pages.
+    leftovers: Vec<usize>,
 }
 
 type PageSpec<'a> = (u32, u32, u16, u16, u16, &'a [u8]);
 
 // Serialize independent test IFDs with one strip per page.
 fn fixture(big: bool, little: bool, pages: &[PageSpec<'_>]) -> Fixture {
+    build(big, little, pages, false)
+}
+
+/// With `appended`, each later page follows a few zero bytes and the header of
+/// the file it was, as Pillow writes pages.
+fn build(big: bool, little: bool, pages: &[PageSpec<'_>], appended: bool) -> Fixture {
     let number = |value: u64, size| {
         if little {
             value.to_le_bytes()[..size].to_vec()
@@ -42,8 +50,16 @@ fn fixture(big: bool, little: bool, pages: &[PageSpec<'_>]) -> Fixture {
     let mut links = vec![bytes.len()];
     let mut roots = Vec::new();
     let mut strip_offsets = Vec::new();
+    let mut leftovers = Vec::new();
     bytes.extend(number(0, offset_size));
+    let header = bytes.clone();
     for (index, &(w, h, depth, photo, compression, payload)) in pages.iter().enumerate() {
+        let leftover = (appended && index > 0).then(|| {
+            bytes.resize(bytes.len() + 4, 0);
+            leftovers.push(bytes.len());
+            bytes.extend(&header);
+            bytes.len() - header.len()
+        });
         let start = bytes.len() as u64;
         bytes.extend(payload);
         let mut entries = vec![
@@ -73,6 +89,11 @@ fn fixture(big: bool, little: bool, pages: &[PageSpec<'_>]) -> Fixture {
         roots.push(root);
         let link = *links.last().expect("header or preceding IFD link");
         bytes[link..link + offset_size].copy_from_slice(&number(root as u64, offset_size));
+        if let Some(at) = leftover {
+            let value = at + header.len() - offset_size;
+            bytes[value..value + offset_size]
+                .copy_from_slice(&number((root - at) as u64, offset_size));
+        }
         bytes.extend(number(entries.len() as u64, count_size));
         for (tag, kind, value) in entries {
             bytes.extend(number(tag, 2));
@@ -97,6 +118,7 @@ fn fixture(big: bool, little: bool, pages: &[PageSpec<'_>]) -> Fixture {
         links,
         roots,
         strip_offsets,
+        leftovers,
     }
 }
 
@@ -178,6 +200,64 @@ fn optimizes_every_page_or_keeps_its_original_strip() {
         assert!(output.windows(jpeg.len()).any(|window| window == jpeg));
         assert!(output.windows(lzw.len()).any(|window| window == lzw));
         assert!(validate(&source, &output, &policy()).passed);
+    }
+}
+
+#[test]
+fn accepts_only_the_leftover_header_that_points_at_its_appended_page() {
+    let pixels = [17; 80 * 64];
+    let page = (80, 64, 8, 1, 1, &pixels[..]);
+    for (big, little) in [(false, true), (false, false), (true, true), (true, false)] {
+        let source = build(big, little, &[page, page, page], true);
+        let header = if big { 16 } else { 8 };
+        let output = optimized(&source.bytes, &policy());
+        let back = TiffDocument::parse(&output).expect("parse optimized document");
+        assert_eq!(back.page_info().len(), 3);
+        assert!(
+            TiffDocument::parse(&source.bytes)
+                .expect("parse appended pages")
+                .samples_equal(&back, 128 << 20, || false)
+                .expect("compare every page")
+        );
+        assert!(validate(&source.bytes, &output, &policy()).passed);
+        let marks = output
+            .windows(4)
+            .filter(|w| w[..2] == source.bytes[..2] && w[2..] == source.bytes[2..4])
+            .count();
+        assert_eq!(marks, 1, "leftover headers are not carried over");
+
+        let at = source.leftovers[1];
+        let refused = |edit: &dyn Fn(&mut Vec<u8>)| {
+            let mut bytes = source.bytes.clone();
+            edit(&mut bytes);
+            assert_eq!(
+                inspect(&bytes, &policy().limits).capability.reason,
+                Some(ReasonCode::UnsupportedMetadataLayout)
+            );
+        };
+        // The least significant byte of the leftover header's pointer.
+        let low = if little {
+            at + if big { 8 } else { 4 }
+        } else {
+            at + header - 1
+        };
+        // A pointer that misses the directory, or names another page's.
+        refused(&|bytes| bytes[low] ^= 2);
+        refused(&|bytes| {
+            let earlier = source.leftovers[0];
+            bytes.copy_within(earlier..earlier + header, at);
+        });
+        // Another byte order, or another version.
+        refused(&|bytes| bytes[at..at + 2].copy_from_slice(if little { b"MM" } else { b"II" }));
+        refused(&|bytes| bytes[at + 2..at + 4].fill(7));
+        // Not directly ahead of the page, though the pointer still agrees.
+        refused(&|bytes| {
+            bytes.copy_within(at..at + header, at - 2);
+            bytes[at + header - 2..at + header].fill(0);
+            bytes[low - 2] += 2;
+        });
+        // Anything else beside it.
+        refused(&|bytes| bytes[at - 1] = 1);
     }
 }
 
@@ -296,5 +376,135 @@ fn validation_rejects_page_loss_or_reordering_and_export_refuses_the_document() 
             export(&input, &options, &policy(), &AtomicBool::new(false)).outcome,
             ExportOutcome::Skipped(_)
         ));
+    }
+}
+
+/// A little-endian TIFF of 64 by 64 pages, each with its own extra ASCII tags.
+/// `jpeg` replaces the uncompressed pixels of every page.
+fn tagged(pages: &[&[(u16, &str)]], jpeg: Option<&[u8]>) -> Vec<u8> {
+    let mut bytes = b"II*\0\0\0\0\0".to_vec();
+    let mut link = 4;
+    for tags in pages {
+        let strip = bytes.len() as u32;
+        match jpeg {
+            Some(jpeg) => bytes.extend_from_slice(jpeg),
+            None => bytes.extend(std::iter::repeat_n(17, 64 * 64)),
+        }
+        let size = bytes.len() as u32 - strip;
+        let compression = if jpeg.is_some() { 7 } else { 1 };
+        let mut entries: Vec<(u16, u16, u32, u32)> = vec![
+            (256, 4, 1, 64),
+            (257, 4, 1, 64),
+            (258, 3, 1, 8),
+            (259, 3, 1, compression),
+            (262, 3, 1, 1),
+            (273, 4, 1, strip),
+            (278, 4, 1, 64),
+            (279, 4, 1, size),
+        ];
+        for &(tag, text) in *tags {
+            let at = bytes.len() as u32;
+            bytes.extend_from_slice(text.as_bytes());
+            bytes.push(0);
+            entries.push((tag, 2, text.len() as u32 + 1, at));
+        }
+        entries.sort_by_key(|entry| entry.0);
+        if !bytes.len().is_multiple_of(2) {
+            bytes.push(0);
+        }
+        let root = (bytes.len() as u32).to_le_bytes();
+        bytes[link..link + 4].copy_from_slice(&root);
+        bytes.extend((entries.len() as u16).to_le_bytes());
+        for (tag, kind, count, value) in entries {
+            bytes.extend(tag.to_le_bytes());
+            bytes.extend(kind.to_le_bytes());
+            bytes.extend(count.to_le_bytes());
+            bytes.extend(value.to_le_bytes());
+        }
+        link = bytes.len();
+        bytes.extend([0; 4]);
+    }
+    bytes
+}
+
+/// Review 5: the option removes what describes the picture, on every page.
+#[test]
+fn stripping_removes_descriptive_tags_from_every_page() {
+    let tags: &[(u16, &str)] = &[
+        (270, "secret description"),
+        (305, "secret software"),
+        (315, "secret artist"),
+        (316, "secret computer"),
+        (33432, "secret owner"),
+    ];
+    let strip = OptimizationPolicy {
+        strip_metadata: true,
+        ..policy()
+    };
+    let has = |bytes: &[u8]| bytes.windows(6).any(|window| window == b"secret");
+    for pages in [&[tags][..], &[&[], tags][..], &[tags, tags][..]] {
+        let source = tagged(pages, None);
+        let kept = optimized(&source, &policy());
+        assert!(has(&kept), "kept without the option");
+        let output = optimized(&source, &strip);
+        assert!(!has(&output), "{} pages", pages.len());
+        assert!(validate(&source, &output, &strip).passed);
+        assert!(!validate(&source, &kept, &strip).passed);
+    }
+}
+
+/// Review 5: a comment inside a JPEG strip cannot be cut out.
+#[test]
+fn stripping_refuses_a_comment_inside_a_jpeg_page() {
+    let jpeg = encode_jpeg(
+        &DecodedImage {
+            width: 64,
+            height: 64,
+            layout: PixelLayout::Gray,
+            pixels: vec![90; 64 * 64],
+        },
+        &JpegEncodeParams {
+            quality: 90,
+            sampling: ChromaSampling::FULL,
+            tables: QuantTables::AnnexK,
+            progressive: false,
+        },
+    )
+    .expect("encode grayscale JPEG fixture");
+    let mut commented = jpeg[..2].to_vec();
+    commented.extend_from_slice(b"\xff\xfe\0\x08secret");
+    commented.extend_from_slice(&jpeg[2..]);
+    let source = tagged(&[&[], &[]], Some(&commented));
+    let strip = OptimizationPolicy {
+        strip_metadata: true,
+        ..policy()
+    };
+    match optimize(&source, &strip, &AtomicBool::new(false)).outcome {
+        OptimizeOutcome::Skipped(skipped) => {
+            assert_eq!(skipped.reason, ReasonCode::UnsupportedMetadataLayout);
+        }
+        OptimizeOutcome::Optimized(_) => panic!("the comment would stay"),
+    }
+}
+
+/// The report's size figures count every page, not the first one.
+#[test]
+fn the_report_counts_the_pixels_of_every_page() {
+    let gray = [0; 100 * 100];
+    let small = [0; 20 * 10];
+    let source = fixture(
+        false,
+        true,
+        &[(100, 100, 8, 1, 1, &gray), (20, 10, 8, 1, 1, &small)],
+    )
+    .bytes;
+    let report = format!("{:?}", svelpix_core::details::describe(&source));
+    // 10,000 and 200 bytes of 8-bit gray samples, each page in one strip.
+    for row in [
+        "Key(\"inspect-raw-bytes\"), value: Bytes(10200)",
+        "Key(\"inspect-coded-bytes\"), value: Bytes(10200)",
+        "Key(\"inspect-strips\"), value: Number { value: 2.0",
+    ] {
+        assert!(report.contains(row), "{row}: {report}");
     }
 }

@@ -1095,7 +1095,7 @@ pub(crate) fn conversion_memory(
         |(g, _, _)| (u32::from(g.width), u32::from(g.height)),
     );
     // Auto encodes every format in turn; budget for the largest.
-    options
+    let encoded = options
         .format
         .outputs()
         .into_iter()
@@ -1103,7 +1103,17 @@ pub(crate) fn conversion_memory(
             Inspection::raster_memory(format.image_format(), width, height, data.len() as u64)
         })
         .max()
-        .unwrap_or_default()
+        .unwrap_or_default();
+    // A vector is drawn at the planned size, which may be past its own.
+    if header.format == ImageFormat::Svg {
+        return encoded.max(Inspection::raster_memory(
+            header.format,
+            width,
+            height,
+            data.len() as u64,
+        ));
+    }
+    encoded
 }
 
 /// Working memory to reserve for a file of `bytes`. `again` also counts the

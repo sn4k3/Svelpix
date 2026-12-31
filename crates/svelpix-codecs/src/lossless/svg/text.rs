@@ -50,18 +50,90 @@ pub(super) fn titles(text: &str) -> Result<Vec<(&'static str, String)>, Error> {
         .collect())
 }
 
-pub(super) fn embedded_pictures(text: &str) -> Result<Vec<Vec<u8>>, Error> {
+/// Everything written into the document as a `data:` address: in any
+/// attribute that names a resource, and in style sheets.
+pub(super) fn embedded_pictures(text: &str) -> Result<Vec<Embedded>, Error> {
     let document = guard::parse(text)?;
-    Ok(document
-        .descendants()
-        .filter(|node| node.is_element())
-        .filter_map(|node| {
-            guard::href(node)?
-                .trim_start()
-                .strip_prefix("data:")
-                .and_then(data_url)
-        })
-        .collect())
+    let mut found = Vec::new();
+    for node in document.descendants() {
+        if node.is_text()
+            && node
+                .parent_element()
+                .is_some_and(|parent| parent.tag_name().name() == "style")
+        {
+            css_data(node.text().unwrap_or_default(), &mut found);
+        }
+        for attribute in node.attributes() {
+            let value = attribute.value();
+            if matches!(attribute.name(), "href" | "src" | "data" | "poster") {
+                if let Some(address) = after_scheme(value) {
+                    found.push(embedded(&address));
+                }
+            } else if attribute.name() == "srcset" {
+                // A list of addresses, which cannot be split reliably.
+                if value.to_ascii_lowercase().contains("data:") {
+                    found.push(Embedded::default());
+                }
+            } else {
+                css_data(value, &mut found);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// One `data:` address.
+#[derive(Debug, Default, Clone)]
+pub struct Embedded {
+    /// The declared media type, in lower case.
+    pub media_type: String,
+    /// `None` when the address cannot be read.
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// What follows the scheme of a `data:` address, read as a browser reads an
+/// address: tabs and line breaks vanish, outer spaces and control characters
+/// are dropped, and the scheme has no case.
+fn after_scheme(address: &str) -> Option<String> {
+    let mut clean: String = address
+        .chars()
+        .filter(|c| !matches!(c, '\t' | '\n' | '\r'))
+        .collect();
+    clean = clean.trim_matches(|c: char| c <= ' ').to_string();
+    clean
+        .get(..5)
+        .is_some_and(|scheme| scheme.eq_ignore_ascii_case("data:"))
+        .then(|| clean.split_off(5))
+}
+
+fn embedded(address: &str) -> Embedded {
+    let kind = address.split([';', ',']).next().unwrap_or_default();
+    Embedded {
+        media_type: kind.trim().to_ascii_lowercase(),
+        bytes: data_url(address),
+    }
+}
+
+/// The `data:` addresses of a style sheet or a style value: after `url(`, or
+/// quoted.
+fn css_data(css: &str, found: &mut Vec<Embedded>) {
+    // Positions stay the same in the lower-case copy.
+    let lower = css.to_ascii_lowercase();
+    // An escape can spell an address in a way not read here.
+    if css.contains('\\') && lower.contains("url(") {
+        found.push(Embedded::default());
+    }
+    for (at, _) in lower.match_indices("data:") {
+        let before = lower[..at].trim_end();
+        let end = match before.chars().next_back() {
+            Some(quote @ ('"' | '\'')) => quote,
+            Some('(') => ')',
+            _ => continue,
+        };
+        let address = &css[at + 5..];
+        let address = address.find(end).map_or(address, |at| &address[..at]);
+        found.push(embedded(address.trim_end()));
+    }
 }
 
 /// The bytes after `data:`.

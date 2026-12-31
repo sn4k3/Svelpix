@@ -12,7 +12,8 @@ mod verify;
 use std::io::{Read as _, Write as _};
 
 pub use guard::{Facts, MAX_FILE_BYTES};
-pub use render::{Rendered, View};
+pub use render::{Rendered, View, layer_allowance};
+pub use text::Embedded;
 pub use verify::Verdict;
 
 /// Why a document is not processed.
@@ -123,8 +124,8 @@ impl Svg {
         text::metadata_ranges(&self.parse_text)
     }
 
-    /// The bytes of every picture embedded in a `data:` address.
-    pub fn embedded_pictures(&self) -> Result<Vec<Vec<u8>>, Error> {
+    /// Every picture, or other data, embedded in a `data:` address.
+    pub fn embedded_pictures(&self) -> Result<Vec<Embedded>, Error> {
         text::embedded_pictures(&self.parse_text)
     }
 

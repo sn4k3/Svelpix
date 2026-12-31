@@ -15,7 +15,12 @@ continue to require a single page.
 
 Inventory the whole classic TIFF or BigTIFF before opening a pixel decoder.
 Check that directories, values and strips or tiles occupy distinct in-file
-ranges and that any gaps contain only zero padding. Allow at most 10,000 pages,
+ranges and that any gaps contain only zero padding, with one exception. Pillow
+appends each page as a whole file and leaves that file's header behind. A gap
+may end with such a header when it sits directly ahead of a later page's first
+block, has the document's byte order and variant, and points exactly at that
+page's directory. It then holds nothing the positions do not already say, and
+the rebuilt copy drops it. Allow at most 10,000 pages,
 four billion aggregate pixels, 512 MiB of input and bounded directory and
 chunk counts. Apply the configured pixel limit to every page and estimate peak
 memory from the largest page and the document's bookkeeping and buffers.

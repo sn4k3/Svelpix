@@ -202,8 +202,10 @@ JPEG requires opaque pixels (`CONVERSION_ALPHA_UNSUPPORTED`). AVIF keeps
 transparency made of exact 8-bit values. ICO copies hold the sizes from 256 to
 16 pixels that the source is large enough for and need `--strip-metadata` for
 sources with EXIF or XMP. SVG sources are drawn at the size the resize options
-give, which may be larger than the document:
-`svelpix export logo.svg -o icons --format ico --long-edge 256`. Animated GIF, WebP and APNG convert
+give, which may be larger than the document. With no size option they are drawn
+at their own size, except for ICO, where they are drawn at 256 pixels on the
+long edge so the icon gets every size:
+`svelpix export logo.svg -o icons --format ico`. Animated GIF, WebP and APNG convert
 between one another at the original size. Select `--format png` for a
 pixel-exact `.png` animation. Auto tries the other two formats. For lossy
 WebP, it tries APNG only if GIF produced no copy. Use `--min-score` to set the SSIMULACRA2

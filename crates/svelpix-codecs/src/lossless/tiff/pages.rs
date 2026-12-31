@@ -10,6 +10,17 @@ const MAX_BLOCKS: usize = 262_144;
 const MAX_BYTES: u64 = 512 << 20;
 const LIMIT: Error = Error::Resource("multi-page TIFF working limits");
 
+/// What the pages of a document add up to.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Totals {
+    pub pixels: u64,
+    /// Uncompressed samples.
+    pub sample_bytes: u64,
+    /// Strips or tiles as stored, and their number.
+    pub coded_bytes: u64,
+    pub chunks: u64,
+}
+
 /// The main IFD chain. Auxiliary directories belong to their individual pages.
 #[derive(Debug)]
 pub struct TiffDocument<'a> {
@@ -26,6 +37,8 @@ struct Page<'a> {
     chunks: Vec<&'a [u8]>,
     dimensions: (u32, u32),
     compression: u32,
+    /// Bits per pixel over all channels.
+    bits: u32,
     scratch: u64,
 }
 
@@ -70,6 +83,8 @@ impl<'a> TiffDocument<'a> {
         let mut total = 0u64;
         let mut entries = 0u64;
         let mut working = 0u64;
+        // Each later page's first block and directory, for `check_ranges_with`.
+        let mut appended = BTreeMap::new();
         while next != 0 {
             if pages.len() == MAX_PAGES || reader.ranges.len() >= MAX_BLOCKS {
                 return Err(LIMIT);
@@ -77,6 +92,7 @@ impl<'a> TiffDocument<'a> {
             if next < header.len() || !seen.insert(next) {
                 return Err(LAYOUT);
             }
+            let first_range = reader.ranges.len();
             let (mut fields, following) = reader.read_ifd(next, 0, true)?;
             let children = reader.children(&mut fields)?;
             entries += fields.len() as u64
@@ -88,6 +104,11 @@ impl<'a> TiffDocument<'a> {
                 return Err(LIMIT);
             }
             let page = Page::read(&mut reader, fields, children)?;
+            if !pages.is_empty()
+                && let Some(start) = reader.ranges[first_range..].iter().map(|r| r.start).min()
+            {
+                appended.insert(start, next);
+            }
             let pixels = page.pixels();
             total = total
                 .checked_add(pixels)
@@ -103,7 +124,7 @@ impl<'a> TiffDocument<'a> {
         let memory = working.saturating_add(
             (8 << 20) + (data.len() as u64) * 8 + entries * 256 + reader.ranges.len() as u64 * 64,
         );
-        reader.check_ranges()?;
+        reader.check_ranges_with(&appended)?;
         Ok(Self {
             layout,
             header,
@@ -116,6 +137,23 @@ impl<'a> TiffDocument<'a> {
         self.pages
             .iter()
             .map(|page| (page.dimensions, page.compression))
+    }
+
+    /// Sizes of all pages together.
+    pub fn totals(&self) -> Totals {
+        let mut totals = Totals::default();
+        for page in &self.pages {
+            let pixels = page.pixels();
+            totals.pixels = totals.pixels.saturating_add(pixels);
+            totals.sample_bytes = totals
+                .sample_bytes
+                .saturating_add(pixels.saturating_mul(u64::from(page.bits)) / 8);
+            for chunk in &page.chunks {
+                totals.coded_bytes = totals.coded_bytes.saturating_add(chunk.len() as u64);
+            }
+            totals.chunks = totals.chunks.saturating_add(page.chunks.len() as u64);
+        }
+        totals
     }
 
     pub fn check_preview(&self) -> Result<(), Error> {
@@ -132,10 +170,7 @@ impl<'a> TiffDocument<'a> {
 
     pub fn has_removable_metadata(&self) -> bool {
         self.pages.iter().any(|page| {
-            !page.children.is_empty()
-                || [700, 33723, 34377]
-                    .iter()
-                    .any(|tag| page.fields.contains_key(tag))
+            !page.children.is_empty() || page.fields.keys().any(|&tag| descriptive(tag))
         })
     }
 
@@ -162,7 +197,8 @@ impl<'a> TiffDocument<'a> {
             if cancelled() {
                 return Err(Error::Cancelled);
             }
-            if strip && page.jpeg_contains_metadata() {
+            // Comments are metadata too, but never a location.
+            if strip && page.jpeg_contains(&[0xe1, 0xed, 0xfe]) {
                 return Err(Error::Layout("metadata may be embedded in TIFF JPEG data"));
             }
             let mut original = self.header.to_vec();
@@ -230,7 +266,7 @@ impl<'a> TiffDocument<'a> {
         let mut changed = false;
         let mut edited = Vec::new();
         for page in &self.pages {
-            if page.jpeg_contains_metadata() {
+            if page.jpeg_contains(&[0xe1, 0xed]) {
                 return Err(Error::Layout("location may be embedded in TIFF JPEG data"));
             }
             let mut values = BTreeMap::new();
@@ -426,11 +462,13 @@ impl<'a> Page<'a> {
             chunks,
             dimensions: (width, height),
             compression,
+            bits: chunky,
             scratch,
         })
     }
 
-    fn jpeg_contains_metadata(&self) -> bool {
+    /// Whether a JPEG strip, tile or table holds one of these markers.
+    fn jpeg_contains(&self, markers: &[u8]) -> bool {
         self.compression == 7
             && self
                 .chunks
@@ -440,7 +478,7 @@ impl<'a> Page<'a> {
                 .any(|bytes| {
                     bytes
                         .windows(2)
-                        .any(|marker| matches!(marker, [0xff, 0xe1 | 0xed]))
+                        .any(|marker| marker[0] == 0xff && markers.contains(&marker[1]))
                 })
     }
 
@@ -449,9 +487,9 @@ impl<'a> Page<'a> {
     }
 
     fn retained(&self, strip: bool) -> impl Iterator<Item = (&u16, &Field<'_>)> {
-        self.fields.iter().filter(move |&(&tag, _)| {
-            !(storage_tag(tag) || strip && matches!(tag, 700 | 33723 | 34377))
-        })
+        self.fields
+            .iter()
+            .filter(move |&(&tag, _)| !(storage_tag(tag) || strip && descriptive(tag)))
     }
 
     fn metadata_equal(&self, other: &Self, strip: bool) -> bool {
@@ -618,6 +656,7 @@ impl<'a> Page<'a> {
             chunks: vec![payload],
             dimensions: self.dimensions,
             compression: u32::from(compression),
+            bits: self.bits,
             scratch: self.scratch,
         };
         for tag in [292, 293, 317] {
@@ -683,9 +722,7 @@ impl<'a> Page<'a> {
         }
         let mut fields = self.fields.clone();
         if strip {
-            for tag in [700, 33723, 34377] {
-                fields.remove(&tag);
-            }
+            fields.retain(|&tag, _| !descriptive(tag));
         }
         for (tag, bytes) in edits.into_iter().flatten() {
             fields.get_mut(tag).ok_or(INVALID)?.bytes = bytes;

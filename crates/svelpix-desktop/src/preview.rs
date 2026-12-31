@@ -406,11 +406,13 @@ fn any_picture(path: &Path) -> Option<PreviewImage> {
         .ok()?
         .with_guessed_format()
         .ok()?;
-    // These are only shown through the engine's own checks.
+    // These are only shown through the engine's own checks. For TIFF those
+    // cover the page chain and its size before anything is decoded.
     if matches!(
         reader.format(),
         Some(
             image::ImageFormat::Ico
+                | image::ImageFormat::Tiff
                 | image::ImageFormat::Tga
                 | image::ImageFormat::Pnm
                 | image::ImageFormat::Qoi
@@ -601,6 +603,37 @@ mod tests {
             layout: PixelLayout::Rgb,
             pixels,
         }
+    }
+
+    /// Review 4: a TIFF the engine refuses is not handed to another decoder.
+    #[test]
+    fn a_refused_tiff_has_no_thumbnail() {
+        // 2×2 gray, with an unknown LONG tag that could be an offset.
+        let mut tiff = b"II*\0\x0c\0\0\0\x10\x20\x30\x40".to_vec();
+        let entries: [(u16, u16, u32); 9] = [
+            (256, 4, 2),
+            (257, 4, 2),
+            (258, 3, 8),
+            (259, 3, 1),
+            (262, 3, 1),
+            (273, 4, 8),
+            (278, 4, 2),
+            (279, 4, 4),
+            (65000, 4, 0),
+        ];
+        tiff.extend((entries.len() as u16).to_le_bytes());
+        for (tag, kind, value) in entries {
+            tiff.extend(tag.to_le_bytes());
+            tiff.extend(kind.to_le_bytes());
+            tiff.extend(1u32.to_le_bytes());
+            tiff.extend(value.to_le_bytes());
+        }
+        tiff.extend([0; 4]);
+        image::load_from_memory(&tiff).expect("the plain decoder reads it");
+        let folder = tempfile::tempdir().expect("folder");
+        let path = folder.path().join("refused.tif");
+        std::fs::write(&path, &tiff).expect("write");
+        assert!(thumbnail(&path, "layout", "codec").is_err());
     }
 
     #[test]

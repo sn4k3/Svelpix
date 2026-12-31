@@ -548,11 +548,20 @@ fn quarters(edge: u32) -> Vec<u8> {
 /// rendered at.
 #[test]
 fn an_icon_shows_the_whole_vector_after_the_size_rules() {
-    // Enlarged, shrunk and left at its own size.
-    for (edge, long_edge, largest) in [(16, 256, 256), (512, 64, 64), (48, 0, 48)] {
+    // Enlarged, shrunk, and drawn at 256 when no size is set, from a smaller
+    // and from a larger document. A box counts as a set size.
+    for (edge, long_edge, box_width, largest) in [
+        (16, 256, 0, 256),
+        (512, 64, 0, 64),
+        (24, 0, 0, 256),
+        (4000, 0, 0, 256),
+        (24, 0, 48, 48),
+    ] {
         let mut options = ExportOptions::conversion(ExportFormat::Ico);
         options.rules.long_edge = long_edge;
+        options.max_width = box_width;
         let out = converted(&quarters(edge), &options);
+        assert_eq!(out.width as usize, largest, "{edge}");
         let icon = svelpix_codecs::lossless::ico::Icon::parse(&out.bytes).expect("icon");
         for entry in icon.entries() {
             let samples = entry.picture.samples(1 << 26).expect("entry");
@@ -725,6 +734,15 @@ fn editor_leftovers_are_removed_without_a_visible_change() {
     assert!(text.contains("x2=\"1\""), "{text}");
     assert!(validate(&data, &rounded.bytes, &policy()).passed);
     assert!(!validate(&data, &rounded.bytes, &lossless).passed);
+    // Only the rounded copy is marked, so nothing calls it lossless.
+    let marked = |report: &svelpix_core::ValidationReport| {
+        report
+            .checks
+            .iter()
+            .any(|check| check.id == formats::SVG_NUMBERS_ROUNDED)
+    };
+    assert!(marked(&rounded.validation));
+    assert!(!marked(&exact.validation));
     assert_eq!(data, original);
 
     // Both draw the same at the size asked for.
@@ -858,6 +876,240 @@ fn an_embedded_location_is_never_left_behind_silently() {
     }
     // A converted picture holds pixels only.
     converted(&data, &png_options());
+}
+
+/// Review 1: an outside style sheet may select on anything, and so may rules
+/// the optimizer does not read.
+#[test]
+fn style_sheets_that_could_stop_matching_leave_the_document_alone() {
+    let rect = "<rect width=\"10.000\" height=\"4\"/>";
+    let mut linked = b"<?xml-stylesheet href=\"a.css\"?>".to_vec();
+    linked.extend(square(rect));
+    for data in [
+        linked,
+        square(&format!("<style>@import url(a.css);</style>{rect}")),
+        square(&format!(
+            "<link xmlns=\"http://www.w3.org/1999/xhtml\" rel=\"stylesheet\" href=\"a.css\"/>{rect}"
+        )),
+    ] {
+        assert_eq!(skipped(&data, &policy()), ReasonCode::ExternalReference);
+    }
+    // Where an element sits changes when editor leftovers and space go.
+    for style in [
+        "rect:nth-child(2){fill:red}",
+        "rect:last-child{fill:red}",
+        "metadata + rect{fill:red}",
+        "g:empty{display:none}",
+        "@media screen{rect:nth-of-type(2){fill:red}}",
+    ] {
+        let data = square(&format!(
+            "<style>{style}</style>\n  <metadata/>\n  {rect}\n"
+        ));
+        assert_eq!(
+            skipped(&data, &policy()),
+            ReasonCode::UnsupportedOperation,
+            "{style}"
+        );
+    }
+    // A rule inside a media query still sees the value as written.
+    let data = square(&format!(
+        "\n  <style>@media screen{{rect[width=\"10.000\"]{{fill:red}}}}</style>\n  {rect}\n"
+    ));
+    let out = optimized(&data, &policy());
+    assert!(
+        String::from_utf8_lossy(&out.bytes).contains("width=\"10.000\""),
+        "{}",
+        String::from_utf8_lossy(&out.bytes)
+    );
+    // A dark-mode icon is still optimized.
+    optimized(
+        &square(
+            "\n  <style>@media (prefers-color-scheme: dark){path{fill:#fff}}</style>\n  <path d=\"M 1.000 1.000 L 9 9\"/>\n",
+        ),
+        &policy(),
+    );
+}
+
+fn percent(mime: &str, bytes: &[u8]) -> String {
+    let escaped: String = bytes.iter().map(|byte| format!("%{byte:02X}")).collect();
+    format!("data:{mime},{escaped}")
+}
+
+/// Review 2: a browser reads these addresses, so the location check must too.
+#[test]
+fn a_location_in_any_spelling_of_an_embedded_picture_is_noticed() {
+    let located = located_picture();
+    let after = located.strip_prefix("data:").expect("data address");
+    let image = |href: &str| {
+        square(&format!(
+            "\n  <image width=\"16\" height=\"16\" href=\"{href}\"/>\n"
+        ))
+    };
+    let mut strip = policy();
+    strip.strip_location = true;
+    let clean = percent("image/gif", &gif(1));
+    for data in [
+        image(&format!("DATA:{after}")),
+        image(&format!(" Da&#9;ta:{after}")),
+        svg(
+            "width=\"16\" height=\"16\" xmlns:xlink=\"http://www.w3.org/1999/xlink\"",
+            &format!(
+                "<image width=\"16\" height=\"16\" href=\"{clean}\" xlink:href=\"{located}\"/>"
+            ),
+        ),
+        square(&format!(
+            "\n  <rect width=\"8\" height=\"8\" style=\"background-image:url(DATA:{after})\"/>\n"
+        )),
+        square(&format!(
+            "\n  <style>rect{{background:url('{located}')}}</style>\n  <rect width=\"8\" height=\"8\"/>\n"
+        )),
+        // What cannot be read cannot be cleared.
+        image("data:image/png;base64,@@@@"),
+        image("data:image/x-unknown,abc"),
+    ] {
+        assert_eq!(
+            skipped(&data, &strip),
+            ReasonCode::UnsupportedMetadataLayout,
+            "{:.200}",
+            String::from_utf8_lossy(&data)
+        );
+    }
+    // Nothing asked for: kept as it is. A clean picture or a font does not matter.
+    optimized(&image(&format!("DATA:{after}")), &policy());
+    optimized(&image(&clean), &strip);
+    optimized(
+        &square(
+            "\n  <style>@font-face{font-family:a;src:url(data:font/woff;base64,AA==)}</style>\n  <rect width=\"8\" height=\"8\"/>\n",
+        ),
+        &strip,
+    );
+}
+
+/// Review 3: what one drawing may hold is part of what a batch reserves.
+#[test]
+fn layers_stay_within_the_reserved_memory() {
+    let options = ExportOptions {
+        max_width: 4_000,
+        max_height: 4_000,
+        ..png_options()
+    };
+    let layers = |levels: usize| {
+        square(&format!(
+            "{}<rect width=\"16\" height=\"16\"/>{}",
+            "<g opacity=\".5\">".repeat(levels),
+            "</g>".repeat(levels)
+        ))
+    };
+    converted(&layers(2), &options);
+    assert_eq!(refused(&layers(16), &options), ReasonCode::ResourceLimit);
+    let reserved = svelpix_core::Inspection::raster_memory(ImageFormat::Svg, 16, 16, 1_000);
+    assert!(reserved >= 256 << 20, "{reserved}");
+}
+
+/// A GIF of `frames` pictures, one pixel each.
+fn gif(frames: usize) -> Vec<u8> {
+    let mut bytes = b"GIF89a\x01\0\x01\0\x80\0\0\0\0\0\xff\xff\xff".to_vec();
+    for frame in 0..frames {
+        bytes.extend_from_slice(b"\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02");
+        // Colour 0 and colour 1 in turn.
+        bytes.push([0x44, 0x4c][frame % 2]);
+        bytes.extend_from_slice(b"\x01\0");
+    }
+    bytes.push(0x3b);
+    bytes
+}
+
+fn apng() -> Vec<u8> {
+    let mut bytes = Vec::new();
+    let mut encoder = png::Encoder::new(&mut bytes, 1, 1);
+    encoder.set_color(png::ColorType::Rgb);
+    encoder.set_animated(2, 0).expect("animation");
+    let mut writer = encoder.write_header().expect("png");
+    writer.write_image_data(&[255, 0, 0]).expect("first");
+    writer.write_image_data(&[0, 0, 255]).expect("second");
+    writer.finish().expect("png");
+    bytes
+}
+
+/// Review 6: a picture that moves would be drawn as its first frame.
+#[test]
+fn moving_embedded_pictures_are_not_drawn() {
+    let webp = converted(&gif(2), &ExportOptions::conversion(ExportFormat::Webp)).bytes;
+    assert!(svelpix_codecs::lossless::webp::has_animation_flag(&webp));
+    for href in [
+        percent("image/gif", &gif(2)),
+        percent("image/png", &apng()),
+        percent("image/webp", &webp),
+    ] {
+        let data = square(&format!(
+            "<image width=\"16\" height=\"16\" href=\"{href}\"/>"
+        ));
+        assert_eq!(
+            refused(&data, &png_options()),
+            ReasonCode::ActiveContent,
+            "{href:.60}"
+        );
+    }
+    let still = percent("image/gif", &gif(1));
+    converted(
+        &square(&format!(
+            "<image width=\"16\" height=\"16\" href=\"{still}\"/>"
+        )),
+        &png_options(),
+    );
+}
+
+/// Review 6: browsers draw XHTML and MathML, which the renderer hides.
+#[test]
+fn content_a_browser_shows_is_not_silently_left_out() {
+    for extension in [
+        "http://www.w3.org/1999/xhtml",
+        "http://www.w3.org/1998/Math/MathML",
+    ] {
+        for body in [
+            format!("<foreignObject requiredExtensions=\"{extension}\" width=\"9\" height=\"9\"/>"),
+            format!("<g requiredExtensions=\"{extension}\"><rect width=\"9\" height=\"9\"/></g>"),
+        ] {
+            assert_eq!(
+                refused(&square(&body), &png_options()),
+                ReasonCode::UnsupportedOperation,
+                "{body}"
+            );
+        }
+    }
+    // Adobe Illustrator's wrapper: no browser draws the first branch.
+    let adobe = square(
+        "<switch><foreignObject requiredExtensions=\"http://ns.adobe.com/AdobeIllustrator/10.0/\" width=\"1\" height=\"1\"><i:pgfRef xmlns:i=\"http://ns.adobe.com/AdobeIllustrator/10.0/\" href=\"#a\"/></foreignObject><g><rect width=\"16\" height=\"16\" fill=\"#ff0000\"/></g></switch>",
+    );
+    let (_, _, pixels) = decode_png(&converted(&adobe, &png_options()).bytes);
+    assert_eq!(&pixels[..4], [255, 0, 0, 255]);
+    let empty = square("<foreignObject requiredExtensions=\"\" width=\"9\" height=\"9\"/>");
+    converted(&empty, &png_options());
+}
+
+/// Review 9: the size rules may not enlarge past the caller's pixel limit.
+#[test]
+fn an_enlarged_vector_keeps_to_the_pixel_limit() {
+    let data = square(HALVES);
+    let mut small = policy();
+    small.limits.max_pixels = 10_000;
+    let mut options = png_options();
+    let mut run = |long_edge| {
+        options.rules.long_edge = long_edge;
+        export(&data, &options, &small, &AtomicBool::new(false)).outcome
+    };
+    assert!(matches!(run(100), ExportOutcome::Exported(_)));
+    match run(1_000) {
+        ExportOutcome::Skipped(skipped) => assert_eq!(skipped.reason, ReasonCode::ResourceLimit),
+        ExportOutcome::Exported(out) => panic!("{}x{}", out.width, out.height),
+    }
+    let limits = ResourceLimits {
+        max_pixels: 100,
+        ..Default::default()
+    };
+    let preview = formats::preview(ImageFormat::Svg, &data, &limits, &AtomicBool::new(false))
+        .expect("a smaller preview");
+    assert!(preview.samples.width * preview.samples.height <= 100);
 }
 
 #[test]

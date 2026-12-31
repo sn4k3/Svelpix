@@ -602,9 +602,10 @@ Lossy WebP search is limited to 150 million canvas pixels across all
 frames. Animations above a billion canvas pixels are skipped with
 `RESOURCE_LIMIT`.
 
-**SVG** files are drawn at their own size. A resize preset sets the size to
-draw at, and may make the copy larger than the document, so choose it to get
-sharp large pictures or an icon with every size. Files with scripts, animation,
+**SVG** files are drawn at their own size, or at 256 pixels on the long edge
+when they become an icon. A resize preset sets the size to draw at instead, and
+may make the copy larger than the document, so choose it to get sharp large
+pictures. Files with scripts, animation,
 external pictures or fonts that are not installed are skipped. Text is drawn
 with the fonts of this computer. See [SVG](COMPATIBILITY.md#svg).
 

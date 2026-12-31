@@ -174,6 +174,11 @@ fn row_bytes(width: u32, depth: u32) -> usize {
     ((width * depth).div_ceil(32) * 4) as usize
 }
 
+/// Whether any 32-bit BGRA pixel has a nonzero alpha byte.
+fn uses_alpha(xor: &[u8]) -> bool {
+    xor.as_chunks::<4>().0.iter().any(|pixel| pixel[3] != 0)
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Dib<'a> {
     width: u32,
@@ -228,14 +233,25 @@ impl<'a> Dib<'a> {
         if declared != 0 && declared != xor_bytes && declared != xor_bytes + and_bytes {
             return Err(INVALID);
         }
-        let (xor, and) = planes.split_at_checked(xor_bytes).ok_or(INVALID)?;
-        if and.len() != and_bytes {
-            return Err(if and.len() > and_bytes {
-                Error::Auxiliary("extra data in ICO bitmap entry")
-            } else {
-                INVALID
-            });
-        }
+        let (xor, rest) = planes.split_at_checked(xor_bytes).ok_or(INVALID)?;
+        // Two deviations are accepted because every reader must show the same
+        // pixels; both occur in icons written by Pillow. Anything else that
+        // does not fit is refused.
+        let and = match rest.len() {
+            len if len == and_bytes => rest,
+            // No AND mask on a 32-bit entry whose alpha channel is in use:
+            // the alpha decides every pixel.
+            0 if depth == 32 && uses_alpha(xor) => rest,
+            // A longer mask of zeros (sized for another entry) hides no
+            // pixel, however its rows are read.
+            len if len > and_bytes && depth != 32 && rest.iter().all(|&b| b == 0) => {
+                &rest[..and_bytes]
+            }
+            len if len > and_bytes => {
+                return Err(Error::Auxiliary("extra data in ICO bitmap entry"));
+            }
+            _ => return Err(INVALID),
+        };
         let x_density = le32(header, 24)?;
         let y_density = le32(header, 28)?;
         let density = match (x_density, y_density) {
@@ -266,7 +282,7 @@ impl<'a> Dib<'a> {
 
     fn samples(self) -> Result<Samples, Error> {
         let stride = row_bytes(self.width, self.depth);
-        let use_alpha = self.depth == 32 && self.xor.as_chunks::<4>().0.iter().any(|p| p[3] != 0);
+        let use_alpha = self.depth == 32 && uses_alpha(self.xor);
         let mut data = Vec::with_capacity((self.width * self.height * 4) as usize);
         for y in (0..self.height as usize).rev() {
             let row = &self.xor[y * stride..][..stride];
@@ -303,17 +319,19 @@ impl<'a> Dib<'a> {
 
     /// Only large 32-bit entries with equivalent legacy and modern alpha.
     pub fn png_density(self) -> Option<[u8; 9]> {
-        if (self.width, self.height, self.depth) != (256, 256, 32) {
+        // Without an AND mask there is nothing to agree with: keep the bytes.
+        if (self.width, self.height, self.depth) != (256, 256, 32) || self.and.is_empty() {
             return None;
         }
         // An entirely zero alpha plane is also used to signal legacy XOR
         // rendering. Keep that representation even if all AND bits are set.
         let pixels = self.xor.as_chunks::<4>().0;
-        if !pixels.iter().any(|p| p[3] != 0)
-            || pixels
-                .iter()
-                .enumerate()
-                .any(|(i, p)| self.masked(i / 256, i % 256) != (p[3] == 0))
+        // A masked pixel with colour inverts what is behind it in readers
+        // that draw with the mask; a PNG cannot say that.
+        if !uses_alpha(self.xor)
+            || pixels.iter().enumerate().any(|(i, p)| {
+                self.masked(i / 256, i % 256) != (p[3] == 0) || (p[3] == 0 && p[..3] != [0; 3])
+            })
         {
             return None;
         }

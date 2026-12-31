@@ -21,6 +21,10 @@ use crate::reason::ReasonCode;
 
 pub(crate) type Failure = (ReasonCode, String);
 
+/// The validation check an SVG copy carries when its numbers no longer have
+/// their exact values, so that no interface calls it lossless.
+pub const SVG_NUMBERS_ROUNDED: &str = "svg_numbers_rounded";
+
 /// A decoded conversion source: its samples as stored, their bit depth, the
 /// metadata to carry and a container orientation that overrides the EXIF one.
 pub(crate) type Decoded = (Samples, u32, Metadata, Option<u16>);

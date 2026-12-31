@@ -416,6 +416,35 @@ fn small_and_odd_transparent_images_convert() {
     }
 }
 
+/// Review 8: a quarter turn swaps the sides of the alpha plane too.
+#[test]
+fn rotated_transparent_images_convert() {
+    let source = see_through(24, 16, 4, |x, y| (x * 10 + y) as u8);
+    for orientation in 5..=8u8 {
+        // One Orientation tag.
+        let exif = [
+            b"II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0".as_slice(),
+            &[orientation, 0, 0, 0, 0, 0, 0, 0],
+        ]
+        .concat();
+        let metadata = Metadata {
+            exif: Some(exif),
+            ..Default::default()
+        };
+        let original = png(&source, 8, &metadata);
+        let copy = to_avif(&original);
+        assert_eq!((copy.width, copy.height), (16, 24), "{orientation}");
+        let webp = convert(&original, &to(ExportFormat::Webp)).expect("WebP");
+        let raster = Avif::parse(&copy.bytes)
+            .expect("parse")
+            .decode()
+            .expect("decode");
+        let plane = raster.alpha().expect("alpha");
+        let back: Vec<u8> = plane.to16().map(to8).collect();
+        assert_eq!(back, alpha_of(&webp.bytes), "{orientation}");
+    }
+}
+
 #[test]
 fn opaque_alpha_writes_no_alpha_item() {
     let source = see_through(64, 48, 4, |_, _| 255);

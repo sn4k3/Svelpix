@@ -173,6 +173,96 @@ fn mismatched_and_mask_stays_byte_exact() {
     assert!(matches!(icon.entries()[1].picture, Picture::Png(_)));
 }
 
+/// Pillow writes 32-bit bitmap entries with no AND mask.
+#[test]
+fn a_32_bit_entry_without_an_and_mask_is_read_from_its_alpha_and_kept_exactly() {
+    for edge in [48, 256] {
+        let full = dib(edge);
+        let mask_bytes = (edge.div_ceil(32) * 4 * edge) as usize;
+        let bare = full[..full.len() - mask_bytes].to_vec();
+        let edge = edge as u16;
+        let source = packed(&[(edge, bare.clone()), (128, uncompressed_png(128))]);
+        let whole = Icon::parse(&packed(&[(edge, full)]))
+            .expect("icon with a mask")
+            .largest()
+            .picture
+            .samples(BUDGET)
+            .expect("pixels with a mask");
+        let icon = Icon::parse(&source).expect("icon without a mask");
+        assert_eq!(
+            icon.entries()[0].picture.samples(BUDGET).expect("pixels"),
+            whole
+        );
+        let policy = OptimizationPolicy::default();
+        let OptimizeOutcome::Optimized(copy) =
+            optimize(&source, &policy, &AtomicBool::new(false)).outcome
+        else {
+            panic!("the PNG entry should shrink");
+        };
+        // No mask to agree with, so the bitmap is never promoted to PNG.
+        let output = Icon::parse(&copy.bytes).expect("parse output icon");
+        assert_eq!(output.entries()[0].data, bare);
+        assert!(validate(&source, &copy.bytes, &policy).passed);
+
+        // With no alpha either, nothing says which pixels show.
+        let mut blank = bare;
+        for pixel in blank[40..].as_chunks_mut::<4>().0 {
+            pixel[3] = 0;
+        }
+        assert!(Icon::parse(&packed(&[(edge, blank)])).is_err());
+    }
+}
+
+/// Pillow sizes the AND mask of lower depths after the largest size listed.
+#[test]
+fn a_longer_and_mask_is_accepted_only_when_it_is_all_zeros() {
+    let edge = 16u32;
+    let mut entry = Vec::new();
+    for value in [40, edge, edge * 2] {
+        entry.extend_from_slice(&value.to_le_bytes());
+    }
+    entry.extend_from_slice(&[1, 0, 24, 0]);
+    entry.resize(40, 0);
+    entry.extend(std::iter::repeat_n(90, (edge * edge * 3) as usize));
+    let pixels = entry.len();
+    let with_mask = |len: usize| {
+        let mut entry = entry.clone();
+        entry.resize(pixels + len, 0);
+        entry
+    };
+    // 16 rows of 4 bytes are needed; a 256x256 mask has 8192.
+    let exact = packed(&[(16, with_mask(64))]);
+    let long = packed(&[(16, with_mask(8192))]);
+    let decode = |data: &[u8]| {
+        Icon::parse(data)
+            .expect("bitmap icon")
+            .largest()
+            .picture
+            .samples(BUDGET)
+            .expect("bitmap pixels")
+    };
+    assert_eq!(decode(&long), decode(&exact));
+    assert_eq!(
+        inspect(&long, &ResourceLimits::default()).capability.reason,
+        None
+    );
+    for offset in [0, 63, 64, 8191] {
+        let mut set = with_mask(8192);
+        set[pixels + offset] = 1;
+        assert_eq!(
+            inspect(&packed(&[(16, set)]), &ResourceLimits::default())
+                .capability
+                .reason,
+            Some(ReasonCode::UnknownAuxiliaryData),
+            "nonzero mask byte {offset}"
+        );
+    }
+    // Shorter masks stay refused: readers would disagree on the missing rows.
+    for len in [0, 32, 63] {
+        assert!(Icon::parse(&packed(&[(16, with_mask(len))])).is_err());
+    }
+}
+
 #[test]
 fn create_centers_transparent_picture_and_keeps_all_selected_sizes() {
     let data = png_source(1000, 600, &Metadata::default());
@@ -448,4 +538,28 @@ fn resource_limits_are_checked_before_decoding() {
         inspect(&data, &ResourceLimits::default()).capability.reason,
         Some(ReasonCode::ResourceLimit)
     );
+}
+
+/// Review 7: under the legacy mask a coloured, masked pixel inverts what is
+/// behind it, which a PNG cannot say.
+#[test]
+fn a_bitmap_with_colour_under_its_mask_stays_byte_exact() {
+    let and_start = 40 + 256 * 256 * 4;
+    let transparent = |colour: u8| {
+        let mut entry = dib(256);
+        entry[40..44].copy_from_slice(&[colour, colour, colour, 0]);
+        entry[and_start] |= 0x80;
+        entry
+    };
+    let coloured = transparent(200);
+    let source = packed(&[(256, coloured.clone()), (256, transparent(0))]);
+    let policy = OptimizationPolicy::default();
+    let OptimizeOutcome::Optimized(copy) =
+        optimize(&source, &policy, &AtomicBool::new(false)).outcome
+    else {
+        panic!("the clean DIB should shrink");
+    };
+    let icon = Icon::parse(&copy.bytes).expect("parse output icon");
+    assert_eq!(icon.entries()[0].data, coloured);
+    assert!(matches!(icon.entries()[1].picture, Picture::Png(_)));
 }

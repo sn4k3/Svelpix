@@ -286,7 +286,8 @@ fn malformed_or_ambiguous_files_are_refused() {
         (
             ImageFormat::Qoi,
             qoi(1, 3, 1, &[0xc0]),
-            R::UnsupportedColorProfile,
+            // Declared linear: no profile or setting would help.
+            R::UnsupportedOperation,
         ),
         (ImageFormat::Qoi, bad_end, R::InvalidContainer),
         (ImageFormat::Qoi, qoi_tail, R::UnknownAuxiliaryData),

@@ -17,6 +17,15 @@ const MAX_WORK: u64 = 6_000_000_000;
 /// Memory the layers of one view may hold at once, whatever the budget.
 const MAX_LAYER_BYTES: u64 = 3 << 30;
 
+/// What the layers of a view of `pixels` may hold at once. Schedulers reserve
+/// this before drawing, so it grows with the picture rather than the budget.
+pub fn layer_allowance(pixels: u64) -> u64 {
+    pixels
+        .saturating_mul(16)
+        .saturating_add(256 << 20)
+        .min(MAX_LAYER_BYTES)
+}
+
 /// One picture to draw from a document.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct View {
@@ -206,10 +215,11 @@ fn draw(
                 (-y * scale.1) as f32,
             );
             let canvas = (view.width, view.height);
+            let pixels = u64::from(view.width) * u64::from(view.height);
             let mut cost = Cost {
                 work: 0,
-                held: u64::from(view.width) * u64::from(view.height) * 4,
-                max_held: (budget / 2).min(MAX_LAYER_BYTES),
+                held: pixels * 4,
+                max_held: layer_allowance(pixels).min(budget / 2),
             };
             cost.group(tree.root(), transform, canvas)?;
             let mut pixmap = tiny_skia::Pixmap::new(view.width, view.height)
@@ -239,6 +249,13 @@ fn embedded(found: &Mutex<Found>, limit: u64, data: Arc<Vec<u8>>) -> Option<usvg
         );
         return None;
     };
+    if moving(kind, &data) {
+        record(
+            found,
+            Error::Active("an embedded picture is animated, and only one frame would be drawn"),
+        );
+        return None;
+    }
     let mut state = found.lock().unwrap_or_else(PoisonError::into_inner);
     state.pixels = state.pixels.saturating_add(pixels);
     if state.pixels > limit {
@@ -338,6 +355,67 @@ fn picture(data: &[u8]) -> Option<(Kind, u64)> {
         return Some((Kind::Webp, area(w, h)));
     }
     None
+}
+
+/// Whether a browser would animate the picture.
+fn moving(kind: Kind, data: &[u8]) -> bool {
+    match kind {
+        Kind::Png => {
+            let mut at = 8;
+            // An animation is announced ahead of the picture data.
+            while let Some(chunk) = data.get(at..).and_then(|rest| rest.first_chunk::<8>()) {
+                let [a, b, c, d, name @ ..] = *chunk;
+                if matches!(&name, b"acTL" | b"IDAT") {
+                    return &name == b"acTL";
+                }
+                at = at.saturating_add(12 + u32::from_be_bytes([a, b, c, d]) as usize);
+            }
+            false
+        }
+        Kind::Gif => gif_frames(data) > 1,
+        Kind::Webp => image_webp::WebPDecoder::new(std::io::Cursor::new(data))
+            .is_ok_and(|decoder| decoder.is_animated()),
+        Kind::Jpeg => false,
+    }
+}
+
+/// The frames of a GIF, counting no further than two.
+fn gif_frames(data: &[u8]) -> u32 {
+    // Past a colour table named by `flags`.
+    let table = |flags: u8| {
+        if flags & 0x80 != 0 {
+            3 << ((flags & 7) + 1)
+        } else {
+            0
+        }
+    };
+    let Some(&flags) = data.get(10) else {
+        return 0;
+    };
+    let mut at = 13 + table(flags);
+    let mut frames = 0;
+    while frames < 2 {
+        match data.get(at) {
+            Some(0x21) => at += 2,
+            Some(0x2c) => {
+                let Some(&flags) = data.get(at + 9) else {
+                    break;
+                };
+                frames += 1;
+                // The descriptor, its colour table and the code size.
+                at += 11 + table(flags);
+            }
+            _ => break,
+        }
+        // The data blocks that follow either one.
+        while let Some(&length) = data.get(at) {
+            at += usize::from(length) + 1;
+            if length == 0 {
+                break;
+            }
+        }
+    }
+    frames
 }
 
 /// Installed fonts only. A missing family or glyph fails the whole picture

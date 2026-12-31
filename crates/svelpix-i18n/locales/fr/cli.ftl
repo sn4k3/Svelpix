@@ -131,7 +131,7 @@ cli-help-export = Enregistre les copies redimensionnées ou converties dans un d
 cli-help-export-arg-paths = Fichiers et/ou dossiers.
 cli-help-export-arg-output = Dossier de sortie (obligatoire). L’arborescence relative est conservée.
 cli-help-export-arg-preset = Préréglage d’exportation : web (2560 px), email (1600 px), original-size ou custom.
-cli-help-export-arg-format = Convertit en JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF, BMP ou ICO. Utilisez auto pour garder la copie la plus légère, hors TIFF, BMP et ICO. Omettez cette option pour conserver le format d’origine. Les fichiers SVG sont dessinés à la taille demandée, qui peut dépasser celle du document.
+cli-help-export-arg-format = Convertit en JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF, BMP ou ICO. Utilisez auto pour garder la copie la plus légère, hors TIFF, BMP et ICO. Omettez cette option pour conserver le format d’origine. Les fichiers SVG sont dessinés à la taille demandée, qui peut dépasser celle du document. Sans taille définie, une icône est dessinée à 256 pixels sur son grand côté.
 cli-help-export-arg-lossless = Exige une conversion sans perte. Disponible pour PNG, WebP, JPEG XL, TIFF, BMP et ICO. Pour les images fixes, avec auto, seuls PNG, WebP et JPEG XL sont essayés. Les GIF animés sont aussi disponibles si leurs pixels restent identiques.
 cli-help-export-arg-max_width = Largeur maximale en pixels (0 = illimitée). N’agrandit jamais.
 cli-help-export-arg-max_height = Hauteur maximale en pixels (0 = illimitée). N’agrandit jamais.

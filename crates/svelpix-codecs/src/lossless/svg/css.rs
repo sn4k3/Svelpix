@@ -43,7 +43,22 @@ pub(super) struct Sheet {
     /// The style sheet can match on attribute values, so none may be
     /// rewritten.
     pub value_dependent: bool,
+    /// A selector depends on what is beside or inside an element, so nothing
+    /// may be removed.
+    pub positional: bool,
 }
+
+/// Pseudo-classes that do not look at the elements around the one matched.
+const UNMOVABLE_PSEUDO: [&str; 8] = [
+    "hover",
+    "focus",
+    "focus-visible",
+    "focus-within",
+    "active",
+    "visited",
+    "link",
+    "root",
+];
 
 /// Whether a declaration needs what the renderer does not do.
 pub(super) fn unsupported_declaration(name: &str, value: &str) -> bool {
@@ -191,7 +206,11 @@ impl Sheet {
                 let (end, byte) = find_outside_quotes(at_rule, b";{}").ok_or(BROKEN)?;
                 rest = match byte {
                     b';' => &at_rule[end + 1..],
-                    b'{' => after_braces(&at_rule[end..])?,
+                    b'{' => {
+                        let after = after_braces(&at_rule[end..])?;
+                        self.note_unread(&at_rule[end + 1..at_rule.len() - after.len()]);
+                        after
+                    }
                     _ => return Err(BROKEN),
                 };
             } else {
@@ -239,10 +258,53 @@ impl Sheet {
         Ok(())
     }
 
-    fn selector(&mut self, text: &str) -> Result<(Selector, u32), Error> {
-        if text.contains('[') {
+    /// Note what the selectors inside an at-rule's block depend on. Its rules
+    /// are not applied here, but a browser may apply them.
+    fn note_unread(&mut self, block: &str) {
+        let mut rest = block;
+        while let Some((at, byte)) = find_outside_quotes(rest, b"{};") {
+            let prelude = rest[..at].trim();
+            if byte == b'{' && !prelude.starts_with('@') {
+                self.note(prelude);
+            }
+            rest = &rest[at + 1..];
+        }
+    }
+
+    /// Note what the matches of a selector depend on.
+    fn note(&mut self, selector: &str) {
+        if selector.contains('[') {
             self.value_dependent = true;
         }
+        // Combinators and colons inside brackets or quotes are only text.
+        let (mut quote, mut depth) = (None, 0_u32);
+        let bare: String = selector
+            .chars()
+            .filter(|&c| {
+                match (quote, c) {
+                    (Some(open), _) if c == open => quote = None,
+                    (Some(_), _) => {}
+                    (None, '"' | '\'') => quote = Some(c),
+                    (None, '[') => depth += 1,
+                    (None, ']') => depth = depth.saturating_sub(1),
+                    (None, _) => return depth == 0,
+                }
+                false
+            })
+            .collect();
+        self.positional |= bare.contains(['+', '~']);
+        for (at, _) in bare.match_indices(':') {
+            let pseudo: String = bare[at + 1..]
+                .chars()
+                .take_while(|c| c.is_ascii_alphabetic() || *c == '-')
+                .collect();
+            // A second colon starts a pseudo-element, read on its own turn.
+            self.positional |= !pseudo.is_empty() && !UNMOVABLE_PSEUDO.contains(&pseudo.as_str());
+        }
+    }
+
+    fn selector(&mut self, text: &str) -> Result<(Selector, u32), Error> {
+        self.note(text);
         if text.contains('~') {
             self.unsupported = true;
         }

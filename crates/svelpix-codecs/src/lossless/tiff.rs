@@ -12,7 +12,7 @@ use flate2::{Compression, write::ZlibEncoder};
 use tiff::decoder::{Decoder, Limits};
 
 mod pages;
-pub use pages::TiffDocument;
+pub use pages::{TiffDocument, Totals};
 
 const INVALID: Error = Error::Invalid("TIFF");
 const LAYOUT: Error = Error::Layout("unrelocatable TIFF metadata");
@@ -21,6 +21,17 @@ const EXIF_IFD: u16 = 34665;
 const GPS_IFD: u16 = 34853;
 const INTEROP_IFD: u16 = 40965;
 const THUMBNAIL_IFD: u16 = 1;
+
+/// Tags that describe the picture, its maker or its owner, and the XMP, IPTC
+/// and Photoshop blocks: removed with metadata.
+const DESCRIPTIVE: [u16; 21] = [
+    269, 270, 271, 272, 285, 305, 306, 315, 316, 337, 700, 33432, 33723, 34377, 36867, 36868,
+    40091, 40092, 40093, 40094, 40095,
+];
+
+fn descriptive(tag: u16) -> bool {
+    DESCRIPTIVE.contains(&tag)
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Order {
@@ -126,6 +137,23 @@ impl Layout {
     /// The first directory's offset.
     fn first(self, data: &[u8]) -> Result<u64, Error> {
         self.offset(data.get(if self.big { 8 } else { 4 }..).ok_or(INVALID)?)
+    }
+    /// Whether `header` is exactly a header of this layout whose first
+    /// directory lies `directory` bytes after it.
+    fn points_to(self, header: &[u8], directory: usize) -> Result<bool, Error> {
+        let mut expected = match self.order {
+            Order::Little => b"II".to_vec(),
+            Order::Big => b"MM".to_vec(),
+        };
+        if self.big {
+            expected.extend(self.order.put16(43));
+            expected.extend(self.order.put16(8));
+            expected.extend(self.order.put16(0));
+        } else {
+            expected.extend(self.order.put16(42));
+        }
+        expected.extend(self.put_offset(directory as u64)?);
+        Ok(header == expected)
     }
     fn set_first(self, out: &mut [u8], offset: u64) -> Result<(), Error> {
         let at = if self.big { 8 } else { 4 };
@@ -349,16 +377,40 @@ impl<'a> Reader<'a> {
         Ok(children)
     }
 
-    fn check_ranges(mut self) -> Result<(), Error> {
+    fn check_ranges(self) -> Result<(), Error> {
+        self.check_ranges_with(&BTreeMap::new())
+    }
+
+    /// Blocks must not overlap, and only zeros may lie between them, except
+    /// for the leftover headers in `pages`: the first block of a later page,
+    /// mapped to that page's directory. Writers such as Pillow append each
+    /// page as a whole file and leave its header just ahead of the page.
+    fn check_ranges_with(mut self, pages: &BTreeMap<usize, usize>) -> Result<(), Error> {
+        let layout = Layout {
+            order: self.order,
+            big: self.big,
+        };
         self.ranges.sort_unstable_by_key(|r| r.start);
+        let zero = |bytes: &[u8]| bytes.iter().all(|&b| b == 0);
         let mut end = 0;
-        for range in self.ranges {
-            if range.start < end || self.data[end..range.start].iter().any(|&b| b != 0) {
+        for range in &self.ranges {
+            if range.start < end {
+                return Err(LAYOUT);
+            }
+            let mut gap = &self.data[end..range.start];
+            if !zero(gap)
+                && let Some(&directory) = pages.get(&range.start)
+                && let Some(at) = gap.len().checked_sub(layout.header_len())
+                && layout.points_to(&gap[at..], directory - (end + at))?
+            {
+                gap = &gap[..at];
+            }
+            if !zero(gap) {
                 return Err(LAYOUT);
             }
             end = range.end;
         }
-        if self.data[end..].iter().any(|&b| b != 0) {
+        if !zero(&self.data[end..]) {
             return Err(LAYOUT);
         }
         Ok(())
@@ -564,7 +616,7 @@ impl<'a> Tiff<'a> {
     fn retained_fields(&self, strip: bool) -> impl Iterator<Item = (&u16, &Field<'a>)> {
         self.retained
             .iter()
-            .filter(move |&(&tag, _)| !strip || !matches!(tag, 700 | 33723 | 34377))
+            .filter(move |&(&tag, _)| !strip || !descriptive(tag))
     }
 
     pub fn metadata_equal(&self, other: &Tiff<'_>, strip: bool) -> bool {

@@ -326,6 +326,13 @@ pub(crate) fn details(data: &[u8], found: &mut Found) -> Option<()> {
     let icon = Icon::parse(data).ok()?;
     found.size = Some(icon.largest().picture.dimensions());
     found.frames = Some(icon.entries().len() as u32);
+    let area = |(width, height): (u32, u32)| u64::from(width) * u64::from(height);
+    let pixels = icon
+        .entries()
+        .iter()
+        .map(|entry| area(entry.picture.dimensions()))
+        .sum();
+    found.totals = Some((pixels, None));
     found.lossless = Some(true);
     Some(())
 }
