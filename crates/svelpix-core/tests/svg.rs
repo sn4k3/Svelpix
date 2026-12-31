@@ -752,6 +752,51 @@ fn a_location_is_removed_or_the_file_is_skipped() {
     );
 }
 
+/// A `data:` address of a PNG whose EXIF has a GPS directory.
+fn located_picture() -> String {
+    let mut png = Vec::new();
+    let mut encoder = png::Encoder::new(&mut png, 1, 1);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().expect("png");
+    writer.write_image_data(&[0, 128, 0]).expect("png");
+    writer.finish().expect("png");
+    // One entry pointing at a GPS directory that holds the latitude reference.
+    let exif: &[u8] = b"II*\0\x08\0\0\0\x01\0\x25\x88\x04\0\x01\0\0\0\x1a\0\0\0\0\0\0\0\x01\0\x01\0\x02\0\x02\0\0\0N\0\0\0\0\0\0\0";
+    let mut chunk = u32::try_from(exif.len())
+        .expect("small")
+        .to_be_bytes()
+        .to_vec();
+    chunk.extend_from_slice(b"eXIf");
+    chunk.extend_from_slice(exif);
+    chunk.extend_from_slice(&crc32fast::hash(&chunk[4..]).to_be_bytes());
+    // After the header chunk.
+    png.splice(33..33, chunk);
+    let escaped: String = png.iter().map(|byte| format!("%{byte:02X}")).collect();
+    format!("data:image/png,{escaped}")
+}
+
+#[test]
+fn an_embedded_location_is_never_left_behind_silently() {
+    let data = square(&format!(
+        "\n  <image width=\"16\" height=\"16\" href=\"{}\"/>\n",
+        located_picture()
+    ));
+    // Nothing asked for: the picture is kept as it is.
+    optimized(&data, &policy());
+    for (strip_metadata, strip_location) in [(true, false), (false, true), (true, true)] {
+        let mut policy = policy();
+        policy.strip_metadata = strip_metadata;
+        policy.strip_location = strip_location;
+        assert_eq!(
+            skipped(&data, &policy),
+            ReasonCode::UnsupportedMetadataLayout,
+            "{strip_metadata} {strip_location}"
+        );
+    }
+    // A converted picture holds pixels only.
+    converted(&data, &png_options());
+}
+
 #[test]
 fn inspection_and_preview() {
     let data = square(HALVES);

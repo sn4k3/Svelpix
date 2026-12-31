@@ -291,6 +291,21 @@ pub(crate) fn details(data: &[u8], found: &mut Found) -> Option<()> {
     Some(())
 }
 
+/// Embedded pictures stay as they are, so one that may name a location refuses
+/// a request to remove it.
+fn refuse_located_pictures(svg: &Svg) -> Result<(), Failure> {
+    for picture in svg.embedded_pictures().map_err(failure)? {
+        let format = sniff_format(&picture);
+        if format == ImageFormat::Svg || !matches!(crate::location::remove(&picture), Ok(None)) {
+            return Err((
+                ReasonCode::UnsupportedMetadataLayout,
+                "an embedded picture may name a location, and it cannot be edited".into(),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// `data` without its location, or `None` when it names none.
 pub(crate) fn remove_location(
     data: &[u8],
@@ -303,14 +318,7 @@ pub(crate) fn remove_location(
         )
     };
     let svg = Svg::parse(data).map_err(failure)?;
-    // Embedded pictures stay as they are, so one with a location refuses the
-    // file.
-    for picture in svg.embedded_pictures().map_err(failure)? {
-        let format = sniff_format(&picture);
-        if format == ImageFormat::Svg || !matches!(crate::location::remove(&picture), Ok(None)) {
-            return Err(unsafe_layout("an embedded picture may name one"));
-        }
-    }
+    refuse_located_pictures(&svg)?;
     let mut text = svg.text().as_bytes().to_vec();
     let mut changed = false;
     for range in svg.metadata_ranges().map_err(failure)? {
@@ -349,6 +357,12 @@ pub(crate) fn optimize(
         Ok(svg) => svg,
         Err(error) => return failed(error),
     };
+    // Removing metadata must not leave a location behind in a picture.
+    if policy.strip_metadata
+        && let Err((reason, detail)) = refuse_located_pictures(&svg)
+    {
+        return skip(reason, detail, Vec::new());
+    }
     // Rounded first where that is safe; the exact result is the fallback.
     let round = policy.profile != Profile::Lossless && svg.rounding_allowed();
     let mut levels = if round {
