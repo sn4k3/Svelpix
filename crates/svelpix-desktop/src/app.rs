@@ -381,6 +381,9 @@ pub struct SvelpixApp {
     settings_group: settings::Group,
     integrations: integrations::Integrations,
     settings_scroll: gpui_kit::ScrollHandle,
+    /// The component list in About, which scrolls inside its box.
+    about_components_scroll: gpui_kit::ScrollHandle,
+    about_components_focus: gpui_kit::FocusHandle,
     settings_nav_scroll: gpui_kit::ScrollHandle,
     settings_nav_focus: [FocusHandle; settings::Group::ALL.len()],
     settings_restore_focus: FocusHandle,
@@ -676,6 +679,8 @@ impl SvelpixApp {
             backup_retention_input,
             system_high_contrast: crate::theme::system_high_contrast(),
             settings_scroll: gpui_kit::ScrollHandle::new(),
+            about_components_scroll: gpui_kit::ScrollHandle::new(),
+            about_components_focus: cx.focus_handle().tab_stop(true),
             settings_group: settings::Group::Appearance,
             settings_nav_scroll,
             settings_nav_focus,

@@ -1,8 +1,11 @@
 //! About: product identity, build details and the running system, with a
 //! plain-text copy for support requests.
+use super::queue_tools::ListMove;
 use super::*;
-use gpui_kit::ClipboardItem;
-use svelpix_codecs::{DECODER_ID, ENCODER_ID, FORMAT_CODECS, METRIC_VERSION, TRANSCODER_ID};
+use gpui_kit::{ClipboardItem, Pixels, ScrollHandle, px};
+use svelpix_codecs::{
+    DECODER_ID, ENCODER_ID, FORMAT_CODECS, METRIC_VERSION, SECONDARY_METRIC_VERSION, TRANSCODER_ID,
+};
 use svelpix_core::RESULT_SCHEMA_VERSION;
 use svelpix_core::identity::ENGINE_VERSION;
 
@@ -25,6 +28,28 @@ fn redact_home(text: &str, home: &Path) -> String {
         return text.to_owned();
     }
     text.replace(home, "~")
+}
+
+/// Scroll offset of the component list after a key, from `offset` (zero at the
+/// top, `-max` at the bottom) in a box `view` tall with lines `line` apart.
+fn key_scroll(step: ListMove, offset: Pixels, max: Pixels, view: Pixels, line: Pixels) -> Pixels {
+    // A page keeps one line of the last view on screen.
+    let page = (view - line).max(line);
+    let next = match step {
+        ListMove::Up => offset + line,
+        ListMove::Down => offset - line,
+        ListMove::PageUp => offset + page,
+        ListMove::PageDown => offset - page,
+        ListMove::Home => px(0.),
+        ListMove::End => -max,
+    };
+    next.clamp(-max, px(0.))
+}
+
+/// Whether the component list used the wheel step that left it at `offset`, so
+/// the page around it must stay still. Past either end the page takes over.
+fn list_keeps_wheel(offset: Pixels, max: Pixels) -> bool {
+    offset <= px(0.) && offset >= -max
 }
 
 /// Current UTC year, for the copyright notice.
@@ -312,7 +337,10 @@ impl SvelpixApp {
             value: codecs.into(),
         }))
         .chain([
-            self.fact("about-metric", METRIC_VERSION),
+            self.fact(
+                "about-metric",
+                format!("{METRIC_VERSION} · {SECONDARY_METRIC_VERSION}"),
+            ),
             self.fact("about-schema", RESULT_SCHEMA_VERSION),
         ])
         .collect()
@@ -344,6 +372,20 @@ impl SvelpixApp {
             Some(dirs) => redact_home(&text, dirs.home_dir()),
             None => text,
         }
+    }
+
+    fn scroll_components(&mut self, step: ListMove, window: &Window, cx: &mut Context<Self>) {
+        let scroll: &ScrollHandle = &self.about_components_scroll;
+        let mut offset = scroll.offset();
+        offset.y = key_scroll(
+            step,
+            offset.y,
+            scroll.max_offset().y,
+            scroll.bounds().size.height,
+            window.rem_size() * 2.5,
+        );
+        scroll.set_offset(offset);
+        cx.notify();
     }
 
     pub(super) fn copy_about(&mut self, window: &Window, cx: &mut Context<Self>) {
@@ -445,40 +487,100 @@ impl SvelpixApp {
                             )
                         }),
                 );
-        let cards = h_flex().flex_wrap().items_start().gap_3().children(
-            self.about_groups(window, cx)
-                .into_iter()
-                .map(|(title, facts)| {
+        let [system, components] = self.about_groups(window, cx);
+        let card = |title: &SharedString| {
+            v_flex()
+                .flex_1()
+                .min_w_0()
+                .flex_basis(rems(18.))
+                .max_w_full()
+                .gap_2()
+                .p_3()
+                .rounded_md()
+                .border_1()
+                .border_color(theme.border)
+                .bg(theme.background)
+                .child(
+                    div()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(muted)
+                        .child(title.clone()),
+                )
+        };
+        let rows =
+            |facts: Vec<Fact>| {
+                facts.into_iter().map(move |fact| {
                     v_flex()
-                        .flex_1()
                         .min_w_0()
-                        .flex_basis(rems(18.))
-                        .max_w_full()
-                        .gap_2()
-                        .p_3()
-                        .rounded_md()
-                        .border_1()
-                        .border_color(theme.border)
-                        .bg(theme.background)
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(muted)
-                                .child(title),
-                        )
-                        .children(facts.into_iter().map(|fact| {
-                            v_flex()
-                                .min_w_0()
-                                .child(div().text_xs().text_color(muted).child(fact.label))
-                                .child(v_flex().text_sm().children(fact.value.lines().map(
-                                    |line| {
-                                        div().min_w_0().child(SharedString::from(line.to_owned()))
-                                    },
-                                )))
-                        }))
-                }),
-        );
+                        .flex_shrink_0()
+                        .child(div().text_xs().text_color(muted).child(fact.label))
+                        .child(v_flex().text_sm().children(fact.value.lines().map(|line| {
+                            div().min_w_0().child(SharedString::from(line.to_owned()))
+                        })))
+                })
+            };
+        // The system card sets the height of the row. The component list is
+        // taken out of the layout and scrolls in the room that leaves; stacked,
+        // it gets the height below.
+        let scroll = &self.about_components_scroll;
+        let wheel = scroll.clone();
+        let list = div()
+            .relative()
+            .flex_1()
+            .min_h(rems(18.))
+            .on_scroll(move |_, _, cx| {
+                // The list has already moved: keep the page still unless the
+                // wheel went past one of its ends.
+                if list_keeps_wheel(wheel.offset().y, wheel.max_offset().y) {
+                    cx.stop_propagation();
+                }
+            })
+            .child(
+                v_flex()
+                    .id("about-components-list")
+                    .absolute()
+                    .inset_0()
+                    .gap_2()
+                    // Keep the text clear of the scrollbar.
+                    .pr_4()
+                    .overflow_y_scroll()
+                    .track_scroll(scroll)
+                    .children(rows(components.1)),
+            )
+            .vertical_scrollbar(scroll);
+        let ring = theme.ring;
+        let components_card = card(&components.0)
+            .id("about-components")
+            .track_focus(&self.about_components_focus)
+            .role(Role::Group)
+            .aria_label(components.0.clone())
+            .focus_visible(move |style| style.border_color(ring))
+            .on_action(cx.listener(|this, _: &SelectPrevious, window, cx| {
+                this.scroll_components(ListMove::Up, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectNext, window, cx| {
+                this.scroll_components(ListMove::Down, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageUp, window, cx| {
+                this.scroll_components(ListMove::PageUp, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectPageDown, window, cx| {
+                this.scroll_components(ListMove::PageDown, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectFirst, window, cx| {
+                this.scroll_components(ListMove::Home, window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SelectLast, window, cx| {
+                this.scroll_components(ListMove::End, window, cx)
+            }))
+            .child(list);
+        let cards = h_flex()
+            .flex_wrap()
+            .items_stretch()
+            .gap_3()
+            .child(card(&system.0).children(rows(system.1)))
+            .child(components_card);
         let folder = self
             .data_folder()
             .filter(|p| p.is_dir())
@@ -536,6 +638,34 @@ mod tests {
             windows_description(" Windows 10 Pro ", Some(""), None, None),
             "Windows 10 Pro"
         );
+    }
+
+    #[test]
+    fn keys_scroll_the_component_list_to_both_ends() {
+        let (max, view, line) = (px(500.), px(200.), px(40.));
+        let at = |step, offset| key_scroll(step, offset, max, view, line);
+        assert_eq!(at(ListMove::Down, px(0.)), px(-40.));
+        assert_eq!(at(ListMove::Up, px(0.)), px(0.));
+        assert_eq!(at(ListMove::PageDown, px(0.)), px(-160.));
+        assert_eq!(at(ListMove::PageDown, px(-480.)), -max);
+        assert_eq!(at(ListMove::PageUp, px(-160.)), px(0.));
+        assert_eq!(at(ListMove::End, px(0.)), -max);
+        assert_eq!(at(ListMove::Home, -max), px(0.));
+        // A list that fits does not move.
+        assert_eq!(
+            key_scroll(ListMove::End, px(0.), px(0.), view, line),
+            px(0.)
+        );
+    }
+
+    #[test]
+    fn the_page_takes_the_wheel_past_the_ends_of_the_list() {
+        assert!(list_keeps_wheel(px(-20.), px(100.)));
+        assert!(list_keeps_wheel(px(-100.), px(100.)));
+        assert!(!list_keeps_wheel(px(-120.), px(100.)));
+        assert!(!list_keeps_wheel(px(20.), px(100.)));
+        // A list that fits leaves every step to the page.
+        assert!(!list_keeps_wheel(px(-20.), px(0.)));
     }
 
     #[test]

@@ -73,6 +73,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to leave those files alone.
 - Transparent AVIF files and multi-page TIFF files that were skipped before are
   now optimized.
+- **About** lists the libraries behind the new formats, and a few others it
+  left out. The **Components** box is now as tall as the **System** box and
+  scrolls inside, with the mouse or the keyboard.
 
 ### Fixed
 

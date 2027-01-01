@@ -76,10 +76,12 @@ pub const TRANSCODER_ID: &str = "libjpeg-turbo 3.1.0 tjTransform";
 pub const METRIC_ID: &str = "ssimulacra2";
 /// Version of the perceptual metric implementation.
 pub const METRIC_VERSION: &str = "ssimulacra2-rs 0.5.1";
-/// Codecs behind the formats other than JPEG, as (format, components).
-/// Keep the versions in step with the pinned dependencies.
+/// Third-party codecs behind the formats other than JPEG, as (format,
+/// components). Formats read and written only by this crate's own code (ICO,
+/// ICNS, BMP) have no entry. `tests/components.rs` checks the list against the
+/// manifest and the lock file.
 pub const FORMAT_CODECS: &[(&str, &str)] = &[
-    ("AVIF", "av1oxide 0.6.2 · rav1e 0.8.1"),
+    ("AVIF", "av1oxide 0.6.2 · rav1e 0.8.1 · gamut-av1 0.6.0"),
     ("GIF", "gif 0.14.2"),
     #[cfg(windows)]
     ("HEIC", "Windows Imaging Component (HEIF, HEVC)"),
@@ -91,9 +93,16 @@ pub const FORMAT_CODECS: &[(&str, &str)] = &[
         "JPEG XL",
         "libjxl 0.13.0 (jxl-codec 0.2.1) · jxl-oxide 0.12.6",
     ),
-    ("PNG", "oxipng 10.2.1"),
-    ("TIFF", "tiff 0.11.3 · flate2 1.1.11"),
-    ("WebP", "libwebp 1.3.1 (webp 0.3.1)"),
+    ("PNG", "oxipng 10.2.1 · png 0.18.1"),
+    ("PNM", "image 0.25.10"),
+    ("QOI", "qoi 0.4.1 (image 0.25.10)"),
+    (
+        "SVG",
+        "resvg 0.51.0 · usvg 0.51.0 · roxmltree 0.21.3 · flate2 1.1.11",
+    ),
+    ("TGA", "image 0.25.10"),
+    ("TIFF", "tiff 0.11.3 · flate2 1.1.11 · fax 0.2.7"),
+    ("WebP", "libwebp 1.3.1 (webp 0.3.1) · image-webp 0.2.5"),
 ];
 
 #[derive(Debug, Error)]
