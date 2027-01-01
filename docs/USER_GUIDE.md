@@ -61,6 +61,12 @@ drag and drop. HEIC and **Start at Windows sign-in** were not checked there.
   unfinished ones are not written, and the window closes once the work has
   stopped. With **Close to the tray** turned on, closing only hides the window
   and the work goes on (see [Tray icon](#tray-icon)).
+- On Windows, work that takes more than a second also shows on the app's
+  taskbar button: how far it is, moving while there is no share to show yet
+  (one large file), yellow while paused. It turns red when longer work ended
+  with failed files while you were elsewhere, until you return to the window.
+  Point at the button to **Pause**, **Resume** or **Stop** from the preview.
+  Stop asks first; for a watched folder it stops only the current batch.
 - If the app closes before a batch finishes, the unfinished items are
   restored the next time it starts (turn this off in Settings ›
   Processing). Restored items do not start on their own; press **Optimize**.

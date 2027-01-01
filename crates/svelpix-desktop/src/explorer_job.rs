@@ -11,18 +11,18 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use gpui_kit::component::button::Button;
+use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::progress::Progress;
 use gpui_kit::component::scroll::ScrollableElement as _;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, TitleBar};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, TitleBar};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, Bounds, Context, FontWeight, InteractiveElement as _, IntoElement,
     ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Task, TaskExt as _, TitlebarOptions, UniformListScrollHandle, Window, WindowBounds,
-    WindowOptions, div, px, rems, size, uniform_list,
+    Subscription, Task, TaskExt as _, TitlebarOptions, UniformListScrollHandle, Window,
+    WindowBounds, WindowOptions, div, px, rems, size, uniform_list,
 };
 use svelpix_core::{Profile, identity};
 use svelpix_i18n::{Arg, Localizer};
@@ -33,11 +33,12 @@ use svelpix_runtime::{
 };
 use svelpix_shell::Request;
 
-use crate::app::{format_choices, profile_label, request_error_key, resolve_language};
+use crate::app::{SvelpixApp, format_choices, profile_label, request_error_key, resolve_language};
 use crate::explorer_menu::Command;
 use crate::instance::{Launch, Open};
 use crate::job::{Job, Outcome};
 use crate::model::{QueueModel, QueueRow, RowState};
+use crate::taskbar::{Click, Controls, Job as TaskbarJob, Kind, Work};
 use crate::window_controls::window_controls;
 
 const TICK: Duration = Duration::from_millis(120);
@@ -301,6 +302,13 @@ struct JobWindow {
     closing: bool,
     rem: Pixels,
     scroll: UniformListScrollHandle,
+    taskbar: Controls,
+    /// The "stop the work?" question is open.
+    asking: bool,
+    /// The batch thread died.
+    crashed: bool,
+    _clicks: Task<()>,
+    _activation: Subscription,
     _task: Task<()>,
 }
 
@@ -324,12 +332,33 @@ impl JobWindow {
             .unwrap_or(true)
         });
         let shared = Arc::<Shared>::default();
+        let (sender, clicks) = async_channel::unbounded();
+        let mut taskbar = Controls::attach(window, sender);
+        let clicks = cx.spawn_in(window, async move |this, cx| {
+            // Only Stop is offered here.
+            while clicks.recv().await == Ok(Click::Stop) {
+                let _ = this.update_in(cx, |this, window, cx| this.ask_to_stop(window, cx));
+            }
+        });
+        // Red for failures goes once the user is back.
+        let activation = cx.observe_window_activation(window, Self::update_taskbar);
         let worker = {
             let shared = shared.clone();
             std::thread::Builder::new()
                 .name("svelpix-batch".into())
                 .spawn(move || work(job, &shared))
         };
+        // The wait for the first tick counts as work.
+        taskbar.state.note(
+            Instant::now(),
+            Work::Running(TaskbarJob {
+                kind: Kind::Folder,
+                id: 0,
+                done: 0,
+                total: 0,
+                paused: None,
+            }),
+        );
         let (finished, task) = match worker {
             Ok(worker) => (None, Self::follow(worker, window, cx)),
             Err(error) => (Some(vec![error.to_string().into()]), Task::ready(())),
@@ -344,8 +373,78 @@ impl JobWindow {
             closing: false,
             rem: window.rem_size() * (f32::from(settings.ui_scale) / 100.),
             scroll: UniformListScrollHandle::new(),
+            taskbar,
+            asking: false,
+            crashed: false,
+            _clicks: clicks,
+            _activation: activation,
             _task: task,
         }
+    }
+
+    /// The work as the window shows it.
+    fn taskbar_work(&self) -> Work {
+        if self.closing || self.crashed {
+            return Work::Stopped;
+        }
+        if self.finished.is_some() {
+            return Work::Idle;
+        }
+        // Nothing is counted while another run has its turn.
+        let (done, total) = if self.shared.waiting.load(Ordering::Relaxed) {
+            (0, 0)
+        } else {
+            (self.files.finished() as u64, self.files.len() as u64)
+        };
+        Work::Running(TaskbarJob {
+            kind: Kind::Folder,
+            id: 0,
+            done,
+            total,
+            paused: None,
+        })
+    }
+
+    fn update_taskbar(&mut self, window: &mut Window, _: &mut Context<Self>) {
+        let work = self.taskbar_work();
+        self.taskbar
+            .update(work, window.is_window_active(), &self.l10n);
+    }
+
+    fn ask_to_stop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.finished.is_none() && !self.closing {
+            // Also restores a minimized window.
+            window.activate_window();
+            self.asking = true;
+            cx.notify();
+        }
+    }
+
+    fn render_question(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+        SvelpixApp::render_alert(
+            "stop-dialog",
+            self.t("stop-title"),
+            self.t("stop-detail-batch"),
+            [
+                Button::new("stop-dialog-stop")
+                    .small()
+                    .danger()
+                    .label(self.t("action-stop"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.asking = false;
+                        this.cancel(cx);
+                    })),
+                Button::new("stop-dialog-keep")
+                    .small()
+                    .primary()
+                    .label(self.t("close-busy-keep"))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.asking = false;
+                        cx.notify();
+                    })),
+            ],
+            cx,
+        )
     }
 
     /// Show the run's events until it ends, then close or stay.
@@ -355,7 +454,7 @@ impl JobWindow {
                 cx.background_executor().timer(TICK).await;
                 // Read before draining, so no event is left behind.
                 let ended = worker.is_finished();
-                let alive = this.update(cx, |this, cx| {
+                let alive = this.update_in(cx, |this, window, cx| {
                     let events = std::mem::take(
                         &mut *this
                             .shared
@@ -364,8 +463,14 @@ impl JobWindow {
                             .unwrap_or_else(PoisonError::into_inner),
                     );
                     for event in events {
+                        if let BatchEvent::Finished(result) = &event
+                            && result.status == FileStatus::Failed
+                        {
+                            this.taskbar.state.failed(1);
+                        }
                         this.files.apply(0, event);
                     }
+                    this.update_taskbar(window, cx);
                     cx.notify();
                 });
                 if alive.is_err() {
@@ -376,10 +481,13 @@ impl JobWindow {
                 }
             }
             let outcome = worker.join();
-            let close = this.update(cx, |this, cx| {
+            let close = this.update_in(cx, |this, window, cx| {
+                this.crashed = outcome.is_err();
+                this.asking = false;
                 let messages = this.messages(outcome.ok());
                 let clean = messages.is_empty() && this.problems().next().is_none();
                 this.finished = Some(messages);
+                this.update_taskbar(window, cx);
                 cx.notify();
                 if this.closing {
                     Some(Duration::ZERO)
@@ -437,6 +545,7 @@ impl JobWindow {
     fn cancel(&mut self, cx: &mut Context<Self>) {
         if self.finished.is_none() {
             self.closing = true;
+            self.asking = false;
             self.shared.control.cancel.store(true, Ordering::Relaxed);
             cx.notify();
         }
@@ -543,9 +652,11 @@ impl Render for JobWindow {
         let border = theme.border;
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .bg(theme.background)
+            .when(self.asking, |el| el.child(self.render_question(cx)))
             .text_color(theme.foreground)
             .text_sm()
             .child(

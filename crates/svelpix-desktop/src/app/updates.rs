@@ -119,6 +119,11 @@ impl Updates {
         matches!(self.state, UpdateState::Installing(_))
     }
 
+    #[cfg(windows)]
+    pub(super) fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
     /// Cancel a download. An install already under way finishes.
     pub(super) fn stop_download(&self) {
         self.cancel.store(true, Ordering::Relaxed);
@@ -417,6 +422,10 @@ impl SvelpixApp {
                 found: Some(found),
             },
         };
+        #[cfg(windows)]
+        if matches!(self.updates.state, UpdateState::Failed { .. }) {
+            self.taskbar.controls.state.failed(1);
+        }
         if let Some(downloaded) = install {
             self.run_install(downloaded, cx);
         } else if !self.updates.in_progress() {

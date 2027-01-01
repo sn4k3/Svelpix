@@ -170,12 +170,31 @@ impl Watched {
         }
     }
 
+    /// The batch in progress, with the numbers shown for it.
+    #[cfg(windows)]
+    pub(super) fn taskbar_work(&self) -> Option<crate::taskbar::Work> {
+        let run = self.active.as_ref()?;
+        Some(if run.control.cancel.load(Ordering::Relaxed) {
+            crate::taskbar::Work::Stopped
+        } else {
+            crate::taskbar::Work::Running(crate::taskbar::Job {
+                kind: crate::taskbar::Kind::Watched,
+                // One id for batch after batch: a large folder runs in small
+                // ones, and a question about stopping must not close with each.
+                id: 0,
+                done: run.done as u64,
+                total: run.files.len() as u64,
+                paused: Some(self.paused),
+            })
+        })
+    }
+
     pub(super) fn stop(&mut self) {
         self.folders.clear();
         self.cancel_batch();
     }
 
-    fn cancel_batch(&self) {
+    pub(super) fn cancel_batch(&self) {
         if let Some(run) = &self.active {
             run.control.cancel.store(true, Ordering::Relaxed);
         }
@@ -685,6 +704,8 @@ impl SvelpixApp {
                     self.watched.recent.push_front(row.clone());
                 }
                 self.watched.recent.truncate(RECENT_LIMIT);
+                #[cfg(windows)]
+                self.taskbar.controls.state.failed(model.summary.failed);
                 if !model.is_empty() && matches!(self.page, Page::History | Page::Statistics) {
                     self.refresh_history_stats(cx);
                 }

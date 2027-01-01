@@ -48,6 +48,14 @@ fn settings_key(req: &BatchRequest) -> String {
     format!("{req:?}")
 }
 
+impl Estimate {
+    /// Done and found, as the button shows them while it runs.
+    #[cfg(windows)]
+    pub(super) fn counted(&self) -> (u64, u64) {
+        (self.summary.processed, self.summary.discovered)
+    }
+}
+
 impl SvelpixApp {
     /// The request the start button would run now.
     fn list_request(

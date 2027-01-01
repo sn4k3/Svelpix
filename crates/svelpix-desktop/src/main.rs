@@ -19,6 +19,8 @@ mod logon_startup;
 mod model;
 mod preview;
 mod rows;
+#[cfg(windows)]
+mod taskbar;
 mod theme;
 mod tray;
 #[cfg(windows)]

@@ -14,6 +14,9 @@ and Netpbm sources, and Restore original in History.
 
 ### Added
 
+- **Progress on the Windows taskbar.** During longer work the taskbar button
+  shows how far it is, as Explorer does while copying, and its preview has
+  **Pause**/**Resume** and **Stop** buttons; Stop asks first.
 - **macOS icons (ICNS).** **Convert** and `export --format icns` create `.icns`
   files from a picture or an SVG, with the sizes 16 to 1024 pixels and the
   entries for Retina screens. An SVG with no size set is drawn at 1024 pixels

@@ -166,6 +166,13 @@ impl Session {
         self.visible() || !self.jobs.is_empty()
     }
 
+    /// Whether something that was not cancelled is still being compared.
+    #[cfg(windows)]
+    pub(super) fn working(&self) -> bool {
+        let wanted = |job: &Job| !job.cancel.load(Ordering::Relaxed);
+        self.jobs.iter().any(wanted)
+    }
+
     pub(super) fn preview_target(&self) -> Option<ExportFormat> {
         self.view.as_ref()?.selected
     }

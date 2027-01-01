@@ -5,7 +5,8 @@
 //! selection ([`Request`]) and starts the desktop app with it. Profiles,
 //! formats and labels are plain data here; no image is ever opened.
 //!
-//! The desktop app links the same crate for the types and the registration.
+//! The desktop app links the same crate for the types, the registration and
+//! the taskbar button of its windows.
 //! See docs/adr/0019-explorer-context-menu.md.
 
 use std::ffi::OsString;
@@ -18,6 +19,8 @@ use serde::{Deserialize, Serialize};
 mod extension;
 #[cfg(windows)]
 pub mod registration;
+#[cfg(windows)]
+pub mod taskbar;
 
 /// Folder under the local application data folder; the desktop app's own.
 pub const STORAGE_KEY: &str = "svelpix";

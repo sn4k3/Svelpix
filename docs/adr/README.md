@@ -27,6 +27,7 @@
 | [0023](0023-icns.md) | Create macOS icons (ICNS) | Accepted |
 | [0024](0024-multipage-tiff.md) | Optimize multi-page TIFF without dropping pages | Accepted |
 | [0025](0025-icns-optimize.md) | Optimize existing macOS icons (ICNS) | Accepted |
+| [0026](0026-taskbar-button.md) | Progress and buttons on the Windows taskbar | Accepted |
 
 Template: context, decision, consequences, and the evidence or verification
 that supports the decision. Supersede an ADR with a new one instead of

@@ -91,6 +91,9 @@ impl SvelpixApp {
         }
         if !self.close_dialog {
             self.close_dialog = true;
+            // This question covers the one the taskbar's Stop asks.
+            #[cfg(windows)]
+            self.dismiss_stop_question(cx);
             window.activate_window();
             cx.notify();
         }
@@ -172,12 +175,12 @@ impl SvelpixApp {
 
     /// An in-app question in the app's theme, over a dimmed window that
     /// takes no clicks.
-    pub(super) fn render_alert<const N: usize>(
+    pub(crate) fn render_alert<const N: usize>(
         id: &'static str,
         title: SharedString,
         detail: SharedString,
         buttons: [Button; N],
-        cx: &Context<Self>,
+        cx: &App,
     ) -> impl IntoElement + use<N> {
         Self::render_alert_with_close(id, title, detail, buttons, None, cx)
     }
@@ -188,7 +191,7 @@ impl SvelpixApp {
         detail: SharedString,
         buttons: [Button; N],
         close: Option<(&FocusHandle, Button)>,
-        cx: &Context<Self>,
+        cx: &App,
     ) -> impl IntoElement + use<N> {
         let theme = cx.theme();
         let (focus, close) = close.unzip();

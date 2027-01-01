@@ -41,6 +41,8 @@ ksni.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 raw-window-handle.workspace = true
+# Draws the icons of the taskbar preview's buttons.
+resvg.workspace = true
 svelpix-shell.workspace = true
 winsafe.workspace = true
 

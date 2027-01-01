@@ -27,6 +27,8 @@ mod quick_toggles;
 mod resize;
 mod settings;
 mod statistics;
+#[cfg(windows)]
+mod taskbar;
 mod title_bar;
 mod tray;
 mod updates;
@@ -183,6 +185,9 @@ struct RunningBatch {
     paused: bool,
     /// A dry run for "Preview savings": the files stay in the list.
     estimate: bool,
+    /// The batch thread ended in a panic.
+    #[cfg(windows)]
+    crashed: Arc<std::sync::atomic::AtomicBool>,
     _task: Task<()>,
 }
 
@@ -411,6 +416,8 @@ pub struct SvelpixApp {
     /// Closing confirmed: work is stopping and the window closes after.
     closing: bool,
     tray: Tray,
+    #[cfg(windows)]
+    taskbar: taskbar::TaskbarState,
     /// What the tray menu shows: language and whether folders are watched.
     tray_state: Option<(&'static str, Option<bool>)>,
     /// Only the tray icon is shown. On Linux there is no window then.
@@ -608,6 +615,8 @@ impl SvelpixApp {
             editor: None,
             _requests: requests,
             tray,
+            #[cfg(windows)]
+            taskbar: taskbar::TaskbarState::new(window, cx),
             tray_state: None,
             hidden,
             #[cfg(windows)]
@@ -720,6 +729,8 @@ impl SvelpixApp {
         }));
         app._subscriptions
             .push(cx.observe_self(|this, _| this.sync_tray()));
+        #[cfg(windows)]
+        app._subscriptions.push(cx.observe_self(Self::sync_taskbar));
         app.apply_theme(window, cx);
         app.apply_motion(cx);
         app.focus_handle.focus(window, cx);
@@ -1191,11 +1202,18 @@ impl SvelpixApp {
         // Set once the batch has ended.
         let done: Arc<Mutex<Option<Ended>>> = Arc::default();
         let mut job = Job::new(&self.settings, self.store.as_ref(), req, replacement);
+        #[cfg(windows)]
+        let crashed = Arc::<std::sync::atomic::AtomicBool>::default();
         let spawned = {
             let (control, buffer, done) = (control.clone(), buffer.clone(), done.clone());
+            #[cfg(windows)]
+            let panic_flag = crate::taskbar::OnPanic(crashed.clone());
             std::thread::Builder::new()
                 .name("svelpix-batch".into())
                 .spawn(move || {
+                    // Dropped last, also while unwinding.
+                    #[cfg(windows)]
+                    let _panic_flag = panic_flag;
                     let outcome = job.run(&control, &|event| {
                         if let Ok(mut b) = buffer.lock() {
                             b.push(event);
@@ -1243,6 +1261,12 @@ impl SvelpixApp {
                                     run.undiscovered.remove(root);
                                 }
                             }
+                            #[cfg(windows)]
+                            if let BatchEvent::Finished(result) = &e
+                                && result.status == FileStatus::Failed
+                            {
+                                this.taskbar.controls.state.failed(1);
+                            }
                             model.apply(batch, e);
                         }
                         if let Some((outcome, paths)) = outcome.take() {
@@ -1280,6 +1304,8 @@ impl SvelpixApp {
             control,
             paused: false,
             estimate,
+            #[cfg(windows)]
+            crashed,
             _task: task,
         });
         match list {
@@ -1422,6 +1448,10 @@ impl SvelpixApp {
     /// preview, then the list's selection; it also leaves Settings. It never
     /// switches between the tabs.
     fn go_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(windows)]
+        if self.dismiss_stop_question(cx) {
+            return;
+        }
         if self.dismiss_close_dialog(cx)
             || self.dismiss_restore_section(window, cx)
             || self.dismiss_remove_dialog(cx)
@@ -3156,6 +3186,10 @@ impl Render for SvelpixApp {
         }
         if self.close_dialog {
             root = root.child(self.render_close_dialog(cx));
+        }
+        #[cfg(windows)]
+        {
+            root = root.children(self.render_stop_question(cx));
         }
         if let Some(change) = self.settings_restore_pending {
             root = root.child(self.render_restore_section_dialog(change, cx));

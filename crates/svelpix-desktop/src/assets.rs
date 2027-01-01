@@ -43,6 +43,7 @@ icon_assets!(
         ShieldCheck,
         SlidersHorizontal,
         Sparkles,
+        Square,
         SquareChevronDown,
         SquareSplitHorizontal,
         Trash,
