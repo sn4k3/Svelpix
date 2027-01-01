@@ -13,9 +13,11 @@
   <repository_url>/releases/download/<Tag>/<file>, so the repository and the
   release must be public before the manifests are submitted.
 
-  Identity (package id, publisher, name, URLs) comes from branding.toml; the
-  short description from installer/windows/en-US.wxl. Nothing is submitted
-  here: the winget workflow does that with wingetcreate.
+  Identity (package id, publisher, author, name, URLs) comes from
+  branding.toml; the release date and notes from the version's section in
+  CHANGELOG.md. The descriptions and tags are written here: update them when the
+  formats or features change. Nothing is submitted here: the winget workflow
+  does that with wingetcreate.
 
 .EXAMPLE
   ./scripts/winget-manifest.ps1 -Version 0.1.0 -InstallerDir $env:TEMP\release -OutDir $env:TEMP\winget
@@ -73,8 +75,16 @@ $name = Get-TomlString $branding 'identity' 'display_name'
 $publisher = Get-TomlString $branding 'distribution' 'publisher'
 $repo = (Get-TomlString $branding 'distribution' 'repository_url').TrimEnd('/')
 if ($id -notmatch '^[^.\s]+(\.[^.\s]+)+$') { throw "invalid winget_id '$id'" }
-[xml] $wxl = Get-Content -LiteralPath (Join-Path $root 'installer/windows/en-US.wxl') -Raw
-$description = ($wxl.WixLocalization.String | Where-Object Id -EQ 'Description').Value
+$author = Get-TomlString $branding 'distribution' 'author'
+
+# Release date and summary: the heading of this version in CHANGELOG.md and the
+# paragraph under it.
+$changelog = Get-Content -LiteralPath (Join-Path $root 'CHANGELOG.md') -Raw
+$heading = "(?m)^## \[$([regex]::Escape($Version))\] - (\d{4}-\d{2}-\d{2})\s*\n((?:(?!##).*\n)+)"
+if ($changelog -notmatch $heading) { throw "CHANGELOG.md: no dated section for $Version" }
+$releaseDate = $Matches[1]
+$releaseNotes = ($Matches[2] -replace '\s+', ' ').Trim()
+if (-not $releaseNotes) { throw "CHANGELOG.md: no summary paragraph for $Version" }
 
 $installers = foreach ($arch in 'x64', 'arm64') {
     $file = "$slug-$Version-windows-$arch.msi"
@@ -115,21 +125,54 @@ PackageIdentifier: $id
 PackageVersion: $Version
 PackageLocale: en-US
 Publisher: $(Q $publisher)
+PublisherUrl: $($repo -replace '/[^/]+$')
+PublisherSupportUrl: $repo/issues
+PrivacyUrl: $repo/blob/main/docs/PRIVACY.md
+Author: $(Q $author)
 PackageName: $(Q $name)
 PackageUrl: $repo
 License: Apache-2.0
 LicenseUrl: $repo/blob/$Tag/LICENSE
 Copyright: $(Q "Copyright $publisher")
-ShortDescription: $(Q $description)
+ShortDescription: 'Offline image optimizer and converter: smaller files, the same picture, originals untouched. Desktop app, CLI and MCP server.'
+Description: |-
+  $name is an open-source, offline image optimizer and converter. Drop images or folders onto it to make them smaller or to convert them to another format. Originals are not modified unless you choose to replace them: copies are saved next to each image or in a folder you choose.
+
+  It optimizes JPEG, PNG, APNG, GIF, WebP, TIFF, AVIF, JPEG XL, SVG, ICO, ICNS and, with the system codecs, HEIC. It converts those, BMP, TGA, QOI and Netpbm to JPEG, PNG, WebP, AVIF, JPEG XL, HEIC, GIF, TIFF, BMP, ICO or ICNS.
+
+  - Lossless paths preserve every pixel. Lossy profiles measure perceptual quality (SSIMULACRA2) before accepting a smaller file.
+  - Supported Ultra HDR JPEGs and motion photos keep their gain map and video. Unsupported variants are skipped, with the reason shown.
+  - Desktop app, command line tool and a local MCP server for AI agents.
+  - Format comparison, watched folders, tray icon, File Explorer right-click menu, local history and backups.
+  - 12 languages. No account and no telemetry. The only network request of the desktop app is an update check you can turn off.
 Moniker: $slug
 Tags:
-- image
-- jpeg
-- optimizer
+- avif
 - compression
+- gif
 - hdr
-- photos
+- heic
+- ico
+- image-converter
+- image-optimizer
+- jpeg
+- jpeg-xl
+- lossless-compression
+- mcp-server
+- png
+- svg
+- tiff
+- webp
+ReleaseNotes: |-
+  $releaseNotes
 ReleaseNotesUrl: $repo/releases/tag/$Tag
+Documentations:
+- DocumentLabel: User guide
+  DocumentUrl: $repo/blob/$Tag/docs/USER_GUIDE.md
+- DocumentLabel: Command line
+  DocumentUrl: $repo/blob/$Tag/docs/CLI.md
+- DocumentLabel: MCP server
+  DocumentUrl: $repo/blob/$Tag/docs/MCP.md
 ManifestType: defaultLocale
 ManifestVersion: $schema
 "@
@@ -146,6 +189,7 @@ InstallModes:
 UpgradeBehavior: install
 Commands:
 - $slug
+ReleaseDate: $releaseDate
 Installers:
 $(($installers | ForEach-Object {
 @"
