@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use roxmltree::{Node, NodeType};
 
-use super::guard::{self, XML_NS, is_svg};
+use super::guard::{self, XML_NS, is_credential, is_svg};
 use super::optimize::{editor, removable_editor};
 use super::{Error, Rendered, Svg, View};
 
@@ -227,7 +227,10 @@ impl Rules {
             match child.node_type() {
                 NodeType::Element => {
                     let metadata = is_svg(child) && child.tag_name().name() == "metadata";
-                    if !removable_editor(child) && !(self.strip_metadata && metadata) {
+                    if !removable_editor(child)
+                        && !is_credential(child)
+                        && !(self.strip_metadata && metadata)
+                    {
                         items.push(Item::Element(child));
                     }
                 }

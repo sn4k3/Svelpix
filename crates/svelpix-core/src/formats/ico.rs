@@ -62,20 +62,26 @@ fn checked_icon<'a>(data: &'a [u8], limits: &ResourceLimits) -> Result<Icon<'a>,
 
 pub(crate) fn inspect(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
     match checked_icon(data, &policy.limits) {
-        Ok(icon) => Inspection {
-            format: FORMAT,
-            file_bytes: data.len() as u64,
-            jpeg: None,
-            dimensions: Some(icon.largest().picture.dimensions()),
-            hdr_detected: false,
-            motion_detected: false,
-            capability: Capability {
-                inspect: true,
-                optimize_same_format: true,
-                reason: None,
-                detail: None,
-            },
-        },
+        Ok(icon) => {
+            let reason = (!policy.unsigned_copies && icon.has_credentials())
+                .then_some(ReasonCode::ContentCredentials);
+            Inspection {
+                format: FORMAT,
+                file_bytes: data.len() as u64,
+                jpeg: None,
+                dimensions: Some(icon.largest().picture.dimensions()),
+                hdr_detected: false,
+                motion_detected: false,
+                capability: Capability {
+                    inspect: true,
+                    optimize_same_format: reason.is_none(),
+                    reason,
+                    detail: reason.map(|_| {
+                        "recompression invalidates the credential of an icon picture".into()
+                    }),
+                },
+            }
+        }
         Err((reason, detail)) => {
             let mut inspection = Inspection::unsupported(FORMAT, data.len(), reason, detail);
             inspection.hdr_detected = reason == ReasonCode::UnsupportedHdrVariant;

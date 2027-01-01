@@ -12,8 +12,11 @@ use svelpix_codecs::lossless::{
     avif::Avif,
     gif::Gif,
     heif::Heif,
+    icns::Icon as Icns,
+    ico::Icon as Ico,
     jxl::Jxl,
     png::{Apng, Png},
+    svg::Svg,
     tiff::{Tiff, TiffDocument},
     webp::{AnimatedWebp, Webp},
 };
@@ -100,6 +103,20 @@ impl<'a> Raster<'a> {
         }
     }
 
+    /// The format's name, when the file carries a Content Credential.
+    fn credential(&self) -> Option<&'static str> {
+        let (name, signed) = match self {
+            Self::Png(png) => ("PNG", png.has_credentials()),
+            Self::Apng(png) => ("PNG", png.has_credentials()),
+            Self::Tiff(tiff) => ("TIFF", tiff.has_credentials()),
+            Self::TiffPages(tiff) => ("TIFF", tiff.has_credentials()),
+            Self::Jxl(jxl) => ("JPEG XL", jxl.credentials),
+            Self::Heif(heif) => ("HEIF", heif.credentials),
+            Self::Gif(_) | Self::Webp(_) | Self::AnimatedWebp(_) | Self::Avif(_) => return None,
+        };
+        signed.then_some(name)
+    }
+
     /// A still PNG whose `iDOT` chunk an earlier rewrite left behind. Taking
     /// it out is worth doing however little it saves.
     fn has_outdated_idot(&self) -> bool {
@@ -178,6 +195,13 @@ fn inspect_with_probe(
                 dimensions = Some((w, h));
                 hdr_detected = matches!(&raster, Raster::Heif(heif) if heif.hdr_discarded);
                 let pixels = u64::from(w) * u64::from(h);
+                let signed = || {
+                    let name = raster.credential().filter(|_| !policy.unsigned_copies)?;
+                    Some((
+                        ReasonCode::ContentCredentials,
+                        format!("recompression invalidates the {name} credential"),
+                    ))
+                };
                 if pixels > limits.max_pixels {
                     Some((
                         ReasonCode::ResourceLimit,
@@ -187,6 +211,7 @@ fn inspect_with_probe(
                     tiff.check_limits(limits.max_pixels, limits.memory_budget_bytes)
                         .err()
                         .map(|error| (reason(&error), error.to_string()))
+                        .or_else(signed)
                 } else if raster.animation_work(pixels) > PIXEL_LIMIT {
                     Some((
                         ReasonCode::ResourceLimit,
@@ -200,13 +225,10 @@ fn inspect_with_probe(
                         ReasonCode::ResourceLimit,
                         "image exceeds working memory budget".into(),
                     ))
-                } else if let Raster::Heif(heif) = &raster {
-                    if heif.credentials && !policy.unsigned_copies {
-                        Some((
-                            ReasonCode::ContentCredentials,
-                            "recompression invalidates the HEIF credential".into(),
-                        ))
-                    } else if let Err(detail) = probe() {
+                } else if let Some(refused) = signed() {
+                    Some(refused)
+                } else if let Raster::Heif(_) = &raster {
+                    if let Err(detail) = probe() {
                         Some((ReasonCode::CodecUnavailable, detail))
                     } else if policy.profile == Profile::Lossless {
                         Some((
@@ -216,12 +238,6 @@ fn inspect_with_probe(
                     } else {
                         None
                     }
-                } else if matches!(&raster, Raster::Jxl(jxl) if jxl.credentials && !policy.unsigned_copies)
-                {
-                    Some((
-                        ReasonCode::ContentCredentials,
-                        "recompression invalidates the JPEG XL credential".into(),
-                    ))
                 } else if matches!(&raster, Raster::Jxl(jxl) if jxl.uses_xyb() && policy.profile == Profile::Lossless)
                 {
                     Some((
@@ -464,6 +480,19 @@ pub(crate) fn accept(
     })
 }
 
+/// Whether a PNG, TIFF, SVG or icon file carries a Content Credential.
+fn has_credentials(format: ImageFormat, data: &[u8]) -> bool {
+    match format {
+        ImageFormat::Png | ImageFormat::Tiff => {
+            Raster::parse(format, data, false).is_ok_and(|raster| raster.credential().is_some())
+        }
+        ImageFormat::Svg => Svg::parse(data).is_ok_and(|svg| svg.facts().credentials),
+        ImageFormat::Ico => Ico::parse(data).is_ok_and(|icon| icon.has_credentials()),
+        ImageFormat::Icns => Icns::parse(data).is_ok_and(|icon| icon.has_credentials()),
+        _ => false,
+    }
+}
+
 pub(crate) fn checks(
     original: &[u8],
     candidate: &[u8],
@@ -499,6 +528,23 @@ pub(crate) fn checks(
 
     let format = out.original.format;
     let budget = policy.limits.memory_budget_bytes;
+    // A signed source needs permission and a copy without the credential.
+    // JPEG XL reports the same check with its own.
+    if has_credentials(format, original) {
+        let omitted = policy.unsigned_copies && !has_credentials(format, candidate);
+        checks.push((
+            check(
+                "content_credentials_omitted",
+                if omitted {
+                    CheckStatus::Passed
+                } else {
+                    CheckStatus::Failed
+                },
+                None,
+            ),
+            ReasonCode::ContentCredentials,
+        ));
+    }
     let cleaned = if policy.strip_location
         && match format {
             ImageFormat::Png => matches!(

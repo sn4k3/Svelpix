@@ -69,6 +69,16 @@ pub struct Facts {
     pub positional_style: bool,
     /// The layout may depend on white space between elements.
     pub significant_space: bool,
+    /// Carries a Content Credential.
+    pub credentials: bool,
+}
+
+/// The element a Content Credential (C2PA) is stored in. It signs the
+/// document as it is, so it is never carried into a rewritten one.
+pub(super) fn is_credential(node: Node<'_, '_>) -> bool {
+    node.is_element()
+        && node.tag_name().namespace() == Some("http://c2pa.org/manifest")
+        && node.tag_name().name() == "manifest"
 }
 
 /// Run every check. Returns the text to parse, with an external DOCTYPE
@@ -584,6 +594,7 @@ fn analyze(document: &Document<'_>, depth: u32) -> Result<Facts, Error> {
         let name = node.tag_name().name();
         let svg = is_svg(*node);
         facts.scripted |= name == "script";
+        facts.credentials |= is_credential(*node);
         // Browsers load an XHTML style sheet link inside a drawing too.
         if name == "link"
             && node.tag_name().namespace() == Some(XHTML_NS)

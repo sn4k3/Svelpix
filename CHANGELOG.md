@@ -117,6 +117,11 @@ and Netpbm sources, and Restore original in History.
 - Pictures under 8 pixels a side convert and resize to lossy formats instead of
   failing with `DECODE_FAILED`. HEIC, which Windows cannot write that small,
   skips them with the new reason code `IMAGE_TOO_SMALL`.
+- A PNG, TIFF or SVG with a C2PA Content Credential is now skipped with
+  `CONTENT_CREDENTIALS`, as signed JPEG, HEIC and JPEG XL files are. Before,
+  the copy kept a signature that no longer matched its data. With unsigned
+  copies allowed, the copy has no credential. This includes a signed PNG inside
+  an ICO or ICNS file, which was skipped as unknown data.
 
 ## [1.2.0] - 2026-12-28
 

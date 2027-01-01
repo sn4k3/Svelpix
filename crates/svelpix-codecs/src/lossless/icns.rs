@@ -123,6 +123,14 @@ impl<'a> Icon<'a> {
         Ok(Self { entries })
     }
 
+    /// Whether a picture that optimizing rewrites carries a Content
+    /// Credential. One inside a variant is copied whole and stays valid.
+    pub fn has_credentials(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| entry.picture.is_some_and(|png| png.has_credentials()))
+    }
+
     pub fn entries(&self) -> &[Entry<'a>] {
         &self.entries
     }

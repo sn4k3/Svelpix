@@ -17,6 +17,9 @@ const INVALID: Error = Error::Invalid("PNG");
 /// separate cores. It holds positions of `IDAT` chunks, so it does not survive
 /// a rewrite and is not carried into one.
 const IDOT: [u8; 4] = *b"iDOT";
+/// A Content Credential (C2PA). It signs the file as it is, so it is never
+/// carried into a rewritten one.
+const CABX: [u8; 4] = *b"caBX";
 
 #[derive(Debug, Clone, Copy)]
 struct Chunk<'a> {
@@ -30,13 +33,13 @@ impl<'a> Chunk<'a> {
     }
 
     fn has_removable_metadata(self, rewrite: ExifRewrite, prefix: &str) -> bool {
-        self.kind != IDOT
+        !matches!(self.kind, IDOT | CABX)
             && self.retained(Some(rewrite)).as_deref() != Some(self.raw)
             && !self.is_comment_with_prefix(prefix)
     }
 
     fn retained(self, rewrite: Option<ExifRewrite>) -> Option<Cow<'a, [u8]>> {
-        if self.kind == IDOT {
+        if matches!(self.kind, IDOT | CABX) {
             return None;
         }
         if let Some(rewrite) = rewrite {
@@ -404,6 +407,11 @@ impl<'a> Png<'a> {
             .map(|chunk| Cow::Borrowed(chunk.raw)))
     }
 
+    /// Whether the file carries a Content Credential.
+    pub fn has_credentials(self) -> bool {
+        self.chunks().any(|chunk| chunk.kind == CABX)
+    }
+
     /// The text of every uncompressed `Comment` chunk, in file order.
     pub fn comments(self) -> Vec<String> {
         self.chunks().filter_map(comment_text).collect()
@@ -624,7 +632,7 @@ impl Png<'_> {
                 }
                 b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" | b"tRNS" | b"bKGD" | b"hIST" | b"sBIT" => {}
                 // Never copied into a rewritten picture.
-                b"iDOT" => {}
+                b"iDOT" | b"caBX" => {}
                 kind if !carried(kind) => {
                     return Err(Error::Auxiliary(
                         "unrecognized icon PNG chunk unsafe to copy",

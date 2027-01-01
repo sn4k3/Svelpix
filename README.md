@@ -113,9 +113,11 @@ first rule is to do no harm:
   skipped. They are never re-encoded as plain SDR JPEGs.
 - **Metadata follows format-specific preservation rules.** Colour profiles and
   orientation are kept on supported paths. JPEG camera debug data such as
-  Qualcomm `QTI Debug Metadata` is removed by default. Recognized C2PA
-  credentials on JPEG, JPEG XL and HEIC require an explicit
-  [unsigned-copy opt-in](docs/USER_GUIDE.md#camera-content-credentials).
+  Qualcomm `QTI Debug Metadata` is removed by default. A file signed with a
+  C2PA Content Credential (a vivo camera JPEG, PNG, TIFF, SVG, JPEG XL or HEIC)
+  is rewritten only with an explicit
+  [unsigned-copy opt-in](docs/USER_GUIDE.md#content-credentials), and the
+  copy then has no credential.
 - **It works offline.** No account and no telemetry. The only network
   request is an update check you can turn off.
 

@@ -724,6 +724,61 @@ fn in_place_replaces_a_png_with_a_backup() {
     assert_eq!(std::fs::read(backup).expect("backup"), original);
 }
 
+/// A signed PNG is replaced only with the separate opt-in for originals; the
+/// one for copies is not enough.
+#[test]
+fn in_place_omits_a_png_credential_only_when_asked() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let photos = dir.path().join("photos");
+    std::fs::create_dir_all(&photos).expect("mkdir");
+    let photo = photos.join("a.png");
+    // A made-up `caBX` chunk after IHDR, as a signing tool places it.
+    let mut original = uncompressed_png(80, 60);
+    let mut chunk = b"\0\0\0\x08caBXmade-up!".to_vec();
+    let crc = !chunk[4..].iter().fold(!0u32, |crc, &byte| {
+        (0..8).fold(crc ^ u32::from(byte), |crc, _| {
+            (crc >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(crc & 1))
+        })
+    });
+    chunk.extend(crc.to_be_bytes());
+    original.splice(33..33, chunk);
+    std::fs::write(&photo, &original).expect("w");
+    let cfg = dir.path().join("cfg");
+    let journal = svelpix_runtime::Journal::open(&cfg.join("journal.sqlite3")).expect("journal");
+    let mut req = request(vec![photos], Path::new("unused"), false);
+    req.output_dir = None;
+    req.policy.unsigned_copies = true;
+    req.in_place = Some(Arc::new(svelpix_runtime::InPlace {
+        journal,
+        backup_dir: Some(cfg.join("backups")),
+    }));
+    let run = |req: &BatchRequest| {
+        let results = Mutex::new(Vec::new());
+        run_batch(req, &BatchControl::default(), &|e| {
+            if let BatchEvent::Finished(r) = e {
+                results.lock().expect("lock").push(*r);
+            }
+        });
+        results.into_inner().expect("results").remove(0)
+    };
+
+    let kept = run(&req);
+    assert_eq!(
+        kept.reason,
+        Some(ReasonCode::ContentCredentials),
+        "{kept:?}"
+    );
+    assert_eq!(std::fs::read(&photo).expect("original"), original);
+
+    req.unsigned_in_place = true;
+    let replaced = run(&req);
+    assert!(replaced.replaced_original, "{replaced:?}");
+    let written = std::fs::read(&photo).expect("replaced");
+    assert!(!written.windows(4).any(|kind| kind == b"caBX"));
+    let backup = replaced.backup_path.as_ref().expect("backup");
+    assert_eq!(std::fs::read(backup).expect("backup"), original);
+}
+
 /// Resizing is not limited to JPEG: a PNG copy keeps its format and name.
 #[test]
 fn export_resizes_a_png_into_a_png() {

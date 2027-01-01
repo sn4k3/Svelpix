@@ -136,6 +136,13 @@ impl<'a> Icon<'a> {
             .expect("parsed directory has at least one entry")
     }
 
+    /// Whether a PNG entry carries a Content Credential.
+    pub fn has_credentials(&self) -> bool {
+        self.entries
+            .iter()
+            .any(|entry| matches!(entry.picture, Picture::Png(png) if png.has_credentials()))
+    }
+
     pub fn entries(&self) -> &[Entry<'a>] {
         &self.entries
     }

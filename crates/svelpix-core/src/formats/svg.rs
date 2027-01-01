@@ -82,12 +82,19 @@ pub(crate) fn inspect(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
             return reject(reason, detail);
         }
     };
-    let blocked = svg.facts().scripted.then(|| {
-        (
+    let blocked = if svg.facts().scripted {
+        Some((
             ReasonCode::ActiveContent,
             "scripts may depend on anything in the document".to_string(),
-        )
-    });
+        ))
+    } else {
+        (svg.facts().credentials && !policy.unsigned_copies).then(|| {
+            (
+                ReasonCode::ContentCredentials,
+                "recompression invalidates the SVG credential".to_string(),
+            )
+        })
+    };
     Inspection {
         format,
         file_bytes: data.len() as u64,

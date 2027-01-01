@@ -6,7 +6,7 @@ use std::ops::Range;
 
 use roxmltree::{Attribute, Node, NodeType};
 
-use super::guard::{self, XML_NS, is_svg};
+use super::guard::{self, XML_NS, is_credential, is_svg};
 use super::{Error, Svg};
 
 /// Namespaces of the drawing programs' own notes, which no viewer reads.
@@ -125,7 +125,10 @@ impl Svg {
                 NodeType::Element => {
                     let name = node.tag_name().name();
                     let svg = is_svg(node);
-                    if removable_editor(node) || (strip_metadata && svg && name == "metadata") {
+                    if removable_editor(node)
+                        || is_credential(node)
+                        || (strip_metadata && svg && name == "metadata")
+                    {
                         edits.push((node.range(), String::new()));
                         context.removed = true;
                         contexts.insert(node.id(), context);

@@ -168,6 +168,13 @@ impl<'a> TiffDocument<'a> {
         }
     }
 
+    /// Whether any page carries a Content Credential.
+    pub fn has_credentials(&self) -> bool {
+        self.pages
+            .iter()
+            .any(|page| page.fields.contains_key(&C2PA))
+    }
+
     pub fn has_removable_metadata(&self) -> bool {
         self.pages.iter().any(|page| {
             !page.children.is_empty() || page.fields.keys().any(|&tag| descriptive(tag))
@@ -202,15 +209,15 @@ impl<'a> TiffDocument<'a> {
                 return Err(Error::Layout("metadata may be embedded in TIFF JPEG data"));
             }
             let mut original = self.header.to_vec();
-            let (_, offset) = page.write(&mut original, self.layout, strip, None)?;
+            let (_, offset) = page.write(&mut original, self.layout, strip, None, true)?;
             self.layout.set_first(&mut original, offset)?;
             let local = self.standalone_page(&original)?;
             let choice = local.smaller(self, &original, budget, &cancelled)?;
             if let Some(bytes) = choice {
                 let candidate = self.standalone_page(&bytes)?;
-                candidate.write(out, self.layout, strip, None)
+                candidate.write(out, self.layout, strip, None, true)
             } else {
-                page.write(out, self.layout, strip, None)
+                page.write(out, self.layout, strip, None, true)
             }
         })
     }
@@ -246,7 +253,7 @@ impl<'a> TiffDocument<'a> {
             }
             let decode = |doc: &Self, page: &Page<'_>| {
                 let mut bytes = doc.header.to_vec();
-                let (_, offset) = page.write(&mut bytes, doc.layout, false, None)?;
+                let (_, offset) = page.write(&mut bytes, doc.layout, false, None, false)?;
                 doc.layout.set_first(&mut bytes, offset)?;
                 page.decode(doc.layout, &bytes, budget)
             };
@@ -287,7 +294,13 @@ impl<'a> TiffDocument<'a> {
         }
         let mut values = edited.iter();
         let output = self.rebuild(|out, page| {
-            page.write(out, self.layout, false, Some(values.next().ok_or(INVALID)?))
+            page.write(
+                out,
+                self.layout,
+                false,
+                Some(values.next().ok_or(INVALID)?),
+                false,
+            )
         })?;
         let back = TiffDocument::parse(&output)?;
         if back.pages.len() != self.pages.len()
@@ -487,9 +500,9 @@ impl<'a> Page<'a> {
     }
 
     fn retained(&self, strip: bool) -> impl Iterator<Item = (&u16, &Field<'_>)> {
-        self.fields
-            .iter()
-            .filter(move |&(&tag, _)| !(storage_tag(tag) || strip && descriptive(tag)))
+        self.fields.iter().filter(move |&(&tag, _)| {
+            !(tag == C2PA || storage_tag(tag) || strip && descriptive(tag))
+        })
     }
 
     fn metadata_equal(&self, other: &Self, strip: bool) -> bool {
@@ -683,7 +696,7 @@ impl<'a> Page<'a> {
             );
         }
         let mut out = original[..layout.header_len()].to_vec();
-        let (_, offset) = page.write(&mut out, layout, false, None)?;
+        let (_, offset) = page.write(&mut out, layout, false, None, false)?;
         layout.set_first(&mut out, offset)?;
         Ok(out)
     }
@@ -694,6 +707,7 @@ impl<'a> Page<'a> {
         layout: Layout,
         strip: bool,
         edits: Option<&BTreeMap<u16, Vec<u8>>>,
+        unsigned: bool,
     ) -> Result<(usize, u64), Error> {
         let mut pointers = Vec::new();
         if !strip {
@@ -723,6 +737,9 @@ impl<'a> Page<'a> {
         let mut fields = self.fields.clone();
         if strip {
             fields.retain(|&tag, _| !descriptive(tag));
+        }
+        if unsigned {
+            fields.remove(&C2PA);
         }
         for (tag, bytes) in edits.into_iter().flatten() {
             fields.get_mut(tag).ok_or(INVALID)?.bytes = bytes;

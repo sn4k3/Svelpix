@@ -786,23 +786,26 @@ Click **Convert** there to write a copy.
 The comparison writes no copies and makes no history entries. Closing it cancels
 unfinished trials and lets waiting batch work resume.
 
-## Camera Content Credentials
+## Content Credentials
 
-The app skips supported vivo X200 Ultra photos with a C2PA manifest by
-default. Even a pixel-exact JPEG transcode changes the bytes covered by the
-camera signature. Keep the original for provenance.
+A C2PA Content Credential signs a file as it is. The app skips signed files by
+default: supported vivo X200 Ultra photos, and PNG, TIFF, SVG, JPEG XL and HEIC
+files with a credential, including a PNG inside an ICO or ICNS icon. Even a
+pixel-exact rewrite changes the bytes covered by the signature. Keep the
+original for provenance.
 
-To make unsigned copies, open **Settings** and enable **Omit camera C2PA
-credentials from optimized copies**. This preference stays on across batches
+To make unsigned copies, open **Settings** and enable **Omit C2PA Content
+Credentials from optimized copies**. This preference stays on across batches
 and restarts until you switch it off. A running batch keeps its original setting.
-In the CLI, use `--unsigned-copies` with `optimize`. This option applies
-only to the recognized camera layout. Other unknown metadata still blocks
-optimization.
+In the CLI, use `--unsigned-copies` with `optimize`. The copy has no
+credential. A file left as it is, for instance because it would save too
+little, keeps it. Credentials in other places, such as another camera's JPEG,
+WebP, AVIF or GIF, count as unknown data and still block optimization.
 
 When **Replace originals** is on, Settings shows a separate switch instead:
-**Omit camera C2PA credentials when replacing originals**. It is off by
+**Omit C2PA Content Credentials when replacing originals**. It is off by
 default and is not inherited from the copies switch. With it on, the
-replaced original no longer carries the camera signature; the signed photo
+replaced original no longer carries the signature; the signed file
 survives only in the backup (Settings > Backups), so keep backups on if you
 may need it. In the CLI, use `--replace --yes --unsigned-in-place`.
 
@@ -895,8 +898,14 @@ Skips are a safety feature, not errors. Common reasons:
   macOS, the built-in codecs are used. On Linux, it needs libheif with its HEVC
   plugins, for example the `libheif1`, `libheif-plugin-libde265` and
   `libheif-plugin-x265` packages on Debian and Ubuntu.
-- **Content credentials** (`CONTENT_CREDENTIALS`). JPEG XL or HEIC files with JUMBF
-  are skipped unless you allow unsigned copies.
+- **System codec not responding** (`CODEC_NOT_RESPONDING`). Windows only. When
+  memory runs out, Microsoft’s HEIC codecs can stop answering. The app gives
+  up on that file after a few minutes (more for large pictures) and goes on
+  with the others. Close other programs and try again.
+  After four such files in one run, HEIC is not tried again until you restart
+  the app.
+- **Content credentials** (`CONTENT_CREDENTIALS`). Signed files are skipped
+  unless you allow [unsigned copies](#content-credentials).
 - **Optimized by another app** (`OPTIMIZED_BY_OTHER_TOOL`): another
   optimizer, such as JPEGmini or jpeg-recompress, already compressed the
   photo and left its note in the file. Compressing it again saves little
@@ -1010,7 +1019,7 @@ shown disabled.
   Optimize, as does the button beside **Optimization profile**. **Save and restore window
   size** and this option are off by default.
 - **Optimization settings**: the output folder, **Include subfolders when adding folders**,
-  [unsigned copies](#camera-content-credentials) and three opt-in output
+  [unsigned copies](#content-credentials) and three opt-in output
   options, all off by default and applied to copies and replaced originals
   alike:
   - **Compress as SDR (discard HDR)** removes supported gain maps from Ultra
@@ -1031,7 +1040,7 @@ shown disabled.
     non-default orientation in a one-tag EXIF. TIFF keeps its Orientation tag
     and removes EXIF and GPS directories and XMP, IPTC and Photoshop tags.
     JPEG also removes FlashPix data and keeps what an HDR gain map or Motion
-    Photo needs to stay valid. Photos with camera C2PA credentials are skipped
+    Photo needs to stay valid. Files with a C2PA Content Credential are skipped
     unless the unsigned option is enabled.
   The output is always checked like any other: the prepared file must pass
   the same inspection before it is encoded.

@@ -68,20 +68,26 @@ fn checked_icon<'a>(data: &'a [u8], limits: &ResourceLimits) -> Result<Icon<'a>,
 
 pub(crate) fn inspect(data: &[u8], policy: &OptimizationPolicy) -> Inspection {
     match checked_icon(data, &policy.limits) {
-        Ok(icon) => Inspection {
-            format: FORMAT,
-            file_bytes: data.len() as u64,
-            jpeg: None,
-            dimensions: largest_size(&icon),
-            hdr_detected: false,
-            motion_detected: false,
-            capability: Capability {
-                inspect: true,
-                optimize_same_format: true,
-                reason: None,
-                detail: None,
-            },
-        },
+        Ok(icon) => {
+            let reason = (!policy.unsigned_copies && icon.has_credentials())
+                .then_some(ReasonCode::ContentCredentials);
+            Inspection {
+                format: FORMAT,
+                file_bytes: data.len() as u64,
+                jpeg: None,
+                dimensions: largest_size(&icon),
+                hdr_detected: false,
+                motion_detected: false,
+                capability: Capability {
+                    inspect: true,
+                    optimize_same_format: reason.is_none(),
+                    reason,
+                    detail: reason.map(|_| {
+                        "recompression invalidates the credential of an icon picture".into()
+                    }),
+                },
+            }
+        }
         Err((reason, detail)) => {
             let mut inspection = Inspection::unsupported(FORMAT, data.len(), reason, detail);
             inspection.hdr_detected = reason == ReasonCode::UnsupportedHdrVariant;
@@ -244,12 +250,14 @@ pub(crate) fn optimize(
             // Check the complete pixel stream before handing PNG to oxipng.
             png.samples(budget)?;
             let rebuilt = png.optimize_with_level(rewrite, level, None)?;
-            // Removing metadata has to happen even when it saves nothing.
-            let bytes = if rewrite.is_some() || rebuilt.len() < entry.data.len() {
-                Cow::Owned(rebuilt)
-            } else {
-                Cow::Borrowed(entry.data)
-            };
+            // Removing metadata or a credential has to happen even when it
+            // saves nothing.
+            let bytes =
+                if rewrite.is_some() || png.has_credentials() || rebuilt.len() < entry.data.len() {
+                    Cow::Owned(rebuilt)
+                } else {
+                    Cow::Borrowed(entry.data)
+                };
             done.push((entry.data, bytes.clone()));
             Ok(bytes)
         })

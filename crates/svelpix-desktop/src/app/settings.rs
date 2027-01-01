@@ -290,9 +290,9 @@ impl SvelpixApp {
     /// A label with an (i) button beside it that opens `{key}-hint`.
     pub(super) fn info_label(&self, key: &str) -> gpui_kit::Div {
         let label = match key {
-            "settings-skip-externally-optimized"
-            | "settings-strip-debug-data"
-            | "settings-unsigned-in-place" => self.jpeg_only_label(key),
+            "settings-skip-externally-optimized" | "settings-strip-debug-data" => {
+                self.jpeg_only_label(key)
+            }
             _ => self.t(key),
         };
         h_flex()

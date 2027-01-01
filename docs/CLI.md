@@ -79,17 +79,17 @@ including the marker inventory summary and `capability`) or `error`.
 | `--jxl-effort <N>` | libjxl effort, 1–10 (default 9 for lossless, 7 for lossy). Also available on `watch` and `benchmark`. |
 | `--csv <FILE>` | Also write one CSV row per file (see [CSV report](#csv-report)). |
 | `--no-history` | Do not read or write the local history for this run (no history-based `ALREADY_OPTIMIZED` skips, nothing recorded; optimization comments still count). |
-| `--unsigned-copies` | Omit the supported vivo camera C2PA manifest from separate copies for this run. Off by default. Works with `--dry-run` and conflicts with `--replace`. |
-| `--unsigned-in-place` | JPEG only. With `--replace`: also omit that manifest from the replaced originals. Off by default. The signed photo then survives only in the backup (none with `--no-backup`). |
+| `--unsigned-copies` | Omit [C2PA Content Credentials](COMPATIBILITY.md#content-credentials) from separate copies for this run. Without it, signed files are skipped. Off by default. Works with `--dry-run` and conflicts with `--replace`. |
+| `--unsigned-in-place` | With `--replace`: also omit those credentials from the replaced originals. Off by default. The signed file then survives only in the backup (none with `--no-backup`). |
 | `--replace` | Replace the originals in place instead of writing copies ([ADR 0012](adr/0012-in-place-replacement.md), [FILE_SAFETY.md](FILE_SAFETY.md)). Requires `--yes` (exit code 2 otherwise); cannot be combined with `--output`. Read-only, hard-linked and network-share files and results that are not strictly smaller are skipped. Unfinished replacements from an earlier crash are settled first. |
 | `--no-backup` | With `--replace`: keep no verified backup of each original (default: backups in the settings folder under `backups`). |
 | `--yes` | Confirms `--replace` for this run. |
 
-Inspection always reports the strict decision. A photo with a recognized
-camera manifest returns `CONTENT_CREDENTIALS` unless optimization explicitly
-allows unsigned copies. The validation report for an affected copy includes
-`content_credentials_omitted` and `retained_metadata_byte_exact`. The app
-neither authenticates the camera signature nor signs the new image.
+Inspection always reports the strict decision. A file with a Content
+Credential (C2PA signature) returns `CONTENT_CREDENTIALS` unless optimization
+explicitly allows unsigned copies. The validation report for an affected copy
+includes `content_credentials_omitted` and `retained_metadata_byte_exact`. The
+app neither authenticates the signature nor signs the new image.
 
 <a id="saved-profiles"></a>`--profile` on `optimize`, `validate`, `benchmark` and `watch` also takes the
 name of a custom profile saved in the desktop app, written exactly, including
@@ -122,7 +122,7 @@ on one thread per job and encodes images from about 0.5 megapixels in up to 16
 tiles in parallel, on threads all jobs share (4:2:2 sources are not tiled). The
 file does not depend on the number of threads. JPEG XL uses exact modular encoding or scored
 VarDCT distance search with exact alpha. Lossless skips WebP without VP8L,
-AVIF, lossy JPEG XL and HEIC. JPEG XL and HEIC C2PA credentials require `--unsigned-copies`.
+AVIF, lossy JPEG XL and HEIC. Files with a C2PA credential require `--unsigned-copies`.
 HEIC uses the system codecs: WIC with Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, and libheif with its libde265 and x265 plugins on Linux.
 It scores supported stills and tile grids as composed images. Use `--discard-hdr`
 to allow dropping a supported Apple gain map. The original SDR base is scored.

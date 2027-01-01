@@ -185,6 +185,11 @@ impl<'a> Apng<'a> {
         })
     }
 
+    /// Whether the file carries a Content Credential.
+    pub fn has_credentials(&self) -> bool {
+        self.chunks.iter().any(|chunk| chunk.kind == super::CABX)
+    }
+
     pub fn comments(&self) -> Vec<String> {
         self.chunks
             .iter()

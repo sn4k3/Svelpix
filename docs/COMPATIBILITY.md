@@ -34,7 +34,7 @@ as planned ships yet.
 | vivo X200 Ultra photo without a gain map (EXIF, APP6 camera settings, ICC, all six QTI chunks or none, and the short camera album v2200 or nothing after the image, nothing else but a comment) | Yes | Optimized; camera settings and album kept byte-for-byte. The QTI chunks are debug data: removed by default, kept with Remove camera debug data off / `--keep-debug-data`. Remove metadata drops them all. Resize and Convert skip it with `UNKNOWN_AUXILIARY_DATA` because they cannot keep the album; without an album, Resize keeps the camera settings and Convert needs **Drop unrecognised metadata** | |
 | JPEG with unknown trailing bytes or unknown APPn segments (including QTI debug data that is split, incomplete or out of place) | Yes | Skipped: `UNKNOWN_AUXILIARY_DATA` | |
 | JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
-| Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte, except Apple's `iDOT`: it maps where the old image data was split, so no rewritten PNG carries it. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. |
+| Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte, except Apple's `iDOT`: it maps where the old image data was split, so no rewritten PNG carries it. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. A [Content Credential](#content-credentials) (`caBX`) requires an unsigned-copy opt-in. |
 | Animated PNG (APNG, `.png` or `.apng`) | Yes | Lossless copies in all profiles | Every frame and the default image keep their full-depth samples. Frame rectangles, timing, blending, disposal and loop count are preserved. Metadata follows the static PNG rules. |
 | GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing, looping and comments are preserved; strip removes the comments. Plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
 | Static WebP (VP8L) | Yes | Exact RGBA in every profile | Includes RGB under transparent pixels. ICCP is always retained. For both VP8L and VP8, stripping drops XMP and reduces EXIF to a single orientation tag for values 2–8. Otherwise it removes EXIF. |
@@ -146,6 +146,26 @@ Resizing animations and converting them to other formats are refused with
 billion pixels across all frame canvases. Lossy WebP search has a limit of
 150 million.
 
+## Content Credentials
+
+A C2PA Content Credential signs the file as it is, so rewriting the file would
+leave a signature that no longer matches. Where Svelpix can rewrite a file that
+carries one, it skips the file (`CONTENT_CREDENTIALS`) unless unsigned copies
+are allowed, and the copy then has no credential:
+
+| Format | Where the credential is |
+| --- | --- |
+| JPEG | The recognized vivo camera manifest (APP11) |
+| PNG and APNG | `caBX` chunk, also in a picture inside an ICO or ICNS file |
+| TIFF | Tag 52545 |
+| SVG and SVGZ | `c2pa:manifest` element |
+| JPEG XL and HEIC | `jumb` box or item |
+
+Other JPEG manifests, and credentials in GIF, WebP, AVIF or a HEIF `uuid` box,
+are unknown data: the file is skipped whether or not unsigned copies are
+allowed. A file that is not rewritten keeps its credential. Svelpix does not
+read, check or create signatures.
+
 ## SVG
 
 **Optimizing** edits the original text: what is not named here stays byte for
@@ -210,7 +230,8 @@ the one-bit mask, with an image size that counts those bytes.
 Skipped: cursors, overlapping or trailing data, other bitmaps with a missing,
 short or oversized mask (Pillow writes a short one when the largest size it
 lists is 16, 24 or 48), compressed or 16-bit bitmaps, newer bitmap headers and
-unknown PNG chunks.
+unknown PNG chunks. A PNG picture with a
+[Content Credential](#content-credentials) is handled as a signed PNG.
 
 ## ICNS
 

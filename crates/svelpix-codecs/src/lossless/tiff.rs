@@ -21,6 +21,9 @@ const EXIF_IFD: u16 = 34665;
 const GPS_IFD: u16 = 34853;
 const INTEROP_IFD: u16 = 40965;
 const THUMBNAIL_IFD: u16 = 1;
+/// A Content Credential (C2PA). It signs the file as it is, so it is never
+/// carried into a rewritten one.
+const C2PA: u16 = 52545;
 
 /// Tags that describe the picture, its maker or its owner, and the XMP, IPTC
 /// and Photoshop blocks: removed with metadata.
@@ -616,7 +619,12 @@ impl<'a> Tiff<'a> {
     fn retained_fields(&self, strip: bool) -> impl Iterator<Item = (&u16, &Field<'a>)> {
         self.retained
             .iter()
-            .filter(move |&(&tag, _)| !strip || !descriptive(tag))
+            .filter(move |&(&tag, _)| tag != C2PA && (!strip || !descriptive(tag)))
+    }
+
+    /// Whether the file carries a Content Credential.
+    pub fn has_credentials(&self) -> bool {
+        self.retained.contains_key(&C2PA)
     }
 
     pub fn metadata_equal(&self, other: &Tiff<'_>, strip: bool) -> bool {
@@ -631,7 +639,7 @@ impl<'a> Tiff<'a> {
     }
 
     pub fn has_removable_metadata(&self) -> bool {
-        !self.children.is_empty() || self.retained_fields(true).count() != self.retained.len()
+        !self.children.is_empty() || self.retained.keys().any(|&tag| descriptive(tag))
     }
 
     pub fn decode(&self, budget: u64) -> Result<Vec<u8>, Error> {
