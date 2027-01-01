@@ -110,7 +110,7 @@ impl Api {
                 Err(error) => last = error.to_string(),
             }
         }
-        Err(Error(format!("libheif not found: {last}")))
+        Err(Error::Codec(format!("libheif not found: {last}")))
     }
 
     fn resolve(library: Library) -> Result<Self, Error> {
@@ -119,7 +119,7 @@ impl Api {
                 // SAFETY: Each type matches the declaration in libheif's heif.h, and the
                 // pointer is used only while `_library` keeps the library loaded.
                 *unsafe { library.get(concat!($name, "\0").as_bytes()) }
-                    .map_err(|error| Error(format!("libheif lacks {}: {error}", $name)))?
+                    .map_err(|error| Error::Codec(format!("libheif lacks {}: {error}", $name)))?
             };
         }
         // heif_init exists from libheif 1.13 and loads the plugins; earlier
@@ -177,7 +177,7 @@ fn check(error: HeifError) -> Result<(), Error> {
             .to_string_lossy()
             .into_owned()
     };
-    Err(Error(format!(
+    Err(Error::Codec(format!(
         "libheif error {}.{}: {message}",
         error.code, error.subcode
     )))
@@ -203,7 +203,7 @@ fn context(api: &Api) -> Result<Owned<Context>, Error> {
     // SAFETY: heif_context_alloc has no preconditions.
     let pointer = unsafe { (api.context_alloc)() };
     if pointer.is_null() {
-        return Err(Error("libheif could not allocate a context".into()));
+        return Err(Error::Codec("libheif could not allocate a context".into()));
     }
     Ok(Owned {
         pointer,
@@ -211,7 +211,11 @@ fn context(api: &Api) -> Result<Owned<Context>, Error> {
     })
 }
 
-pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
+pub(super) fn decode(
+    data: &[u8],
+    max_pixels: u64,
+    _cancelled: &dyn Fn() -> bool,
+) -> Result<RgbImage, Error> {
     let api = api()?;
     let context = context(api)?;
     let mut handle = null_mut();
@@ -238,8 +242,8 @@ pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
         )
     };
     let (width, height) = (
-        u32::try_from(width).map_err(|_| Error("Invalid HEIC width".into()))?,
-        u32::try_from(height).map_err(|_| Error("Invalid HEIC height".into()))?,
+        u32::try_from(width).map_err(|_| Error::Codec("Invalid HEIC width".into()))?,
+        u32::try_from(height).map_err(|_| Error::Codec("Invalid HEIC height".into()))?,
     );
     let (row, length) = dimensions(width, height, 3, max_pixels)?;
     let mut image = null_mut();
@@ -273,7 +277,9 @@ pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
         || i64::from(plane_height) != i64::from(height)
         || stride < row as usize
     {
-        return Err(Error("libheif returned an unexpected RGB plane".into()));
+        return Err(Error::Codec(
+            "libheif returned an unexpected RGB plane".into(),
+        ));
     }
     let mut pixels = buffer(length)?;
     for (y, out) in pixels.chunks_exact_mut(row as usize).enumerate() {
@@ -325,12 +331,13 @@ pub(super) fn encode(
     image: &RgbImage,
     quality: f32,
     colour: Option<Colour>,
+    _cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Error> {
     let api = api()?;
     let (row, _) = dimensions(image.width, image.height, 3, u64::MAX)?;
     let (width, height) = (
-        c_int::try_from(image.width).map_err(|_| Error("HEIC is too wide".into()))?,
-        c_int::try_from(image.height).map_err(|_| Error("HEIC is too tall".into()))?,
+        c_int::try_from(image.width).map_err(|_| Error::Codec("HEIC is too wide".into()))?,
+        c_int::try_from(image.height).map_err(|_| Error::Codec("HEIC is too tall".into()))?,
     );
     let context = context(api)?;
     let mut raw = null_mut();
@@ -362,7 +369,9 @@ pub(super) fn encode(
     };
     let stride = usize::try_from(stride).unwrap_or(0);
     if plane.is_null() || stride < row as usize {
-        return Err(Error("libheif returned an unexpected RGB plane".into()));
+        return Err(Error::Codec(
+            "libheif returned an unexpected RGB plane".into(),
+        ));
     }
     for (y, line) in image.pixels.chunks_exact(row as usize).enumerate() {
         // SAFETY: The plane holds `height` rows of `stride` writable bytes and stays
@@ -384,7 +393,7 @@ pub(super) fn encode(
     let mut encoder = null_mut();
     // SAFETY: The context is valid and the output pointer is live for the call.
     check(unsafe { (api.encoder_for_format)(context.pointer, COMPRESSION_HEVC, &mut encoder) })
-        .map_err(|error| Error(format!("no HEVC encoder plugin (x265): {error}")))?;
+        .map_err(|error| Error::Codec(format!("no HEVC encoder plugin (x265): {error}")))?;
     let encoder = Owned {
         pointer: encoder,
         release: api.encoder_release,
@@ -411,12 +420,13 @@ pub(super) fn encode(
     Ok(out)
 }
 
-pub(super) fn availability() -> Result<(), Error> {
+pub(super) fn availability(_cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     static STATUS: OnceLock<Result<(), Error>> = OnceLock::new();
     STATUS
         .get_or_init(|| {
             crate::probe(
                 "HEIC on Linux requires libheif with its HEVC plugins (libde265 and x265), for example the libheif1, libheif-plugin-libde265 and libheif-plugin-x265 packages",
+                &|| false,
             )
         })
         .clone()

@@ -1283,8 +1283,8 @@ fn heic_conversion_scores_decoded_rgb_and_preserves_metadata() {
             heif.xmp(),
             metadata.xmp.as_deref().filter(|_| !strip_metadata)
         );
-        let decoded =
-            svelpix_syscodec::decode_heic(&result.bytes, 64 * 96).expect("decode exported HEIC");
+        let decoded = svelpix_syscodec::decode_heic(&result.bytes, 64 * 96, &|| false)
+            .expect("decode exported HEIC");
         assert_eq!((decoded.width, decoded.height), heif.dimensions);
     }
     let rgba = png_fixture(png::ColorType::Rgba, png::BitDepth::Eight, &[]);
@@ -2209,6 +2209,7 @@ fn heic_is_resized_through_the_system_codec() {
         },
         0.95,
         None,
+        &|| false,
     )
     .expect("HEIC fixture");
     let e = exported(&source, &options(256, 60.0));

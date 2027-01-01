@@ -1,6 +1,7 @@
 reason-unsupported-format = Dateiformat noch nicht unterstützt.
 reason-format-disabled = Dieses Dateiformat ist deaktiviert.
 reason-codec-unavailable = Der Systemcodec für dieses Format ist nicht verfügbar.
+reason-codec-not-responding = Der Systemcodec antwortet nicht mehr. Das kann bei knappem Arbeitsspeicher passieren. Schließen Sie andere Programme und versuchen Sie es erneut; tritt es wieder auf, starten Sie die App neu.
 reason-invalid-container = Die Datei ist beschädigt oder enthält kein gültiges Bild.
 reason-unsupported-jpeg-variant = JPEG-Variante nicht unterstützt (z. B. CMYK, 12 Bit oder arithmetisch kodiert).
 reason-unsupported-hdr-variant = Das Foto wurde übersprungen, weil die HDR-Daten fehlen, widersprüchlich sind oder in einem nicht unterstützten Format gespeichert sind.

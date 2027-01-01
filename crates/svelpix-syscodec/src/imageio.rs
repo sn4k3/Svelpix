@@ -126,7 +126,7 @@ struct Owned(CFTypeRef);
 impl Owned {
     fn new(value: CFTypeRef, what: &str) -> Result<Self, Error> {
         if value.is_null() {
-            Err(Error(format!("ImageIO could not create {what}")))
+            Err(Error::Codec(format!("ImageIO could not create {what}")))
         } else {
             Ok(Self(value))
         }
@@ -149,9 +149,13 @@ fn heic_type() -> Result<Owned, Error> {
     )
 }
 
-pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
-    let length =
-        CFIndex::try_from(data.len()).map_err(|_| Error("HEIC stream is too large".into()))?;
+pub(super) fn decode(
+    data: &[u8],
+    max_pixels: u64,
+    _cancelled: &dyn Fn() -> bool,
+) -> Result<RgbImage, Error> {
+    let length = CFIndex::try_from(data.len())
+        .map_err(|_| Error::Codec("HEIC stream is too large".into()))?;
     // SAFETY: CFDataCreate copies `length` bytes from the live slice.
     let bytes = Owned::new(
         unsafe { CFDataCreate(null(), data.as_ptr(), length) },
@@ -170,7 +174,7 @@ pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
         !actual.is_null() && CFEqual(actual, kind.0) != 0 && CGImageSourceGetCount(source.0) > 0
     };
     if !is_heic {
-        return Err(Error("ImageIO input is not a HEIC image".into()));
+        return Err(Error::Codec("ImageIO input is not a HEIC image".into()));
     }
     // SAFETY: The source is valid and has at least one image.
     let image = Owned::new(
@@ -186,11 +190,11 @@ pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
             CGImageGetColorSpace(image.0),
         )
     };
-    let width = u32::try_from(width).map_err(|_| Error("Invalid HEIC width".into()))?;
-    let height = u32::try_from(height).map_err(|_| Error("Invalid HEIC height".into()))?;
+    let width = u32::try_from(width).map_err(|_| Error::Codec("Invalid HEIC width".into()))?;
+    let height = u32::try_from(height).map_err(|_| Error::Codec("Invalid HEIC height".into()))?;
     // SAFETY: `space` is checked for null before use.
     if space.is_null() || unsafe { CGColorSpaceGetModel(space) } != COLOR_SPACE_MODEL_RGB {
-        return Err(Error("ImageIO decoded a non-RGB HEIC".into()));
+        return Err(Error::Codec("ImageIO decoded a non-RGB HEIC".into()));
     }
     let (stride, length) = dimensions(width, height, 4, max_pixels)?;
     let mut rgbx = buffer(length)?;
@@ -242,10 +246,11 @@ pub(super) fn encode(
     image: &RgbImage,
     quality: f32,
     _colour: Option<Colour>,
+    _cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Error> {
     let (stride, _) = dimensions(image.width, image.height, 3, u64::MAX)?;
     let length = CFIndex::try_from(image.pixels.len())
-        .map_err(|_| Error("HEIC image is too large".into()))?;
+        .map_err(|_| Error::Codec("HEIC image is too large".into()))?;
     // SAFETY: CFDataCreate copies the live pixel buffer.
     let pixels = Owned::new(
         unsafe { CFDataCreate(null(), image.pixels.as_ptr(), length) },
@@ -318,7 +323,7 @@ pub(super) fn encode(
         CGImageDestinationFinalize(destination.0)
     };
     if !finished {
-        return Err(Error("ImageIO could not encode HEIC".into()));
+        return Err(Error::Codec("ImageIO could not encode HEIC".into()));
     }
     drop(destination);
     // SAFETY: `out` is a valid CFData; the pointer is read before `out` drops.
@@ -326,16 +331,21 @@ pub(super) fn encode(
         let size = usize::try_from(CFDataGetLength(out.0)).unwrap_or(0);
         let start = CFDataGetBytePtr(out.0);
         if start.is_null() || size == 0 {
-            return Err(Error("ImageIO produced no HEIC data".into()));
+            return Err(Error::Codec("ImageIO produced no HEIC data".into()));
         }
         std::slice::from_raw_parts(start, size).to_vec()
     };
     Ok(bytes)
 }
 
-pub(super) fn availability() -> Result<(), Error> {
+pub(super) fn availability(_cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     static STATUS: OnceLock<Result<(), Error>> = OnceLock::new();
     STATUS
-        .get_or_init(|| crate::probe("ImageIO could not encode and decode HEIC on this Mac"))
+        .get_or_init(|| {
+            crate::probe(
+                "ImageIO could not encode and decode HEIC on this Mac",
+                &|| false,
+            )
+        })
         .clone()
 }

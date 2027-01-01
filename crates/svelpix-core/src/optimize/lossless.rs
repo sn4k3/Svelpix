@@ -159,8 +159,22 @@ pub(crate) fn reason(error: &Error) -> ReasonCode {
         Error::Decode(_) => ReasonCode::DecodeFailed,
         Error::Encode(_) => ReasonCode::EncodeFailed,
         Error::Resource(_) => ReasonCode::ResourceLimit,
+        Error::Stalled(_) => ReasonCode::CodecNotResponding,
         Error::Cancelled => ReasonCode::Cancelled,
     }
+}
+
+/// Why the system HEIC codec cannot be used.
+pub(crate) fn system_failure(
+    error: svelpix_codecs::lossless::heif::SystemError,
+) -> (ReasonCode, String) {
+    use svelpix_codecs::lossless::heif::SystemError;
+    let reason = match error {
+        SystemError::Codec(_) => ReasonCode::CodecUnavailable,
+        SystemError::Stalled(_) => ReasonCode::CodecNotResponding,
+        SystemError::Cancelled => ReasonCode::Cancelled,
+    };
+    (reason, error.to_string())
 }
 
 pub(crate) fn inspect(
@@ -170,7 +184,7 @@ pub(crate) fn inspect(
     check_stamp: bool,
 ) -> Inspection {
     inspect_with_probe(format, data, policy, check_stamp, || {
-        svelpix_codecs::lossless::heif::availability().map_err(|e| e.to_string())
+        svelpix_codecs::lossless::heif::availability().map_err(system_failure)
     })
 }
 
@@ -179,7 +193,7 @@ fn inspect_with_probe(
     data: &[u8],
     policy: &OptimizationPolicy,
     check_stamp: bool,
-    probe: impl FnOnce() -> Result<(), String>,
+    probe: impl FnOnce() -> Result<(), (ReasonCode, String)>,
 ) -> Inspection {
     let limits = &policy.limits;
     let len = data.len() as u64;
@@ -228,8 +242,8 @@ fn inspect_with_probe(
                 } else if let Some(refused) = signed() {
                     Some(refused)
                 } else if let Raster::Heif(_) = &raster {
-                    if let Err(detail) = probe() {
-                        Some((ReasonCode::CodecUnavailable, detail))
+                    if let Err(refused) = probe() {
+                        Some(refused)
                     } else if policy.profile == Profile::Lossless {
                         Some((
                             ReasonCode::UnsupportedOperation,
@@ -762,11 +776,15 @@ mod tests {
             },
             0.9,
             None,
+            &|| false,
         )
         .expect("HEIC fixture");
         let mut policy = OptimizationPolicy::default();
         let unavailable = inspect_with_probe(ImageFormat::Heif, &data, &policy, true, || {
-            Err("Microsoft HEVC Video Extensions".into())
+            Err((
+                ReasonCode::CodecUnavailable,
+                "Microsoft HEVC Video Extensions".into(),
+            ))
         });
         assert_eq!(
             unavailable.capability.reason,

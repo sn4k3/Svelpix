@@ -364,7 +364,13 @@ fn convert(
         return animation::convert(inspection.format, data, options, policy, cancel);
     }
     if target == ExportFormat::Heic {
-        heif::availability().map_err(|error| (R::UnsupportedOperation, error.to_string()))?;
+        heif::availability().map_err(|error| {
+            let reason = match error {
+                heif::SystemError::Codec(_) => R::UnsupportedOperation,
+                _ => crate::optimize::lossless::system_failure(error.clone()).0,
+            };
+            (reason, error.to_string())
+        })?;
     }
     if options.lossless && !target.supports_lossless() {
         return Err((
@@ -711,8 +717,11 @@ fn convert(
     // `half_chroma` applies to JPEG with a built-in profile.
     let encode = |quality, half_chroma: bool| -> Result<Vec<u8>, Failure> {
         if let Some(rgb) = &heic_rgb {
-            let bytes = heif::encode_heic(rgb, f32::from(quality) / 100., None)
-                .map_err(|error| (R::EncodeFailed, error.to_string()))?;
+            let bytes = heif::encode_heic(rgb, f32::from(quality) / 100., None, &|| cancelled())
+                .map_err(|error| match error {
+                    heif::SystemError::Codec(_) => (R::EncodeFailed, error.to_string()),
+                    other => crate::optimize::lossless::system_failure(other),
+                })?;
             return heif::attach_metadata(bytes, &metadata).map_err(|error| {
                 let fields = [
                     ("ICC", metadata.icc.is_some()),
@@ -807,8 +816,16 @@ fn convert(
             let container = Heif::parse(bytes, false).map_err(failure)?;
             let actual =
                 self::metadata(container.icc, container.exif_tiff(), container.xmp(), false);
-            let image = heif::decode_heic(bytes, u64::from(out_w) * u64::from(out_h))
-                .map_err(|error| (R::DecodeFailed, error.to_string()))?;
+            let image = heif::decode_heic(bytes, u64::from(out_w) * u64::from(out_h), &|| {
+                cancel.load(Ordering::Relaxed)
+            })
+            .map_err(|error| {
+                let reason = match error {
+                    heif::SystemError::Codec(_) => R::DecodeFailed,
+                    _ => crate::optimize::lossless::system_failure(error.clone()).0,
+                };
+                (reason, error.to_string())
+            })?;
             (heic_samples(image), actual)
         } else {
             let (samples, _, actual, _) =

@@ -147,7 +147,7 @@ conversion sources only. For `plan_optimization` and `optimize_images`, `png_lev
 `avif_speed` (0–10) and `jxl_effort` (1–10) are optional integers. Omit them to
 use level 2, speed 8 and effort 9 for lossless or 7 for lossy JPEG XL.
 
-The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires the system codecs (Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its HEVC plugins on Linux) and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. Export and in-place replacement work for every
+The lossless profile skips VP8, AVIF, lossy JPEG XL and HEIC. Supported HEIC stills and grids use the scored profiles. `discard_hdr` can remove a supported Apple gain map and its linked HDR metadata. HEIC requires the system codecs (Microsoft's HEIF and HEVC Store extensions on Windows, ImageIO on macOS, libheif with its HEVC plugins on Linux) and reports `CODEC_UNAVAILABLE` when the system backend is unavailable. On Windows, a system codec that stops answering fails the file with `CODEC_NOT_RESPONDING`. Export and in-place replacement work for every
 enabled format.
 
 ```json

@@ -13,7 +13,7 @@ use serde::Serialize;
 use svelpix_core::{
     ExportFormat, ExportOptions, ExportOutcome, ImageFormat, Inspection, OptimizationPolicy,
     OptimizeOutcome, Profile, ReasonCode, ValidationReport, estimate_job_memory, export,
-    optimize::CopyOptimization, sniff_format,
+    inspect::wait_for_system_codec, optimize::CopyOptimization, sniff_format,
 };
 
 use crate::discover::{DiscoveredFile, Discovery, DiscoveryFilter, discover};
@@ -810,6 +810,21 @@ fn process_inner(
             ReasonCode::FormatDisabled,
             format.name().into(),
         );
+        r.format = format;
+        r.original_bytes = data.len() as u64;
+        return r;
+    }
+    let writes_heic =
+        matches!(req.operation, Operation::Export(options) if options.format == ExportFormat::Heic);
+    if (format == ImageFormat::Heif || writes_heic)
+        && let Err((reason, detail)) = wait_for_system_codec(&|| cancel.load(Ordering::Relaxed))
+    {
+        let status = if reason == ReasonCode::Cancelled {
+            FileStatus::Cancelled
+        } else {
+            FileStatus::Failed
+        };
+        let mut r = fail(status, reason, detail);
         r.format = format;
         r.original_bytes = data.len() as u64;
         return r;

@@ -1,6 +1,7 @@
 reason-unsupported-format = 暂不支持此文件格式。
 reason-format-disabled = 此文件格式已禁用。
 reason-codec-unavailable = 此格式所需的系统编解码器不可用。
+reason-codec-not-responding = 系统编解码器停止响应，内存不足时可能出现这种情况。请关闭其他程序后重试；如果仍然出现，请重启本应用。
 reason-invalid-container = 文件已损坏或不是有效的图像。
 reason-unsupported-jpeg-variant = 暂不支持此 JPEG 类型（如 CMYK、12 位或算术编码）。
 reason-unsupported-hdr-variant = 已跳过这张照片，因为 HDR 数据缺失、不一致，或以不受支持的格式存储。

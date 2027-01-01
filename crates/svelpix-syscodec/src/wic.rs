@@ -2,14 +2,15 @@
 
 use std::mem::ManuallyDrop;
 use std::ptr::null;
-use std::sync::OnceLock;
+use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
 
 use windows::Win32::Foundation::{HGLOBAL, RPC_E_CHANGED_MODE};
 use windows::Win32::Graphics::Imaging::{
     CLSID_WICImagingFactory2, GUID_ContainerFormatHeif, GUID_WICPixelFormat24bppBGR,
     GUID_WICPixelFormat24bppRGB, GUID_WICPixelFormat32bppBGR, GUID_WICPixelFormat32bppBGRA,
     IWICImagingFactory, WICBitmapDitherTypeNone, WICBitmapEncoderNoCache,
-    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand,
+    WICBitmapPaletteTypeCustom, WICDecodeMetadataCacheOnDemand, WICRect,
 };
 use windows::Win32::System::Com::StructuredStorage::{CreateStreamOnHGlobal, PROPBAG2};
 use windows::Win32::System::Com::{
@@ -21,11 +22,19 @@ use windows::Win32::System::Variant::{
 };
 use windows::core::w;
 
+use crate::bounded::{bounded, encode_limit, remembered, stall_limit};
 use crate::{Colour, Error, RgbImage, buffer, dimensions};
+
+/// Rows read in one step. The decoder works through the picture as rows are
+/// asked for, so every finished step counts as progress.
+const STRIP_ROWS: u32 = 256;
+
+/// Codec calls still blocked after their caller left, reading and writing together.
+static ABANDONED: AtomicUsize = AtomicUsize::new(0);
 
 impl From<windows::core::Error> for Error {
     fn from(error: windows::core::Error) -> Self {
-        Self(format!("WIC: {error}"))
+        Self::Codec(format!("WIC: {error}"))
     }
 }
 
@@ -62,9 +71,32 @@ fn factory() -> Result<IWICImagingFactory, Error> {
     Ok(unsafe { CoCreateInstance(&CLSID_WICImagingFactory2, None, CLSCTX_INPROC_SERVER) }?)
 }
 
-pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
+/// Decode on a thread of its own: the HEVC decoder can wait forever when
+/// memory runs out, and a blocked call cannot be stopped from outside.
+pub(super) fn decode(
+    data: &[u8],
+    max_pixels: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RgbImage, Error> {
+    // The decoding thread may outlive this call, so it owns its input.
+    let mut owned = buffer(data.len())?;
+    owned.copy_from_slice(data);
+    bounded(
+        &ABANDONED,
+        stall_limit(max_pixels),
+        cancelled,
+        move |progress| decode_here(&owned, max_pixels, progress),
+    )
+}
+
+fn decode_here(
+    data: &[u8],
+    max_pixels: u64,
+    progress: &dyn Fn() -> bool,
+) -> Result<RgbImage, Error> {
     let _apartment = Apartment::enter()?;
-    let size = u32::try_from(data.len()).map_err(|_| Error("HEIC stream is too large".into()))?;
+    let size =
+        u32::try_from(data.len()).map_err(|_| Error::Codec("HEIC stream is too large".into()))?;
     let stream = stream()?;
     let factory = factory()?;
     // SAFETY: All buffers and pointer outputs are live for the calls. Byte counts fit u32,
@@ -75,13 +107,13 @@ pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
             .Write(data.as_ptr().cast(), size, Some(&mut written))
             .ok()?;
         if written != size {
-            return Err(Error("Incomplete HEIC input stream".into()));
+            return Err(Error::Codec("Incomplete HEIC input stream".into()));
         }
         stream.Seek(0, STREAM_SEEK_SET, None)?;
         let decoder =
             factory.CreateDecoderFromStream(&stream, null(), WICDecodeMetadataCacheOnDemand)?;
         if decoder.GetContainerFormat()? != GUID_ContainerFormatHeif {
-            return Err(Error("WIC input is not a HEIF container".into()));
+            return Err(Error::Codec("WIC input is not a HEIF container".into()));
         }
         let frame = decoder.GetFrame(0)?;
         let (mut width, mut height) = (0, 0);
@@ -97,7 +129,24 @@ pub(super) fn decode(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
             0.0,
             WICBitmapPaletteTypeCustom,
         )?;
-        converter.CopyPixels(null(), stride, &mut pixels)?;
+        let step = stride as usize * STRIP_ROWS as usize;
+        let columns = i32::try_from(width).map_err(|_| Error::Codec("HEIC is too wide".into()))?;
+        let mut top = 0;
+        for strip in pixels.chunks_mut(step) {
+            if !progress() {
+                return Err(Error::Cancelled);
+            }
+            let rows = i32::try_from(strip.len() / stride as usize)
+                .map_err(|_| Error::Codec("HEIC is too tall".into()))?;
+            let area = WICRect {
+                X: 0,
+                Y: top,
+                Width: columns,
+                Height: rows,
+            };
+            converter.CopyPixels(&area, stride, strip)?;
+            top += rows;
+        }
         Ok(RgbImage {
             width,
             height,
@@ -141,10 +190,33 @@ fn quality_options(quality: f32) -> ([PROPBAG2; 2], [VARIANT; 2]) {
 }
 
 /// WIC chooses the colour signalling itself, so `_colour` is not used.
+///
+/// It runs on a thread of its own like `decode`: after the decoder has lost a
+/// thread, the encoder can wait forever for its graphics device.
 pub(super) fn encode(
     image: &RgbImage,
     quality: f32,
     _colour: Option<Colour>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<Vec<u8>, Error> {
+    let (width, height) = (image.width, image.height);
+    // The encoding thread may outlive this call, so it owns its input.
+    let mut owned = buffer(image.pixels.len())?;
+    owned.copy_from_slice(&image.pixels);
+    bounded(
+        &ABANDONED,
+        encode_limit(u64::from(width) * u64::from(height)),
+        cancelled,
+        move |_| encode_here(owned, width, height, quality),
+    )
+}
+
+/// `pixels` is RGB, `width` by `height`.
+fn encode_here(
+    mut pixels: Vec<u8>,
+    width: u32,
+    height: u32,
+    quality: f32,
 ) -> Result<Vec<u8>, Error> {
     let _apartment = Apartment::enter()?;
     let stream = stream()?;
@@ -156,13 +228,13 @@ pub(super) fn encode(
         encoder.Initialize(&stream, WICBitmapEncoderNoCache)?;
         let (mut frame, mut options) = (None, None);
         encoder.CreateNewFrame(&mut frame, &mut options)?;
-        let frame = frame.ok_or_else(|| Error("WIC did not create an HEIC frame".into()))?;
-        let options =
-            options.ok_or_else(|| Error("WIC did not provide HEIC encoder options".into()))?;
+        let frame = frame.ok_or_else(|| Error::Codec("WIC did not create an HEIC frame".into()))?;
+        let options = options
+            .ok_or_else(|| Error::Codec("WIC did not provide HEIC encoder options".into()))?;
         let (properties, values) = quality_options(quality);
         options.Write(2, properties.as_ptr(), values.as_ptr())?;
         frame.Initialize(&options)?;
-        frame.SetSize(image.width, image.height)?;
+        frame.SetSize(width, height)?;
         let mut format = GUID_WICPixelFormat24bppBGR;
         frame.SetPixelFormat(&mut format)?;
         let channels = if format == GUID_WICPixelFormat24bppBGR {
@@ -170,31 +242,36 @@ pub(super) fn encode(
         } else if format == GUID_WICPixelFormat32bppBGR || format == GUID_WICPixelFormat32bppBGRA {
             4
         } else {
-            return Err(Error(format!(
+            return Err(Error::Codec(format!(
                 "Unsupported WIC encoder pixel format {format:?}"
             )));
         };
-        let (stride, length) = dimensions(image.width, image.height, channels, u64::MAX)?;
-        let mut bgr = buffer(length)?;
-        for (src, dst) in image
-            .pixels
-            .as_chunks::<3>()
-            .0
-            .iter()
-            .zip(bgr.chunks_exact_mut(channels as usize))
-        {
-            dst[..3].copy_from_slice(&[src[2], src[1], src[0]]);
-            if channels == 4 {
-                dst[3] = 255;
-            }
+        let (stride, length) = dimensions(width, height, channels, u64::MAX)?;
+        // WIC wants blue first. Without an added channel, swap where the pixels are.
+        for pixel in pixels.as_chunks_mut::<3>().0 {
+            pixel.swap(0, 2);
         }
-        frame.WritePixels(image.height, stride, &bgr)?;
+        let bgr = if channels == 3 {
+            pixels
+        } else {
+            let mut bgra = buffer(length)?;
+            for (src, dst) in pixels
+                .as_chunks::<3>()
+                .0
+                .iter()
+                .zip(bgra.as_chunks_mut::<4>().0)
+            {
+                *dst = [src[0], src[1], src[2], 255];
+            }
+            bgra
+        };
+        frame.WritePixels(height, stride, &bgr)?;
         frame.Commit()?;
         encoder.Commit()?;
         let mut stats = STATSTG::default();
         stream.Stat(&mut stats, STATFLAG_NONAME)?;
-        let size =
-            u32::try_from(stats.cbSize).map_err(|_| Error("Encoded HEIC is too large".into()))?;
+        let size = u32::try_from(stats.cbSize)
+            .map_err(|_| Error::Codec("Encoded HEIC is too large".into()))?;
         let mut bytes = buffer(size as usize)?;
         stream.Seek(0, STREAM_SEEK_SET, None)?;
         let mut read = 0;
@@ -202,19 +279,18 @@ pub(super) fn encode(
             .Read(bytes.as_mut_ptr().cast(), size, Some(&mut read))
             .ok()?;
         if read != size {
-            return Err(Error("Incomplete HEIC output stream".into()));
+            return Err(Error::Codec("Incomplete HEIC output stream".into()));
         }
         Ok(bytes)
     }
 }
 
-pub(super) fn availability() -> Result<(), Error> {
-    static STATUS: OnceLock<Result<(), Error>> = OnceLock::new();
-    STATUS
-        .get_or_init(|| {
-            crate::probe(
-                "Windows HEIC requires Microsoft HEIF Image Extensions and an HEVC encoder from Microsoft HEVC Video Extensions",
-            )
-        })
-        .clone()
+pub(super) fn availability(cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
+    static STATUS: Mutex<Option<Result<(), Error>>> = Mutex::new(None);
+    remembered(&STATUS, cancelled, || {
+        crate::probe(
+            "Windows HEIC requires Microsoft HEIF Image Extensions and an HEVC encoder from Microsoft HEVC Video Extensions",
+            cancelled,
+        )
+    })
 }

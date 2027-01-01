@@ -310,8 +310,9 @@ impl Heif<'_> {
             let raster = svelpix_syscodec::decode_heic(
                 &file,
                 u64::from(dimensions.0) * u64::from(dimensions.1),
+                &cancelled,
             )
-            .map_err(|e| Error::Decode(e.to_string()))?;
+            .map_err(|error| system_codec(error, Error::Decode))?;
             if (raster.width, raster.height) != dimensions
                 || raster.pixels.len() != rgb_size(raster.width, raster.height)?
             {
@@ -345,8 +346,8 @@ impl Heif<'_> {
                 if cancelled() {
                     return Err(Error::Cancelled);
                 }
-                svelpix_syscodec::encode_heic(tile, f32::from(quality) / 100.0, request)
-                    .map_err(|e| Error::Encode(e.to_string()))
+                svelpix_syscodec::encode_heic(tile, f32::from(quality) / 100.0, request, &cancelled)
+                    .map_err(|error| system_codec(error, Error::Encode))
             })
             .collect::<Result<Vec<_>, _>>()?;
         let parsed = encoded
@@ -465,8 +466,9 @@ impl Heif<'_> {
             image,
             f32::from(quality) / 100.0,
             source_signal.colour.request(),
+            &cancelled,
         )
-        .map_err(|e| Error::Encode(e.to_string()))?;
+        .map_err(|error| system_codec(error, Error::Encode))?;
         let output = Heif::parse(&file, false)?;
         if output.credentials
             || output.transformed
@@ -944,5 +946,14 @@ impl Heif<'_> {
             }
         }
         Ok(out)
+    }
+}
+
+/// A system codec failure; `failed` names the direction it happened in.
+fn system_codec(error: svelpix_syscodec::Error, failed: fn(String) -> Error) -> Error {
+    match error {
+        svelpix_syscodec::Error::Codec(message) => failed(message),
+        svelpix_syscodec::Error::Stalled(message) => Error::Stalled(message),
+        svelpix_syscodec::Error::Cancelled => Error::Cancelled,
     }
 }

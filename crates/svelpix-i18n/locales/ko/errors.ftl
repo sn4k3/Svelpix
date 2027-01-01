@@ -3,6 +3,7 @@
 reason-unsupported-format = 아직 지원하지 않는 파일 형식입니다.
 reason-format-disabled = 이 파일 형식은 비활성화되어 있습니다.
 reason-codec-unavailable = 이 형식의 시스템 코덱을 사용할 수 없습니다.
+reason-codec-not-responding = 시스템 코덱이 응답하지 않습니다. 메모리가 부족하면 발생할 수 있습니다. 다른 프로그램을 닫고 다시 시도하세요. 계속 발생하면 앱을 다시 시작하세요.
 reason-invalid-container = 파일이 손상되었거나 올바른 이미지가 아닙니다.
 reason-unsupported-jpeg-variant = 아직 지원하지 않는 JPEG 변형입니다(예: CMYK, 12비트, 산술 부호화).
 reason-unsupported-hdr-variant = HDR 데이터가 없거나, 서로 맞지 않거나, 지원하지 않는 형식으로 저장되어 있어 이 사진을 건너뛰었습니다.

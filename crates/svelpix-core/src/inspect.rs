@@ -334,6 +334,21 @@ impl Inspection {
     }
 }
 
+/// Run the one-time check of the system HEIC codec where the wait for it can
+/// still be cancelled; inspecting a file runs it with no way to stop.
+///
+/// Errs when this file should be given up on. A codec that is only missing is
+/// not one of those: the inspection reports it.
+pub fn wait_for_system_codec(cancelled: &dyn Fn() -> bool) -> Result<(), (ReasonCode, String)> {
+    match svelpix_codecs::lossless::heif::availability_unless(cancelled) {
+        Ok(()) => Ok(()),
+        Err(error) => match crate::optimize::lossless::system_failure(error) {
+            (ReasonCode::CodecUnavailable, _) => Ok(()),
+            failure => Err(failure),
+        },
+    }
+}
+
 /// Inspect bytes and decide whether same-format optimization is supported
 /// under the strict preservation policy. Pure function; performs no I/O.
 pub fn inspect(data: &[u8], limits: &ResourceLimits) -> Inspection {

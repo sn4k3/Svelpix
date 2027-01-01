@@ -131,7 +131,12 @@ source format (see [COMPATIBILITY.md](COMPATIBILITY.md#resizing) for supported i
 Disabled formats report
 `FORMAT_DISABLED`. Enabled HEIC reports `CODEC_UNAVAILABLE` when the system
 codecs it needs are missing or do not work: the Store extensions on Windows,
-ImageIO on macOS, or libheif and its plugins on Linux.
+ImageIO on macOS, or libheif and its plugins on Linux. On Windows, a HEIC codec
+that stops answering, which can happen when memory runs out, fails the file with
+`CODEC_NOT_RESPONDING`; the other files go on. The wait for reading is two
+minutes without progress, plus five seconds for every megapixel. Writing reports
+no progress, so its whole time is limited: five minutes, plus fifteen seconds
+for every megapixel.
 
 `optimize` keeps each frame rectangle, delay and loop count in APNG and
 animated WebP. APNG is always lossless. For animated WebP, Lossless keeps

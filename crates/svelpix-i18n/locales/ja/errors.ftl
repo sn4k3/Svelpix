@@ -1,6 +1,7 @@
 reason-unsupported-format = 未対応のファイル形式です。
 reason-format-disabled = このファイル形式は無効です。
 reason-codec-unavailable = この形式のシステムコーデックを利用できません。
+reason-codec-not-responding = システムコーデックが応答しなくなりました。メモリが不足すると起こることがあります。ほかのプログラムを閉じてもう一度お試しください。繰り返し起こる場合はアプリを再起動してください。
 reason-invalid-container = ファイルが破損しているか、有効な画像ではありません。
 reason-unsupported-jpeg-variant = 未対応の JPEG 形式です（CMYK、12 ビット、算術符号化など）。
 reason-unsupported-hdr-variant = HDR データが欠けているか、内容に矛盾があるか、未対応の形式で保存されているため、この写真をスキップしました。

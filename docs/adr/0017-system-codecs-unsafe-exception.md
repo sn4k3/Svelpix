@@ -36,6 +36,29 @@ including when `CoInitializeEx` returns `S_FALSE`. A thread with an existing
 incompatible apartment uses that apartment without uninitializing it.
 Interface values release their references before the apartment guard drops.
 
+A Windows decode and encode have a time limit. When memory runs out, Microsoft's
+HEVC decoder can lose one of its threads (a stack overflow it swallows), and
+`CopyPixels` then waits forever at no CPU use. Nothing can end that call from
+outside, so each decode runs on a thread of its own, and the caller stops
+waiting after two minutes without progress, plus five seconds for every
+megapixel, or on Cancel. The picture is read in strips of 256 rows: Windows
+reports no progress events, but it decodes as rows are asked for, so each strip
+counts as progress. The pixels are the same as from one read.
+
+The encoder needs the limit too: in a memory-limited run, after a decode had
+been given up on, the HEIF encoder waited forever on a lock while creating its
+Direct3D device. It reports no progress (the work happens at `Commit`), so its
+limit is on the whole call: five minutes, plus fifteen seconds for every
+megapixel. A hardware encoder here needs 7 seconds for 108 megapixels; the
+margin is for software encoding and paging.
+
+The abandoned thread is not killed. It owns its copy of the input, its COM
+objects and its buffers, and releases them itself if the call ever returns;
+otherwise they stay until the program ends. After four such threads no further
+decode or encode is started, so what is held is bounded by those four plus the
+calls already running. libheif on Linux has no limit, since a stack overflow
+ends a Linux process instead of one thread; ImageIO on macOS was not examined.
+
 macOS specifics: decoding draws into an 8-bit RGB bitmap in the image's own
 colour space, so no colour conversion is applied.
 

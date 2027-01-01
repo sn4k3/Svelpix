@@ -8,6 +8,11 @@
 //! * macOS: ImageIO.
 //! * Linux and other Unix systems: the installed `libheif`, loaded at run
 //!   time, with its HEVC decoder and encoder plugins.
+//!
+//! On Windows a decode and an encode have a time limit (see `bounded`).
+
+#[cfg(any(windows, test))]
+mod bounded;
 
 #[cfg(target_vendor = "apple")]
 mod imageio;
@@ -42,11 +47,21 @@ pub struct Colour {
 }
 
 #[derive(Clone, Debug)]
-pub struct Error(String);
+pub enum Error {
+    /// The codec failed, or cannot be used.
+    Codec(String),
+    /// The codec gave no answer within the time limit.
+    Stalled(String),
+    /// The caller stopped waiting.
+    Cancelled,
+}
 
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
+        match self {
+            Self::Codec(message) | Self::Stalled(message) => f.write_str(message),
+            Self::Cancelled => f.write_str("cancelled"),
+        }
     }
 }
 
@@ -58,16 +73,21 @@ mod backend {
 
     const UNSUPPORTED: &str = "HEIC system codec not supported on this platform";
 
-    pub(super) fn availability() -> Result<(), Error> {
-        Err(Error(UNSUPPORTED.into()))
+    pub(super) fn availability(_: &dyn Fn() -> bool) -> Result<(), Error> {
+        Err(Error::Codec(UNSUPPORTED.into()))
     }
 
-    pub(super) fn decode(_: &[u8], _: u64) -> Result<RgbImage, Error> {
-        Err(Error(UNSUPPORTED.into()))
+    pub(super) fn decode(_: &[u8], _: u64, _: &dyn Fn() -> bool) -> Result<RgbImage, Error> {
+        Err(Error::Codec(UNSUPPORTED.into()))
     }
 
-    pub(super) fn encode(_: &RgbImage, _: f32, _: Option<Colour>) -> Result<Vec<u8>, Error> {
-        Err(Error(UNSUPPORTED.into()))
+    pub(super) fn encode(
+        _: &RgbImage,
+        _: f32,
+        _: Option<Colour>,
+        _: &dyn Fn() -> bool,
+    ) -> Result<Vec<u8>, Error> {
+        Err(Error::Codec(UNSUPPORTED.into()))
     }
 }
 
@@ -79,12 +99,14 @@ fn dimensions(
     max_pixels: u64,
 ) -> Result<(u32, usize), Error> {
     if width == 0 || height == 0 || u64::from(width) * u64::from(height) > max_pixels {
-        return Err(Error("HEIC dimensions exceed the pixel limit".into()));
+        return Err(Error::Codec(
+            "HEIC dimensions exceed the pixel limit".into(),
+        ));
     }
     let stride = width.checked_mul(channels);
     stride
         .and_then(|stride| Some((stride, usize::try_from(stride.checked_mul(height)?).ok()?)))
-        .ok_or_else(|| Error("HEIC dimensions exceed the codec's buffer size".into()))
+        .ok_or_else(|| Error::Codec("HEIC dimensions exceed the codec's buffer size".into()))
 }
 
 /// A zeroed buffer, failing instead of aborting when memory is short.
@@ -92,7 +114,7 @@ fn buffer(length: usize) -> Result<Vec<u8>, Error> {
     let mut bytes = Vec::new();
     bytes
         .try_reserve_exact(length)
-        .map_err(|error| Error(error.to_string()))?;
+        .map_err(|error| Error::Codec(error.to_string()))?;
     bytes.resize(length, 0);
     Ok(bytes)
 }
@@ -100,31 +122,42 @@ fn buffer(length: usize) -> Result<Vec<u8>, Error> {
 fn check_encode_input(image: &RgbImage, quality: f32) -> Result<(), Error> {
     let (_, length) = dimensions(image.width, image.height, 3, u64::MAX)?;
     if image.pixels.len() != length || !(0.0..=1.0).contains(&quality) {
-        return Err(Error("Invalid HEIC encode input".into()));
+        return Err(Error::Codec("Invalid HEIC encode input".into()));
     }
     if image.width.min(image.height) < HEIC_MIN_SIDE {
-        return Err(Error("Image too small for the system HEIC codec".into()));
+        return Err(Error::Codec(
+            "Image too small for the system HEIC codec".into(),
+        ));
     }
     Ok(())
 }
 
 /// A cached encode and decode round trip, so a missing encoder or decoder is
 /// reported once, before any file is processed.
-fn probe(advice: &str) -> Result<(), Error> {
+fn probe(advice: &str, cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
     let image = RgbImage {
         width: 64,
         height: 64,
         pixels: vec![128; 64 * 64 * 3],
     };
-    backend::encode(&image, 0.9, None)
-        .and_then(|data| backend::decode(&data, 64 * 64))
+    backend::encode(&image, 0.9, None, cancelled)
+        .and_then(|data| backend::decode(&data, 64 * 64, cancelled))
         .map(|_| ())
-        .map_err(|error| Error(format!("{advice}: {error}")))
+        .map_err(|error| match error {
+            Error::Codec(message) => Error::Codec(format!("{advice}: {message}")),
+            // A stall or a cancel says nothing about what is installed.
+            other => other,
+        })
 }
 
 /// Probe encode and decode through the installed system HEIC codec.
 pub fn availability() -> Result<(), Error> {
-    backend::availability()
+    backend::availability(&|| false)
+}
+
+/// [`availability`], no longer waiting once `cancelled` answers true.
+pub fn availability_unless(cancelled: &dyn Fn() -> bool) -> Result<(), Error> {
+    backend::availability(cancelled)
 }
 
 /// Whether a decode followed by an encode keeps the coded YCbCr values
@@ -140,8 +173,16 @@ pub fn keeps_coded_values() -> bool {
 }
 
 /// Decode the first image as packed RGB, with a bound on decoded pixels.
-pub fn decode_heic(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
-    backend::decode(data, max_pixels)
+///
+/// On Windows the wait for the system decoder ends after two minutes without
+/// progress, plus five seconds for every megapixel of `max_pixels`
+/// ([`Error::Stalled`]), and as soon as `cancelled` answers true.
+pub fn decode_heic(
+    data: &[u8],
+    max_pixels: u64,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<RgbImage, Error> {
+    backend::decode(data, max_pixels, cancelled)
 }
 
 /// Smallest side [`encode_heic`] writes. Below 8 pixels the Windows codec
@@ -155,9 +196,10 @@ pub fn encode_heic(
     image: &RgbImage,
     quality: f32,
     colour: Option<Colour>,
+    cancelled: &dyn Fn() -> bool,
 ) -> Result<Vec<u8>, Error> {
     check_encode_input(image, quality)?;
-    backend::encode(image, quality, colour)
+    backend::encode(image, quality, colour, cancelled)
 }
 
 #[cfg(test)]

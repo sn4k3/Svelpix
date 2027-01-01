@@ -123,6 +123,11 @@ and Netpbm sources, and Restore original in History.
   copies allowed, the copy has no credential. This includes a signed PNG inside
   an ICO or ICNS file, which was skipped as unknown data. Messages and
   settings now say Content Credential (C2PA signature), not camera credential.
+- HEIC on Windows: when memory runs out, Microsoft's codecs can stop answering,
+  and Svelpix waited for them forever. The file now fails with the new reason
+  code `CODEC_NOT_RESPONDING`, after two minutes without progress while reading
+  or five minutes while writing (more for large pictures), the batch goes on,
+  and Cancel works during the wait.
 - Lossy copies of pictures with a side under 16 pixels can no longer pass with
   visibly wrong colours: no red, green or blue value may move by more than 64
   of 255 levels. Some small copies are a little larger. Some tiny files that

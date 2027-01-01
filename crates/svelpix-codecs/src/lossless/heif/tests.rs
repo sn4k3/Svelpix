@@ -28,6 +28,7 @@ fn fixture() -> Option<Vec<u8>> {
         },
         0.95,
         None,
+        &|| false,
     )
     .expect("HEIC fixture");
     // The system encoder's layout differs by platform. Dump the bytes when
@@ -314,8 +315,8 @@ fn heic_requires_matching_effective_matrix_and_range() {
         let source = Heif::parse(&source, false).expect("source with nclx");
         let decoded = source.decode(|| false).expect("decode nclx fixture");
         // The same request the replacement makes, from the tile's VUI.
-        let raw =
-            encode_heic(&decoded.image, 0.95, vui.colour.request()).expect("replacement reference");
+        let raw = encode_heic(&decoded.image, 0.95, vui.colour.request(), &|| false)
+            .expect("replacement reference");
         let raw = Heif::parse(&raw, false).expect("system codec replacement container");
         let item = &raw.items[&raw.primary];
         let configuration = raw.properties[item.configuration.expect("hvcC")].body;

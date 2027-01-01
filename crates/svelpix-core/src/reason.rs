@@ -67,10 +67,13 @@ pub enum ReasonCode {
     /// The picture has fewer pixels a side than the output format's codec
     /// can write.
     ImageTooSmall,
+    /// A system codec gave no answer within its time limit, which happens
+    /// when memory runs out.
+    CodecNotResponding,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 37] = [
+    pub const ALL: [Self; 38] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -108,6 +111,7 @@ impl ReasonCode {
         Self::ActiveContent,
         Self::MultipleImagesUnsupported,
         Self::ImageTooSmall,
+        Self::CodecNotResponding,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -150,6 +154,7 @@ impl ReasonCode {
             Self::ActiveContent => "ACTIVE_CONTENT",
             Self::MultipleImagesUnsupported => "MULTIPLE_IMAGES_UNSUPPORTED",
             Self::ImageTooSmall => "IMAGE_TOO_SMALL",
+            Self::CodecNotResponding => "CODEC_NOT_RESPONDING",
         }
     }
 
@@ -171,6 +176,7 @@ impl ReasonCode {
                 | Self::WriteFailed
                 | Self::MetadataIntegrityFailed
                 | Self::SourceChanged
+                | Self::CodecNotResponding
         )
     }
 }

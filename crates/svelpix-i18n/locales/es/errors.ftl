@@ -1,6 +1,7 @@
 reason-unsupported-format = Formato aún no compatible.
 reason-format-disabled = Este formato de archivo está desactivado.
 reason-codec-unavailable = El códec del sistema para este formato no está disponible.
+reason-codec-not-responding = El códec del sistema ha dejado de responder, algo que puede ocurrir cuando falta memoria. Cierra otros programas e inténtalo de nuevo; si vuelve a ocurrir, reinicia la aplicación.
 reason-invalid-container = El archivo está dañado o no es una imagen válida.
 reason-unsupported-jpeg-variant = Variante JPEG no compatible (CMYK, 12 bits o codificación aritmética, por ejemplo).
 reason-unsupported-hdr-variant = Se omitió la foto porque faltan los datos HDR, son incoherentes o están guardados en un formato no compatible.

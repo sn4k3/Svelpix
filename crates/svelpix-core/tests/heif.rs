@@ -33,6 +33,7 @@ fn fixture() -> Option<Vec<u8>> {
         },
         quality,
         None,
+        &|| false,
     )
     .expect("HEIC fixture");
     // The system encoder's output differs by platform and quality. Dump the

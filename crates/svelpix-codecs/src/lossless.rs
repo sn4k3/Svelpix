@@ -91,6 +91,9 @@ pub enum Error {
     Layout(&'static str),
     #[error("{0}")]
     Resource(&'static str),
+    /// A system codec gave no answer within its time limit.
+    #[error("{0}")]
+    Stalled(String),
     #[error("cancelled")]
     Cancelled,
 }
