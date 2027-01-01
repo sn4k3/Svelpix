@@ -1,9 +1,8 @@
 # Compatibility matrix
 
-Status as of version 1.2.0 and the unreleased changes in the
-[changelog](../CHANGELOG.md). "Skipped" means the file is detected,
-reported with a reason code and left untouched. Nothing listed as planned
-ships yet.
+Status as of version 1.3.0 ([changelog](../CHANGELOG.md)). "Skipped" means the
+file is detected, reported with a reason code and left untouched. Nothing listed
+as planned ships yet.
 
 ## Platforms
 

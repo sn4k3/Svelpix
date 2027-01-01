@@ -8,9 +8,27 @@ optimization, HEIC through the system codecs and format conversion. Version
 1.1.0, dated 2026-12-25, adds size limits, names with placeholders, location
 removal, savings previews and animated PNG and WebP. Version 1.2.0, dated
 2026-12-28, adds watched folders in the desktop app, a tray icon, format
-comparison and Start at Windows sign-in. Earlier
+comparison and Start at Windows sign-in. Version 1.3.0, dated
+2026-12-31, adds SVG, ICO, ICNS and multi-page TIFF optimization, transparency in
+AVIF, TGA, QOI and Netpbm sources and Restore original in History. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-28.
+Last updated: 2026-12-31.
+
+## 1.3.0 release evidence (local, Windows 11 x64, 2026-12-31)
+
+| Command | Result |
+| --- | --- |
+| `cargo test --locked --workspace` | pass (749 passed, 1 live GitHub test ignored by default) |
+| `cargo test --locked --workspace` on Linux x64 (Debian 12 container) | pass (733 passed, 1 ignored) |
+| `cargo clippy --locked --workspace --all-targets -- -D warnings`, Windows and Linux | pass |
+| `cargo fmt --all -- --check` | pass |
+| `cargo deny check` | advisories ok, bans ok, licenses ok, sources ok |
+| `./scripts/check-branding.ps1 -RequirePublicRelease` | ok |
+| `cargo +nightly fuzz run ico`, 600 seconds | 40 million inputs, no crash |
+| `./scripts/package-msi.ps1` | x64 ZIP and MSI built; the packaged `svelpix --version` reports 1.3.0 |
+| MSI upgrade from 1.2.0, back and again, and uninstall, on a Windows 10 22H2 virtual machine | pass (test build made before the version was set) |
+| GitHub release workflow | not run yet |
+| Linux and macOS packages by hand | not recorded |
 
 ## 1.2.0 release evidence (local, Windows 11 x64, 2026-12-28)
 
@@ -50,23 +68,16 @@ Last updated: 2026-12-28.
 | GitHub workflows on `db3d8c7` | CI (Windows x64, Linux x64/ARM64, macOS ARM64), Security and CodeQL pass; the informational macOS step that requires HEIC through ImageIO passes on the hosted macOS 15 runner |
 | Manual checks in the running app (by the owner) | pass: Convert screen, previews and queue import; multi-format queue and comparison (PNG, GIF first frame, WebP, TIFF, AVIF, JPEG XL, HEIC); search, filter, sort, multi-selection, interface size, high contrast, reduced motion, resource settings, persistent queue, settings import/export, MCP page; live theme and language switching and keyboard shortcuts; ICC-converted preview; CJK at other window sizes, display scaling, preview and results screens; interactive MSI installer and install scripts |
 
-## Built, not yet released
-
-AVIF with transparency, SVG and SVGZ, ICO, ICNS, TGA, QOI and Netpbm sources and
-multi-page TIFF optimization ([compatibility](COMPATIBILITY.md#formats-and-operations),
-ADRs [0020](adr/0020-avif-alpha.md), [0021](adr/0021-svg.md),
-[0022](adr/0022-ico.md), [0024](adr/0024-multipage-tiff.md), [0025](adr/0025-icns-optimize.md)). Covered by
-automated tests on generated files and short fuzz runs ([FUZZING](FUZZING.md)).
-Still open:
-
-- Try each format by hand in the app, including previews, the Inspect window,
-  Compare formats, watched folders, the Explorer menu and the installer.
-- Real files: scanner TIFFs, drawings from several editors, icons from other
-  tools.
-- Browsers and the Windows AV1 extension with transparent AVIF copies.
-
 ## Shipped
 
+- **Added formats (1.3.0).** SVG and SVGZ, ICO, ICNS and multi-page TIFF
+  optimization, AVIF with transparency, and TGA, QOI and Netpbm sources
+  ([compatibility](COMPATIBILITY.md#formats-and-operations), ADRs
+  [0020](adr/0020-avif-alpha.md), [0021](adr/0021-svg.md),
+  [0022](adr/0022-ico.md), [0024](adr/0024-multipage-tiff.md),
+  [0025](adr/0025-icns-optimize.md)). Covered by automated tests on generated
+  files and short fuzz runs ([FUZZING](FUZZING.md)).
+- **Formats per watched folder and Restore original in History (1.3.0).**
 - **Desktop tray icon.** Keep batches and watched folders running with the
   window hidden, and start the app minimized or in the tray.
 - **Compare formats.** Compare one image across conversion formats by size,
@@ -137,6 +148,14 @@ Still open:
   with XMP (155 frames) converts losslessly to WebP in a CLI dry run.
 
 ## Open items
+
+### Added formats
+
+- Try previews, the Inspect window and Compare formats by hand with each
+  format added in 1.3.0.
+- Real files: scanner TIFFs, drawings from several editors, icons from other
+  tools.
+- Browsers and the Windows AV1 extension with transparent AVIF copies.
 
 ### Accessibility
 

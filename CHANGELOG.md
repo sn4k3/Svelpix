@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-31
+
+SVG, ICO, ICNS and multi-page TIFF optimization, transparency in AVIF, TGA, QOI
+and Netpbm sources, and Restore original in History.
+
 ### Added
 
 - **macOS icons (ICNS).** **Convert** and `export --format icns` create `.icns`
