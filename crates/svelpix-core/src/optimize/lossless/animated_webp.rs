@@ -85,6 +85,7 @@ impl Pair<'_, '_> {
                 worst: None,
                 alpha: true,
                 exact: true,
+                colours_kept: true,
             },
         };
         for (a, b) in self.source.frames.iter().zip(&self.candidate.frames) {
@@ -129,6 +130,7 @@ impl Pair<'_, '_> {
             let reference = Reference::new(&shown_rgb(dimensions, &a.rgba), color, gate)?;
             let measured = reference.measure(&shown_rgb(dimensions, &b.rgba), true, false)?;
             result.measurement.score = result.measurement.score.min(measured.score);
+            result.measurement.colours_kept &= measured.colours_kept;
             if let Some(worst) = measured.worst {
                 result.measurement.worst =
                     Some(result.measurement.worst.map_or(worst, |min| min.min(worst)));

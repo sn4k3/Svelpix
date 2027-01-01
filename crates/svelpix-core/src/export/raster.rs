@@ -14,7 +14,7 @@ use svelpix_codecs::lossless::{
     Error, avif::Avif, bmp::Bmp, gif::Gif, heif::Heif, jxl::Jxl, png::Png, tiff::Tiff, webp::Webp,
 };
 use svelpix_codecs::{
-    ColorProfile, DecodedImage, MetricReference, PixelLayout, Samples, resize_samples,
+    ColorProfile, DecodedImage, MetricReference, PixelLayout, Samples, Score, resize_samples,
 };
 use svelpix_container::exif;
 
@@ -144,7 +144,7 @@ pub(super) fn planned(
 pub(super) struct Encoded {
     pub(super) bytes: Vec<u8>,
     pub(super) quality: u8,
-    pub(super) score: f64,
+    pub(super) score: Score,
     pub(super) candidates: usize,
     /// `Some(true)` when the output decodes to exactly the resized pixels.
     pub(super) exact: Option<bool>,
@@ -156,7 +156,7 @@ pub(super) struct Encoded {
 pub(super) fn search(
     options: &ExportOptions,
     cancel: &AtomicBool,
-    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
+    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, Score), Failure>,
 ) -> Result<Encoded, Failure> {
     let search = QualitySearch::new(QUALITY_RANGE.0, QUALITY_RANGE.1);
     let best_effort = options.max_bytes.is_some();
@@ -172,7 +172,7 @@ pub(super) fn fit(
     lowest: u8,
     cancel: &AtomicBool,
     encoded: Encoded,
-    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
+    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, Score), Failure>,
 ) -> Result<Encoded, Failure> {
     let Some(limit) = limit.filter(|&limit| encoded.bytes.len() as u64 > limit) else {
         return Ok(encoded);
@@ -195,14 +195,14 @@ pub(super) fn fit(
             high = i32::from(quality) - 1;
             smallest = (quality, bytes.len(), score);
             // Everything that could still fit looks worse than this.
-            if score < MIN_FITTED_SCORE {
+            if score.ssimulacra2 < MIN_FITTED_SCORE {
                 break;
             }
         }
     }
     let failed = |detail| Err((ReasonCode::SizeLimitNotMet, detail));
     match best {
-        Some((quality, bytes, score)) if score >= MIN_FITTED_SCORE => Ok(Encoded {
+        Some((quality, bytes, score)) if score.ssimulacra2 >= MIN_FITTED_SCORE => Ok(Encoded {
             bytes,
             quality,
             score,
@@ -210,11 +210,12 @@ pub(super) fn fit(
             ..encoded
         }),
         Some((quality, _, score)) => failed(format!(
-            "at quality {quality} the copy fits {limit} bytes but scores {score:.2}, below {MIN_FITTED_SCORE:.0}; a smaller image size would fit better"
+            "at quality {quality} the copy fits {limit} bytes but scores {:.2}, below {MIN_FITTED_SCORE:.0}; a smaller image size would fit better",
+            score.ssimulacra2
         )),
         None => failed(format!(
             "quality {} still gives {} bytes with a score of {:.2}, over the limit of {limit} bytes; a smaller image size would fit better",
-            smallest.0, smallest.1, smallest.2
+            smallest.0, smallest.1, smallest.2.ssimulacra2
         )),
     }
 }
@@ -226,7 +227,7 @@ pub(super) fn search_range(
     best_effort: bool,
     cancel: &AtomicBool,
     mut search: QualitySearch,
-    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, f64), Failure>,
+    mut encode: impl FnMut(u8) -> Result<(Vec<u8>, Score), Failure>,
 ) -> Result<Encoded, Failure> {
     let mut candidates = 0;
     let mut best = None;
@@ -237,8 +238,8 @@ pub(super) fn search_range(
         }
         candidates += 1;
         let (bytes, score) = encode(quality)?;
-        let passed = score >= target;
-        search.record(quality, score - target, passed);
+        let passed = score.passes(target);
+        search.record(quality, score.ssimulacra2 - target, passed);
         if passed {
             best = Some((quality, bytes, score));
         } else {
@@ -253,7 +254,7 @@ pub(super) fn search_range(
         (None, Some((quality, _, score))) => {
             return Err((
                 ReasonCode::QualityThresholdNotMet,
-                format!("quality {quality} scores {score:.2}, below the target {target:.1}"),
+                format!("quality {quality} {}", score.miss(target)),
             ));
         }
         (None, None) => {
@@ -277,14 +278,14 @@ pub(super) fn search_range(
 /// least `target` (or always with `best_effort`).
 pub(super) fn single(
     bytes: Vec<u8>,
-    score: f64,
+    score: Score,
     target: f64,
     best_effort: bool,
 ) -> Result<Encoded, Failure> {
-    if score < target && !best_effort {
+    if !score.passes(target) && !best_effort {
         return Err((
             ReasonCode::QualityThresholdNotMet,
-            format!("the only encoding scores {score:.2}, below the target {target:.1}"),
+            format!("the only encoding {}", score.miss(target)),
         ));
     }
     Ok(Encoded {
@@ -307,7 +308,10 @@ pub(super) fn lossless(bytes: Vec<u8>, exact: bool) -> Result<Encoded, Failure> 
     Ok(Encoded {
         bytes,
         quality: 100,
-        score: 100.0,
+        score: Score {
+            ssimulacra2: 100.0,
+            wrong_colour: None,
+        },
         candidates: 1,
         exact: Some(true),
         note: "",
@@ -428,7 +432,7 @@ fn export(
                             "WebP changed the transparency".into(),
                         ));
                     }
-                    let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+                    let score = reference.score(&visible(&back)?).map_err(metric)?;
                     Ok((bytes, score))
                 })?
             }
@@ -453,12 +457,12 @@ fn export(
             }
             shown.quantize(8);
             let score = reference(&visible(&shown)?, None)?
-                .ssimulacra2(&visible(&back)?)
+                .score(&visible(&back)?)
                 .map_err(metric)?;
-            if score < target {
+            if !score.passes(target) {
                 return Err((
                     ReasonCode::QualityThresholdNotMet,
-                    format!("256-colour palette scores {score:.2}, below the target {target:.1}"),
+                    format!("256-colour palette {}", score.miss(target)),
                 ));
             }
             Encoded {
@@ -494,7 +498,7 @@ fn export(
                 let back = Avif::parse(&bytes)
                     .and_then(|a| a.decode())
                     .map_err(failure)?;
-                let score = reference.ssimulacra2(&back.rgb()).map_err(metric)?;
+                let score = reference.score(&back.rgb()).map_err(metric)?;
                 Ok((bytes, score))
             })?;
             result.note = "; YCbCr planes resampled in their coded values";
@@ -533,7 +537,7 @@ fn export(
                         ));
                     }
                     let score = reference
-                        .ssimulacra2(&back.metric_image().map_err(failure)?)
+                        .score(&back.metric_image().map_err(failure)?)
                         .map_err(metric)?;
                     Ok((bytes, score))
                 })?
@@ -582,7 +586,7 @@ fn export(
                     layout: PixelLayout::Rgb,
                     pixels: back.image.pixels,
                 };
-                let score = reference.ssimulacra2(&shown).map_err(metric)?;
+                let score = reference.score(&shown).map_err(metric)?;
                 Ok((bytes, score))
             })?
         }
@@ -646,7 +650,7 @@ fn export(
         width: geometry.width,
         height: geometry.height,
         quality: encoded.quality,
-        score: encoded.score,
+        score: encoded.score.ssimulacra2,
         candidates_evaluated: encoded.candidates,
         validation,
         format: None,

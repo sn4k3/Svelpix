@@ -297,8 +297,17 @@ display orientation. EXIF dimension tags still describe the source.
 
 SSIMULACRA2 needs 8 pixels a side. A smaller picture is scored on a copy with
 every pixel repeated until its short side reaches 8, and is then judged like
-any other picture that small. With so few pixels the metric has only two of
-its six scales, so it forgives more than it does on a large picture.
+any other picture that small.
+
+With a side under 16 pixels the metric has few of its six scales and averages
+over so few pixels that a clearly wrong one still scores above the targets. So
+a lossy copy of such a picture must also keep its colours: no pixel may have a
+red, green or blue value more than 64 of 255 levels from the original's. A copy
+that does gets the next higher quality, and when none keeps the colours the
+file is skipped with `QUALITY_THRESHOLD_NOT_MET`. Small JPEG and WebP copies
+that store colour at half resolution are the ones most often refused. The
+score shown is still SSIMULACRA2's. With a size limit or **Always convert**, a
+copy kept without its colours says so in its `perceptual_fidelity` check.
 
 ## Tested devices
 

@@ -122,6 +122,11 @@ and Netpbm sources, and Restore original in History.
   the copy kept a signature that no longer matched its data. With unsigned
   copies allowed, the copy has no credential. This includes a signed PNG inside
   an ICO or ICNS file, which was skipped as unknown data.
+- Lossy copies of pictures with a side under 16 pixels can no longer pass with
+  visibly wrong colours: no red, green or blue value may move by more than 64
+  of 255 levels. Some small copies are a little larger. Some tiny files that
+  were optimized before are now left as they are, and some JPEG and WebP copies
+  with sharp colour edges are now skipped.
 
 ## [1.2.0] - 2026-12-28
 

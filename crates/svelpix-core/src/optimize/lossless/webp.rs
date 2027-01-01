@@ -109,7 +109,8 @@ impl Reference {
         alpha: bool,
         exact: bool,
     ) -> Result<Measurement, Failure> {
-        let score = self.global.ssimulacra2(image).map_err(metric_error)?;
+        let measured = self.global.score(image).map_err(metric_error)?;
+        let score = measured.ssimulacra2;
         let mut worst: Option<f64> = None;
         if score >= self.threshold {
             for (rect, reference) in &self.regions {
@@ -125,6 +126,7 @@ impl Reference {
             worst,
             alpha,
             exact,
+            colours_kept: measured.wrong_colour.is_none(),
         })
     }
 }
@@ -134,10 +136,12 @@ struct Measurement {
     worst: Option<f64>,
     alpha: bool,
     exact: bool,
+    colours_kept: bool,
 }
 impl Measurement {
     fn meets(&self, threshold: f64) -> bool {
         self.score >= threshold
+            && self.colours_kept
             && self
                 .worst
                 .is_none_or(|score| score >= threshold - REGION_MARGIN)

@@ -77,6 +77,36 @@ like an 8×8 one. Enlarging to 128 pixels, so that all six scales take part, was
 measured and rejected: it asks for a nearly exact copy, which JPEG and WebP
 cannot give for most tiny pictures with more than one colour.
 
+### Colours of pictures under 16 pixels (added for 1.3.0)
+
+With a side under 16 pixels the metric uses two or three of its six scales and
+pools over a few hundred pixels at most, so copies that are plainly wrong still
+reach the targets: one white pixel turned black in small text scores 91 to 94.
+Such a copy must also keep every channel of every visible pixel within 64 of
+255 sRGB levels of the reference. The score itself is not changed, so
+`METRIC_VERSION` stays, and from 16 pixels a side nothing changes.
+
+Measured on made-up icons, text, gradients and noise from 7 to 64 pixels, as
+JPEG (4:4:4 and 4:2:0), WebP, AVIF and JPEG XL at qualities 40 to 95 and with
+deliberately wrong copies:
+
+- Rejected: measuring an enlarged copy as well. At 2, 4 and 8 times, about 20 to
+  40 % of the pictures that had an accepted copy had none, and at targets of 70
+  to 85 many wrong copies still passed.
+- Rejected: a distance in Oklab. It rates black against very dark grey so high
+  that black text with a channel off by 17 failed.
+- The limit: copies up to about 64 levels off show the right colours with some
+  noise; from 65 to 80 they are visibly degraded, and from 80 to 100 red text
+  turns pink-brown and black pixels grey.
+- Re-optimizing lossy files and making thumbnails, 615 cases: before, 99 of 449
+  written copies had a channel more than 64 off (worst 176); after, none of
+  422. 27 more cases are skipped. In 24 the copy written before was over the
+  limit, and none within it either exists or saves anything. The other 3 are
+  files of under 200 bytes where the quality search, which expects higher
+  qualities to pass once a lower one does, misses a copy a few bytes smaller:
+  the colour difference does not always fall as the quality rises. 93 copies
+  are larger, by a median of 16 bytes (9 %).
+
 ## Consequences
 
 - Scored photos peak at 31–33 B/px from 12 to 100 MP. At the default budget a

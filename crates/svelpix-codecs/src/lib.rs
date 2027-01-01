@@ -483,6 +483,17 @@ impl MetricReference {
         })
     }
 
+    /// The score of `candidate`, and whether a small picture kept its colours.
+    pub fn score(&self, candidate: &DecodedImage) -> Result<Score, CodecError> {
+        let ssimulacra2 = self.ssimulacra2(candidate)?;
+        let difference = self.reference.colour_difference(&linear_rows(
+            candidate,
+            self.profile.as_ref(),
+            self.gain.as_ref(),
+        ))?;
+        Ok(Score::new(ssimulacra2, difference))
+    }
+
     /// SSIMULACRA2 score of `candidate` against this reference (100 = identical).
     pub fn ssimulacra2(&self, candidate: &DecodedImage) -> Result<f64, CodecError> {
         if (candidate.width, candidate.height) != (self.width, self.height) {
@@ -501,6 +512,65 @@ impl MetricReference {
     }
 }
 
+/// How close a copy is to its reference.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Score {
+    pub ssimulacra2: f64,
+    /// For a picture with a side under 16 pixels whose colours moved too far:
+    /// the largest difference of a channel, in sRGB levels of 255.
+    pub wrong_colour: Option<u8>,
+}
+
+impl Score {
+    /// The furthest a channel of a small picture may move.
+    pub const COLOUR_LIMIT: u8 = metric::COLOUR_LIMIT;
+    /// What [`Self::worst`] starts from.
+    pub const UNMEASURED: Self = Self {
+        ssimulacra2: f64::INFINITY,
+        wrong_colour: None,
+    };
+
+    /// The lower score and the larger colour difference of the two.
+    #[must_use]
+    pub fn worst(self, other: Self) -> Self {
+        Self {
+            ssimulacra2: self.ssimulacra2.min(other.ssimulacra2),
+            wrong_colour: self.wrong_colour.max(other.wrong_colour),
+        }
+    }
+
+    /// What a copy that does not pass `target` scores, and why.
+    pub fn miss(self, target: f64) -> String {
+        let score = self.ssimulacra2;
+        match self.colour_note() {
+            Some(note) if score >= target => format!("scores {score:.2}, but {note}"),
+            _ => format!("scores {score:.2}, below the target {target:.1}"),
+        }
+    }
+
+    fn new(ssimulacra2: f64, difference: Option<u8>) -> Self {
+        Self {
+            ssimulacra2,
+            wrong_colour: difference.filter(|&levels| levels > Self::COLOUR_LIMIT),
+        }
+    }
+
+    /// Whether the copy reaches `target` with its colours kept.
+    pub fn passes(self, target: f64) -> bool {
+        self.ssimulacra2 >= target && self.wrong_colour.is_none()
+    }
+
+    /// Why a copy that reaches its target still does not pass.
+    pub fn colour_note(self) -> Option<String> {
+        self.wrong_colour.map(|levels| {
+            format!(
+                "a colour channel is off by {levels} of 255 levels, over the {} allowed in a picture this small",
+                Self::COLOUR_LIMIT
+            )
+        })
+    }
+}
+
 /// Score two unassociated RGBA canvases at full sample precision. Completely
 /// transparent pixels have no visible colour. Callers verify alpha separately.
 pub fn score_rgba16(
@@ -508,7 +578,7 @@ pub fn score_rgba16(
     source: &[u16],
     candidate: &[u8],
     profile: Option<&ColorProfile>,
-) -> Result<f64, CodecError> {
+) -> Result<Score, CodecError> {
     let (width, height) = (width as usize, height as usize);
     let len = width.checked_mul(height).and_then(|n| n.checked_mul(4));
     if len != Some(source.len()) || len != Some(candidate.len()) || width == 0 || height == 0 {
@@ -533,16 +603,17 @@ pub fn score_rgba16(
             .collect())
     };
     let reference = metric::Reference::new(&rows, width, height)?;
-    let score = reference.score(&|y, n| {
+    let distorted = |y: usize, n: usize| {
         Ok(candidate[y * width * 4..(y + n) * width * 4]
             .as_chunks::<4>()
             .0
             .iter()
             .map(|p| linear(p.map(resize::from8)))
             .collect())
-    })?;
+    };
+    let score = reference.score(&distorted)?;
     if score.is_finite() {
-        Ok(score)
+        Ok(Score::new(score, reference.colour_difference(&distorted)?))
     } else {
         Err(CodecError::Metric("non-finite score".into()))
     }
@@ -674,6 +745,76 @@ mod tests {
         );
         assert!(img.crop(rect(2, 0, 2, 1)).is_none());
         assert!(img.crop(rect(0, 0, 0, 1)).is_none());
+    }
+
+    /// Black letters on white, `side` pixels a side.
+    fn letters(side: u16) -> DecodedImage {
+        const FONT: [[u8; 5]; 4] = [
+            [0b010, 0b101, 0b111, 0b101, 0b101],
+            [0b110, 0b101, 0b110, 0b101, 0b110],
+            [0b011, 0b100, 0b100, 0b100, 0b011],
+            [0b111, 0b100, 0b110, 0b100, 0b111],
+        ];
+        let side_usize = usize::from(side);
+        let pixels = (0..side_usize * side_usize)
+            .flat_map(|i| {
+                let (x, y) = (i % side_usize, i / side_usize);
+                let letter = FONT[(x / 4 + y / 6) % 4];
+                let lit = x % 4 < 3 && y % 6 < 5 && letter[y % 6] >> (2 - x % 4) & 1 == 1;
+                [if lit { 0 } else { 255 }; 3]
+            })
+            .collect();
+        DecodedImage {
+            width: side,
+            height: side,
+            layout: PixelLayout::Rgb,
+            pixels,
+        }
+    }
+
+    /// A single pixel turned from white to black hardly moves the score of a
+    /// small picture, so its colours are compared too.
+    #[test]
+    fn a_small_picture_with_a_wrong_pixel_does_not_pass() {
+        for side in [8, 12, 15] {
+            let picture = letters(side);
+            let reference = MetricReference::new(&picture).expect("reference");
+            let mut copy = picture.clone();
+            // The hole of the first letter.
+            let hole = (usize::from(side) + 1) * 3;
+            assert_eq!(copy.pixels[hole], 255);
+            copy.pixels[hole..hole + 3].fill(0);
+            let score = reference.score(&copy).expect("score");
+            assert!(score.ssimulacra2 >= 90.0, "{side}: {score:?}");
+            assert_eq!(score.wrong_colour, Some(255), "{side}");
+            assert!(!score.passes(90.0), "{side}");
+
+            let limit = Score::COLOUR_LIMIT;
+            for (moved, wrong) in [(limit, None), (limit + 1, Some(limit + 1))] {
+                let mut copy = picture.clone();
+                copy.pixels[hole] = 255 - moved;
+                let score = reference.score(&copy).expect("score");
+                assert_eq!(score.wrong_colour, wrong, "{side} {moved}");
+            }
+        }
+    }
+
+    /// From 16 pixels a side on, and for any size under 8, the score stays the
+    /// metric's; only a side under 16 is compared pixel by pixel.
+    #[test]
+    fn colours_are_compared_below_sixteen_pixels_a_side() {
+        for (side, compared) in [(5, true), (15, true), (16, false), (64, false)] {
+            let picture = letters(side);
+            let reference = MetricReference::new(&picture).expect("reference");
+            let mut copy = picture.clone();
+            copy.pixels[..3].iter_mut().for_each(|v| *v = 255 - *v);
+            let score = reference.score(&copy).expect("score");
+            assert_eq!(score.wrong_colour.is_some(), compared, "{side}");
+            assert_eq!(
+                score.ssimulacra2.to_bits(),
+                reference.ssimulacra2(&copy).expect("metric").to_bits()
+            );
+        }
     }
 
     #[test]

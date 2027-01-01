@@ -5,8 +5,8 @@ use std::sync::atomic::AtomicBool;
 
 use svelpix_codecs::lossless::{Metadata, png};
 use svelpix_core::{
-    ExportFormat, ExportOptions, ExportOutcome, OptimizationPolicy, OptimizeOutcome, ReasonCode,
-    export, optimize,
+    CustomProfile, ExportFormat, ExportOptions, ExportOutcome, OptimizationPolicy, OptimizeOutcome,
+    ReasonCode, Sampling, export, optimize,
 };
 
 const SIZES: [(u32, u32); 5] = [(1, 1), (7, 7), (8, 8), (1, 100), (7, 40)];
@@ -166,6 +166,64 @@ fn size_limit_and_always_convert_take_tiny_pictures() {
                 }
             }
         }
+    }
+}
+
+/// Four flat colours in a grid. A JPEG that stores colour at half resolution
+/// cannot keep the edges between them in a thumbnail this small, although its
+/// score passes.
+#[test]
+fn a_thumbnail_with_wrong_colours_is_not_written() {
+    let side = 96;
+    let data = (0..side * side)
+        .flat_map(|i| {
+            let quarter = usize::from(i % side >= side / 2) + 2 * usize::from(i / side >= side / 2);
+            [[240, 60, 60], [60, 200, 90], [70, 90, 230], [250, 200, 40]][quarter]
+                .map(svelpix_codecs::resize::from8)
+        })
+        .collect();
+    let samples = svelpix_codecs::Samples {
+        width: side,
+        height: side,
+        channels: 3,
+        alpha: false,
+        data,
+    };
+    let source = png::encode(&samples, 8, 0, &Metadata::default(), None).expect("fixture");
+    let jpeg = match run(
+        &source,
+        &ExportOptions {
+            custom: Some(CustomProfile {
+                quality: 92,
+                adaptive: false,
+                sampling: Sampling::HalfBoth,
+                ..Default::default()
+            }),
+            always_convert: true,
+            ..ExportOptions::conversion(ExportFormat::Jpeg)
+        },
+    ) {
+        ExportOutcome::Exported(copy) => copy.bytes,
+        ExportOutcome::Skipped(skip) => panic!("{:?} {}", skip.reason, skip.detail),
+    };
+    let thumbnail = |side| ExportOptions {
+        max_width: side,
+        max_height: side,
+        ..ExportOptions::default()
+    };
+    match run(&jpeg, &thumbnail(8)) {
+        ExportOutcome::Skipped(skip) => {
+            assert_eq!(skip.reason, ReasonCode::QualityThresholdNotMet);
+            assert!(skip.detail.contains("colour channel"), "{}", skip.detail);
+        }
+        ExportOutcome::Exported(copy) => panic!("written with score {}", copy.score),
+    }
+    // From 16 pixels on only the score decides, as before.
+    match run(&jpeg, &thumbnail(16)) {
+        ExportOutcome::Skipped(skip) => {
+            assert!(!skip.detail.contains("colour channel"), "{}", skip.detail);
+        }
+        ExportOutcome::Exported(copy) => assert!(copy.score >= 80.0, "{}", copy.score),
     }
 }
 

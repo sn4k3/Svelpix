@@ -11,7 +11,7 @@ use svelpix_codecs::lossless::png::{self, Apng, Png};
 use svelpix_codecs::lossless::webp::AnimatedWebp;
 use svelpix_codecs::lossless::{Error, Metadata};
 use svelpix_codecs::resize::{from8, to8};
-use svelpix_codecs::{ColorProfile, Samples, score_rgba16};
+use svelpix_codecs::{ColorProfile, Samples, Score, score_rgba16};
 
 use super::super::raster::{
     Encoded, Failure, failure, lossless, metric, profile, reference, search_range, single, visible,
@@ -113,13 +113,13 @@ impl Frame {
         copy: &Canvas,
         size: (u32, u32),
         color: Option<&ColorProfile>,
-    ) -> Result<f64, Failure> {
+    ) -> Result<Score, Failure> {
         if let Some(high) = &self.high {
             return score_rgba16(size, high, &copy.rgba, color).map_err(metric);
         }
         let (a, b) = (samples(&self.canvas, size), samples(copy, size));
         reference(&visible(&a)?, color)?
-            .ssimulacra2(&visible(&b)?)
+            .score(&visible(&b)?)
             .map_err(metric)
     }
 }
@@ -647,13 +647,13 @@ fn to_webp(
     );
     let bytes = encode(true, 100)?;
     let mut exact = true;
-    let mut score = f64::INFINITY;
+    let mut score = Score::UNMEASURED;
     check_copy(&bytes, &mut |a, b| {
         if !a.exact(b) {
             exact = false;
             if source.is_apng() && !options.lossless {
                 check_alpha(a, b)?;
-                score = score.min(a.score(b, (w, h), source.color_for_score())?);
+                score = score.worst(a.score(b, (w, h), source.color_for_score())?);
             }
         }
         Ok(())
@@ -689,11 +689,11 @@ fn to_webp(
         let scored = |quality| {
             const BELOW: &str = "below the target";
             let bytes = encode(false, quality)?;
-            let mut score = f64::INFINITY;
+            let mut score = Score::UNMEASURED;
             let checked = check_copy(&bytes, &mut |a, b| {
                 check_alpha(a, b)?;
-                score = score.min(a.score(b, (w, h), source.color_for_score())?);
-                if score < options.min_score && !options.always_convert {
+                score = score.worst(a.score(b, (w, h), source.color_for_score())?);
+                if !score.passes(options.min_score) && !options.always_convert {
                     return Err((R::QualityThresholdNotMet, BELOW.into()));
                 }
                 Ok(())
@@ -848,7 +848,7 @@ fn to_gif(
         return Err(copy_changed("GIF", "timing"));
     }
     let mut exact = true;
-    let mut score = f64::INFINITY;
+    let mut score = Score::UNMEASURED;
     let same_time = animation::walk(
         rounded_source()?.map(|f| f.map_err(failure)),
         copy.canvases(source.budget)
@@ -859,7 +859,7 @@ fn to_gif(
             check_alpha(a, b)?;
             if !a.exact(b) {
                 exact = false;
-                score = score.min(a.score(b, source.size32(), None)?);
+                score = score.worst(a.score(b, source.size32(), None)?);
             }
             Ok(())
         },
@@ -983,14 +983,20 @@ fn finish(
 ) -> Exported {
     let fidelity = if encoded.exact.is_some() {
         check("decoded_pixels_exact", CheckStatus::Passed, None)
-    } else if encoded.score < min_score {
+    } else if !encoded.score.passes(min_score) {
+        let (score, quality) = (encoded.score.ssimulacra2, encoded.quality);
+        let missed = match encoded.score.colour_note().filter(|_| score >= min_score) {
+            Some(note) => format!(
+                "always convert: lowest frame ssimulacra2 {score:.2} at the highest quality {quality}, but {note}"
+            ),
+            None => format!(
+                "always convert: lowest frame ssimulacra2 {score:.2} at the highest quality {quality} is below the target {min_score:.1}"
+            ),
+        };
         check(
             "perceptual_fidelity",
             CheckStatus::NotApplicable,
-            Some(format!(
-                "always convert: lowest frame ssimulacra2 {:.2} at the highest quality {} is below the target {:.1}",
-                encoded.score, encoded.quality, min_score
-            )),
+            Some(missed),
         )
     } else {
         check(
@@ -998,7 +1004,7 @@ fn finish(
             CheckStatus::Passed,
             Some(format!(
                 "lowest frame ssimulacra2 {:.2} >= {:.1}",
-                encoded.score, min_score
+                encoded.score.ssimulacra2, min_score
             )),
         )
     };
@@ -1023,7 +1029,7 @@ fn finish(
         width,
         height,
         quality: encoded.quality,
-        score: encoded.score,
+        score: encoded.score.ssimulacra2,
         candidates_evaluated: candidates,
         validation,
         format: Some(target),

@@ -70,12 +70,11 @@ impl Reference {
 
     fn measure(&self, candidate: &Raster) -> Result<(f64, Option<f64>, bool), Failure> {
         let image = candidate.metric_image().map_err(failure)?;
-        let metric = |reference: &MetricReference, image| {
-            reference
-                .ssimulacra2(image)
-                .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))
-        };
-        let score = metric(&self.global, &image)?;
+        let measured = self
+            .global
+            .score(&image)
+            .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?;
+        let score = measured.ssimulacra2;
         let mut worst: Option<f64> = None;
         if score >= self.threshold {
             for (rect, reference) in &self.regions {
@@ -91,7 +90,7 @@ impl Reference {
         Ok((
             score,
             worst,
-            score >= self.threshold
+            measured.passes(self.threshold)
                 && worst.is_none_or(|value| value >= self.threshold - REGION_MARGIN),
         ))
     }

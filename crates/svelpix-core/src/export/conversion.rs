@@ -229,7 +229,14 @@ fn auto(
             Ok(image) => {
                 evaluated += image.candidates_evaluated;
                 tried.push(format!("{} {} bytes", target.id(), image.output_bytes));
-                let reaches = |image: &Exported| image.score >= options.min_score;
+                // A copy kept below its target, or with wrong colours, says
+                // so in this check.
+                let reaches = |image: &Exported| {
+                    image.score >= options.min_score
+                        && !image.validation.checks.iter().any(|c| {
+                            c.id == "perceptual_fidelity" && c.status == CheckStatus::NotApplicable
+                        })
+                };
                 if best.as_ref().is_none_or(|b| {
                     if options.max_bytes.is_none() || (reaches(&image) && reaches(b)) {
                         image.output_bytes < b.output_bytes
@@ -933,7 +940,7 @@ fn convert(
             lossless(bytes, true)?
         } else {
             let reference = reference(&visible(&resized)?, color.as_ref())?;
-            let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+            let score = reference.score(&visible(&back)?).map_err(metric)?;
             single(bytes, score, options.min_score, options.best_effort())?
         }
     } else {
@@ -959,7 +966,7 @@ fn convert(
                     "conversion changed transparency".into(),
                 ));
             }
-            let score = reference.ssimulacra2(&visible(&back)?).map_err(metric)?;
+            let score = reference.score(&visible(&back)?).map_err(metric)?;
             Ok((bytes, score))
         };
         let mut encoded = search_range(
@@ -974,7 +981,7 @@ fn convert(
         if target == ExportFormat::Jpeg
             && custom.is_none()
             && resized.channels > 2
-            && encoded.score >= options.min_score
+            && encoded.score.passes(options.min_score)
         {
             chroma = "; 4:4:4 chroma";
             match search_range(
@@ -1079,7 +1086,7 @@ fn convert(
         width: resized.width as u16,
         height: resized.height as u16,
         quality: encoded.quality,
-        score: encoded.score,
+        score: encoded.score.ssimulacra2,
         candidates_evaluated: encoded.candidates,
         validation,
         format: Some(target),

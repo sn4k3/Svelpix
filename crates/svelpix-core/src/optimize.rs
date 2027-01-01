@@ -531,9 +531,10 @@ impl Search<'_> {
                 full,
             ));
         }
-        let score = reference
-            .ssimulacra2(&decoded)
+        let measured = reference
+            .score(&decoded)
             .map_err(|e| EvalError::Fatal(ReasonCode::DecodeFailed, e.to_string()))?;
+        let score = measured.ssimulacra2;
         // Regions are scored only when the global score passes (early reject).
         let mut worst_region_score = None;
         if score >= threshold {
@@ -549,7 +550,7 @@ impl Search<'_> {
             }
         }
         let regions_ok = worst_region_score.is_none_or(|w| w >= threshold - REGION_MARGIN);
-        let sdr_ok = score >= threshold && regions_ok;
+        let sdr_ok = measured.passes(threshold) && regions_ok;
         self.check_cancel()?;
         // The HDR rendition must meet the same threshold (gain-map files).
         let hdr_score = match (&self.hdr_reference, sdr_ok) {

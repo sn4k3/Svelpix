@@ -22,7 +22,7 @@ use std::sync::atomic::AtomicBool;
 use serde::{Deserialize, Serialize};
 use svelpix_codecs::{
     ChromaSampling, CodecError, ColorProfile, DecodedImage, JpegEncodeParams, MetricReference,
-    QuantTables, Rect, decode_jpeg, encode_jpeg, fit_within, resize, transcode_lossless,
+    QuantTables, Rect, Score, decode_jpeg, encode_jpeg, fit_within, resize, transcode_lossless,
 };
 use svelpix_container::jpeg::{FrameCoding, JpegInventory};
 use svelpix_container::splice_with_comment;
@@ -740,9 +740,12 @@ pub(crate) fn check(
 /// The score of a lossy copy against its target. Only a size limit or
 /// `always_convert` lets a copy below the target through, and the check then
 /// says so instead of passing.
-fn fidelity(options: &ExportOptions, quality: u8, score: f64, against: &str) -> ValidationCheck {
+fn fidelity(options: &ExportOptions, quality: u8, score: Score, against: &str) -> ValidationCheck {
     let target = options.min_score;
-    let (status, detail) = if score >= target {
+    let colour = score.colour_note();
+    let passed = score.passes(target);
+    let score = score.ssimulacra2;
+    let (status, detail) = if passed {
         (
             CheckStatus::Passed,
             format!("ssimulacra2 {score:.2} >= {target:.1} against {against}"),
@@ -752,10 +755,11 @@ fn fidelity(options: &ExportOptions, quality: u8, score: f64, against: &str) -> 
             Some(limit) => format!("size limit of {limit} bytes: ssimulacra2 {score:.2} at"),
             None => format!("always convert: ssimulacra2 {score:.2} at the highest"),
         };
-        (
-            CheckStatus::NotApplicable,
-            format!("{why} quality {quality} is below the target {target:.1}"),
-        )
+        let missed = match colour.filter(|_| score >= target) {
+            Some(note) => format!("{why} quality {quality}, but {note}"),
+            None => format!("{why} quality {quality} is below the target {target:.1}"),
+        };
+        (CheckStatus::NotApplicable, missed)
     };
     check("perceptual_fidelity", status, Some(detail))
 }
@@ -1078,7 +1082,7 @@ fn run(
         height,
         options.min_score
     );
-    let encode = |quality: u8| -> Result<(Vec<u8>, f64), (ReasonCode, String)> {
+    let encode = |quality: u8| -> Result<(Vec<u8>, Score), (ReasonCode, String)> {
         let params = JpegEncodeParams {
             quality,
             sampling,
@@ -1106,7 +1110,7 @@ fn run(
             ));
         }
         let score = reference
-            .ssimulacra2(&decoded)
+            .score(&decoded)
             .map_err(|e| (ReasonCode::DecodeFailed, e.to_string()))?;
         Ok((full, score))
     };
@@ -1168,7 +1172,7 @@ fn run(
         width,
         height,
         quality,
-        score,
+        score: score.ssimulacra2,
         candidates_evaluated: candidates,
         validation,
         format: None,

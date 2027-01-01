@@ -10,7 +10,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde::Serialize;
 use svelpix_codecs::{
-    ColorProfile, DecodedImage, MetricReference, SECONDARY_METRIC_ID, butteraugli_distance,
+    ColorProfile, DecodedImage, MetricReference, SECONDARY_METRIC_ID, Score, butteraugli_distance,
     decode_jpeg,
 };
 use svelpix_container::gainmap;
@@ -429,9 +429,14 @@ fn run_checks(
             let fidelity = fidelity(&orig_img, &cand_img, color.as_ref());
             match fidelity {
                 Ok((score, worst)) => {
-                    out.score = Some(score);
+                    out.score = Some(score.ssimulacra2);
                     out.worst_region_score = worst;
-                    let ok = score >= t && worst.is_none_or(|w| w >= t - REGION_MARGIN);
+                    let ok = score.passes(t) && worst.is_none_or(|w| w >= t - REGION_MARGIN);
+                    let colour = score
+                        .colour_note()
+                        .map(|note| format!("; {note}"))
+                        .unwrap_or_default();
+                    let score = score.ssimulacra2;
                     checks.push((
                         check(
                             "perceptual_fidelity",
@@ -442,10 +447,10 @@ fn run_checks(
                             },
                             Some(match worst {
                                 Some(w) => format!(
-                                    "ssimulacra2 {score:.2} (needs {t:.1}); worst region {w:.2} (needs {:.1})",
+                                    "ssimulacra2 {score:.2} (needs {t:.1}); worst region {w:.2} (needs {:.1}){colour}",
                                     t - REGION_MARGIN
                                 ),
-                                None => format!("ssimulacra2 {score:.2} (needs {t:.1})"),
+                                None => format!("ssimulacra2 {score:.2} (needs {t:.1}){colour}"),
                             }),
                         ),
                         ReasonCode::QualityThresholdNotMet,
@@ -626,11 +631,9 @@ fn fidelity(
     original: &DecodedImage,
     candidate: &DecodedImage,
     color: Option<&ColorProfile>,
-) -> Result<(f64, Option<f64>), String> {
+) -> Result<(Score, Option<f64>), String> {
     let reference = MetricReference::with_profile(original, color).map_err(|e| e.to_string())?;
-    let score = reference
-        .ssimulacra2(candidate)
-        .map_err(|e| e.to_string())?;
+    let score = reference.score(candidate).map_err(|e| e.to_string())?;
     let mut worst: Option<f64> = None;
     for rect in select_regions(original) {
         let (Some(a), Some(b)) = (original.crop(rect), candidate.crop(rect)) else {
