@@ -40,9 +40,9 @@ theme-light = 淺色
 theme-dark = 深色
 settings-output = 輸出資料夾
 settings-recursive = 新增資料夾時包含子資料夾
-settings-unsigned-copies = 從最佳化副本中移除相機的 C2PA 憑證
-settings-unsigned-in-place = 取代原始檔案時移除相機的 C2PA 憑證
-settings-unsigned-in-place-hint = 相機簽章會從原始檔案中移除。只有備份會保留已簽署的相片。
+settings-unsigned-copies = 從最佳化副本中移除 C2PA 內容憑證
+settings-unsigned-in-place = 取代原始檔案時移除 C2PA 內容憑證
+settings-unsigned-in-place-hint = 簽章會從原始檔案中移除。只有備份會保留已簽署的檔案。
 settings-backup-retention-days = 替換備份保留天數（0 表示永久保留）
 
 settings-section-accessibility = 協助工具
@@ -134,7 +134,7 @@ settings-strip-debug-data = 移除相機偵錯資料
 settings-strip-debug-data-hint = 移除手機相機僅為廠商偵錯而儲存的資料（例如 Qualcomm 偵錯記錄），這類資料可能讓每張相片增加數百 KB。其他內容（EXIF、位置、色彩描述檔、HDR）逐位元組保留。「移除中繼資料」已包含此項。
 settings-discard-hdr = 以 SDR 壓縮（捨棄 HDR）
 settings-discard-hdr-hint = 從 Ultra HDR JPEG 和 Apple HEIC 副本中移除支援的增益圖。HDR 動態相片會略過。
-settings-unsigned-copies-hint = 部分相機會以 C2PA 內容憑證為相片簽署。任何重新壓縮都會使簽署失效，因此預設略過這類相片。開啟後，副本會在不含憑證的情況下寫入；原始檔保持不變。
+settings-unsigned-copies-hint = 部分相機以及編輯或 AI 工具會以 C2PA 內容憑證為檔案簽署。重寫影像會使簽章失效，因此預設略過這類檔案。開啟後，副本會在不含憑證的情況下寫入；原始檔保持不變。
 
 ## Explorer integration
 

@@ -40,9 +40,9 @@ theme-light = 浅色
 theme-dark = 深色
 settings-output = 输出文件夹
 settings-recursive = 添加文件夹时包括子文件夹
-settings-unsigned-copies = 从优化副本中移除相机 C2PA 凭证
-settings-unsigned-in-place = 替换原始文件时移除相机 C2PA 凭证
-settings-unsigned-in-place-hint = 相机签名将从原始文件中移除。只有备份会保留带签名的照片。
+settings-unsigned-copies = 从优化副本中移除 C2PA 内容凭据
+settings-unsigned-in-place = 替换原始文件时移除 C2PA 内容凭据
+settings-unsigned-in-place-hint = 签名将从原始文件中移除。只有备份会保留带签名的文件。
 settings-backup-retention-days = 替换备份保留天数（0 表示永久保留）
 
 settings-section-accessibility = 辅助功能
@@ -134,7 +134,7 @@ settings-strip-debug-data = 移除相机调试数据
 settings-strip-debug-data-hint = 移除手机相机仅为厂商调试而保存的数据（例如 Qualcomm 调试记录），这类数据可能让每张照片增加数百 KB。其他内容（EXIF、位置、颜色配置文件、HDR）逐字节保留。“移除元数据”已包含此项。
 settings-discard-hdr = 以 SDR 压缩（舍弃 HDR）
 settings-discard-hdr-hint = 从 Ultra HDR JPEG 和 Apple HEIC 副本中移除受支持的增益图。跳过 HDR 动态照片。
-settings-unsigned-copies-hint = 部分相机会使用 C2PA 内容凭据为照片签名。任何重新压缩都会使签名失效，因此默认跳过这类照片。开启后，副本将不带凭据写入；原件保持不变。
+settings-unsigned-copies-hint = 部分相机以及编辑或 AI 工具会使用 C2PA 内容凭据为文件签名。重写图像会使签名失效，因此默认跳过这类文件。开启后，副本将不带凭据写入；原件保持不变。
 
 ## Explorer integration
 

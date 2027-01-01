@@ -40,9 +40,9 @@ theme-light = 밝게
 theme-dark = 어둡게
 settings-output = 출력 폴더
 settings-recursive = 폴더를 추가할 때 하위 폴더 포함
-settings-unsigned-copies = 최적화한 사본에서 카메라 C2PA 자격 증명 제외
-settings-unsigned-in-place = 원본을 바꿀 때 카메라 C2PA 자격 증명 제외
-settings-unsigned-in-place-hint = 카메라 서명이 원본 파일에서 제거됩니다. 서명된 사진은 백업에만 남습니다.
+settings-unsigned-copies = 최적화한 사본에서 C2PA 콘텐츠 자격 증명 제외
+settings-unsigned-in-place = 원본을 바꿀 때 C2PA 콘텐츠 자격 증명 제외
+settings-unsigned-in-place-hint = 서명이 원본 파일에서 제거됩니다. 서명된 파일은 백업에만 남습니다.
 settings-backup-retention-days = 교체 백업 보관 기간(일, 0은 영구 보관)
 
 settings-section-accessibility = 접근성
@@ -134,7 +134,7 @@ settings-strip-debug-data = 카메라 디버그 데이터 제거
 settings-strip-debug-data-hint = 휴대폰 카메라가 제조사 디버깅용으로만 저장하는 데이터(예: Qualcomm 디버그 기록)를 제거합니다. 사진마다 수백 KB를 차지할 수 있습니다. 그 밖의 정보(EXIF, 위치, 색 프로필, HDR)는 바이트 단위로 그대로 유지됩니다. '메타데이터 제거'에는 이 기능이 이미 포함되어 있습니다.
 settings-discard-hdr = SDR로 압축(HDR 버리기)
 settings-discard-hdr-hint = Ultra HDR JPEG와 Apple HEIC 사본에서 지원되는 게인 맵을 제거합니다. HDR 모션 포토는 건너뜁니다.
-settings-unsigned-copies-hint = 일부 카메라는 C2PA 콘텐츠 자격 증명으로 사진에 서명합니다. 다시 압축하면 이 서명이 무효가 되므로 이러한 사진은 기본적으로 건너뜁니다. 켜면 사본은 자격 증명 없이 저장되며 원본은 그대로 유지됩니다.
+settings-unsigned-copies-hint = 일부 카메라와 편집 도구 또는 AI 도구는 C2PA 콘텐츠 자격 증명으로 파일에 서명합니다. 이미지를 다시 쓰면 이 서명이 무효가 되므로 이러한 파일은 기본적으로 건너뜁니다. 켜면 사본은 자격 증명 없이 저장되며 원본은 그대로 유지됩니다.
 
 ## Explorer integration
 

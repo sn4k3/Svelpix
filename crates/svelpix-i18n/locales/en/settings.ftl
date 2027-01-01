@@ -40,9 +40,9 @@ theme-light = Light
 theme-dark = Dark
 settings-output = Output folder
 settings-recursive = Include subfolders when adding folders
-settings-unsigned-copies = Omit camera C2PA credentials from optimized copies
-settings-unsigned-in-place = Omit camera C2PA credentials when replacing originals
-settings-unsigned-in-place-hint = The camera signature is removed from the original file. Only a backup keeps the signed photo.
+settings-unsigned-copies = Omit C2PA Content Credentials from optimized copies
+settings-unsigned-in-place = Omit C2PA Content Credentials when replacing originals
+settings-unsigned-in-place-hint = The signature is removed from the original file. Only a backup keeps the signed file.
 settings-backup-retention-days = Backup retention in days (0 keeps backups forever)
 
 settings-section-accessibility = Accessibility
@@ -134,7 +134,7 @@ settings-strip-debug-data = Remove camera debug data
 settings-strip-debug-data-hint = Removes data that phone cameras store only for the manufacturer's debugging, such as Qualcomm debug records, which can add hundreds of KB to every photo. Everything else (EXIF, location, colour profile, HDR) is kept byte for byte. Remove metadata already includes this.
 settings-discard-hdr = Compress as SDR (discard HDR)
 settings-discard-hdr-hint = Drop supported gain maps from Ultra HDR JPEG and Apple HEIC copies. HDR Motion Photos are skipped.
-settings-unsigned-copies-hint = Some cameras sign photos with C2PA Content Credentials. Any recompression breaks that signature, so these photos are skipped by default. When on, copies are written without the credential; the original keeps it unchanged.
+settings-unsigned-copies-hint = Some cameras and editing or AI tools sign files with C2PA Content Credentials. Rewriting the image breaks that signature, so these files are skipped by default. When on, copies are written without the credential; the original keeps it unchanged.
 
 ## Explorer integration
 

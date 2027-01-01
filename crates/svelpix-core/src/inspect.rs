@@ -637,7 +637,7 @@ fn decide(
     if !policy.unsigned_copies && ultra_hdr.is_some_and(|u| u.credential.is_some()) {
         return Some((
             R::ContentCredentials,
-            "recompression invalidates the camera C2PA credential".into(),
+            "recompression invalidates the C2PA Content Credential".into(),
         ));
     }
     // Last, so that only a file that passes every other rule reports it.

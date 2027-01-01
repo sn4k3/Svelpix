@@ -373,7 +373,7 @@ pub struct BatchRequest {
     /// Exclusion patterns and size limits applied during discovery.
     /// Excluded files are not reported.
     pub filter: DiscoveryFilter,
-    /// Also omit a recognized camera C2PA manifest when replacing originals
+    /// Also omit a C2PA Content Credential when replacing originals
     /// (explicit opt-in). Without it, `policy.unsigned_copies` only applies
     /// to separate copies and signed originals are skipped in place.
     pub unsigned_in_place: bool,
@@ -390,7 +390,7 @@ impl BatchRequest {
     }
 }
 
-/// The policy one file runs with: omitting camera credentials needs
+/// The policy one file runs with: omitting Content Credentials needs
 /// `policy.unsigned_copies`, and in place also `unsigned_in_place`.
 fn file_policy(req: &BatchRequest) -> OptimizationPolicy {
     let mut policy = req.policy;
@@ -1589,7 +1589,7 @@ mod copy_name_tests {
 mod credential_policy_tests {
     use super::*;
 
-    /// Omitting camera credentials from a replaced original takes both
+    /// Omitting Content Credentials from a replaced original takes both
     /// opt-ins; copies only need the policy flag.
     #[test]
     fn in_place_omission_needs_its_own_opt_in() {

@@ -40,9 +40,9 @@ theme-light = Licht
 theme-dark = Donker
 settings-output = Uitvoermap
 settings-recursive = Submappen opnemen bij het toevoegen van mappen
-settings-unsigned-copies = C2PA-gegevens van de camera weglaten uit geoptimaliseerde kopieën
-settings-unsigned-in-place = C2PA-gegevens van de camera weglaten bij het vervangen van originelen
-settings-unsigned-in-place-hint = De camerahandtekening wordt uit het originele bestand verwijderd. Alleen een back-up bewaart de ondertekende foto.
+settings-unsigned-copies = C2PA-inhoudsreferenties weglaten uit geoptimaliseerde kopieën
+settings-unsigned-in-place = C2PA-inhoudsreferenties weglaten bij het vervangen van originelen
+settings-unsigned-in-place-hint = De handtekening wordt uit het originele bestand verwijderd. Alleen een back-up bewaart het ondertekende bestand.
 settings-backup-retention-days = Vervangingsback-ups bewaren (dagen; 0 voor altijd)
 
 settings-section-accessibility = Toegankelijkheid
@@ -134,7 +134,7 @@ settings-strip-debug-data = Camera-debuggegevens verwijderen
 settings-strip-debug-data-hint = Verwijdert gegevens die telefooncamera’s alleen voor foutopsporing door de fabrikant opslaan, zoals Qualcomm-debugrecords, die honderden KB aan elke foto kunnen toevoegen. Al het andere (EXIF, locatie, kleurprofiel, HDR) blijft byte voor byte behouden. Metadata verwijderen omvat dit al.
 settings-discard-hdr = Comprimeren als SDR (HDR verwijderen)
 settings-discard-hdr-hint = Verwijdert ondersteunde versterkingskaarten uit Ultra HDR JPEG- en Apple HEIC-kopieën. HDR-bewegingsfoto’s worden overgeslagen.
-settings-unsigned-copies-hint = Sommige camera’s ondertekenen foto’s met C2PA-inhoudsreferenties. Elke hercompressie maakt die handtekening ongeldig, dus zulke foto’s worden standaard overgeslagen. Als dit aanstaat, worden kopieën zonder de referentie geschreven; het origineel behoudt die ongewijzigd.
+settings-unsigned-copies-hint = Sommige camera’s en bewerkings- of AI-programma’s ondertekenen bestanden met C2PA-inhoudsreferenties. Het herschrijven van de afbeelding maakt die handtekening ongeldig, dus zulke bestanden worden standaard overgeslagen. Als dit aanstaat, worden kopieën zonder de referentie geschreven; het origineel behoudt die ongewijzigd.
 
 ## Explorer integration
 

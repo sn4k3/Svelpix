@@ -249,7 +249,7 @@ struct OptimizeArgs {
     /// With --replace: keep no backups of the originals.
     #[arg(long, requires = "replace")]
     no_backup: bool,
-    /// With --replace: omit supported camera C2PA credentials from the
+    /// With --replace: omit supported C2PA Content Credentials from the
     /// replaced originals. The signature cannot be restored except from a backup.
     #[arg(long, requires = "replace")]
     unsigned_in_place: bool,

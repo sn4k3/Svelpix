@@ -40,9 +40,9 @@ theme-light = Claro
 theme-dark = Escuro
 settings-output = Pasta de saída
 settings-recursive = Incluir subpastas ao adicionar pastas
-settings-unsigned-copies = Omitir credenciais C2PA da câmara nas cópias otimizadas
-settings-unsigned-in-place = Omitir credenciais C2PA da câmara ao substituir os originais
-settings-unsigned-in-place-hint = A assinatura da câmara é removida do ficheiro original. Só uma cópia de segurança mantém a fotografia assinada.
+settings-unsigned-copies = Omitir credenciais de conteúdo C2PA nas cópias otimizadas
+settings-unsigned-in-place = Omitir credenciais de conteúdo C2PA ao substituir os originais
+settings-unsigned-in-place-hint = A assinatura é removida do ficheiro original. Só uma cópia de segurança mantém o ficheiro assinado.
 settings-backup-retention-days = Manter cópias de segurança de substituições durante (dias; 0 mantém para sempre)
 
 settings-section-accessibility = Acessibilidade
@@ -134,7 +134,7 @@ settings-strip-debug-data = Remover dados de depuração da câmara
 settings-strip-debug-data-hint = Remove dados que as câmaras dos telemóveis guardam apenas para depuração do fabricante, como os registos de depuração da Qualcomm, que podem acrescentar centenas de KB a cada fotografia. Tudo o resto (EXIF, localização, perfil de cor, HDR) é mantido byte a byte. A opção Remover metadados já inclui esta.
 settings-discard-hdr = Comprimir em SDR (descartar HDR)
 settings-discard-hdr-hint = Remove os mapas de ganho suportados das cópias Ultra HDR JPEG e Apple HEIC. As fotografias em movimento HDR são ignoradas.
-settings-unsigned-copies-hint = Algumas câmaras assinam as fotografias com credenciais de conteúdo C2PA. Qualquer recompressão invalida essa assinatura, por isso estas fotografias são ignoradas por omissão. Se ativar, as cópias são gravadas sem a credencial; o original mantém-na intacta.
+settings-unsigned-copies-hint = Algumas câmaras e ferramentas de edição ou de IA assinam ficheiros com credenciais de conteúdo C2PA. Reescrever a imagem invalida essa assinatura, por isso estes ficheiros são ignorados por omissão. Se ativar, as cópias são gravadas sem a credencial; o original mantém-na intacta.
 
 ## Explorer integration
 

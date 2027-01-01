@@ -456,13 +456,13 @@ pub struct OptimizationPolicy {
     pub formats: FormatSet,
     #[serde(default, skip_serializing_if = "CodecOptions::is_default")]
     pub codecs: CodecOptions,
-    /// Omit a recognized camera C2PA manifest from the output. Batches apply it
-    /// to copies, and to replaced originals only with a separate opt-in.
+    /// Omit a C2PA Content Credential (signature) from the output. Batches apply
+    /// it to copies, and to replaced originals only with a separate opt-in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsigned_copies: bool,
     /// Remove metadata from the output: only the ICC profile, the EXIF
     /// orientation and what an HDR gain map or Motion Photo needs to stay
-    /// valid are kept. A recognized camera C2PA manifest still needs
+    /// valid are kept. A C2PA Content Credential still needs
     /// `unsigned_copies`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub strip_metadata: bool,

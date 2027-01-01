@@ -40,9 +40,9 @@ theme-light = Hell
 theme-dark = Dunkel
 settings-output = Zielordner
 settings-recursive = Beim Hinzufügen Unterordner einbeziehen
-settings-unsigned-copies = C2PA-Kameranachweise in optimierten Kopien weglassen
-settings-unsigned-in-place = C2PA-Kameranachweise beim Ersetzen der Originale weglassen
-settings-unsigned-in-place-hint = Die Kamerasignatur wird aus der Originaldatei entfernt. Nur eine Sicherung behält das signierte Foto.
+settings-unsigned-copies = C2PA-Inhaltsnachweise in optimierten Kopien weglassen
+settings-unsigned-in-place = C2PA-Inhaltsnachweise beim Ersetzen der Originale weglassen
+settings-unsigned-in-place-hint = Die Signatur wird aus der Originaldatei entfernt. Nur eine Sicherung behält die signierte Datei.
 settings-backup-retention-days = Ersatzsicherungen aufbewahren (Tage; 0 für immer)
 
 settings-section-accessibility = Barrierefreiheit
@@ -134,7 +134,7 @@ settings-strip-debug-data = Kamera-Debugdaten entfernen
 settings-strip-debug-data-hint = Entfernt Daten, die Smartphone-Kameras nur für die Fehlersuche des Herstellers speichern, etwa Qualcomm-Debugdaten, die jedes Foto um Hunderte KB vergrößern können. Alles andere (EXIF, Standort, Farbprofil, HDR) bleibt Byte für Byte erhalten. „Metadaten entfernen“ schließt dies bereits ein.
 settings-discard-hdr = Als SDR komprimieren (HDR verwerfen)
 settings-discard-hdr-hint = Entfernt unterstützte Gain-Maps aus Ultra-HDR-JPEG- und Apple-HEIC-Kopien. HDR-Bewegungsfotos werden übersprungen.
-settings-unsigned-copies-hint = Manche Kameras signieren Fotos mit C2PA-Inhaltsnachweisen. Jede Neukomprimierung macht diese Signatur ungültig, daher werden solche Fotos standardmäßig übersprungen. Wenn aktiviert, werden Kopien ohne den Nachweis geschrieben; das Original behält ihn unverändert.
+settings-unsigned-copies-hint = Manche Kameras sowie Bearbeitungs- oder KI-Werkzeuge signieren Dateien mit C2PA-Inhaltsnachweisen. Das Neuschreiben des Bildes macht diese Signatur ungültig, daher werden solche Dateien standardmäßig übersprungen. Wenn aktiviert, werden Kopien ohne den Nachweis geschrieben; das Original behält ihn unverändert.
 
 ## Explorer integration
 

@@ -40,9 +40,9 @@ theme-light = ライト
 theme-dark = ダーク
 settings-output = 出力フォルダー
 settings-recursive = フォルダー追加時にサブフォルダーを含める
-settings-unsigned-copies = 最適化したコピーからカメラの C2PA 資格情報を除く
-settings-unsigned-in-place = オリジナルを置き換えるときにカメラの C2PA 資格情報を除く
-settings-unsigned-in-place-hint = カメラの署名はオリジナルのファイルから削除されます。署名付きの写真はバックアップにのみ残ります。
+settings-unsigned-copies = 最適化したコピーから C2PA コンテンツ認証情報を除く
+settings-unsigned-in-place = オリジナルを置き換えるときに C2PA コンテンツ認証情報を除く
+settings-unsigned-in-place-hint = 署名はオリジナルのファイルから削除されます。署名付きのファイルはバックアップにのみ残ります。
 settings-backup-retention-days = 置換バックアップの保持日数（0 は無期限）
 
 settings-section-accessibility = アクセシビリティ
@@ -134,7 +134,7 @@ settings-strip-debug-data = カメラのデバッグデータを削除
 settings-strip-debug-data-hint = スマートフォンのカメラがメーカーのデバッグ用にのみ保存するデータ（Qualcomm のデバッグ記録など）を削除します。写真 1 枚あたり数百 KB になることがあります。それ以外（EXIF、位置情報、カラープロファイル、HDR）はバイト単位でそのまま保持されます。「メタデータを削除」にはこの処理も含まれます。
 settings-discard-hdr = SDR で圧縮（HDR を破棄）
 settings-discard-hdr-hint = Ultra HDR JPEG と Apple HEIC のコピーから対応するゲインマップを削除します。HDR モーションフォトはスキップします。
-settings-unsigned-copies-hint = 一部のカメラは写真に C2PA コンテンツ認証情報で署名します。再圧縮するとこの署名は無効になるため、こうした写真は既定でスキップされます。オンにすると、コピーは認証情報なしで書き出され、元の写真はそのまま保持されます。
+settings-unsigned-copies-hint = 一部のカメラや編集ツール、AI ツールは、ファイルに C2PA コンテンツ認証情報で署名します。画像を書き直すとこの署名は無効になるため、こうしたファイルは既定でスキップされます。オンにすると、コピーは認証情報なしで書き出され、元のファイルはそのまま保持されます。
 
 ## Explorer integration
 

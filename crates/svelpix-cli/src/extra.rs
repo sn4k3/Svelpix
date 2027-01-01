@@ -36,7 +36,7 @@ pub struct ValidateArgs {
     /// Profile whose thresholds apply.
     #[arg(long, default_value = "balanced")]
     pub profile: String,
-    /// Accept a candidate without the camera's C2PA credentials.
+    /// Accept a candidate without the original's C2PA Content Credential.
     #[arg(long)]
     pub unsigned_copies: bool,
     /// Print versioned JSON.

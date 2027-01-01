@@ -40,9 +40,9 @@ theme-light = Chiaro
 theme-dark = Scuro
 settings-output = Cartella di destinazione
 settings-recursive = Includi sottocartelle quando aggiungi cartelle
-settings-unsigned-copies = Ometti le credenziali C2PA della fotocamera nelle copie ottimizzate
-settings-unsigned-in-place = Ometti le credenziali C2PA della fotocamera quando sostituisci gli originali
-settings-unsigned-in-place-hint = La firma della fotocamera viene rimossa dal file originale. Solo un backup conserva la foto firmata.
+settings-unsigned-copies = Ometti le credenziali di contenuto C2PA nelle copie ottimizzate
+settings-unsigned-in-place = Ometti le credenziali di contenuto C2PA quando sostituisci gli originali
+settings-unsigned-in-place-hint = La firma viene rimossa dal file originale. Solo un backup conserva il file firmato.
 settings-backup-retention-days = Conserva i backup delle sostituzioni per (giorni; 0 per sempre)
 
 settings-section-accessibility = Accessibilità
@@ -134,7 +134,7 @@ settings-strip-debug-data = Rimuovi dati di debug della fotocamera
 settings-strip-debug-data-hint = Rimuove i dati che le fotocamere degli smartphone salvano solo per il debug del produttore, come i record di debug Qualcomm, che possono aggiungere centinaia di KB a ogni foto. Tutto il resto (EXIF, posizione, profilo colore, HDR) viene mantenuto byte per byte. Rimuovi metadati include già questa opzione.
 settings-discard-hdr = Comprimi in SDR (scarta HDR)
 settings-discard-hdr-hint = Rimuove le mappe di guadagno supportate dalle copie Ultra HDR JPEG e Apple HEIC. Le foto in movimento HDR vengono ignorate.
-settings-unsigned-copies-hint = Alcune fotocamere firmano le foto con credenziali di contenuto C2PA. Qualsiasi ricompressione invalida la firma, quindi queste foto vengono saltate per impostazione predefinita. Se attivato, le copie vengono scritte senza la credenziale; l’originale la conserva intatta.
+settings-unsigned-copies-hint = Alcune fotocamere e strumenti di fotoritocco o di IA firmano i file con credenziali di contenuto C2PA. Riscrivere l’immagine invalida la firma, quindi questi file vengono saltati per impostazione predefinita. Se attivato, le copie vengono scritte senza la credenziale; l’originale la conserva intatta.
 
 ## Explorer integration
 

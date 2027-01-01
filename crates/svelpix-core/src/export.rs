@@ -427,7 +427,7 @@ pub struct ExportOptions {
     pub rules: ResizeRules,
     /// Batches optimize the file as usual instead when the rules leave the
     /// geometry unchanged or the export is skipped (HDR gain map, motion
-    /// photo, camera credentials, data after the image). The result's
+    /// photo, Content Credential, data after the image). The result's
     /// `detail` then starts with `not resized:`.
     #[serde(default)]
     pub optimize_fallback: bool,
@@ -442,7 +442,7 @@ pub struct ExportOptions {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub background: Option<[u8; 3]>,
     /// Conversion only, opt-in: remove unrecognized JPEG APP segments
-    /// (private camera data, a camera credential another tool invalidated)
+    /// (private camera data, a Content Credential another tool invalidated)
     /// and unrecognized GIF application extensions, WebP chunks and JPEG XL
     /// boxes instead of skipping the file. The rest is inspected with every usual rule; data after the
     /// image still skips.

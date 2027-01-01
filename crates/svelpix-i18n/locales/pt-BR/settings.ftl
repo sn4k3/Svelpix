@@ -40,9 +40,9 @@ theme-light = Claro
 theme-dark = Escuro
 settings-output = Pasta de saída
 settings-recursive = Incluir subpastas ao adicionar pastas
-settings-unsigned-copies = Omitir credenciais C2PA da câmera nas cópias otimizadas
-settings-unsigned-in-place = Omitir credenciais C2PA da câmera ao substituir os originais
-settings-unsigned-in-place-hint = A assinatura da câmera é removida do arquivo original. Só um backup mantém a foto assinada.
+settings-unsigned-copies = Omitir credenciais de conteúdo C2PA nas cópias otimizadas
+settings-unsigned-in-place = Omitir credenciais de conteúdo C2PA ao substituir os originais
+settings-unsigned-in-place-hint = A assinatura é removida do arquivo original. Só um backup mantém o arquivo assinado.
 settings-backup-retention-days = Manter backups de substituições por (dias; 0 mantém para sempre)
 
 settings-section-accessibility = Acessibilidade
@@ -134,7 +134,7 @@ settings-strip-debug-data = Remover dados de depuração da câmera
 settings-strip-debug-data-hint = Remove dados que as câmeras de celular guardam só para depuração do fabricante, como os registros de depuração da Qualcomm, que podem acrescentar centenas de KB a cada foto. Todo o resto (EXIF, localização, perfil de cor, HDR) é mantido byte a byte. A opção Remover metadados já inclui esta.
 settings-discard-hdr = Comprimir em SDR (descartar HDR)
 settings-discard-hdr-hint = Remove os mapas de ganho compatíveis das cópias Ultra HDR JPEG e Apple HEIC. Fotos em movimento HDR são ignoradas.
-settings-unsigned-copies-hint = Algumas câmeras assinam as fotos com credenciais de conteúdo C2PA. Qualquer recompressão invalida essa assinatura, por isso essas fotos são ignoradas por padrão. Se ativado, as cópias são gravadas sem a credencial; o original a mantém intacta.
+settings-unsigned-copies-hint = Algumas câmeras e ferramentas de edição ou de IA assinam arquivos com credenciais de conteúdo C2PA. Reescrever a imagem invalida essa assinatura, por isso esses arquivos são ignorados por padrão. Se ativado, as cópias são gravadas sem a credencial; o original a mantém intacta.
 
 ## Explorer integration
 

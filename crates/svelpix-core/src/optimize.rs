@@ -779,7 +779,7 @@ pub(crate) fn note_preparation(validation: &mut ValidationReport, p: &prepare::P
         validation.checks.push(check(
             "content_credentials_omitted",
             CheckStatus::Passed,
-            Some("camera C2PA manifest removed with the metadata".into()),
+            Some("C2PA Content Credential removed with the metadata".into()),
         ));
     }
 }

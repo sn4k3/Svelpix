@@ -40,9 +40,9 @@ theme-light = Claro
 theme-dark = Oscuro
 settings-output = Carpeta de destino
 settings-recursive = Incluir subcarpetas al añadir carpetas
-settings-unsigned-copies = Omitir credenciales C2PA de la cámara en las copias optimizadas
-settings-unsigned-in-place = Omitir credenciales C2PA de la cámara al reemplazar los originales
-settings-unsigned-in-place-hint = La firma de la cámara se elimina del archivo original. Solo una copia de seguridad conserva la foto firmada.
+settings-unsigned-copies = Omitir credenciales de contenido C2PA en las copias optimizadas
+settings-unsigned-in-place = Omitir credenciales de contenido C2PA al reemplazar los originales
+settings-unsigned-in-place-hint = La firma se elimina del archivo original. Solo una copia de seguridad conserva el archivo firmado.
 settings-backup-retention-days = Conservar copias de reemplazo durante (días; 0 para siempre)
 
 settings-section-accessibility = Accesibilidad
@@ -134,7 +134,7 @@ settings-strip-debug-data = Eliminar datos de depuración de la cámara
 settings-strip-debug-data-hint = Elimina datos que las cámaras de los móviles guardan solo para la depuración del fabricante, como los registros de depuración de Qualcomm, que pueden añadir cientos de KB a cada foto. Todo lo demás (EXIF, ubicación, perfil de color, HDR) se conserva byte a byte. Eliminar metadatos ya incluye esta opción.
 settings-discard-hdr = Comprimir en SDR (descartar HDR)
 settings-discard-hdr-hint = Quita los mapas de ganancia compatibles de las copias Ultra HDR JPEG y Apple HEIC. Se omiten las fotos en movimiento HDR.
-settings-unsigned-copies-hint = Algunas cámaras firman las fotos con credenciales de contenido C2PA. Cualquier recompresión invalida esa firma, por lo que estas fotos se omiten de forma predeterminada. Si lo activas, las copias se guardan sin la credencial; el original la conserva intacta.
+settings-unsigned-copies-hint = Algunas cámaras y herramientas de edición o de IA firman archivos con credenciales de contenido C2PA. Reescribir la imagen invalida esa firma, por lo que estos archivos se omiten de forma predeterminada. Si lo activas, las copias se guardan sin la credencial; el original la conserva intacta.
 
 ## Explorer integration
 

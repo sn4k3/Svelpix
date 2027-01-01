@@ -580,7 +580,7 @@ pub struct Settings {
     pub auto_optimize: bool,
     /// Desktop opt-in for separate copies only. Never applies to replacement.
     pub unsigned_copies: bool,
-    /// Desktop opt-in to omit camera C2PA credentials when replacing
+    /// Desktop opt-in to omit C2PA Content Credentials when replacing
     /// originals. Separate from `unsigned_copies`, so switching to replacement
     /// never inherits it.
     pub unsigned_in_place: bool,

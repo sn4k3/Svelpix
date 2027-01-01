@@ -584,7 +584,7 @@ smallest of the limits. Photos are never enlarged. A resized copy is encoded
 at the lowest quality that keeps the active profile's SSIMULACRA2 score
 against the resized image (95 for Lossless). Photos the rules leave
 untouched are optimized as usual. Photos that cannot be resized safely
-(HDR gain map, motion photo, camera credentials, data after the image) are
+(HDR gain map, motion photo, Content Credential, data after the image) are
 also optimized at their original size; the queue marks them **Not resized**
 and the tooltip gives the reason. Resized copies show their new size.
 

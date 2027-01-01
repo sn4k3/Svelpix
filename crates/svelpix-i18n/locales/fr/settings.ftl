@@ -40,9 +40,9 @@ theme-light = Clair
 theme-dark = Sombre
 settings-output = Dossier de sortie
 settings-recursive = Inclure les sous-dossiers lors de l’ajout
-settings-unsigned-copies = Retirer les certificats C2PA de l’appareil des copies optimisées
-settings-unsigned-in-place = Retirer les certificats C2PA de l’appareil lors du remplacement des originaux
-settings-unsigned-in-place-hint = La signature de l’appareil est retirée du fichier original. Seule une sauvegarde conserve la photo signée.
+settings-unsigned-copies = Retirer les Content Credentials C2PA des copies optimisées
+settings-unsigned-in-place = Retirer les Content Credentials C2PA lors du remplacement des originaux
+settings-unsigned-in-place-hint = La signature est retirée du fichier original. Seule une sauvegarde conserve le fichier signé.
 settings-backup-retention-days = Conserver les sauvegardes de remplacement (jours ; 0 pour toujours)
 
 settings-section-accessibility = Accessibilité
@@ -134,7 +134,7 @@ settings-strip-debug-data = Supprimer les données de débogage de l’appareil
 settings-strip-debug-data-hint = Supprime les données que les appareils photo des téléphones enregistrent uniquement pour le débogage du fabricant, comme les enregistrements de débogage Qualcomm, qui peuvent ajouter des centaines de Ko à chaque photo. Tout le reste (EXIF, position, profil colorimétrique, HDR) est conservé octet par octet. Supprimer les métadonnées inclut déjà cette option.
 settings-discard-hdr = Compresser en SDR (supprimer le HDR)
 settings-discard-hdr-hint = Supprime les cartes de gain compatibles des copies Ultra HDR JPEG et Apple HEIC. Les photos animées HDR sont ignorées.
-settings-unsigned-copies-hint = Certains appareils signent les photos avec des Content Credentials C2PA. Toute recompression invalide cette signature : ces photos sont donc ignorées par défaut. Si l’option est activée, les copies sont écrites sans l’identifiant ; l’original le conserve intact.
+settings-unsigned-copies-hint = Certains appareils photo et outils de retouche ou d’IA signent les fichiers avec des Content Credentials C2PA. Réécrire l’image invalide cette signature : ces fichiers sont donc ignorés par défaut. Si l’option est activée, les copies sont écrites sans l’identifiant ; l’original le conserve intact.
 
 ## Explorer integration
 
