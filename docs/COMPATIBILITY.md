@@ -10,6 +10,7 @@ ships yet.
 | Platform | Status | Evidence |
 | --- | --- | --- |
 | Windows 11 x64 (MSVC) | All tests pass; desktop app used manually | CI and local runs, see [TESTING.md](TESTING.md) |
+| Windows 10 22H2 x64 (build 19045) | Install, update from 1.2.0, File Explorer menu and drag and drop checked by hand; HEIC and Start at Windows sign-in not checked; CI does not run Windows 10 | Manual run, 2026-12-31 |
 | Windows 11 ARM64 | Cross-compiled from x64 (ZIP and MSI build and validate); not run on ARM64 hardware | Release workflow |
 | Linux x64 and ARM64 | All tests pass, including the desktop; packages checked under Xvfb | CI on native runners, [TESTING.md](TESTING.md#desktop-packaging-checks) |
 | macOS ARM64 (Apple Silicon) | All tests pass; desktop app not checked by hand | CI |
@@ -200,10 +201,12 @@ their colour type or depth, because Windows expects 32-bit ones. A 256×256
 32-bit bitmap becomes PNG when its mask agrees with its transparency, the
 masked pixels are black and the result is smaller. Smaller bitmaps stay byte for byte. Up to 256 pictures,
 32 MiB and 8 million pixels in total, PNG pictures up to 1024 pixels a side.
-Two slips that Pillow makes when it writes bitmap entries are accepted, and the
-entry is kept byte for byte: a 32-bit bitmap with no mask whose alpha channel
-is in use, and a 1, 4, 8 or 24-bit bitmap followed by a longer mask than it
-needs, all zeros.
+Three deviations are accepted, and the entry is kept byte for byte. Pillow
+writes two: a 32-bit bitmap with no mask whose alpha channel is in use, and a
+1, 4, 8 or 24-bit bitmap followed by a longer mask than it needs, all zeros.
+The third is in the icons of VS Code, Electron and Firefox: a 32-bit bitmap
+with its alpha channel in use, followed by one zero byte per pixel instead of
+the one-bit mask, with an image size that counts those bytes.
 
 Skipped: cursors, overlapping or trailing data, other bitmaps with a missing,
 short or oversized mask (Pillow writes a short one when the largest size it

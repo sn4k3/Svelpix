@@ -24,8 +24,9 @@ pub const STORAGE_KEY: &str = "svelpix";
 /// Argument before the request file when Explorer starts the desktop app.
 pub const REQUEST_ARG: &str = "--explorer";
 pub const MENU_VERSION: u32 = 1;
-const MENU_FILE: &str = "menu.json";
-const REQUEST_PREFIX: &str = "request-";
+/// Names of the files in [`folder`], for the uninstall step that removes them.
+pub const MENU_FILE: &str = "menu.json";
+pub const REQUEST_PREFIX: &str = "request-";
 /// A menu file larger than this is not ours.
 const MAX_MENU_BYTES: u64 = 1024 * 1024;
 

@@ -213,6 +213,84 @@ fn a_32_bit_entry_without_an_and_mask_is_read_from_its_alpha_and_kept_exactly() 
     }
 }
 
+/// The structure of the VS Code, Electron and Firefox icons: the AND mask of a
+/// 32-bit entry has one zero byte per pixel, and the image size counts it.
+fn byte_masked_dib(edge: u32) -> Vec<u8> {
+    let mut entry = dib(edge);
+    let xor = (edge * edge * 4) as usize;
+    let pixels = (edge * edge) as usize;
+    entry.truncate(40 + xor);
+    entry.resize(40 + xor + pixels, 0);
+    entry[20..24].copy_from_slice(&((xor + pixels) as u32).to_le_bytes());
+    entry
+}
+
+#[test]
+fn a_mask_of_one_zero_byte_per_pixel_is_accepted_and_keeps_every_pixel() {
+    let edges = [16, 32, 48, 128];
+    let mut entries: Vec<_> = edges
+        .iter()
+        .map(|&edge| (edge as u16, byte_masked_dib(edge)))
+        .collect();
+    entries.push((256, uncompressed_png(256)));
+    let source = packed(&entries);
+    let icon = Icon::parse(&source).expect("byte-masked icon");
+    for (entry, edge) in icon.entries().iter().zip(edges) {
+        let plain = packed(&[(edge as u16, dib(edge))]);
+        let plain = Icon::parse(&plain).expect("plain icon").largest().picture;
+        assert_eq!(
+            entry.picture.samples(BUDGET).expect("pixels"),
+            plain.samples(BUDGET).expect("plain pixels")
+        );
+    }
+
+    let policy = OptimizationPolicy::default();
+    let OptimizeOutcome::Optimized(copy) =
+        optimize(&source, &policy, &AtomicBool::new(false)).outcome
+    else {
+        panic!("the PNG entry should shrink");
+    };
+    let output = Icon::parse(&copy.bytes).expect("parse output icon");
+    for (entry, (_, bytes)) in output.entries().iter().zip(&entries[..edges.len()]) {
+        assert_eq!(entry.data, bytes, "the bitmap is copied untouched");
+    }
+    assert!(validate(&source, &copy.bytes, &policy).passed);
+}
+
+#[test]
+fn a_byte_mask_is_refused_unless_it_matches_exactly() {
+    let edge = 16;
+    let whole = byte_masked_dib(edge);
+    let mask = whole.len() - (edge * edge) as usize;
+    let refused = |entry: Vec<u8>, what: &str| {
+        assert!(Icon::parse(&packed(&[(16, entry)])).is_err(), "{what}");
+    };
+    for offset in [0, 63, 64, 255] {
+        let mut set = whole.clone();
+        set[mask + offset] = 1;
+        refused(set, "a nonzero mask byte");
+    }
+    for declared in [1024 + 255, 1024 + 257, 1024 + 512] {
+        let mut wrong = whole.clone();
+        wrong[20..24].copy_from_slice(&u32::to_le_bytes(declared));
+        refused(wrong, "another image size");
+    }
+    let mut unstated = whole.clone();
+    unstated[20..24].fill(0);
+    refused(unstated, "no image size");
+    for len in [whole.len() - 1, whole.len() + 1] {
+        let mut resized = whole.clone();
+        resized.resize(len, 0);
+        refused(resized, "another mask length");
+    }
+    // Without alpha the mask decides what shows.
+    let mut opaque = whole.clone();
+    for pixel in opaque[40..mask].as_chunks_mut::<4>().0 {
+        pixel[3] = 0;
+    }
+    refused(opaque, "an unused alpha channel");
+}
+
 /// Pillow sizes the AND mask of lower depths after the largest size listed.
 #[test]
 fn a_longer_and_mask_is_accepted_only_when_it_is_all_zeros() {

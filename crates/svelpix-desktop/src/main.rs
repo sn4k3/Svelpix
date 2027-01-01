@@ -12,6 +12,8 @@ mod gpu_fallback;
 mod inspector;
 mod instance;
 mod job;
+#[cfg(windows)]
+mod local_files;
 mod logging;
 mod logon_startup;
 mod model;
@@ -34,10 +36,14 @@ use svelpix_runtime::{Settings, SettingsStore};
 
 fn main() -> std::io::Result<()> {
     logging::init();
-    // The uninstaller's request: no window, and no running instance involved.
+    // The uninstaller's requests: no window, and no running instance involved.
     #[cfg(windows)]
     if std::env::args_os().skip(1).eq([logon_startup::REMOVE_ARG]) {
         return logon_startup::remove_own();
+    }
+    #[cfg(windows)]
+    if std::env::args_os().skip(1).eq([local_files::REMOVE_ARG]) {
+        return local_files::remove();
     }
     // Before anything else (single instance lock, windows): may replace
     // the process.

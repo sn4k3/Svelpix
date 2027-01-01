@@ -355,6 +355,76 @@ fn watched_format_exclusions_use_content_and_leave_originals_and_history_alone()
     assert_eq!(allowed[0].format, Jpeg);
 }
 
+/// The update must not start replacing files of formats 1.2.0 did not have,
+/// also when they are already waiting in the folder at the first start.
+#[test]
+fn a_replacing_folder_from_1_2_0_leaves_drawings_and_icons_alone() {
+    use svelpix_runtime::watch::{WatchOutput, WatchSession};
+
+    let dir = tempfile::tempdir().expect("tmp");
+    let root = svelpix_runtime::paths::resolve(dir.path()).expect("root");
+    let drawing = b"<svg xmlns='http://www.w3.org/2000/svg' width='16' height='16'>\n  \
+                    <!-- editor -->\n  <rect width='8.000000' height='8.000000'/>\n</svg>\n";
+    let pixels = synthetic::photo_like(16, 16);
+    let bitmap = svelpix_codecs::lossless::ico::encode_dib(&svelpix_codecs::resize::Samples {
+        width: 16,
+        height: 16,
+        channels: 4,
+        alpha: true,
+        data: pixels
+            .pixels
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|&[r, g, b]| [r, g, b, 255].map(|v| u16::from(v) * 257))
+            .collect(),
+    })
+    .expect("bitmap");
+    let icon = svelpix_codecs::lossless::ico::pack(&[([16, 16, 0, 0, 1, 0, 32, 0], bitmap.into())])
+        .expect("icon");
+    let files: [(&str, &[u8]); 3] = [
+        ("drawing.svg", drawing),
+        ("app.ico", &icon),
+        ("photo.jpg", &jpeg(100)),
+    ];
+    for (name, data) in files {
+        std::fs::write(root.join(name), data).expect("waiting file");
+    }
+
+    let (settings, warning) = svelpix_runtime::settings::parse(&format!(
+        "schema_version = 2\n[[watched_folders]]\npath = '{}'\nreplace_originals = true\n\
+         initial_scan = true\nbackup_mode = 'none'\n",
+        root.display()
+    ));
+    assert!(warning.is_none(), "{warning:?}");
+    let in_place = Arc::new(svelpix_runtime::InPlace {
+        journal: svelpix_runtime::Journal::open(&root.join("journal.sqlite3")).expect("journal"),
+        backup_dir: None,
+    });
+    let mut req = settings
+        .watched_request(&settings.watched_folders[0], WatchOutput::Replace)
+        .expect("request");
+    req.in_place = Some(Arc::clone(&in_place));
+    for (name, _) in files {
+        req.files.push(svelpix_runtime::DiscoveredFile {
+            path: root.join(name),
+            relative: name.into(),
+        });
+    }
+    let results = WatchSession::replacing(None, &in_place.journal, false, &root)
+        .expect("watch session")
+        .ignoring_disabled_formats()
+        .run(req, &BatchControl::default(), &|_| {});
+
+    assert_eq!(results.len(), 1, "{results:?}");
+    assert_eq!(results[0].status, FileStatus::Optimized, "{results:?}");
+    assert_eq!(
+        std::fs::read(root.join("drawing.svg")).expect("svg"),
+        drawing
+    );
+    assert_eq!(std::fs::read(root.join("app.ico")).expect("ico"), icon);
+}
+
 /// Each result arrives as a changed file: taking it again would lose quality
 /// every time, so this must hold without a history or a comment in the file.
 #[test]

@@ -30,8 +30,15 @@
          turn the option off. It runs before the program file is removed. -->
     <CustomAction Id="RemoveSignInStartup" FileRef="DesktopExe" ExeCommand="--remove-sign-in-startup"
                   Execute="deferred" Impersonate="yes" Return="ignore" />
+    <!-- The lock, menu and Explorer DLL files the app creates in
+         %LOCALAPPDATA%\<slug>, which the installer does not know about. The
+         app removes them by name. Not during an upgrade. -->
+    <CustomAction Id="RemoveLocalFiles" FileRef="DesktopExe" ExeCommand="--remove-local-files"
+                  Execute="deferred" Impersonate="yes" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="RemoveSignInStartup" Before="RemoveFiles"
+              Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+      <Custom Action="RemoveLocalFiles" After="RemoveSignInStartup"
               Condition="REMOVE=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
 

@@ -9,18 +9,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Optimizing macOS icons.** The app, command line, MCP server, watched folders
-  and Explorer menu now take `.icns` files. The PNG pictures inside are
+- **macOS icons (ICNS).** **Convert** and `export --format icns` create `.icns`
+  files from a picture or an SVG, with the sizes 16 to 1024 pixels and the
+  entries for Retina screens. An SVG with no size set is drawn at 1024 pixels
+  for its icon. The app, command line, MCP server, watched folders and Explorer
+  menu also optimize existing `.icns` files: the PNG pictures inside are
   recompressed without changing a pixel; JPEG 2000 and older pictures, names and
   variants are copied byte for byte, and a table of contents is updated to
   match. An icon with a location in a part that is only copied is skipped when
   **Remove location** is on. Replacing the icon inside a signed `.app` bundle
   breaks the app's signature, so optimize icons before the app is signed. `.icns`
   files cannot be converted or resized.
-- **macOS icons.** **Convert** and `export --format icns` create `.icns` files
-  from a picture or an SVG, with the sizes 16 to 1024 pixels and the entries for
-  Retina screens. An SVG with no size set is drawn at 1024 pixels for its icon.
-  Existing `.icns` files can be optimized too.
 - **Watched folder formats.** Choose which image formats each folder processes.
   Files of an unticked format are left alone and stay out of history. Settings
   can still turn a format off across the app; watched folders no longer list
@@ -37,7 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   requires.
 - **ICO.** Lossless optimization that keeps every size, and **Convert** and
   `export --format ico` to create Windows icons. An SVG with no size set is
-  drawn at 256 pixels for its icon, so it gets every size.
+  drawn at 256 pixels for its icon, so it gets every size. Icons whose
+  transparency mask takes one byte per pixel, as those of VS Code, Electron and
+  Firefox do, are read too.
 - **TGA, QOI and Netpbm** (PBM, PGM, PPM, PAM) as sources for Convert. The
   optimization queue skips them, and their comments are not copied.
 - **Multi-page TIFF** optimization that keeps every page. Converting and
@@ -67,12 +68,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- **Folders, watched folders and the Explorer menu now include SVG, ICO, TGA,
-  QOI and Netpbm files.** A folder batch or a watched folder with Replace
-  originals can now rewrite web assets and icons. Turn a format off in Settings
-  to leave those files alone.
+- **Folders and the Explorer menu now include SVG, ICO, ICNS (Mac icons), TGA,
+  QOI and Netpbm files, and so do watched folders added from now on.** A folder
+  batch or a watched folder with Replace originals can rewrite web assets and
+  icons. Turn a format off in Settings to leave those files alone.
+- **Watched folders you already have keep the formats 1.2.0 processed.** SVG,
+  ICO, ICNS, TGA, QOI and Netpbm start unticked in them; tick them in the
+  folder's settings to add them.
 - Transparent AVIF files and multi-page TIFF files that were skipped before are
-  now optimized.
+  now optimized, also by watched folders you already have.
 - **About** lists the libraries behind the new formats, and a few others it
   left out. The **Components** box is now as tall as the **System** box and
   scrolls inside, with the mouse or the keyboard.
@@ -87,6 +91,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   computer, date and copyright tags of TIFF files.
 - The desktop app no longer draws a thumbnail for a TIFF the engine refuses; it
   used another decoder, without the engine's checks.
+- Uninstalling on Windows also removes the right-click menu component and the
+  small files Svelpix created in its local application data folder. Settings,
+  history and backups are kept, as before.
 - Optimize Ultra HDR JPEGs with an understated main-image size when the HDR data can be verified. Copies can keep HDR with a corrected index or use SDR only.
 - Update the Linux `zbus` and `zvariant` dependencies to address RUSTSEC-2026-0740 and RUSTSEC-2026-0741, and remove the resolved RUSTSEC-2026-0724 audit exception.
 

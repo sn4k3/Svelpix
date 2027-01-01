@@ -230,15 +230,27 @@ impl<'a> Dib<'a> {
         let xor_bytes = row_bytes(width, depth) * height as usize;
         let and_bytes = row_bytes(width, 1) * height as usize;
         let declared = le32(header, 20)? as usize;
-        if declared != 0 && declared != xor_bytes && declared != xor_bytes + and_bytes {
+        let (xor, rest) = planes.split_at_checked(xor_bytes).ok_or(INVALID)?;
+        // Three deviations are accepted because every reader must show the
+        // same pixels. Anything else that does not fit is refused.
+        //
+        // The icons of VS Code, Electron and Firefox hold the AND mask of a
+        // 32-bit entry as one zero byte per pixel instead of one bit, and
+        // count it in the image size.
+        let pixels = (width * height) as usize;
+        let byte_mask = depth == 32
+            && rest.len() == pixels
+            && declared == xor_bytes + pixels
+            && rest.iter().all(|&b| b == 0)
+            && uses_alpha(xor);
+        if !byte_mask && declared != 0 && declared != xor_bytes && declared != xor_bytes + and_bytes
+        {
             return Err(INVALID);
         }
-        let (xor, rest) = planes.split_at_checked(xor_bytes).ok_or(INVALID)?;
-        // Two deviations are accepted because every reader must show the same
-        // pixels; both occur in icons written by Pillow. Anything else that
-        // does not fit is refused.
+        // The other two occur in icons written by Pillow.
         let and = match rest.len() {
             len if len == and_bytes => rest,
+            _ if byte_mask => &rest[..and_bytes],
             // No AND mask on a 32-bit entry whose alpha channel is in use:
             // the alpha decides every pixel.
             0 if depth == 32 && uses_alpha(xor) => rest,

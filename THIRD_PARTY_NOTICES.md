@@ -9,6 +9,9 @@ Status: reviewed for 1.2.0 (2026-12-28) on every shipped target (Windows,
 Linux, macOS). New since 1.1.0 is the desktop tray: `tray-icon` 0.28.0 (MIT or
 Apache-2.0) with `muda` 0.22.3 on Windows and macOS, and `ksni` 0.3.9
 (Unlicense) on Linux, with a few permissively licensed supporting crates.
+The components added since 1.2.0, listed under
+[SVG and other added formats](#svg-and-other-added-formats), were reviewed on
+2026-12-31.
 
 In the current `zbus` 6.x dependency path, `zbus` and `zbus_macros` 6.10.0
 and `zoter` 0.3.0 are all under MIT. This file ships in every package. Review
@@ -337,6 +340,9 @@ Used by the formats added after 1.2.0.
   `roxmltree` 0.21.3 (MIT OR Apache-2.0), `tiny-skia` and `tiny-skia-path`
   0.12.0 (BSD-3-Clause, notice below) and, for text, `fontdb` 0.24.0 (MIT),
   `harfrust` 0.16.2 (MIT) and `skrifa` 0.50.0 (MIT OR Apache-2.0).
+- `resvg` applies SVG filter effects with `filtra`, `filtra_core`,
+  `filtra_kernels` and `filtra_types` 0.1.1 and `fearless_simd` 1.3.0
+  (Apache-2.0 OR MIT).
 - `image` 0.25.10 (MIT OR Apache-2.0) decodes TGA, QOI and Netpbm, with `qoi`
   0.4.1 (MIT or Apache-2.0) for QOI.
 - `gamut-av1` 0.6.0, `gamut-bitstream` 0.3.0, `gamut-color` 4.0.0,

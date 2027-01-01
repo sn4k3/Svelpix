@@ -7,6 +7,10 @@ default; [Convert](#converting-image-formats) writes them in another format.
 See [format capabilities](COMPATIBILITY.md#format-capabilities) for the formats
 and variants it can process. For the command line, see [CLI.md](CLI.md).
 
+On Windows, Svelpix runs on Windows 11 and Windows 10. Windows 10 was tested on
+version 22H2 (x64): installing, updating from 1.2.0, the File Explorer menu and
+drag and drop. HEIC and **Start at Windows sign-in** were not checked there.
+
 ## First run
 
 1. Start `svelpix-desktop`.
@@ -64,8 +68,9 @@ and variants it can process. For the command line, see [CLI.md](CLI.md).
 ### Right-click menu in Windows File Explorer
 
 Select one or more images or folders in File Explorer, right-click the
-selection and open the entry with the app's name. On Windows 11
-it is under **Show more options** (or hold Shift while right-clicking).
+selection and open the entry with the app's name. On Windows 10 it is in that
+menu; on Windows 11 it is under **Show more options** (or hold Shift while
+right-clicking).
 
 - **Optimize › Open in Svelpix** and **Convert › Open in Svelpix** add the
   files to the Optimize or the Convert list. Nothing starts on its own, even with
@@ -112,7 +117,10 @@ A new folder starts with the current Optimize settings. Later changes in
 Optimize do not affect it. Minimum savings, excluded names and the number of
 photos at once are shared with Optimize.
 
-All formats are selected by default, including for folders you already watch.
+A new folder has all formats selected. A folder you watched before version
+1.3.0 keeps the formats it already processed: SVG, ICO, ICNS, TGA, QOI and
+Netpbm are unticked until you tick them. Going back to 1.2.0 drops a folder's
+choice, and updating again starts it from the 1.2.0 formats.
 Use **Select all** or **Clear all** to change the available checkboxes at once.
 Formats turned off in **Settings → Formats** are unavailable in every folder.
 Their folder choices take effect again when you turn them back on in Settings.

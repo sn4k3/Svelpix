@@ -145,12 +145,17 @@ the user `PATH`. The `ExplorerMenu` feature turns the File Explorer menu on
 by default ([0019](adr/0019-explorer-context-menu.md)); the desktop app
 registers it at its next start. Pass `REMOVE=ExplorerMenu` to `msiexec /i` to
 leave it off.
+The package sets no minimum Windows version: it installs on Windows 11 and
+Windows 10, and was tested on Windows 10 22H2.
 Upgrades replace older versions through the `installer_upgrade_code`
 in `branding.toml`; downgrades are refused. Uninstall removes the program
 files, shortcuts, `PATH` entry and the `HKCU\Software\<slug>\Installer` key; it
 never touches settings, history, backups or photos. It also runs the desktop
 app with `--remove-sign-in-startup`, which removes the Start at Windows sign-in
-entry if it starts that copy; upgrades skip this. The publisher shown is
+entry if it starts that copy, and with `--remove-local-files`, which removes the
+lock, menu and Explorer DLL files the app created in `%LOCALAPPDATA%\<slug>`
+(not while another copy uses them); upgrades skip both. A DLL that File
+Explorer still holds is moved to the temporary folder instead. The publisher shown is
 `[distribution] publisher` from `branding.toml` (PTRTECH).
 
 Component GUIDs are derived by the script (UUID v5 of the slug and component id in the

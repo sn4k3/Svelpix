@@ -235,10 +235,58 @@ pub enum ConvertDestination {
     Folder,
 }
 
+/// How the conversion target is stored. 1.2.0 resets every setting when
+/// `format` names a target it does not know, so an icon target is kept in
+/// `icon_format`, beside a lossless `format` that 1.2.0 reads.
+mod stored_format {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+    use svelpix_core::ExportFormat;
+
+    const STAND_IN: ExportFormat = ExportFormat::Png;
+
+    #[derive(Serialize, Deserialize, Default)]
+    #[serde(default)]
+    struct Stored {
+        format: ExportFormat,
+        /// Text, so that a name from a later version is ignored.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        icon_format: Option<String>,
+    }
+
+    pub fn serialize<S: Serializer>(format: &ExportFormat, s: S) -> Result<S::Ok, S::Error> {
+        let stored = if format.is_icon() {
+            Stored {
+                format: STAND_IN,
+                icon_format: Some(format.id().to_owned()),
+            }
+        } else {
+            Stored {
+                format: *format,
+                icon_format: None,
+            }
+        };
+        stored.serialize(s)
+    }
+
+    /// Unreleased builds wrote an icon target in `format` itself. A `format`
+    /// other than the stand-in was chosen later, so it wins.
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ExportFormat, D::Error> {
+        let stored = Stored::deserialize(d)?;
+        let icon = ExportFormat::ALL
+            .into_iter()
+            .find(|f| f.is_icon() && stored.icon_format.as_deref() == Some(f.id()));
+        Ok(match icon {
+            Some(icon) if stored.format == STAND_IN => icon,
+            _ => stored.format,
+        })
+    }
+}
+
 /// Options for desktop conversion batches.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ConvertSettings {
+    #[serde(flatten, with = "stored_format")]
     pub format: ExportFormat,
     /// Built-in profile, used when `active_custom` names no saved profile.
     pub profile: Profile,
@@ -318,6 +366,9 @@ pub struct WatchedFolder {
     pub path: PathBuf,
     pub enabled: bool,
     /// Folder choices are independent of the app-wide format switches.
+    /// Stored under a name of its own, which tells a saved choice apart from
+    /// a folder saved before there was one (see `migrate_watched_formats`).
+    #[serde(rename = "chosen_formats")]
     pub formats: FormatSet,
     pub recursive: bool,
     /// Also process images already there when watching starts.
@@ -371,8 +422,46 @@ fn watched_group_recursive() -> bool {
     true
 }
 
+/// What watched folders processed up to 1.2.0.
+fn formats_before_1_3() -> FormatSet {
+    FormatSet {
+        svg: false,
+        ico: false,
+        icns: false,
+        tga: false,
+        qoi: false,
+        pnm: false,
+        ..FormatSet::default()
+    }
+}
+
+/// Give folders saved before 1.3.0 only the formats they already processed,
+/// so that an update never starts replacing other files. 1.2.0 saved no
+/// formats for a folder. Unreleased builds saved `formats`, with every box
+/// ticked unless the user changed one, so an untouched one counts as old too.
+fn migrate_watched_formats(table: &mut toml::Table) -> Result<(), toml::de::Error> {
+    let Some(toml::Value::Array(folders)) = table.get_mut("watched_folders") else {
+        return Ok(());
+    };
+    for folder in folders.iter_mut().filter_map(toml::Value::as_table_mut) {
+        if folder.contains_key("chosen_formats") {
+            continue;
+        }
+        let chosen = folder
+            .remove("formats")
+            .map(toml::Value::try_into::<FormatSet>)
+            .transpose()?
+            .filter(|formats| *formats != FormatSet::default())
+            .unwrap_or_else(formats_before_1_3);
+        let chosen = toml::Value::try_from(chosen).map_err(serde::de::Error::custom)?;
+        folder.insert("chosen_formats".into(), chosen);
+    }
+    Ok(())
+}
+
 /// Deserialize settings text while migrating older layouts:
 /// - a `[watched_folders]` table from 1.2.0 dev builds becomes the folder list;
+/// - watched folders without a saved format choice keep the 1.2.0 formats;
 /// - `start_maximized` and `start_mode = "tray"` fold into `start_mode`,
 ///   preferring the visible window on conflict.
 ///
@@ -391,6 +480,7 @@ fn deserialize_settings(text: &str) -> Result<(Settings, bool), toml::de::Error>
     } else {
         None
     };
+    migrate_watched_formats(&mut table)?;
     let start_maximized = match table.remove("start_maximized") {
         Some(value) => Some(value.as_bool().ok_or_else(|| {
             serde::de::Error::custom("invalid type for start_maximized, expected boolean")
@@ -416,6 +506,7 @@ fn deserialize_settings(text: &str) -> Result<(Settings, bool), toml::de::Error>
                 recursive: group.recursive,
                 initial_scan: group.initial_scan,
                 output_dir: group.output_dir.clone(),
+                formats: formats_before_1_3(),
                 ..settings.watched_folder(path)
             })
             .collect();
@@ -1648,29 +1739,113 @@ mod tests {
         assert_eq!(choice(&settings), ProfileChoice::Builtin(Profile::Balanced));
     }
 
-    #[test]
-    fn watched_formats_default_on_for_old_files_and_missing_formats() {
-        let (settings, warning) = parse(
-            "[[watched_folders]]\npath = 'old'\n\
-             [[watched_folders]]\npath = 'edited'\n\
-             [watched_folders.formats]\njpeg = false\nfuture_format = false",
-        );
-        assert!(warning.is_none());
-        assert_eq!(settings.watched_folders[0].formats, FormatSet::default());
-        assert_eq!(
-            settings.watched_folders[1].formats,
-            FormatSet {
-                jpeg: false,
-                ..FormatSet::default()
-            }
-        );
+    /// What a watched folder processed in 1.2.0.
+    const BEFORE_1_3: FormatSet = FormatSet {
+        jpeg: true,
+        png: true,
+        webp: true,
+        avif: true,
+        heif: true,
+        jxl: true,
+        tiff: true,
+        gif: true,
+        bmp: true,
+        svg: false,
+        ico: false,
+        icns: false,
+        tga: false,
+        qoi: false,
+        pnm: false,
+    };
 
-        let mut folder = settings.watched_folder("new".into());
+    /// 1.2.0 saved no formats for a folder. Unreleased builds saved every box,
+    /// all ticked unless the user changed one.
+    #[test]
+    fn folders_saved_before_1_3_keep_the_formats_they_processed() {
+        let all = toml::to_string(&FormatSet::default()).expect("formats");
+        let (settings, warning) = parse(&format!(
+            "[[watched_folders]]\npath = '1.2.0'\nreplace_originals = true\n\
+             [[watched_folders]]\npath = 'untouched'\n[watched_folders.formats]\n{all}\
+             [[watched_folders]]\npath = 'chosen'\n\
+             [watched_folders.formats]\njpeg = false\nfuture_format = false",
+        ));
+        assert!(warning.is_none(), "{warning:?}");
+        let formats: Vec<_> = settings.watched_folders.iter().map(|f| f.formats).collect();
+        assert_eq!(
+            formats,
+            [
+                BEFORE_1_3,
+                BEFORE_1_3,
+                FormatSet {
+                    jpeg: false,
+                    ..FormatSet::default()
+                }
+            ]
+        );
+    }
+
+    #[test]
+    fn a_new_watched_folder_processes_every_format_and_stays_that_way() {
+        let mut settings = Settings::default();
+        let folder = settings.watched_folder("new".into());
+        assert_eq!(folder.formats, FormatSet::default());
         assert!(settings.watched_has_formats(&folder));
+        settings.watched_folders = vec![folder];
+        let (loaded, warning) = parse(&toml::to_string_pretty(&settings).expect("serialize"));
+        assert!(warning.is_none(), "{warning:?}");
+        assert_eq!(loaded.watched_folders, settings.watched_folders);
+
+        let folder = &mut settings.watched_folders[0];
         for format in svelpix_core::ImageFormat::SWITCHABLE {
             folder.formats.set(format, false);
         }
-        assert!(!settings.watched_has_formats(&folder));
+        assert!(!settings.watched_has_formats(&settings.watched_folders[0]));
+    }
+
+    /// 1.2.0 resets every setting when Convert names a format it does not
+    /// know, so the icon targets travel beside one it does.
+    #[test]
+    fn icon_targets_are_stored_in_a_way_1_2_0_can_read() {
+        #[derive(Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum Known {
+            Png,
+        }
+        #[derive(Deserialize)]
+        struct OldConvert {
+            format: Known,
+        }
+        #[derive(Deserialize)]
+        struct Old {
+            convert: OldConvert,
+        }
+
+        for format in [ExportFormat::Ico, ExportFormat::Icns] {
+            let mut settings = Settings::default();
+            settings.convert.format = format;
+            let text = toml::to_string_pretty(&settings).expect("serialize");
+            let old: Old = toml::from_str(&text).expect("1.2.0 reads it");
+            assert!(matches!(old.convert.format, Known::Png));
+            let (loaded, warning) = parse(&text);
+            assert!(warning.is_none(), "{warning:?}");
+            assert_eq!(loaded.convert, settings.convert);
+        }
+        // Written by unreleased builds.
+        for (stored, format) in [("ico", ExportFormat::Ico), ("icns", ExportFormat::Icns)] {
+            let (loaded, warning) = parse(&format!("[convert]\nformat = '{stored}'"));
+            assert!(warning.is_none(), "{warning:?}");
+            assert_eq!(loaded.convert.format, format);
+        }
+        // A format chosen since wins over a leftover icon name, and a name
+        // from a later version is not an error.
+        for text in [
+            "[convert]\nformat = 'webp'\nicon_format = 'ico'",
+            "[convert]\nformat = 'webp'\nicon_format = 'future'",
+        ] {
+            let (loaded, warning) = parse(text);
+            assert!(warning.is_none(), "{warning:?}");
+            assert_eq!(loaded.convert.format, ExportFormat::Webp);
+        }
     }
 
     #[test]

@@ -45,8 +45,8 @@
   <a href="CHANGELOG.md">Changelog</a>
 </p>
 
-Svelpix is an open-source, offline image optimizer and converter for Windows 11,
-Linux and macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF,
+Svelpix is an open-source, offline image optimizer and converter for Windows 11
+and 10, Linux and macOS. Drop images or folders onto it to optimize JPEG, PNG, GIF,
 WebP, TIFF, AVIF, JPEG XL, SVG, ICO, ICNS and, with the system codecs, HEIC, or to
 convert them, as well as BMP, TGA, QOI and Netpbm files, to JPEG, PNG, WebP,
 AVIF, JPEG XL, HEIC, GIF, TIFF, BMP, ICO or ICNS. Auto picks the smallest
@@ -252,14 +252,18 @@ release workflow: `gh attestation verify <file> -R sn4k3/Svelpix`.
 
 | System | File | How to install |
 | --- | --- | --- |
-| Windows 11 (x64 / ARM64) | `svelpix-<version>-windows-x64.msi` / `-arm64.msi` | Run it. Installs for your user only (no administrator rights), adds a Start menu shortcut and puts `svelpix` on your `PATH`. |
-| Windows 11, WinGet | `winget install PTRTECH.Svelpix` | Installs the MSI for your architecture (once the package is accepted in the WinGet repository). |
-| Windows 11 (x64 / ARM64), portable | `svelpix-<version>-windows-x64.zip` / `-arm64.zip` | Extract anywhere and run `svelpix-desktop.exe`. |
+| Windows 11 / 10 (x64 / ARM64) | `svelpix-<version>-windows-x64.msi` / `-arm64.msi` | Run it. Installs for your user only (no administrator rights), adds a Start menu shortcut and puts `svelpix` on your `PATH`. |
+| Windows 11 / 10, WinGet | `winget install PTRTECH.Svelpix` | Installs the MSI for your architecture (once the package is accepted in the WinGet repository). |
+| Windows 11 / 10 (x64 / ARM64), portable | `svelpix-<version>-windows-x64.zip` / `-arm64.zip` | Extract anywhere and run `svelpix-desktop.exe`. |
 | Debian 12, Ubuntu | `svelpix_<version>-1_amd64.deb` / `_arm64.deb` | `sudo apt install ./svelpix_<version>-1_amd64.deb` |
 | RHEL 10 and compatible | `svelpix-<version>-1.x86_64.rpm` / `.aarch64.rpm` | `sudo dnf install ./svelpix-<version>-1.x86_64.rpm` |
 | Arch Linux | `svelpix-<version>-1-x86_64.pkg.tar.zst` / `-aarch64` | `sudo pacman -U ./svelpix-<version>-1-x86_64.pkg.tar.zst` |
 | Other Linux (glibc 2.35+) | `svelpix-<version>-x86_64.AppImage` / `-aarch64` | `chmod +x` the file, then run it. |
 | macOS (Intel / Apple Silicon) | `svelpix-<version>-macos-x86_64.dmg` / `-arm64.dmg` | Open the DMG and drag the app to Applications. |
+
+Windows 10 was tested on version 22H2 (x64): installing, updating from 1.2.0,
+the File Explorer menu and drag and drop. HEIC and **Start at Windows sign-in**
+were not checked there.
 
 Check a download (PowerShell): `(Get-FileHash <file> -Algorithm SHA256).Hash`;
 Linux and macOS: `shasum -a 256 -c <file>.sha256`.

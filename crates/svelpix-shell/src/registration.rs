@@ -180,7 +180,8 @@ fn broadcast_environment() {
 pub const CLSID: &str = "{7E1C5B0A-3F0D-4C8E-A1B6-52D94E0F7C31}";
 /// The DLL next to the desktop executable.
 pub const DLL_NAME: &str = "svelpix_shell.dll";
-const COPY_PREFIX: &str = "svelpix_shell-";
+/// Start of the name of the copy Explorer loads.
+pub const COPY_PREFIX: &str = "svelpix_shell-";
 
 /// `HKCU` subkey of the extension class.
 pub fn class_key() -> String {
