@@ -142,6 +142,7 @@ settings-section-explorer = 文件资源管理器集成
 settings-explorer-menu = 在右键菜单中显示
 settings-explorer-menu-hint = 为当前 Windows 帐户将 { $app } 添加到图片和文件夹的右键菜单。在 Windows 11 中，它位于“显示更多选项”下。菜单中的配置文件使用这里的设置并立即开始。
 settings-explorer-change-error = 无法更新右键菜单。
+settings-explorer-menu-taken = 该菜单属于使用其他设置的另一个 { $app } 副本。
 explorer-open-app = 在 { $app } 中打开
 explorer-waiting = 正在等待另一项处理完成…
 explorer-no-files = 未找到支持的图片。

@@ -142,6 +142,7 @@ settings-section-explorer = 파일 탐색기 통합
 settings-explorer-menu = 마우스 오른쪽 버튼 메뉴에 표시
 settings-explorer-menu-hint = 현재 Windows 계정에서 이미지와 폴더의 마우스 오른쪽 버튼 메뉴에 { $app } 항목을 추가합니다. Windows 11에서는 추가 옵션 표시 안에 있습니다. 메뉴의 프로필은 이 설정을 사용하며 바로 시작됩니다.
 settings-explorer-change-error = 마우스 오른쪽 버튼 메뉴를 업데이트할 수 없습니다.
+settings-explorer-menu-taken = 다른 설정을 사용하는 다른 { $app } 복사본의 메뉴입니다.
 explorer-open-app = { $app }에서 열기
 explorer-waiting = 다른 작업이 끝나기를 기다리는 중…
 explorer-no-files = 지원되는 이미지를 찾을 수 없습니다.

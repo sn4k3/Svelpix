@@ -142,6 +142,7 @@ settings-section-explorer = Integration in den Datei-Explorer
 settings-explorer-menu = Im Kontextmenü anzeigen
 settings-explorer-menu-hint = Fügt { $app } für Ihr Windows-Konto zum Kontextmenü (Rechtsklick) von Bildern und Ordnern hinzu. Unter Windows 11 finden Sie es unter „Weitere Optionen anzeigen“. Die Profile dort verwenden diese Einstellungen und starten sofort.
 settings-explorer-change-error = Das Kontextmenü konnte nicht aktualisiert werden.
+settings-explorer-menu-taken = Es gehört zu einer anderen Kopie von { $app }, die andere Einstellungen verwendet.
 explorer-open-app = In { $app } öffnen
 explorer-waiting = Warten auf das Ende eines anderen Vorgangs …
 explorer-no-files = Keine unterstützten Bilder gefunden.

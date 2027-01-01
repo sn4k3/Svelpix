@@ -142,6 +142,7 @@ settings-section-explorer = エクスプローラーとの連携
 settings-explorer-menu = 右クリックメニューに表示
 settings-explorer-menu-hint = お使いの Windows アカウントで、画像とフォルダーの右クリックメニューに { $app } を追加します。Windows 11 では「その他のオプションを確認」の中にあります。メニューのプロファイルはこの設定を使い、すぐに処理を始めます。
 settings-explorer-change-error = 右クリックメニューを更新できませんでした。
+settings-explorer-menu-taken = 別の設定を使用する別の { $app } のメニューです。
 explorer-open-app = { $app } で開く
 explorer-waiting = ほかの処理が終わるのを待っています…
 explorer-no-files = 対応する画像が見つかりませんでした。

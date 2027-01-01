@@ -94,6 +94,9 @@ and Netpbm sources, and Restore original in History.
 - A crash while processing one file now fails only that file and the batch goes
   on. If a whole batch stops unexpectedly, the app no longer stays "working"
   until restarted: what was not finished waits again.
+- A desktop app started with its own settings folder (`SVELPIX_CONFIG_DIR`)
+  runs separately instead of handing its files to the app already open, and
+  leaves the sign-in entry and another copy's Explorer menu alone.
 - The command line and MCP guides no longer say HEIC is unavailable on macOS
   and Linux.
 - Recompressed PNG pictures no longer keep Apple's `iDOT` chunk, which then

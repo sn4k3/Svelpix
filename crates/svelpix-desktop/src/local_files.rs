@@ -26,6 +26,14 @@ pub fn remove() -> io::Result<()> {
 /// every folder that is not empty.
 fn remove_in(root: &Path, program: &Path, temp: &Path) {
     remove_instance_files(&root.join("desktop"));
+    // Those of copies with a settings folder of their own.
+    for entry in fs::read_dir(root).into_iter().flatten().flatten() {
+        if entry.file_name().to_string_lossy().starts_with("desktop-")
+            && entry.file_type().is_ok_and(|kind| kind.is_dir())
+        {
+            remove_instance_files(&entry.path());
+        }
+    }
     remove_menu_files(&root.join("explorer"), program, temp);
     let _ = fs::remove_dir(root);
 }
@@ -94,7 +102,9 @@ mod tests {
     use super::*;
     use svelpix_shell::{Entry, MENU_VERSION};
 
-    const OWN: [&str; 6] = [
+    const OWN: [&str; 8] = [
+        "desktop-0123456789abcdef/startup.lock",
+        "desktop-0123456789abcdef/ui.lock",
         "desktop/startup.lock",
         "desktop/ui.lock",
         "desktop/launch-abc/request",
@@ -156,12 +166,15 @@ mod tests {
         fs::write(&program, b"x").expect("program");
         fs::write(&portable, b"x").expect("portable");
         left_behind(&root, &portable);
-        let running = File::options()
-            .read(true)
-            .write(true)
-            .open(root.join("desktop/ui.lock"))
-            .expect("lock");
-        running.lock().expect("held");
+        let running = ["desktop", "desktop-0123456789abcdef"].map(|folder| {
+            let lock = File::options()
+                .read(true)
+                .write(true)
+                .open(root.join(folder).join("ui.lock"))
+                .expect("lock");
+            lock.lock().expect("held");
+            lock
+        });
 
         remove_in(&root, &program, dir.path());
         for name in OWN {

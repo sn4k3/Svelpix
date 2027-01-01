@@ -53,25 +53,26 @@ fn main() -> std::io::Result<()> {
     gpu_fallback::reexec_if_software_only();
     let args = std::env::args_os().skip(1);
     #[cfg(windows)]
-    let (launch, legacy_sign_in_arg) = {
+    let (launch, legacy_sign_in_arg, menu_store) = {
         let args: Vec<_> = args.collect();
         match args.as_slice() {
-            _ if let Some(launch) = sign_in_launch(&args) => (launch, false),
+            _ if let Some(launch) = sign_in_launch(&args) => (launch, false, None),
             [flag] if flag == logon_startup::LEGACY_ARG => (
                 Launch {
                     sign_in: Some(SignInLaunch::Minimized),
                     ..Launch::default()
                 },
                 true,
+                None,
             ),
             [flag, request] if flag == svelpix_shell::REQUEST_ARG => {
                 match explorer_job::handle(request.as_ref())? {
                     // The click was for the app itself.
-                    Some(launch) => (launch, false),
+                    Some((launch, store)) => (launch, false, store),
                     None => return Ok(()),
                 }
             }
-            _ => (launch_from(args), false),
+            _ => (launch_from(args), false, None),
         }
     };
     #[cfg(not(windows))]
@@ -79,11 +80,16 @@ fn main() -> std::io::Result<()> {
         let args: Vec<_> = args.collect();
         sign_in_launch(&args).unwrap_or_else(|| launch_from(args))
     };
+    // A click in the Explorer menu goes to the app of the settings it was made
+    // from; any other start, to the one the environment names.
+    #[cfg(windows)]
+    let store = menu_store.or_else(SettingsStore::default_location);
+    #[cfg(not(windows))]
+    let store = SettingsStore::default_location();
     let (sender, requests) = async_channel::unbounded();
-    let Some(_instance) = instance::acquire(&launch, sender.clone())? else {
+    let Some(_instance) = instance::acquire(&launch, store.as_ref(), sender.clone())? else {
         return Ok(());
     };
-    let store = SettingsStore::default_location();
     let (settings, warning, legacy_tray) = store.as_ref().map_or(
         (Settings::default(), None, false),
         SettingsStore::load_with_legacy_tray,

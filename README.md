@@ -345,8 +345,9 @@ builds a configuration you can copy into your client. See [docs/MCP.md](docs/MCP
 - **Data folder**: settings, history and backups live in `%APPDATA%\svelpix`
   on Windows, `$XDG_CONFIG_HOME/svelpix` (normally `~/.config/svelpix`) on
   Linux and `~/Library/Application Support/svelpix` on macOS. Set
-  `SVELPIX_CONFIG_DIR` to use another folder. A damaged settings file is set
-  aside and defaults are used.
+  `SVELPIX_CONFIG_DIR` to use another folder; the desktop app then runs
+  separately from the one using the usual folder. A damaged settings file is
+  set aside and defaults are used.
 
 ## Privacy
 

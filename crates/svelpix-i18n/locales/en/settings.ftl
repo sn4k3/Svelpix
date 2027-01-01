@@ -142,6 +142,7 @@ settings-section-explorer = Explorer integration
 settings-explorer-menu = Show in the right-click menu
 settings-explorer-menu-hint = Adds { $app } to the right-click menu of images and folders for your Windows account. On Windows 11, it is under Show more options. The profiles there use these settings and start right away.
 settings-explorer-change-error = Could not update the right-click menu.
+settings-explorer-menu-taken = It belongs to another copy of { $app }, which uses other settings.
 explorer-open-app = Open in { $app }
 explorer-waiting = Waiting for another run to finish…
 explorer-no-files = No supported images found.

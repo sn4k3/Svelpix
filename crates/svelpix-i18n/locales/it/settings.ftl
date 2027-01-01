@@ -142,6 +142,7 @@ settings-section-explorer = Integrazione con Esplora file
 settings-explorer-menu = Mostra nel menu contestuale
 settings-explorer-menu-hint = Aggiunge { $app } al menu del tasto destro di immagini e cartelle per il tuo account Windows. In Windows 11 si trova in Mostra altre opzioni. I profili di quel menu usano queste impostazioni e partono subito.
 settings-explorer-change-error = Impossibile aggiornare il menu contestuale.
+settings-explorer-menu-taken = Appartiene a un’altra copia di { $app }, che usa altre impostazioni.
 explorer-open-app = Apri in { $app }
 explorer-waiting = In attesa che termini un’altra elaborazione…
 explorer-no-files = Nessuna immagine supportata trovata.

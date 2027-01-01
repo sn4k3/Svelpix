@@ -12,12 +12,13 @@ use std::sync::mpsc;
 use serde::{Deserialize, Serialize};
 use svelpix_core::{ExportFormat, Profile, identity};
 use svelpix_i18n::Localizer;
-use svelpix_runtime::Settings;
 use svelpix_runtime::discover::IMAGE_EXTENSION_GROUPS;
 use svelpix_runtime::request::ProfileChoice;
+use svelpix_runtime::{Settings, SettingsStore};
 use svelpix_shell::{Entry, Icon, MENU_VERSION, Menu, registration};
 
 use crate::app::{format_choices, profile_label};
+use crate::instance;
 
 /// What a menu entry does. Saved in the menu and returned on a click.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -176,9 +177,28 @@ fn installer_default() -> bool {
     })
 }
 
-/// Whether the menu should be shown: the user's choice, else the installer's.
+/// Whether the menu should be shown: the user's choice, else the installer's,
+/// which is not for a copy with a settings folder of its own.
 pub fn wanted(settings: &Settings) -> bool {
-    settings.explorer_menu.unwrap_or_else(installer_default)
+    settings
+        .explorer_menu
+        .unwrap_or_else(|| !instance::separate() && installer_default())
+}
+
+/// Whether both are settings files of the same folder.
+fn same_folder(a: Option<&Path>, b: Option<&Path>) -> bool {
+    let key = |path: Option<&Path>| path.map(|path| SettingsStore::at(path).instance_key());
+    a == b || key(a) == key(b)
+}
+
+/// Whether a copy with its own settings folder may write the menu: none is
+/// shown, the saved one is its own, or the program it starts is gone. The
+/// account has one menu, and another copy's stays as it is.
+fn may_take(saved: &io::Result<Menu>, registered: bool, store: Option<&Path>) -> bool {
+    !registered
+        || saved.as_ref().is_ok_and(|menu| {
+            same_folder(menu.settings.as_deref(), store) || !menu.program.exists()
+        })
 }
 
 fn extensions() -> impl Iterator<Item = &'static str> {
@@ -206,12 +226,13 @@ impl Sync {
             .name("svelpix-explorer".into())
             .spawn(move || {
                 let mut last = None;
+                let mut refused = false;
                 while let Ok(mut state) = states.recv() {
                     // Only the newest state matters.
                     while let Ok(newer) = states.try_recv() {
                         state = newer;
                     }
-                    if let Err(error) = apply(&state, &mut last) {
+                    if let Err(error) = apply(&state, &mut last, &mut refused) {
                         let _ = errors.try_send(error.to_string());
                     }
                 }
@@ -231,11 +252,13 @@ impl Sync {
     }
 }
 
-/// `last` is the menu this process saved and registered.
-fn apply(state: &State, last: &mut Option<Menu>) -> io::Result<()> {
+/// `last` is the menu this process saved and registered; `refused`, whether
+/// it already said that the menu is another copy's.
+fn apply(state: &State, last: &mut Option<Menu>, refused: &mut bool) -> io::Result<()> {
     let folder = svelpix_shell::folder()?;
     if !wanted(&state.settings) {
         *last = None;
+        *refused = false;
         // Leave a menu that belongs to other settings alone.
         let ours = Menu::load(&folder).is_ok_and(|menu| menu.settings == state.store);
         if ours && registration::is_enabled() {
@@ -243,6 +266,21 @@ fn apply(state: &State, last: &mut Option<Menu>) -> io::Result<()> {
         }
         return Ok(());
     }
+    if instance::separate()
+        && !may_take(
+            &Menu::load(&folder),
+            registration::is_enabled(),
+            state.store.as_deref(),
+        )
+    {
+        *last = None;
+        if std::mem::replace(refused, true) {
+            return Ok(());
+        }
+        let l10n = Localizer::new(state.locale, &identity().display_name);
+        return Err(io::Error::other(l10n.t("settings-explorer-menu-taken")));
+    }
+    *refused = false;
     let program = std::env::current_exe()?;
     let menu = Menu {
         version: MENU_VERSION,
@@ -270,6 +308,9 @@ fn apply(state: &State, last: &mut Option<Menu>) -> io::Result<()> {
 /// Delete the Send to shortcut that versions up to 1.0 could create. A
 /// shortcut with the same name that starts something else is left alone.
 pub fn remove_send_to_shortcut() {
+    if instance::separate() {
+        return;
+    }
     let Some(folder) = std::env::var_os("APPDATA").map(PathBuf::from) else {
         return;
     };
@@ -391,6 +432,34 @@ mod tests {
         let extensions: Vec<_> = extensions().collect();
         assert!(package.contains(&format!("in {}?>", extensions.join(";"))));
         assert!(script.contains(&format!("'{}'", extensions.join("', '"))));
+    }
+
+    #[test]
+    fn a_separate_copy_takes_only_a_menu_that_is_free_or_its_own() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let program = dir.path().join("app.exe");
+        std::fs::write(&program, b"x").expect("program");
+        let settings = |folder: &str| dir.path().join(folder).join("settings.toml");
+        for folder in ["usual", "own"] {
+            std::fs::create_dir(dir.path().join(folder)).expect("folder");
+        }
+        let menu = |program: PathBuf, folder| -> io::Result<Menu> {
+            Ok(Menu {
+                version: MENU_VERSION,
+                program,
+                settings: Some(settings(folder)),
+                root: submenu(String::new(), None, Vec::new()),
+            })
+        };
+        let own = Some(settings("own"));
+        let may = |saved, registered| may_take(&saved, registered, own.as_deref());
+        assert!(!may(menu(program.clone(), "usual"), true));
+        assert!(may(menu(program.clone(), "usual"), false), "nothing shown");
+        assert!(may(menu(program.clone(), "own"), true));
+        assert!(may(menu(program.clone(), "usual/../own"), true));
+        assert!(may(menu(dir.path().join("gone.exe"), "usual"), true));
+        // Shown, but made by a version this one cannot read.
+        assert!(!may(Err(io::Error::other("unknown menu version")), true));
     }
 
     #[test]

@@ -142,6 +142,7 @@ settings-section-explorer = Integração com o Explorador de Ficheiros
 settings-explorer-menu = Mostrar no menu de contexto
 settings-explorer-menu-hint = Adiciona { $app } ao menu do botão direito de imagens e pastas para a sua conta do Windows. No Windows 11, está em Mostrar mais opções. Os perfis desse menu usam estas definições e começam de imediato.
 settings-explorer-change-error = Não foi possível atualizar o menu de contexto.
+settings-explorer-menu-taken = Pertence a outra cópia de { $app }, que usa outras definições.
 explorer-open-app = Abrir no { $app }
 explorer-waiting = A aguardar que termine outro processamento…
 explorer-no-files = Não foram encontradas imagens suportadas.

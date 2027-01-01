@@ -40,6 +40,10 @@ more options**.
   desktop process uses the saved settings and the same batch code as the main
   window, with a small progress window. Runs wait for each other through a
   lock file; the replacement journal's lock keeps them apart from the app.
+- **One menu per account, one app per settings folder.** "Open in" goes to the
+  app of the settings the menu was made from. A copy with its own settings
+  folder writes the menu only when you turn it on there and no other copy's is
+  registered.
 - **Nothing is guessed.** If a run needs a decision (output folder, deleted
   custom profile, unreadable settings), the app opens with the files and the
   reason, and nothing starts. "Open in Svelpix" never starts work either.

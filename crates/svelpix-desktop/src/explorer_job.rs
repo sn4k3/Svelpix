@@ -47,9 +47,9 @@ const LINGER: Duration = Duration::from_millis(1500);
 /// How often a waiting run looks whether it can start.
 const RETRY: Duration = Duration::from_millis(250);
 
-/// Handle a click. Returns what the app itself must open, or `None` when the
-/// work was done here.
-pub fn handle(request: &Path) -> io::Result<Option<Launch>> {
+/// Handle a click. Returns what the app itself must open, with the settings
+/// the menu was made from, or `None` when the work was done here.
+pub fn handle(request: &Path) -> io::Result<Option<(Launch, Option<SettingsStore>)>> {
     let request = Request::take(request)?;
     let command: Command = serde_json::from_value(request.command)?;
     let store = request
@@ -65,12 +65,13 @@ pub fn handle(request: &Path) -> io::Result<Option<Launch>> {
     );
     // Anything that needs a decision first goes to the app, with the reason.
     let in_app = |open, notice: Option<&str>| {
-        Ok(Some(Launch {
+        let launch = Launch {
             paths: request.paths.clone(),
             open,
             notice: notice.map(|key| l10n.t(key)),
             ..Launch::default()
-        }))
+        };
+        Ok(Some((launch, store.clone())))
     };
     let (open, choice) = match &command {
         Command::OpenQueue => return in_app(Open::Queue, None),

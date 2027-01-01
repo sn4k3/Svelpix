@@ -142,6 +142,7 @@ settings-section-explorer = Integratie met Verkenner
 settings-explorer-menu = Tonen in het snelmenu
 settings-explorer-menu-hint = Voegt { $app } voor je Windows-account toe aan het rechtsklikmenu van afbeeldingen en mappen. In Windows 11 staat het onder Meer opties weergeven. De profielen daar gebruiken deze instellingen en starten meteen.
 settings-explorer-change-error = Kan het snelmenu niet bijwerken.
+settings-explorer-menu-taken = Het hoort bij een andere kopie van { $app }, die andere instellingen gebruikt.
 explorer-open-app = Openen in { $app }
 explorer-waiting = Wachten tot een andere taak klaar is…
 explorer-no-files = Geen ondersteunde afbeeldingen gevonden.

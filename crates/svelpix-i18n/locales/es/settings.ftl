@@ -142,6 +142,7 @@ settings-section-explorer = Integración con el Explorador de archivos
 settings-explorer-menu = Mostrar en el menú contextual
 settings-explorer-menu-hint = Añade { $app } al menú que se abre al hacer clic con el botón derecho en imágenes y carpetas, para tu cuenta de Windows. En Windows 11 está en Mostrar más opciones. Los perfiles de ese menú usan esta configuración y empiezan de inmediato.
 settings-explorer-change-error = No se pudo actualizar el menú contextual.
+settings-explorer-menu-taken = Pertenece a otra copia de { $app }, que usa otra configuración.
 explorer-open-app = Abrir en { $app }
 explorer-waiting = Esperando a que termine otro proceso…
 explorer-no-files = No se encontraron imágenes compatibles.

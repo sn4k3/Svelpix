@@ -1101,6 +1101,14 @@ macOS. To use a different folder (for a portable setup or a test run), set
 the environment variable `SVELPIX_CONFIG_DIR` to that folder before starting
 the app; the settings file is then `<folder>\settings.toml`.
 
+Each settings folder has its own app. Starting Svelpix again with the same
+folder hands the files to the window already open; a different folder opens a
+separate app that does not talk to the other one. Two parts of your account
+exist only once, so an app with its own folder leaves them to the others: it
+cannot change **Start at sign-in** (login), and it adds the Explorer menu only
+when you turn the menu on and no other copy has one. A click in that menu goes
+to the app of the copy that made it.
+
 You can also pass files or folders on the command line, for example
 `svelpix-desktop D:\Photos\Trip`. They are added to the queue as if you had
 dropped them, and are optimized right away when *Auto-optimize* is on.

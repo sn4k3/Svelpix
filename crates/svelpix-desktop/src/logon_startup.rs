@@ -6,7 +6,6 @@
 mod unix;
 
 use std::fmt;
-#[cfg(windows)]
 use std::io;
 #[cfg(windows)]
 use std::path::Path;
@@ -15,7 +14,16 @@ use std::path::PathBuf;
 #[cfg(windows)]
 use svelpix_core::identity;
 #[cfg(unix)]
-pub use unix::{mode, set_mode};
+pub fn mode() -> io::Result<LogonStart> {
+    shared_entry()?;
+    unix::mode()
+}
+
+#[cfg(unix)]
+pub fn set_mode(mode: LogonStart) -> io::Result<()> {
+    shared_entry()?;
+    unix::set_mode(mode)
+}
 #[cfg(windows)]
 use winsafe::{HKEY, RegistryValue, co};
 
@@ -92,9 +100,22 @@ pub fn migrated_legacy_mode(old_start_mode_was_tray: bool, tray_icon_enabled: bo
     }
 }
 
+/// The account has one startup entry and it does not name a settings folder,
+/// so it starts the app with the usual one. A copy with a folder of its own
+/// neither shows nor changes it.
+fn shared_entry() -> io::Result<()> {
+    if crate::instance::separate() {
+        return Err(io::Error::other(
+            "a copy with its own settings folder leaves the startup entry alone",
+        ));
+    }
+    Ok(())
+}
+
 /// Read the current sign-in startup mode from the registry.
 #[cfg(windows)]
 pub fn mode() -> io::Result<LogonStart> {
+    shared_entry()?;
     let exe = std::env::current_exe().ok();
     match read_value()? {
         None => Ok(LogonStart::Off),
@@ -114,6 +135,9 @@ pub fn rewrite_own_legacy(
     old_start_mode_was_tray: bool,
     tray_icon_enabled: bool,
 ) -> io::Result<Option<LogonStart>> {
+    if crate::instance::separate() {
+        return Ok(None);
+    }
     let Some(value) = read_value()? else {
         return Ok(None);
     };
@@ -128,6 +152,7 @@ pub fn rewrite_own_legacy(
 
 #[cfg(windows)]
 pub fn set_mode(mode: LogonStart) -> io::Result<()> {
+    shared_entry()?;
     let name = Some(identity().display_name.as_str());
     let Some(arg) = mode.arg() else {
         return remove(name);

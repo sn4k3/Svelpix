@@ -142,6 +142,7 @@ settings-section-explorer = 檔案總管整合
 settings-explorer-menu = 在右鍵選單中顯示
 settings-explorer-menu-hint = 為目前的 Windows 帳戶將 { $app } 加入圖片和資料夾的右鍵選單。在 Windows 11 中，它位於「顯示其他選項」下。選單中的設定檔使用這裡的設定並立即開始。
 settings-explorer-change-error = 無法更新右鍵選單。
+settings-explorer-menu-taken = 此選單屬於使用其他設定的另一個 { $app } 複本。
 explorer-open-app = 在 { $app } 中開啟
 explorer-waiting = 正在等待另一項處理完成…
 explorer-no-files = 找不到支援的圖片。

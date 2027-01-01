@@ -1017,6 +1017,50 @@ impl fmt::Display for SettingsWarning {
     }
 }
 
+/// See [`SettingsStore::instance_key`].
+fn folder_key(folder: &Path, usual: Option<&Path>) -> Option<String> {
+    // The usual path as it is needs no look at the disk, which could change
+    // between two looks while another copy creates the folder.
+    if usual == Some(folder) {
+        return None;
+    }
+    let folder = real_folder(folder);
+    if usual.is_some_and(|usual| real_folder(usual) == folder) {
+        return None;
+    }
+    Some(digest(&folder))
+}
+
+/// The folder as the disk names it, or the nearest to that for one that is
+/// not there.
+fn real_folder(folder: &Path) -> PathBuf {
+    std::fs::canonicalize(folder).unwrap_or_else(|_| {
+        let folder = std::path::absolute(folder).unwrap_or_else(|_| folder.to_path_buf());
+        // Rebuilt from its parts, without a trailing separator.
+        let folder: PathBuf = folder.components().collect();
+        match folder.to_str() {
+            Some(text) if cfg!(any(windows, target_os = "macos")) => text.to_lowercase().into(),
+            _ => folder,
+        }
+    })
+}
+
+/// The same for every build: two versions of the app must agree on it.
+fn digest(folder: &Path) -> String {
+    #[cfg(unix)]
+    let bytes = {
+        use std::os::unix::ffi::OsStrExt as _;
+        folder.as_os_str().as_bytes().to_vec()
+    };
+    #[cfg(windows)]
+    let bytes: Vec<u8> = {
+        use std::os::windows::ffi::OsStrExt as _;
+        let units = folder.as_os_str().encode_wide();
+        units.flat_map(u16::to_le_bytes).collect()
+    };
+    blake3::hash(&bytes).to_hex()[..16].to_owned()
+}
+
 /// Settings file location.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsStore {
@@ -1046,6 +1090,17 @@ impl SettingsStore {
 
     pub fn at(path: impl Into<PathBuf>) -> Self {
         Self { path: path.into() }
+    }
+
+    /// Tells apart the settings folders of programs running at the same time:
+    /// `None` for this user's usual folder, else 16 hex digits that name this
+    /// one without showing its path. Every spelling of a folder that exists
+    /// (links, short names, `..`, a trailing separator, letter case where the
+    /// disk ignores it) gives the same answer. Nothing is created.
+    pub fn instance_key(&self) -> Option<String> {
+        let folder = self.path.parent()?;
+        let usual = directories::BaseDirs::new().map(|d| d.config_dir().join(STORAGE_KEY));
+        folder_key(folder, usual.as_deref())
     }
 
     /// History database next to the settings file.
@@ -1299,6 +1354,79 @@ mod tests {
         assert!(store.history_path().starts_with(&dir));
         assert!(store.journal_path().starts_with(&dir));
         assert!(store.backup_dir().starts_with(&dir));
+    }
+
+    #[test]
+    fn the_usual_folder_has_no_instance_key() {
+        let base = directories::BaseDirs::new().expect("user folders");
+        assert_eq!(
+            SettingsStore::under_config_dir(base.config_dir()).instance_key(),
+            None
+        );
+    }
+
+    #[test]
+    fn one_folder_has_one_key_however_it_is_spelled() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let folder = dir.path().join("Own Settings");
+        let other = dir.path().join("Other Settings");
+        std::fs::create_dir_all(folder.join("inside")).expect("folder");
+        std::fs::create_dir(&other).expect("other");
+        let key = |folder: &Path| folder_key(folder, None).expect("not the usual folder");
+        let expected = key(&folder);
+        assert_eq!(expected.len(), 16);
+        assert!(expected.bytes().all(|b| b.is_ascii_hexdigit()));
+        assert_ne!(key(&other), expected);
+
+        let mut trailing = folder.clone().into_os_string();
+        trailing.push(std::path::MAIN_SEPARATOR_STR);
+        let mut spellings = vec![
+            PathBuf::from(trailing),
+            folder.join("."),
+            folder.join("inside").join(".."),
+        ];
+        if cfg!(any(windows, target_os = "macos")) {
+            spellings.push(dir.path().join("own settings"));
+        }
+        let link = dir.path().join("link");
+        link_folder(&folder, &link);
+        spellings.push(link.clone());
+        for spelling in spellings {
+            assert_eq!(key(&spelling), expected, "{}", spelling.display());
+        }
+        // The usual folder, reached another way, is still the usual folder.
+        assert_eq!(folder_key(&link, Some(&folder)), None);
+        assert_eq!(folder_key(&other, Some(&folder)), Some(key(&other)));
+        // A folder that is not there yet still gets a steady key.
+        let missing = dir.path().join("missing");
+        assert_eq!(key(&missing), key(&missing.join("")));
+    }
+
+    /// A junction on Windows, which needs no special rights.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).expect("link");
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd")
+                .args(["/c", "mklink", "/J"])
+                .arg(link)
+                .arg(target)
+                .stdout(std::process::Stdio::null())
+                .status()
+                .expect("mklink")
+                .success()
+        );
+    }
+
+    #[test]
+    fn the_key_does_not_change_between_builds() {
+        let (folder, expected) = if cfg!(windows) {
+            (r"C:\Svelpix\Settings", "c0f57a896474cc48")
+        } else {
+            ("/srv/svelpix/settings", "7c9a6897203e746f")
+        };
+        assert_eq!(digest(Path::new(folder)), expected);
     }
 
     #[test]
