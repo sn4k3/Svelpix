@@ -64,10 +64,13 @@ pub enum ReasonCode {
     ActiveContent,
     /// The file holds several images and the operation keeps only one.
     MultipleImagesUnsupported,
+    /// The picture has fewer pixels a side than the output format's codec
+    /// can write.
+    ImageTooSmall,
 }
 
 impl ReasonCode {
-    pub const ALL: [Self; 36] = [
+    pub const ALL: [Self; 37] = [
         Self::UnsupportedFormat,
         Self::InvalidContainer,
         Self::UnsupportedJpegVariant,
@@ -104,6 +107,7 @@ impl ReasonCode {
         Self::ExternalReference,
         Self::ActiveContent,
         Self::MultipleImagesUnsupported,
+        Self::ImageTooSmall,
     ];
 
     /// Stable machine code, e.g. `UNSUPPORTED_HDR_VARIANT`.
@@ -145,6 +149,7 @@ impl ReasonCode {
             Self::ExternalReference => "EXTERNAL_REFERENCE",
             Self::ActiveContent => "ACTIVE_CONTENT",
             Self::MultipleImagesUnsupported => "MULTIPLE_IMAGES_UNSUPPORTED",
+            Self::ImageTooSmall => "IMAGE_TOO_SMALL",
         }
     }
 

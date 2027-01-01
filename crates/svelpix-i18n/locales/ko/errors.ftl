@@ -21,6 +21,7 @@ reason-font-unavailable = 이미지에서 사용하는 글꼴이 설치되어 �
 reason-external-reference = 이미지에 외부 파일이나 주소가 필요하지만 절대 불러오지 않습니다.
 reason-active-content = 이미지에 안전하게 처리할 수 없는 스크립트나 애니메이션이 있습니다.
 reason-multiple-images-unsupported = 파일에 여러 이미지가 있으며 이 작업은 하나만 남기게 됩니다.
+reason-image-too-small = 사진이 너무 작아 이 형식을 사용할 수 없습니다.
 reason-metadata-integrity-failed = 메타데이터를 정확하게 보존할 수 없습니다.
 reason-decode-failed = 이미지를 디코딩할 수 없습니다.
 reason-encode-failed = 이미지를 인코딩할 수 없습니다.

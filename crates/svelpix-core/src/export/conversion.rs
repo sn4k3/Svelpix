@@ -23,8 +23,8 @@ use svelpix_container::{
 };
 
 use super::raster::{
-    Failure, codec, failure, fit, lossless, metric, profile, reference, search_range, single,
-    visible,
+    Failure, codec, failure, fit, heic_size, lossless, metric, profile, reference, search_range,
+    single, visible,
 };
 use super::{
     ExportFormat, ExportGeometry, ExportOptions, ExportOutcome, ExportResult, Exported, check,
@@ -516,6 +516,9 @@ fn convert(
     }
     let geometry = rendered.unwrap_or_else(|| plan_geometry(width, height, orientation, options));
     let (out_w, out_h) = (u32::from(geometry.width), u32::from(geometry.height));
+    if target == ExportFormat::Heic {
+        heic_size(out_w, out_h)?;
+    }
     if too_large(&geometry) {
         return Err(size_limit());
     }

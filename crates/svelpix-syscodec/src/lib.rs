@@ -102,6 +102,9 @@ fn check_encode_input(image: &RgbImage, quality: f32) -> Result<(), Error> {
     if image.pixels.len() != length || !(0.0..=1.0).contains(&quality) {
         return Err(Error("Invalid HEIC encode input".into()));
     }
+    if image.width.min(image.height) < HEIC_MIN_SIDE {
+        return Err(Error("Image too small for the system HEIC codec".into()));
+    }
     Ok(())
 }
 
@@ -140,6 +143,11 @@ pub fn keeps_coded_values() -> bool {
 pub fn decode_heic(data: &[u8], max_pixels: u64) -> Result<RgbImage, Error> {
     backend::decode(data, max_pixels)
 }
+
+/// Smallest side [`encode_heic`] writes. Below 8 pixels the Windows codec
+/// writes files it cannot read back, and it ends the process on a 1x100
+/// image.
+pub const HEIC_MIN_SIDE: u32 = if cfg!(windows) { 8 } else { 1 };
 
 /// Encode packed RGB in memory using HEVC and a quality from 0 to 1,
 /// declaring `colour` where the backend supports it.

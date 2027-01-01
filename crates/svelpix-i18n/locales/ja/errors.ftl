@@ -19,6 +19,7 @@ reason-font-unavailable = 画像で使われているフォントがインスト
 reason-external-reference = 画像には外部のファイルまたはアドレスが必要ですが、読み込むことはありません。
 reason-active-content = 安全に処理できないスクリプトまたはアニメーションが画像に含まれています。
 reason-multiple-images-unsupported = ファイルには複数の画像があり、この操作では 1 枚しか残りません。
+reason-image-too-small = 画像が小さすぎるため、この形式にできません。
 reason-metadata-integrity-failed = メタデータを正確に保持できません。
 reason-decode-failed = 画像のデコードに失敗しました。
 reason-encode-failed = 画像のエンコードに失敗しました。

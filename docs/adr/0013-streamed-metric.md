@@ -67,6 +67,16 @@ On an i9-13900K one 12 MP score took 1.86 s before and 0.62 s after with one
 thread, and 0.57 s and 0.19 s with all threads of the performance cores.
 ARM64 always has fused multiply-add, so it gains only the table.
 
+### Images under 8 pixels (added for 1.3.0)
+
+The crate refuses a side under 8, which made every lossy copy of such a picture
+fail as undecodable. The row source now repeats each pixel until the short side
+reaches 8; from 8 pixels on the code path and the scores are unchanged, so
+`METRIC_VERSION` stays. Enlarging only that far means a 7×7 picture is judged
+like an 8×8 one. Enlarging to 128 pixels, so that all six scales take part, was
+measured and rejected: it asks for a nearly exact copy, which JPEG and WebP
+cannot give for most tiny pictures with more than one colour.
+
 ## Consequences
 
 - Scored photos peak at 31–33 B/px from 12 to 100 MP. At the default budget a

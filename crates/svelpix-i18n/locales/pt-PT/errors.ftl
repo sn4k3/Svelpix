@@ -21,6 +21,7 @@ reason-font-unavailable = Um tipo de letra usado pela imagem não está instalad
 reason-external-reference = A imagem precisa de um ficheiro ou endereço externo, que nunca é carregado.
 reason-active-content = A imagem contém scripts ou animação que não podem ser processados com segurança.
 reason-multiple-images-unsupported = O ficheiro contém várias imagens e esta operação manteria apenas uma.
+reason-image-too-small = A imagem é demasiado pequena para este formato.
 reason-metadata-integrity-failed = Não foi possível preservar exatamente os metadados.
 reason-decode-failed = Não foi possível descodificar a imagem.
 reason-encode-failed = Não foi possível codificar a imagem.

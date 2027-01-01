@@ -340,6 +340,10 @@ pub(super) fn encode(
             u32::from(value.clamp(1, 10))
         }),
         quality: distance.map_or(Quality::Lossless, Quality::Distance),
+        // libjxl can add patches to a picture this small, and the decoder that
+        // checks the copy allows one per 16 pixels ("too many patches").
+        // Progressive coding is how the wrapper turns patches off.
+        progressive: width.min(height) < 8,
         ..Default::default()
     };
     jxl_codec::encode(&image, &options).map_err(|e| Error::Encode(e.to_string()))

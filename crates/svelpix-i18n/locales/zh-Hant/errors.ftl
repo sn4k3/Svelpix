@@ -21,6 +21,7 @@ reason-font-unavailable = 影像使用的某個字型未安裝。
 reason-external-reference = 影像需要外部檔案或位址，而這些內容絕不會載入。
 reason-active-content = 影像包含無法安全處理的指令碼或動畫。
 reason-multiple-images-unsupported = 檔案包含多張影像，而此操作只會保留一張。
+reason-image-too-small = 圖片太小，無法使用此格式。
 reason-metadata-integrity-failed = 無法完整保留中繼資料。
 reason-decode-failed = 無法解碼此圖片。
 reason-encode-failed = 無法編碼此圖片。

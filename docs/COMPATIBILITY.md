@@ -272,6 +272,13 @@ converted to ICNS at 1024.
 With **Strip metadata**, resized copies keep only the colour profile and the
 display orientation. EXIF dimension tags still describe the source.
 
+## Tiny pictures
+
+SSIMULACRA2 needs 8 pixels a side. A smaller picture is scored on a copy with
+every pixel repeated until its short side reaches 8, and is then judged like
+any other picture that small. With so few pixels the metric has only two of
+its six scales, so it forgives more than it does on a large picture.
+
 ## Tested devices
 
 Real photos supplied by the owner, used locally only (not committed, not
@@ -365,7 +372,7 @@ metadata cannot be read reliably is skipped, not passed through.
 | Code | Kind |
 | --- | --- |
 | `FORMAT_DISABLED`, `CODEC_UNAVAILABLE`, `OPTIMIZED_BY_OTHER_TOOL` | Skip |
-| `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `SIZE_LIMIT_NOT_MET` (no acceptable copy fits the requested size), `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it) | Skip (status `skipped`, exit code unaffected) |
+| `UNSUPPORTED_FORMAT`, `INVALID_CONTAINER`, `UNSUPPORTED_JPEG_VARIANT`, `UNSUPPORTED_HDR_VARIANT`, `UNSUPPORTED_MOTION_PHOTO`, `UNKNOWN_AUXILIARY_DATA`, `UNSUPPORTED_METADATA_LAYOUT`, `UNSUPPORTED_OPERATION`, `HDR_VALIDATION_UNAVAILABLE`, `QUALITY_THRESHOLD_NOT_MET`, `SIZE_LIMIT_NOT_MET` (no acceptable copy fits the requested size), `INSUFFICIENT_SAVINGS`, `RESOURCE_LIMIT`, `LINK_SKIPPED`, `ALREADY_OPTIMIZED` (the source is byte-identical to an output recorded in local history), `UNSUPPORTED_COLOR_PROFILE` (the ICC profile cannot be used for scoring; Lossless still works), `IDENTICAL_OUTPUT_EXISTS` (a file with the output name already holds exactly the same bytes; `output_path` names it), `IMAGE_TOO_SMALL` (a HEIC copy would have a side under 8 pixels, which Windows cannot write) | Skip (status `skipped`, exit code unaffected) |
 | `CONVERSION_SAME_FORMAT`, `CONVERSION_ALPHA_UNSUPPORTED` | Conversion skipped because the source already uses the target format or the target encoder cannot preserve its transparency. |
 | `DECODE_FAILED`, `ENCODE_FAILED`, `READ_FAILED`, `WRITE_FAILED`, `METADATA_INTEGRITY_FAILED`, `SOURCE_CHANGED`, plus `OUTPUT_COLLISION` and `PATH_NOT_ALLOWED` when the writer refuses a destination | Failure (status `failed`, CLI exit code 1) |
 | `CANCELLED` | Cancelled by the user |

@@ -44,6 +44,18 @@ pub(crate) fn metric(error: svelpix_codecs::CodecError) -> Failure {
     (ReasonCode::DecodeFailed, error.to_string())
 }
 
+/// The system HEIC codec has a smallest side, refused here with its own code.
+pub(crate) fn heic_size(width: u32, height: u32) -> Result<(), Failure> {
+    let least = svelpix_codecs::lossless::heif::HEIC_MIN_SIDE;
+    if width.min(height) < least {
+        return Err((
+            ReasonCode::ImageTooSmall,
+            format!("HEIC needs at least {least} pixels a side; this picture is {width}x{height}"),
+        ));
+    }
+    Ok(())
+}
+
 fn exif_orientation(tiff: &[u8]) -> Option<u16> {
     exif::orientation(tiff.strip_prefix(b"Exif\0\0").unwrap_or(tiff))
 }
@@ -543,6 +555,7 @@ fn export(
                     .collect(),
             };
             drop(decoded);
+            heic_size(width, height)?;
             let resized = resize(&source)?;
             drop(source);
             let image = svelpix_codecs::lossless::heif::RgbImage {
