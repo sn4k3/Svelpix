@@ -101,6 +101,7 @@ and Netpbm sources, and Restore original in History.
   history and backups are kept, as before.
 - Optimize Ultra HDR JPEGs with an understated main-image size when the HDR data can be verified. Copies can keep HDR with a corrected index or use SDR only.
 - Update the Linux `zbus` and `zvariant` dependencies to address RUSTSEC-2026-0740 and RUSTSEC-2026-0741, and remove the resolved RUSTSEC-2026-0724 audit exception.
+- Update the Linux `zbus` and `zgvariant` dependencies to address RUSTSEC-2026-0751 and RUSTSEC-2026-0752.
 
 ## [1.2.0] - 2026-12-28
 

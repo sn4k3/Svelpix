@@ -12,8 +12,8 @@ desktop tray uses `tray-icon` 0.29.0 (MIT or Apache-2.0) with `muda` 0.22.3 on
 Windows and macOS, and `ksni` 0.3.9 (Unlicense) on Linux, with a few
 permissively licensed supporting crates.
 
-In the current `zbus` 6.x dependency path, `zbus` and `zbus_macros` 6.10.0
-and `zoter` 0.3.0 are all under MIT. This file ships in every package. Review
+In the current `zbus` 6.x dependency path, `zbus` and `zbus_macros` 6.12.0
+and `zoter` 0.3.1 are all under MIT. This file ships in every package. Review
 it again when dependencies change, before each release.
 
 ## Components that require attribution in binary distributions
