@@ -9,10 +9,10 @@ optimization, HEIC through the system codecs and format conversion. Version
 removal, savings previews and animated PNG and WebP. Version 1.2.0, dated
 2026-12-28, adds watched folders in the desktop app, a tray icon, format
 comparison and Start at Windows sign-in. Version 1.3.0, dated
-2026-12-31, adds SVG, ICO, ICNS and multi-page TIFF optimization, transparency in
+2027-01-01, adds SVG, ICO, ICNS and multi-page TIFF optimization, transparency in
 AVIF, TGA, QOI and Netpbm sources and Restore original in History. Earlier
 evidence tables are in the Git history of this file.
-Last updated: 2026-12-31.
+Last updated: 2027-01-01.
 
 ## 1.3.0 release evidence (local, Windows 11 x64, 2026-12-31)
 
