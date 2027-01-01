@@ -5,6 +5,8 @@
 use std::fs::{self, File, TryLockError};
 use std::io;
 use std::path::Path;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use directories::BaseDirs;
 use svelpix_shell::{MENU_FILE, Menu, REQUEST_PREFIX, STORAGE_KEY, registration::COPY_PREFIX};
@@ -35,7 +37,7 @@ fn remove_in(root: &Path, program: &Path, temp: &Path) {
         }
     }
     remove_menu_files(&root.join("explorer"), program, temp);
-    let _ = fs::remove_dir(root);
+    remove_empty_dir(root);
 }
 
 /// The one-copy-at-a-time files. Left alone while a copy of the app runs: the
@@ -56,11 +58,11 @@ fn remove_instance_files(folder: &Path) {
         for request in fs::read_dir(entry.path()).into_iter().flatten().flatten() {
             let _ = fs::remove_file(request.path());
         }
-        let _ = fs::remove_dir(entry.path());
+        remove_empty_dir(&entry.path());
     }
     let _ = fs::remove_file(folder.join("startup.lock"));
     let _ = fs::remove_file(lock);
-    let _ = fs::remove_dir(folder);
+    remove_empty_dir(folder);
 }
 
 /// The menu, its pending requests and the DLL copy Explorer loads. Left alone
@@ -87,7 +89,22 @@ fn remove_menu_files(folder: &Path, program: &Path, temp: &Path) {
             let _ = fs::rename(entry.path(), temp.join(name));
         }
     }
-    let _ = fs::remove_dir(folder);
+    remove_empty_dir(folder);
+}
+
+/// Removes `folder` unless something is in it. For a moment after its files are
+/// deleted, Windows can still call it not empty (a scanner has one open, say),
+/// so that answer is asked again for up to half a second.
+fn remove_empty_dir(folder: &Path) {
+    let until = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < until {
+        match fs::remove_dir(folder) {
+            Err(e) if e.kind() == io::ErrorKind::DirectoryNotEmpty => {
+                thread::sleep(Duration::from_millis(10));
+            }
+            _ => return,
+        }
+    }
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -155,6 +172,22 @@ mod tests {
             assert!(!root.join(name).exists(), "{name}");
         }
         assert!(!root.join("explorer").join(MENU_FILE).exists());
+    }
+
+    #[test]
+    fn a_folder_still_emptying_is_waited_for() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let folder = dir.path().join("explorer");
+        fs::create_dir(&folder).expect("folder");
+        let file = folder.join("menu.json");
+        fs::write(&file, b"x").expect("file");
+        let later = thread::spawn(move || {
+            thread::sleep(Duration::from_millis(50));
+            fs::remove_file(file).expect("gone");
+        });
+        remove_empty_dir(&folder);
+        later.join().expect("join");
+        assert!(!folder.exists());
     }
 
     #[test]
