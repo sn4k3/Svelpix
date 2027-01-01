@@ -266,6 +266,15 @@ fn tiny_lossy_files_are_resized_and_optimized() {
 #[test]
 #[cfg(windows)]
 fn heic_says_the_picture_is_too_small() {
+    // Without the codec, the answer is that HEIC is not available.
+    if let Err(error) = svelpix_syscodec::availability() {
+        assert!(
+            std::env::var_os("SVELPIX_REQUIRE_HEIC").is_none(),
+            "{error}"
+        );
+        eprintln!("HEIC size check skipped: {error}");
+        return;
+    }
     let options = ExportOptions::conversion(ExportFormat::Heic);
     for (width, height) in [(1, 1), (7, 7), (1, 100), (7, 40)] {
         match run(&picture(width, height, false), &options) {
