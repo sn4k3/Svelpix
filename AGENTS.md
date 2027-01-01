@@ -13,6 +13,11 @@ Instructions for coding agents (Codex, Claude Code) working in this repository.
 
 Native builds need CMake and NASM on `PATH`. Windows builds also need LLVM `clang-cl`, `libclang` and Ninja for bundled libjxl. Put the MSVC linker ahead of GNU linker tools on `PATH`.
 
+## Running a built program
+
+- Every run of `svelpix`, `svelpix mcp serve` or `svelpix-desktop` from a build, by an agent or a script, sets `SVELPIX_CONFIG_DIR` to a scratch folder. It moves settings, history, backup records, backups and the desktop queue, and gives the app an instance of its own instead of handing files to the one already running.
+- It does not move the Explorer menu, the sign-in entry, the user `PATH` or the installation an update changes: leave those alone.
+
 ## GPUI rules
 
 - Never mix GPUI distributions (official `gpui`, `gpui-kit`, forks such as `gpui-ce` or `gpui-box`). Use exactly one, with a pinned version.
