@@ -88,7 +88,8 @@ pub(crate) use convert::{format_choices, profile_label};
 use tray::WindowParts;
 pub(crate) use tray::{External, tray_menu};
 
-/// How a batch ended, with its sources to queue again if it never started.
+/// What the batch thread returns: how the batch ended, with its sources to
+/// queue again if it never started.
 type Ended = (Outcome, Vec<PathBuf>);
 
 /// Message for settings that cannot start a batch.
@@ -185,9 +186,6 @@ struct RunningBatch {
     paused: bool,
     /// A dry run for "Preview savings": the files stay in the list.
     estimate: bool,
-    /// The batch thread ended in a panic.
-    #[cfg(windows)]
-    crashed: Arc<std::sync::atomic::AtomicBool>,
     _task: Task<()>,
 }
 
@@ -1199,47 +1197,40 @@ impl SvelpixApp {
         let roots = req.roots.clone();
         let control = Arc::new(BatchControl::default());
         let buffer: Arc<Mutex<Vec<BatchEvent>>> = Arc::default();
-        // Set once the batch has ended.
-        let done: Arc<Mutex<Option<Ended>>> = Arc::default();
         let mut job = Job::new(&self.settings, self.store.as_ref(), req, replacement);
-        #[cfg(windows)]
-        let crashed = Arc::<std::sync::atomic::AtomicBool>::default();
         let spawned = {
-            let (control, buffer, done) = (control.clone(), buffer.clone(), done.clone());
-            #[cfg(windows)]
-            let panic_flag = crate::taskbar::OnPanic(crashed.clone());
+            let (control, buffer) = (control.clone(), buffer.clone());
             std::thread::Builder::new()
                 .name("svelpix-batch".into())
-                .spawn(move || {
-                    // Dropped last, also while unwinding.
-                    #[cfg(windows)]
-                    let _panic_flag = panic_flag;
+                .spawn(move || -> Ended {
                     let outcome = job.run(&control, &|event| {
                         if let Ok(mut b) = buffer.lock() {
                             b.push(event);
                         }
                     });
-                    if let Ok(mut done) = done.lock() {
-                        *done = Some((outcome, job.into_roots()));
-                    }
+                    (outcome, job.into_roots())
                 })
         };
-        if let Err(e) = spawned {
-            self.notice = Some(e.to_string().into());
-            cx.notify();
-            return;
-        }
+        let mut worker = match spawned {
+            Ok(worker) => Some(worker),
+            Err(e) => {
+                self.notice = Some(e.to_string().into());
+                cx.notify();
+                return;
+            }
+        };
         let task = cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(UI_TICK).await;
-                // Read `done` before draining: every event pushed before it
-                // was set is then guaranteed to be drained below.
-                let mut outcome = done.lock().ok().and_then(|mut done| done.take());
-                let finished = outcome.is_some();
+                // Ask before draining: every event pushed before the thread
+                // ended is then guaranteed to be drained below.
+                let finished = worker.as_ref().is_some_and(|w| w.is_finished());
                 let events = buffer
                     .lock()
                     .map(|mut b| std::mem::take(&mut *b))
                     .unwrap_or_default();
+                let ended = if finished { worker.take() } else { None };
+                let ended = ended.map(std::thread::JoinHandle::join);
                 let alive = this
                     .update(cx, |this, cx| {
                         let model = match list {
@@ -1269,7 +1260,9 @@ impl SvelpixApp {
                             }
                             model.apply(batch, e);
                         }
-                        if let Some((outcome, paths)) = outcome.take() {
+                        if let Some(Err(_)) = ended {
+                            this.batch_crashed(batch, cx);
+                        } else if let Some(Ok((outcome, paths))) = ended {
                             if let Some(error) = outcome.unavailable {
                                 this.running = None;
                                 this.pending.extend(paths);
@@ -1304,8 +1297,6 @@ impl SvelpixApp {
             control,
             paused: false,
             estimate,
-            #[cfg(windows)]
-            crashed,
             _task: task,
         });
         match list {
@@ -1348,6 +1339,42 @@ impl SvelpixApp {
                 &[("path", Arg::from(path.display().to_string()))],
             ));
         }
+        self.start_watched(cx);
+    }
+
+    /// The batch thread died. Stop "working" and let what it did not finish
+    /// wait again, as after a restart.
+    fn batch_crashed(&mut self, batch: u64, cx: &mut Context<Self>) {
+        let Some(run) = self.running.take() else {
+            return;
+        };
+        // A dead batch leaves nothing on the taskbar.
+        #[cfg(windows)]
+        self.taskbar.controls.forget();
+        // Closing keeps the saved queue, which still holds the whole batch.
+        if self.closing {
+            return;
+        }
+        if run.estimate {
+            self.estimate = None;
+        } else {
+            let (model, pending) = match run.list {
+                Worklist::Queue => (&mut self.queue, &mut self.pending),
+                Worklist::Convert => (&mut self.conversions, &mut self.pending_conversions),
+            };
+            let waiting: HashSet<PathBuf> = pending.iter().cloned().collect();
+            let again = model.abandon(batch, run.roots);
+            // A batch that was being cancelled leaves nothing to do.
+            if !run.control.cancel.load(Ordering::Relaxed) {
+                pending.extend(again.into_iter().filter(|root| !waiting.contains(root)));
+            }
+            // What may have caused it must not start again on its own.
+            if run.list == Worklist::Queue {
+                self.hold_queue = true;
+            }
+            self.persist_queue();
+        }
+        self.notice = Some(self.t("notice-batch-crashed"));
         self.start_watched(cx);
     }
 
@@ -2749,13 +2776,16 @@ impl SvelpixApp {
     }
 
     /// Notices are transient: each one is dismissed after a while, unless a
-    /// newer one replaced it first.
+    /// newer one replaced it first. That work stopped unexpectedly stays, for
+    /// a user who was elsewhere.
     fn schedule_notice_dismiss(&mut self, cx: &mut Context<Self>) {
         if self.notice == self.notice_shown {
             return;
         }
         self.notice_shown = self.notice.clone();
-        self._notice_timer = self.notice.clone().map(|shown| {
+        let stays = ["notice-batch-crashed", "notice-watch-crashed"].map(|key| self.t(key));
+        let passing = self.notice.clone().filter(|shown| !stays.contains(shown));
+        self._notice_timer = passing.map(|shown| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(NOTICE_DURATION).await;
                 let _ = this.update(cx, |this, cx| {

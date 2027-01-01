@@ -565,9 +565,13 @@ pub fn run_batch(
         on_event(BatchEvent::Finished(Box::new(r)));
     };
 
+    // Only the workers hold the receiver: should all of them die, sending
+    // fails and discovery ends instead of waiting for room for good.
+    let receivers: Vec<_> = (0..workers).map(|_| Arc::clone(&rx)).collect();
+    drop(rx);
+
     std::thread::scope(|scope| {
-        for _ in 0..workers {
-            let rx = Arc::clone(&rx);
+        for rx in receivers {
             let (finish, budget) = (&finish, &budget);
             scope.spawn(move || worker(&rx, req, control, budget, on_event, finish));
         }
@@ -703,8 +707,31 @@ fn worker(
             continue;
         }
         on_event(BatchEvent::Started { job_id });
-        finish(process_file(job_id, &file, req, budget, &control.cancel));
+        finish(guarded(job_id, &file.path, || {
+            process_file(job_id, &file, req, budget, &control.cancel)
+        }));
     }
+}
+
+/// A panic on one file (a bug, likely in a codec) fails that file only: the
+/// batch goes on, and nothing stays "working" for a thread that is gone.
+fn guarded(job_id: u64, path: &Path, process: impl FnOnce() -> FileResult) -> FileResult {
+    // What the threads share is safe to use after an unwind: reservations
+    // are returned by their guards and the locks ignore poisoning.
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(process)).unwrap_or_else(|panic| {
+        let message = panic
+            .downcast_ref::<&str>()
+            .copied()
+            .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+            .unwrap_or("no message");
+        FileResult::bare(
+            job_id,
+            path,
+            FileStatus::Failed,
+            ReasonCode::EncodeFailed,
+            format!("processing crashed: {message}"),
+        )
+    })
 }
 
 /// Snapshot of a source used to detect concurrent modification.
@@ -1607,5 +1634,24 @@ mod budget_tests {
         assert!(budget.reserve(1, &cancel).is_none());
         cancel.store(false, Ordering::Relaxed);
         assert!(budget.reserve(100, &cancel).is_some(), "all bytes returned");
+    }
+}
+
+#[cfg(test)]
+mod guard_tests {
+    use super::*;
+
+    #[test]
+    fn a_panic_on_one_file_fails_only_that_file() {
+        let result = guarded(7, Path::new("odd.png"), || {
+            std::panic::resume_unwind(Box::new("codec bug"))
+        });
+        assert_eq!(result.job_id, 7);
+        assert_eq!(result.status, FileStatus::Failed);
+        assert_eq!(result.reason, Some(ReasonCode::EncodeFailed));
+        assert_eq!(
+            result.detail.as_deref(),
+            Some("processing crashed: codec bug")
+        );
     }
 }

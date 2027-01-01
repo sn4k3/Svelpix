@@ -3,8 +3,6 @@
 //! Pause and Stop buttons of its preview. The Windows calls are in
 //! `svelpix_shell::taskbar`.
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use gpui_kit::{AssetSource as _, Window};
@@ -65,7 +63,7 @@ impl Job {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Work {
     Idle,
-    /// Cancelled, closing or crashed: there is nothing left to report.
+    /// Cancelled or closing: there is nothing left to report.
     Stopped,
     Running(Job),
 }
@@ -138,17 +136,6 @@ impl State {
     }
 }
 
-/// Set when the thread that holds it ends in a panic.
-pub(crate) struct OnPanic(pub Arc<AtomicBool>);
-
-impl Drop for OnPanic {
-    fn drop(&mut self) {
-        if std::thread::panicking() {
-            self.0.store(true, Ordering::Relaxed);
-        }
-    }
-}
-
 /// A click on a button of the preview.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Click {
@@ -186,6 +173,11 @@ impl Controls {
             native,
             ..Self::default()
         }
+    }
+
+    /// The work died: nothing to show, also no red for what failed in it.
+    pub(crate) fn forget(&mut self) {
+        self.state.tick(Instant::now(), Work::Stopped, true);
     }
 
     /// Bring the button up to date.
@@ -343,7 +335,7 @@ mod tests {
         state.failed(1);
         assert_eq!(state.tick(now, Work::Idle, true).0, Progress::None);
 
-        // Cancelled, closing or a crashed job.
+        // Cancelled or closing.
         let (mut state, now) = shown(job(1, 4, Some(false)));
         state.failed(1);
         assert_eq!(
@@ -362,24 +354,6 @@ mod tests {
         assert_eq!(state.tick(now, work, false).0, Progress::None);
         state.tick(now + LATER, work, false);
         assert_eq!(state.tick(now + LATER, Work::Idle, false).0, Progress::None);
-    }
-
-    #[test]
-    fn a_panic_is_noticed() {
-        let crashed = Arc::new(AtomicBool::new(false));
-        let flag = crashed.clone();
-        let _ = std::thread::spawn(move || {
-            let _guard = OnPanic(flag);
-        })
-        .join();
-        assert!(!crashed.load(Ordering::Relaxed));
-        let flag = crashed.clone();
-        let _ = std::thread::spawn(move || {
-            let _guard = OnPanic(flag);
-            std::panic::resume_unwind(Box::new(()));
-        })
-        .join();
-        assert!(crashed.load(Ordering::Relaxed));
     }
 
     #[test]

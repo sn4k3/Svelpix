@@ -1590,3 +1590,30 @@ fn a_copy_of_a_copy_is_named_after_the_original() {
     let named = make(&usual, Profile::WebSharing);
     assert!(named.ends_with("other-web-sharing.jpg"), "{named:?}");
 }
+
+#[test]
+fn a_batch_whose_workers_all_die_ends_instead_of_waiting_for_good() {
+    let dir = tempfile::tempdir().expect("tmp");
+    let src = dir.path().join("in");
+    std::fs::create_dir_all(&src).expect("create source tree");
+    // More than the queue between discovery and the workers holds.
+    for i in 0..400 {
+        std::fs::write(src.join(format!("{i}.jpg")), b"not a photo").expect("write fixture");
+    }
+    let mut req = request(vec![src], &dir.path().join("out"), false);
+    req.workers = 1;
+    let (ended, wait) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let control = BatchControl::default();
+        let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_batch(&req, &control, &|event| {
+                if matches!(event, BatchEvent::Started { .. }) {
+                    std::panic::resume_unwind(Box::new("the worker dies"));
+                }
+            })
+        }));
+        let _ = ended.send(run.is_err());
+    });
+    let panicked = wait.recv_timeout(std::time::Duration::from_secs(60));
+    assert_eq!(panicked, Ok(true), "the batch must end, by the panic");
+}

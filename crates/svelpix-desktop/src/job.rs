@@ -2,6 +2,7 @@
 //! history, runs the batch and records it. Used by the main window and the
 //! Explorer background window.
 
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -76,7 +77,8 @@ impl Job {
         }
     }
 
-    /// Run to the end (or until cancelled) on the calling thread.
+    /// Run to the end (or until cancelled) on the calling thread. A batch
+    /// that panics still records the files it finished, then panics on.
     pub fn run(&mut self, control: &BatchControl, emit: &(dyn Fn(BatchEvent) + Sync)) -> Outcome {
         let mut outcome = Outcome::default();
         let req = &mut self.request;
@@ -111,23 +113,25 @@ impl Job {
             opened = None;
         }
         let record = opened.is_some();
-        run_batch(req, control, &|mut event| {
-            if self.backup_mode == BackupMode::Trash
-                && let Some(inp) = &req.in_place
-                && let BatchEvent::Finished(result) = &mut event
-                && let Some(path) = recycle_backup(inp, result)
-                && let Ok(mut failed) = recycle_failed.lock()
-            {
-                *failed = Some(path);
-            }
-            if record
-                && let BatchEvent::Finished(r) = &event
-                && let Ok(mut v) = results.lock()
-            {
-                v.push((**r).clone());
-            }
-            emit(event);
-        });
+        let ran = catch_unwind(AssertUnwindSafe(|| {
+            run_batch(req, control, &|mut event| {
+                if self.backup_mode == BackupMode::Trash
+                    && let Some(inp) = &req.in_place
+                    && let BatchEvent::Finished(result) = &mut event
+                    && let Some(path) = recycle_backup(inp, result)
+                    && let Ok(mut failed) = recycle_failed.lock()
+                {
+                    *failed = Some(path);
+                }
+                if record
+                    && let BatchEvent::Finished(r) = &event
+                    && let Ok(mut v) = results.lock()
+                {
+                    v.push((**r).clone());
+                }
+                emit(event);
+            })
+        }));
         outcome.recycle_failed = recycle_failed.into_inner().unwrap_or_default();
         if let Some(inp) = &req.in_place {
             apply_retention(inp, self.backup_retention_days);
@@ -149,11 +153,71 @@ impl Job {
         }
         // Release the journal lock with the batch, not with the job.
         req.in_place = None;
+        if let Err(panic) = ran {
+            resume_unwind(panic);
+        }
         outcome
     }
 
     /// The sources, to queue again when nothing was processed.
     pub fn into_roots(self) -> Vec<PathBuf> {
         self.request.roots
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[test]
+    fn a_job_that_panics_keeps_what_it_finished_and_the_next_one_runs() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let store = SettingsStore::at(dir.path().join("settings.toml"));
+        let source = dir.path().join("in");
+        std::fs::create_dir_all(&source).expect("source folder");
+        // Different pictures: the history counts sources by content.
+        for (name, shade) in [("a.png", 9), ("b.png", 90), ("c.png", 190)] {
+            let image = image::RgbImage::from_pixel(64, 64, image::Rgb([shade; 3]));
+            image.save(source.join(name)).expect("fixture");
+        }
+        let mut settings = Settings {
+            output_dir: Some(dir.path().join("out")),
+            max_workers: 1,
+            ..Settings::default()
+        };
+        settings.history.enabled = true;
+        let job = || {
+            let request = settings
+                .optimize_request(vec![source.clone()], settings.selected_profile())
+                .expect("request");
+            Job::new(&settings, Some(&store), request, None)
+        };
+        let recorded = || {
+            History::open(&store.history_path())
+                .expect("history")
+                .processed_sources()
+                .expect("sources")
+                .len()
+        };
+
+        // The second file that finishes takes the whole batch down.
+        let finished = AtomicUsize::new(0);
+        let mut broken = job();
+        let ran = catch_unwind(AssertUnwindSafe(|| {
+            broken.run(&BatchControl::default(), &|event| {
+                if matches!(event, BatchEvent::Finished(_))
+                    && finished.fetch_add(1, Ordering::Relaxed) == 1
+                {
+                    resume_unwind(Box::new("a job panics"));
+                }
+            })
+        }));
+        assert!(ran.is_err(), "the panic still reaches the caller");
+        assert_eq!(recorded(), 2, "finished files are in the history");
+
+        let outcome = job().run(&BatchControl::default(), &|_| {});
+        assert!(outcome.history_error.is_none(), "{outcome:?}");
+        assert_eq!(recorded(), 3);
     }
 }

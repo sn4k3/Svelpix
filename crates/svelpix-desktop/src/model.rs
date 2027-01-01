@@ -255,6 +255,28 @@ impl QueueModel {
         }
     }
 
+    /// The run of `batch` died. Take out the rows it did not finish and
+    /// return which of its `roots` should wait again: all but the files it
+    /// did finish.
+    pub fn abandon(&mut self, batch: u64, roots: Vec<PathBuf>) -> Vec<PathBuf> {
+        let before = self.rows.len();
+        self.rows
+            .retain(|row| row.key.0 != batch || matches!(row.state, RowState::Done(_)));
+        let removed = (before - self.rows.len()) as u64;
+        self.summary.discovered = self.summary.discovered.saturating_sub(removed);
+        self.reindex();
+        let finished: HashSet<&Path> = self
+            .rows
+            .iter()
+            .filter(|row| row.key.0 == batch)
+            .map(|row| row.path.as_path())
+            .collect();
+        roots
+            .into_iter()
+            .filter(|root| !finished.contains(root.as_path()))
+            .collect()
+    }
+
     /// Remove finished rows; aggregate statistics are kept.
     pub fn clear_finished(&mut self) {
         self.rows.retain(|r| !matches!(r.state, RowState::Done(_)));
@@ -546,6 +568,33 @@ mod tests {
             compressed_from: None,
             duration_ms: 0,
         }
+    }
+
+    #[test]
+    fn a_dead_run_gives_back_what_it_did_not_finish() {
+        let mut model = QueueModel::default();
+        for (job_id, path) in [(1, "/p/1.jpg"), (2, "/p/2.jpg")] {
+            model.apply(
+                1,
+                BatchEvent::Discovered {
+                    job_id,
+                    path: path.into(),
+                    bytes: None,
+                },
+            );
+        }
+        model.apply(
+            1,
+            BatchEvent::Finished(Box::new(result(1, FileStatus::Optimized, 10, Some(5)))),
+        );
+        model.apply(1, BatchEvent::Started { job_id: 2 });
+        let finished = model.rows()[0].path.clone();
+        let roots = vec![finished, PathBuf::from("/p/2.jpg"), PathBuf::from("/q")];
+        let again = model.abandon(1, roots);
+        assert_eq!(again, ["/p/2.jpg", "/q"].map(PathBuf::from));
+        assert_eq!(model.len(), 1);
+        assert_eq!(model.finished(), 1);
+        assert_eq!(model.summary.discovered, 1);
     }
 
     #[test]

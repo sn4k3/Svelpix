@@ -91,6 +91,9 @@ and Netpbm sources, and Restore original in History.
 
 ### Fixed
 
+- A crash while processing one file now fails only that file and the batch goes
+  on. If a whole batch stops unexpectedly, the app no longer stays "working"
+  until restarted: what was not finished waits again.
 - The command line and MCP guides no longer say HEIC is unavailable on macOS
   and Linux.
 - Inspect counts every page of a multi-page TIFF in its size and compression

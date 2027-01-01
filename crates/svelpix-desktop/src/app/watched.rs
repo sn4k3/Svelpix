@@ -4,6 +4,7 @@
 
 use super::*;
 use std::collections::{BTreeMap, VecDeque};
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::AtomicBool;
 
 use svelpix_runtime::settings::WatchedFolder;
@@ -88,6 +89,8 @@ enum Report {
 
 enum Completed {
     Results(Vec<FileResult>, Outcome),
+    /// The batch died; these are the files it finished.
+    Crashed(Vec<FileResult>, Outcome),
     Wait(&'static str),
 }
 
@@ -297,6 +300,14 @@ impl Watched {
     }
 }
 
+/// The `files` of a batch that have no result.
+fn unfinished(files: Vec<DiscoveredFile>, results: &[FileResult]) -> Vec<DiscoveredFile> {
+    files
+        .into_iter()
+        .filter(|file| results.iter().all(|r| r.source_path != file.path))
+        .collect()
+}
+
 fn destination_key(error: DestinationError) -> &'static str {
     match error {
         DestinationError::Missing => "watch-output-required",
@@ -443,7 +454,7 @@ fn optimize(
     };
     // An unticked format is none of this folder's business.
     session = session.ignoring_disabled_formats();
-    let mut results = session.run(request, control, &|_| image_done());
+    let (mut results, crashed) = run_session(&mut session, request, control, image_done);
     if let Some(in_place) = &in_place {
         if options.backup_mode == BackupMode::Trash {
             for result in &mut results {
@@ -464,7 +475,34 @@ fn optimize(
     {
         outcome.history_error = Some(error.to_string());
     }
-    Completed::Results(results, outcome)
+    if crashed {
+        Completed::Crashed(results, outcome)
+    } else {
+        Completed::Results(results, outcome)
+    }
+}
+
+/// Run a batch of arrivals. The flag says that it panicked; the results are
+/// then the files finished until there, which still have to be recorded.
+fn run_session(
+    session: &mut WatchSession,
+    request: BatchRequest,
+    control: &BatchControl,
+    image_done: &(dyn Fn() + Sync),
+) -> (Vec<FileResult>, bool) {
+    let finished = Mutex::new(Vec::new());
+    let ran = catch_unwind(AssertUnwindSafe(|| {
+        session.run(request, control, &|result| {
+            if let Ok(mut finished) = finished.lock() {
+                finished.push(result.clone());
+            }
+            image_done();
+        })
+    }));
+    match ran {
+        Ok(results) => (results, false),
+        Err(_) => (finished.into_inner().unwrap_or_default(), true),
+    }
 }
 
 impl SvelpixApp {
@@ -650,7 +688,8 @@ impl SvelpixApp {
                         });
                     }
                     Ok(Report::Finished(result)) => break result,
-                    Err(_) => break Completed::Wait("watch-start-failed"),
+                    // The thread is gone without an answer.
+                    Err(_) => break Completed::Crashed(Vec::new(), Outcome::default()),
                 }
             };
             let _ = this.update(cx, |this, cx| this.watched_finished(result, cx));
@@ -692,8 +731,19 @@ impl SvelpixApp {
         let Some(run) = self.watched.active.take() else {
             return;
         };
+        let crashed = matches!(completion, Completed::Crashed(..));
         match completion {
-            Completed::Results(results, outcome) => {
+            Completed::Results(results, outcome) | Completed::Crashed(results, outcome) => {
+                // Unless it was being cancelled anyway, what a dead batch did
+                // not finish waits again, and watching pauses so that the
+                // same crash does not repeat on its own.
+                if crashed && !run.control.cancel.load(Ordering::Relaxed) {
+                    let unfinished = unfinished(run.files, &results);
+                    if let Some(folder) = self.watched.folder_mut(&run.folder) {
+                        folder.put_back(unfinished);
+                    }
+                    self.watched.paused = true;
+                }
                 self.batch_no += 1;
                 let mut model = QueueModel::default();
                 for result in results {
@@ -705,7 +755,11 @@ impl SvelpixApp {
                 }
                 self.watched.recent.truncate(RECENT_LIMIT);
                 #[cfg(windows)]
-                self.taskbar.controls.state.failed(model.summary.failed);
+                if crashed {
+                    self.taskbar.controls.forget();
+                } else {
+                    self.taskbar.controls.state.failed(model.summary.failed);
+                }
                 if !model.is_empty() && matches!(self.page, Page::History | Page::Statistics) {
                     self.refresh_history_stats(cx);
                 }
@@ -719,6 +773,9 @@ impl SvelpixApp {
                         "backup-trash-error",
                         &[("path", Arg::from(path.display().to_string()))],
                     ));
+                }
+                if crashed {
+                    self.notice = Some(self.t("notice-watch-crashed"));
                 }
             }
             Completed::Wait(key) if !run.control.cancel.load(Ordering::Relaxed) => {
@@ -833,6 +890,10 @@ impl SvelpixApp {
 
     pub(super) fn toggle_watched_pause(&mut self, cx: &mut Context<Self>) {
         self.watched.paused = !self.watched.paused;
+        // Resuming answers the message that a dead batch left.
+        if !self.watched.paused && self.notice == Some(self.t("notice-watch-crashed")) {
+            self.notice = None;
+        }
         if let Some(run) = &self.watched.active {
             run.control
                 .pause
@@ -1245,6 +1306,51 @@ pub(super) mod tests {
         let started = watched.apply(options.collect());
         watched.folders = started;
         watched
+    }
+
+    #[test]
+    fn a_watched_batch_that_panics_keeps_what_it_finished_and_the_next_one_runs() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let source = dir.path().join("in");
+        std::fs::create_dir_all(&source).expect("source folder");
+        let files: Vec<_> = ["a.png", "b.png", "c.png"]
+            .into_iter()
+            .map(|name| {
+                let image = image::RgbImage::from_pixel(64, 64, image::Rgb([9, 9, 9]));
+                image.save(source.join(name)).expect("fixture");
+                DiscoveredFile {
+                    path: source.join(name),
+                    relative: name.into(),
+                }
+            })
+            .collect();
+        let settings = Settings {
+            output_dir: Some(dir.path().join("out")),
+            max_workers: 1,
+            ..Settings::default()
+        };
+        let request = || {
+            let mut request = settings
+                .optimize_request(Vec::new(), settings.selected_profile())
+                .expect("request");
+            request.files = files.clone();
+            request
+        };
+        let mut session = WatchSession::from_history(None, false, None);
+
+        // The first finished image takes the whole batch down.
+        let (results, crashed) =
+            run_session(&mut session, request(), &BatchControl::default(), &|| {
+                std::panic::resume_unwind(Box::new("a job panics"));
+            });
+        assert!(crashed);
+        assert_eq!(results.len(), 1);
+        assert_eq!(unfinished(files.clone(), &results).len(), 2);
+
+        let (results, crashed) =
+            run_session(&mut session, request(), &BatchControl::default(), &|| {});
+        assert!(!crashed);
+        assert_eq!(results.len(), 3);
     }
 
     #[test]

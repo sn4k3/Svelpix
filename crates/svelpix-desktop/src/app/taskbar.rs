@@ -47,7 +47,7 @@ impl SvelpixApp {
             return Work::Stopped;
         }
         if let Some(run) = &self.running {
-            if run.control.cancel.load(Ordering::Relaxed) || run.crashed.load(Ordering::Relaxed) {
+            if run.control.cancel.load(Ordering::Relaxed) {
                 return Work::Stopped;
             }
             let (kind, done, total) = if run.estimate {
