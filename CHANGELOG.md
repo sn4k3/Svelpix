@@ -96,6 +96,9 @@ and Netpbm sources, and Restore original in History.
   until restarted: what was not finished waits again.
 - The command line and MCP guides no longer say HEIC is unavailable on macOS
   and Linux.
+- Recompressed PNG pictures no longer keep Apple's `iDOT` chunk, which then
+  described image data that was gone; optimizing a file that still has such an
+  outdated one removes it.
 - Inspect counts every page of a multi-page TIFF in its size and compression
   figures, not only the first.
 - **Remove metadata** now also removes the description, software, author,

@@ -835,7 +835,12 @@ fn process_inner(
         r.source_hash = Some(source_hash.clone());
         r
     };
-    if history_profile.is_some() && !req.policy.reoptimize_copies && !over(data.len() as u64) {
+    // A PNG that still carries an earlier copy's outdated `iDOT` gets it removed.
+    if history_profile.is_some()
+        && !req.policy.reoptimize_copies
+        && !over(data.len() as u64)
+        && !svelpix_core::optimize::has_outdated_idot(&data)
+    {
         return duplicate();
     }
 

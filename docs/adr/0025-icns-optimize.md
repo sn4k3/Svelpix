@@ -18,7 +18,8 @@ for the dark and selected variants.
   byte, in the same order. JPEG 2000 is neither decoded nor re-encoded, so no
   codec is added.
 - Recompress a PNG as for ICO ([0022](0022-ico.md)): reductions disabled, so
-  colour type and depth stay, and the same chunks in the same order. Use the
+  colour type and depth stay, and the same chunks in the same order, except
+  Apple's `iDOT`, which maps where the old image data was split. Use the
   result only when it is smaller, or when metadata has to be removed. Every
   rewritten picture is decoded and compared, sample for sample.
 - A table of contents has to come first and list the type of every entry after

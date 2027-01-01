@@ -13,6 +13,10 @@ use crate::resize::{Samples, from8, to8};
 
 const SIGNATURE: &[u8] = b"\x89PNG\r\n\x1a\n";
 const INVALID: Error = Error::Invalid("PNG");
+/// Apple's map of where the image data is split, for decoding the parts on
+/// separate cores. It holds positions of `IDAT` chunks, so it does not survive
+/// a rewrite and is not carried into one.
+const IDOT: [u8; 4] = *b"iDOT";
 
 #[derive(Debug, Clone, Copy)]
 struct Chunk<'a> {
@@ -26,11 +30,15 @@ impl<'a> Chunk<'a> {
     }
 
     fn has_removable_metadata(self, rewrite: ExifRewrite, prefix: &str) -> bool {
-        self.retained(Some(rewrite)).as_deref() != Some(self.raw)
+        self.kind != IDOT
+            && self.retained(Some(rewrite)).as_deref() != Some(self.raw)
             && !self.is_comment_with_prefix(prefix)
     }
 
     fn retained(self, rewrite: Option<ExifRewrite>) -> Option<Cow<'a, [u8]>> {
+        if self.kind == IDOT {
+            return None;
+        }
         if let Some(rewrite) = rewrite {
             match &self.kind {
                 b"tEXt" | b"zTXt" | b"iTXt" | b"tIME" => return None,
@@ -335,8 +343,43 @@ impl<'a> Png<'a> {
         std::iter::from_fn(move || next_chunk(&mut rest).ok())
     }
 
+    /// Whether an `iDOT` chunk no longer fits the image data, as in a copy
+    /// written by a version that kept it. The chunk lists, for each part of
+    /// the picture, its first row, its row count and the offset of its first
+    /// `IDAT` chunk from the `iDOT` chunk itself.
+    pub fn has_outdated_idot(self) -> bool {
+        let mut position = 0;
+        let (mut maps, mut data) = (Vec::new(), Vec::new());
+        for chunk in self.chunks() {
+            match chunk.kind {
+                IDOT => maps.push((position, &chunk.raw[8..chunk.raw.len() - 4])),
+                [b'I', b'D', b'A', b'T'] => data.push(position),
+                _ => {}
+            }
+            position += chunk.raw.len() as u64;
+        }
+        maps.into_iter().any(|(start, body)| {
+            let Some((count, segments)) = body.split_first_chunk::<4>() else {
+                return true;
+            };
+            let (segments, rest) = segments.as_chunks::<12>();
+            if !rest.is_empty() || u32::from_be_bytes(*count) as usize != segments.len() {
+                return true;
+            }
+            let mut from = 0;
+            segments.iter().any(|segment| {
+                let offset = u32::from_be_bytes([segment[8], segment[9], segment[10], segment[11]]);
+                let target = start + u64::from(offset);
+                let found = target > from && data.binary_search(&target).is_ok();
+                from = target;
+                !found
+            })
+        })
+    }
+
     /// Whether `candidate` carries exactly this file's retained chunks, in
-    /// order, plus the `comment` chunk before `IEND` when one is given.
+    /// order, plus the `comment` chunk before `IEND` when one is given. An
+    /// `iDOT` chunk may be missing, and may stay only with the same image data.
     pub fn retained_chunks_equal(
         self,
         candidate: Png<'_>,
@@ -346,6 +389,7 @@ impl<'a> Png<'a> {
         let Ok(stamp) = comment.map(comment_chunk).transpose() else {
             return false;
         };
+        let same_data = self.idat == candidate.idat;
         let mut expected: Vec<Cow<'_, [u8]>> = self
             .chunks()
             .filter(|chunk| chunk.kind != *b"IDAT")
@@ -356,7 +400,7 @@ impl<'a> Png<'a> {
         }
         expected.into_iter().eq(candidate
             .chunks()
-            .filter(|chunk| chunk.kind != *b"IDAT")
+            .filter(|chunk| chunk.kind != *b"IDAT" && !(same_data && chunk.kind == IDOT))
             .map(|chunk| Cow::Borrowed(chunk.raw)))
     }
 
@@ -579,6 +623,8 @@ impl Png<'_> {
                     return Err(Error::Hdr("PNG HDR transfer"));
                 }
                 b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" | b"tRNS" | b"bKGD" | b"hIST" | b"sBIT" => {}
+                // Never copied into a rewritten picture.
+                b"iDOT" => {}
                 kind if !carried(kind) => {
                     return Err(Error::Auxiliary(
                         "unrecognized icon PNG chunk unsafe to copy",

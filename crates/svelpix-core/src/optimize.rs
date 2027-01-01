@@ -628,7 +628,7 @@ pub fn optimize(data: &[u8], policy: &OptimizationPolicy, cancel: &AtomicBool) -
 
 mod copies;
 mod original;
-pub use copies::{CopyOptimization, is_stronger_record, recorded_profile};
+pub use copies::{CopyOptimization, has_outdated_idot, is_stronger_record, recorded_profile};
 
 impl CopyOptimization<'_> {
     /// Optimize with the decision made from the original file and its history.

@@ -34,7 +34,7 @@ as planned ships yet.
 | vivo X200 Ultra photo without a gain map (EXIF, APP6 camera settings, ICC, all six QTI chunks or none, and the short camera album v2200 or nothing after the image, nothing else but a comment) | Yes | Optimized; camera settings and album kept byte-for-byte. The QTI chunks are debug data: removed by default, kept with Remove camera debug data off / `--keep-debug-data`. Remove metadata drops them all. Resize and Convert skip it with `UNKNOWN_AUXILIARY_DATA` because they cannot keep the album; without an album, Resize keeps the camera settings and Convert needs **Drop unrecognised metadata** | |
 | JPEG with unknown trailing bytes or unknown APPn segments (including QTI debug data that is split, incomplete or out of place) | Yes | Skipped: `UNKNOWN_AUXILIARY_DATA` | |
 | JPEG with metadata after the frame header, or an incomplete ICC sequence | Yes | Skipped: `UNSUPPORTED_METADATA_LAYOUT` | |
-| Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. |
+| Static PNG | Yes | Lossless copies in all profiles | Full bit depth including alpha. By default, chunks outside IDAT are copied byte for byte, except Apple's `iDOT`: it maps where the old image data was split, so no rewritten PNG carries it. Stripping removes `tEXt`, `zTXt`, `iTXt` and `tIME` and reduces `eXIf` to a single orientation tag for values 2–8. Otherwise it removes `eXIf`. |
 | Animated PNG (APNG, `.png` or `.apng`) | Yes | Lossless copies in all profiles | Every frame and the default image keep their full-depth samples. Frame rectangles, timing, blending, disposal and loop count are preserved. Metadata follows the static PNG rules. |
 | GIF (still or animated) | Yes | Lossless copies in all profiles | Palettes, transparency, disposal, timing, looping and comments are preserved; strip removes the comments. Plain text, XMP and other unsupported extensions result in `UNKNOWN_AUXILIARY_DATA`. |
 | Static WebP (VP8L) | Yes | Exact RGBA in every profile | Includes RGB under transparent pixels. ICCP is always retained. For both VP8L and VP8, stripping drops XMP and reduces EXIF to a single orientation tag for values 2–8. Otherwise it removes EXIF. |
@@ -215,7 +215,8 @@ unknown PNG chunks.
 ## ICNS
 
 **Optimizing** is lossless in every profile. PNG pictures are recompressed
-without changing their colour type, depth or chunks. Every other entry is copied
+without changing their colour type, depth or chunks (Apple's `iDOT` is dropped, as
+in any PNG). Every other entry is copied
 byte for byte: JPEG 2000 pictures (which are not decoded), the old RGB, ARGB,
 mask and 1-bit pictures, names, the property list, the dark and selected
 variants and unknown types. Entries keep their order, and a table of contents,

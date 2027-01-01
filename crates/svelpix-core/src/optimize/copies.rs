@@ -5,6 +5,7 @@ use super::{
 };
 use crate::inspect::{ImageFormat, Inspection, inspect_with_stamp_check, sniff_format};
 use crate::{OptimizationPolicy, Profile, ReasonCode, location, prepare};
+use svelpix_codecs::lossless::png::Png;
 use svelpix_container::jpeg::JpegInventory;
 
 const HISTORY_DETAIL: &str = "identical to an output recorded in local history";
@@ -92,6 +93,13 @@ impl<'a> CopyOptimization<'a> {
         }
         inspection
     }
+}
+
+/// Whether `data` is a PNG whose Apple `iDOT` chunk no longer fits its image
+/// data, as an earlier version left it. Such a copy is optimized again to take
+/// the chunk out. Chunks are read, nothing is decoded.
+pub fn has_outdated_idot(data: &[u8]) -> bool {
+    Png::parse(data).is_ok_and(|png| png.has_outdated_idot())
 }
 
 /// How a copy records the profile that made it, in its comment and in the
@@ -255,7 +263,7 @@ fn decide(data: &[u8], policy: &OptimizationPolicy, history: Option<&str>) -> De
             ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::Gif | ImageFormat::Tiff
         )
         && location::remove(data).is_ok_and(|cleaned| cleaned.is_some());
-    if removable || location_removable {
+    if removable || location_removable || has_outdated_idot(data) {
         Decision::Again {
             recorded_profile: (format != ImageFormat::Heif).then(|| recorded.to_owned()),
             drop_stamp: false,

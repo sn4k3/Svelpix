@@ -22,7 +22,7 @@ use svelpix_container::exif;
 
 use crate::formats;
 use crate::inspect::{Capability, ImageFormat, Inspection};
-use crate::policy::{OptimizationPolicy, Profile};
+use crate::policy::{MinSavings, OptimizationPolicy, Profile};
 use crate::validate::{
     Checks, ValidationOutcome, push_savings, validate, validate_with_source_size,
 };
@@ -98,6 +98,12 @@ impl<'a> Raster<'a> {
                 .collect(),
             _ => Vec::new(),
         }
+    }
+
+    /// A still PNG whose `iDOT` chunk an earlier rewrite left behind. Taking
+    /// it out is worth doing however little it saves.
+    fn has_outdated_idot(&self) -> bool {
+        matches!(self, Self::Png(png) if png.has_outdated_idot())
     }
 
     fn dimensions(&self) -> (u32, u32) {
@@ -235,7 +241,7 @@ fn inspect_with_probe(
                         ReasonCode::UnsupportedOperation,
                         "lossy WebP requires re-encoding with a scored profile".into(),
                     ))
-                } else if check_stamp {
+                } else if check_stamp && !raster.has_outdated_idot() {
                     // Last, so that only a file that passes every other rule reports it.
                     let comments = raster.comments();
                     super::already_optimized(comments.iter().map(String::as_str), policy.profile)
@@ -331,8 +337,19 @@ pub(super) fn optimize(
     } else {
         raster
     };
-    let comment = super::output_comment(policy.profile, copy.recorded_profile());
+    // A copy that only needs its outdated `iDOT` taken out keeps its comment.
+    // A second one would be larger than what that saves.
+    let earlier = raster
+        .has_outdated_idot()
+        .then(|| raster.comments())
+        .and_then(|comments| {
+            super::last_own_stamp(comments.iter().map(String::as_str)).map(str::to_owned)
+        });
+    let marked = earlier.is_some() && !policy.strip_metadata;
+    let comment =
+        earlier.unwrap_or_else(|| super::output_comment(policy.profile, copy.recorded_profile()));
     let stamped = !policy.omit_comment
+        && !marked
         && match &raster {
             Raster::Png(_) | Raster::Apng(_) => true,
             Raster::Gif(gif) => gif.takes_comments(),
@@ -509,6 +526,14 @@ pub(crate) fn checks(
         None
     };
     let original = cleaned.as_deref().unwrap_or(original);
+    // An outdated `iDOT` is some 40 bytes, far below the usual minimum.
+    let mut savings = *policy;
+    if format == ImageFormat::Png && Png::parse(original).is_ok_and(|png| png.has_outdated_idot()) {
+        savings.min_savings = MinSavings {
+            percent: 0.0,
+            bytes: 0,
+        };
+    }
     if format == ImageFormat::Heif {
         heif::checks(original, candidate, policy, out, &mut checks, cancel);
         push_savings(policy, out, &mut checks);
@@ -659,7 +684,7 @@ pub(crate) fn checks(
                 ),
                 ReasonCode::MetadataIntegrityFailed,
             ));
-            push_savings(policy, out, &mut checks);
+            push_savings(&savings, out, &mut checks);
         }
         Err(error) => checks.push((
             check("decode", CheckStatus::Failed, Some(error.to_string())),
