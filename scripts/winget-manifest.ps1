@@ -6,7 +6,7 @@
 .DESCRIPTION
   Reads the MSIs of a release from -InstallerDir (downloaded from the GitHub
   release, so the hashes match what users download), takes each file's
-  SHA-256 and MSI ProductCode, and writes the three-file manifest
+  SHA-256 and MSI ProductCode and UpgradeCode, and writes the three-file manifest
   (version, defaultLocale, installer) into
   <OutDir>/manifests/<first letter>/<Publisher>/<Name>/<version>/, the layout
   of microsoft/winget-pkgs. Installer URLs point at the GitHub release
@@ -101,6 +101,7 @@ $installers = foreach ($arch in 'x64', 'arm64') {
         Url          = "$repo/releases/download/$Tag/$file"
         Sha256       = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToUpperInvariant()
         ProductCode  = Get-MsiProperty $path 'ProductCode'
+        UpgradeCode  = Get-MsiProperty $path 'UpgradeCode'
     }
 }
 
@@ -166,6 +167,7 @@ Tags:
 ReleaseNotes: |-
   $releaseNotes
 ReleaseNotesUrl: $repo/releases/tag/$Tag
+InstallationNotes: Open a new terminal to use the $slug command.
 Documentations:
 - DocumentLabel: User guide
   DocumentUrl: $repo/blob/$Tag/docs/USER_GUIDE.md
@@ -190,6 +192,8 @@ UpgradeBehavior: install
 Commands:
 - $slug
 ReleaseDate: $releaseDate
+InstallationMetadata:
+  DefaultInstallLocation: '%LocalAppData%\Programs\$slug'
 Installers:
 $(($installers | ForEach-Object {
 @"
@@ -197,6 +201,8 @@ $(($installers | ForEach-Object {
   InstallerUrl: $($_.Url)
   InstallerSha256: $($_.Sha256)
   ProductCode: $(Q $_.ProductCode)
+  AppsAndFeaturesEntries:
+  - UpgradeCode: $(Q $_.UpgradeCode)
 "@
 }) -join "`n")
 ManifestType: installer
